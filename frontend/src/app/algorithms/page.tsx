@@ -819,7 +819,7 @@ export default function AlgorithmsPage() {
         <div className="max-w-4xl mx-auto px-4 md:px-6 text-center">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-none border border-border bg-card text-xs text-muted-foreground mb-6">
             <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-            31 algorithms from scratch
+            32 in-depth guides
           </div>
           <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold text-foreground tracking-tight leading-tight mb-4 font-montserrat">
             Machine Learning Algorithms
