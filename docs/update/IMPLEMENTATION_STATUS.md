@@ -5,6 +5,7 @@
 **Branch:** `feature/frontend-work` (based on `e01c0c9`, the original local `main` HEAD)
 **P0 implementation commit:** `1ed1675` (`fix: establish Confluence P0 scientific and privacy baseline`)
 **P0 status-ledger commit:** `59371d0` (`docs: record P0 implementation commit in status`)
+**P1 initial extraction commit:** `684390f` (`feat: extract initial local ML core slice`)
 **Specification:** [`UPDATE.md`](../../UPDATE.md)
 **Status vocabulary:** `planned`, `in-progress`, `verified`, `deferred`, `blocked`. `Verified` means the stated evidence was observed, not that the entire requirement group is complete.
 
