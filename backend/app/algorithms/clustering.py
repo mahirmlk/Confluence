@@ -39,12 +39,14 @@ def fit_and_predict_clustering(
         knn.fit(X, labels)
         grid_labels = knn.predict(grid_points)
         label_grid = grid_labels.reshape(xx.shape)
+        grid_assignment = "5-nearest-neighbor surrogate; DBSCAN noise is treated as a label"
 
     elif algorithm_name == "gmm":
         model = CLUSTERING_ALGORITHMS[algorithm_name](params, n_clusters)
         labels = model.fit_predict(X)
         grid_labels = model.predict(grid_points)
         label_grid = grid_labels.reshape(xx.shape)
+        grid_assignment = "estimator predict()"
 
     elif algorithm_name == "spectral":
         model = CLUSTERING_ALGORITHMS[algorithm_name](params, n_clusters)
@@ -53,6 +55,13 @@ def fit_and_predict_clustering(
         knn.fit(X, labels)
         grid_labels = knn.predict(grid_points)
         label_grid = grid_labels.reshape(xx.shape)
+        grid_assignment = "5-nearest-neighbor surrogate for a model without predict()"
+
+    elif algorithm_name == "kmeans":
+        model = CLUSTERING_ALGORITHMS[algorithm_name](params, n_clusters)
+        labels = model.fit_predict(X)
+        label_grid = model.predict(grid_points).reshape(xx.shape)
+        grid_assignment = "estimator predict()"
 
     else:
         model = CLUSTERING_ALGORITHMS[algorithm_name](params, n_clusters)
@@ -61,8 +70,10 @@ def fit_and_predict_clustering(
         knn.fit(X, labels)
         grid_labels = knn.predict(grid_points)
         label_grid = grid_labels.reshape(xx.shape)
+        grid_assignment = "5-nearest-neighbor surrogate for a model without predict()"
 
     metrics = {}
+    metrics["grid_assignment"] = grid_assignment
     if len(set(labels)) > 1 and -1 not in labels:
         from sklearn.metrics import silhouette_score, davies_bouldin_score, calinski_harabasz_score
         metrics["silhouette"] = float(silhouette_score(X, labels))

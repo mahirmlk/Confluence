@@ -10,12 +10,14 @@ from sklearn.gaussian_process.kernels import RBF
 from sklearn.neural_network import MLPClassifier
 from sklearn.calibration import CalibratedClassifierCV
 import numpy as np
+from confluence_ml.algorithms.classification import (
+    build_logistic_regression,
+    fit_logistic_probability_grid,
+)
 
 
 CLASSIFICATION_ALGORITHMS = {
-    "logistic-regression": lambda params: LogisticRegression(
-        C=params.get("C", 1.0), max_iter=1000, random_state=42
-    ),
+    "logistic-regression": build_logistic_regression,
     "knn": lambda params: KNeighborsClassifier(
         n_neighbors=int(params.get("n_neighbors", 5))
     ),
@@ -88,6 +90,9 @@ def fit_and_predict_grid(
 ) -> tuple[np.ndarray, np.ndarray]:
     if algorithm_name not in CLASSIFICATION_ALGORITHMS:
         raise ValueError(f"Unknown algorithm: {algorithm_name}")
+
+    if algorithm_name == "logistic-regression":
+        return fit_logistic_probability_grid(params, X_train, y_train, xx, yy)
 
     model = CLASSIFICATION_ALGORITHMS[algorithm_name](params)
     model.fit(X_train, y_train)

@@ -83,7 +83,7 @@ function ExploreView() {
   const [result, setResult] = useState<PredictionResponse | RegressionResponse | ClusteringResponse | DimReductionResponse | null>(null);
   const [classMetrics, setClassMetrics] = useState<ClassificationMetrics | null>(null);
   const [regMetrics, setRegMetrics] = useState<RegressionMetricsResponse | null>(null);
-  const [clustMetrics, setClustMetrics] = useState<{ silhouette?: number; davies_bouldin?: number; inertia?: number } | null>(null);
+  const [clustMetrics, setClustMetrics] = useState<{ silhouette?: number; davies_bouldin?: number; inertia?: number; grid_assignment?: string } | null>(null);
   const [cvResult, setCvResult] = useState<CrossValidationResponse | null>(null);
   const [coefResult, setCoefResult] = useState<CoefficientResponse | null>(null);
   const [lcResult, setLcResult] = useState<LearningCurveResponse | null>(null);

@@ -1,6 +1,7 @@
 import numpy as np
 from sklearn.datasets import make_blobs, make_moons, make_circles, load_iris, load_wine, load_breast_cancer
 from sklearn.decomposition import PCA
+from confluence_ml.datasets.synthetic import make_blobs_dataset
 
 
 def make_spirals(n_samples: int = 300, noise: float = 0.5, n_classes: int = 2) -> tuple[np.ndarray, np.ndarray]:
@@ -98,7 +99,7 @@ def _reduce_to_2d(X: np.ndarray) -> np.ndarray:
 
 
 DATASET_GENERATORS = {
-    "blobs": lambda n=300, noise=0.5: make_blobs(n_samples=n, centers=2, cluster_std=noise, random_state=42),
+    "blobs": lambda n=300, noise=0.5: make_blobs_dataset(n_samples=n, noise=noise, n_classes=2),
     "blobs-3class": lambda n=300, noise=0.5: make_blobs(n_samples=n, centers=3, cluster_std=noise, random_state=42),
     "blobs-4class": lambda n=300, noise=0.5: make_blobs(n_samples=n, centers=4, cluster_std=noise, random_state=42),
     "moons": lambda n=300, noise=0.1: make_moons(n_samples=n, noise=noise, random_state=42),

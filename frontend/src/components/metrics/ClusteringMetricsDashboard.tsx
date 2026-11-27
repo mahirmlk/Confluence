@@ -8,6 +8,7 @@ interface ClusteringMetricsDashboardProps {
     davies_bouldin?: number;
     calinski_harabasz?: number;
     inertia?: number;
+    grid_assignment?: string;
   };
 }
 
@@ -30,6 +31,11 @@ export function ClusteringMetricsDashboard({ metrics }: ClusteringMetricsDashboa
         {metrics.calinski_harabasz !== undefined && <MetricCard label="Calinski-Harabasz" value={metrics.calinski_harabasz} />}
         {metrics.inertia !== undefined && <MetricCard label="Inertia" value={metrics.inertia} />}
       </div>
+      {metrics.grid_assignment && (
+        <p className="text-xs text-muted-foreground">
+          Grid assignment: {metrics.grid_assignment}
+        </p>
+      )}
     </div>
   );
 }

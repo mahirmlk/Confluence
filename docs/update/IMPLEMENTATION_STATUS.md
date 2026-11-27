@@ -1,9 +1,10 @@
 # Confluence implementation status
 
 **Last updated:** 2026-11-27
-**Current phase:** P0 — Discovery and baseline
-**Branch:** `feature/frontend-work` (`e01c0c9`, same commit as local `main`)
+**Current phase:** P0 closeout + P1 — Platform / initial ML slice
+**Branch:** `feature/frontend-work` (based on `e01c0c9`, the original local `main` HEAD)
 **P0 implementation commit:** `1ed1675` (`fix: establish Confluence P0 scientific and privacy baseline`)
+**P0 status-ledger commit:** `59371d0` (`docs: record P0 implementation commit in status`)
 **Specification:** [`UPDATE.md`](../../UPDATE.md)
 **Status vocabulary:** `planned`, `in-progress`, `verified`, `deferred`, `blocked`. `Verified` means the stated evidence was observed, not that the entire requirement group is complete.
 
@@ -12,6 +13,7 @@
 - Existing application: functional Next.js frontend + FastAPI/scikit-learn backend; production browser behavior has not yet been manually verified in this environment.
 - Current scope in code: 38 algorithm entries, 25 registered datasets, classical ML visualizer, training/comparison/explanation/tools and related REST/WebSocket APIs.
 - P0 work in this branch: removed build-time Google Fonts fetching; corrected silent in-sample metric fallbacks; fixed multiclass ROC, stratification, uneven generator sample counts and class-label explanations; removed unsupported recommendation confidence percentages; bounded upload reads; made remote assistant calls require explicit per-request consent; updated CI to execute pytest; corrected stale security guidance; added regression coverage and audit/ADR records.
+- P1 work in progress: extracted the deterministic blobs + logistic-regression probability-grid slice and NumPy meshgrid/bounds into `packages/ml-core`; the legacy backend adapters delegate to it. Added a frozen fixture and import audit; no browser worker/API switch yet.
 - Infrastructure retirement: **not started**. FastAPI, Redis, Docker and routes remain in the repository.
 - No claim is made that any of the nine new labs, Hono/D1/R2, Pyodide or local-first persistence is implemented.
 
@@ -19,7 +21,7 @@
 
 | Requirement ID | Status | Current evidence / work | Remaining work / gate |
 |---|---|---|---|
-| P0 | in-progress | Repository/architecture audit and baseline/ADR/status docs; focused regressions 35 passed; full backend suite 71 passed/1 skipped on Python 3.13; frontend lint/typecheck/build exit 0. | Python 3.11 evidence, browser screenshots/network traces, dataset license audit, remaining numerical/security review. |
+| P0 | in-progress | Repository/architecture audit and baseline/ADR/status docs; P0 full suite 71 passed/1 skipped, integrated post-extraction suite 74 passed/1 skipped on Python 3.13; frontend lint/typecheck/build exit 0. | Python 3.11 evidence, browser screenshots/network traces, dataset license audit, remaining numerical/security review. |
 | UX-01 | planned | Existing `/app` shell and controls inspected. | Shared lab shell, resizable/collapsible panels, command palette, mobile inspector and preferences; regression journeys. |
 | UX-02 | planned | Current UI has no audience mode switcher. | Learn/Explore/Research modes preserving experiment state and visible caveats. |
 | VIS-01 | planned | Existing algorithm encyclopedia/explanations exist; no typed lesson contract audited/implemented. | Every shipped module needs context, intuition, interaction, steps, math, measured evidence, professional inspection, challenge, references. |
@@ -28,9 +30,9 @@
 | VIS-04 | planned | Existing chart/canvas/metric components inspected. | Shared composable visualization primitives, data contracts and visual regression gallery. |
 | CORE-01 | planned | Zustand stores current selections only; no local run history. | Guest local projects, immutable snapshots, branch/compare/replay, lineage and exports. |
 | CORE-02 | in-progress | 25 dataset entries, upload, synthetic generation, metadata and sample views exist. | Dataset Studio schema/modality/license/hash/split/leakage, safe local upload and derived-data deletion. |
-| CORE-03 | in-progress | Held-out metrics have no training fallback; stratified CV, learning-curve and comparison splits; micro-averaged multiclass ROC; class labels and tree counts mapped correctly in explanations; recommendation heuristics no longer present fake confidence. Regression coverage added. | Verify preprocessing/split validity, calibration, seeds, clustering and all numerical assumptions. |
+| CORE-03 | in-progress | Held-out metrics have no training fallback; stratified CV, learning-curve and comparison splits; micro-averaged multiclass ROC; class labels and tree counts mapped correctly in explanations; KMeans grid uses estimator predictions and other clustering grid methods are identified as nearest-neighbor surrogates. Recommendation heuristics no longer present fake confidence. Regression coverage added. | Verify preprocessing/split validity, calibration, seeds, DBSCAN noise semantics, and all numerical assumptions. |
 | MATH-01 | deferred | No foundations lab identified. | Implement progressive foundations modules and checked linked numerical examples. |
-| ML-01 | planned | Current classical algorithm registry and visualization pipeline exist. | Reuse Python core; feature pipelines, leakage-safe fit/transform and faithful notebook export. |
+| ML-01 | in-progress | First real extraction slice delegates existing deterministic blobs + logistic-regression probability-grid behavior to `packages/ml-core`. | Extract remaining algorithm and dataset paths, then migrate execution to a tested Pyodide worker; add leakage-safe pipelines and faithful notebook export. |
 | ML-02 | in-progress | Existing prediction/metric/learning explainers and Wrong Prediction Explorer inspected. Removed heuristic recommendation confidence percentages; corrected class mapping for tree/linear explanations. | Implement attribution/calibration/fairness/drift with validated methods and caveats. |
 | ML-03 | in-progress | Existing metrics/CV/learning curves now use held-out stratified predictions and do not silently substitute training scores. | Leakage-safe transform pipelines, search/bias-variance/advanced metrics, fixtures across algorithms. |
 | ML-04 | deferred | No anomaly/forecasting module identified. | Add bounded, useful anomaly and forecast labs with appropriate splits. |
@@ -56,13 +58,13 @@
 | GEN-01 | deferred | No generative lab found. | Real toy autoencoder/VAE/GAN/diffusion/flow compute or authentic labeled replay. |
 | EVAL-01 | planned | Current ML metrics and comparison endpoints only. | Versioned suites, per-case results, coverage, domains, regression gates and report export. |
 | AUTOPSY-01 | planned | Existing `WrongPredictionExplorer` is a starting point. | Shared cross-domain case evidence; observation/hypothesis/proposed-test separation. |
-| COPILOT-01 | planned | Existing assistant supports local templates and configured remote provider; no consent/budget contract. | Deterministic grounding first, explicit provider consent, budget, actions and eval; core stays offline. |
+| COPILOT-01 | planned | Existing assistant supports local templates and a configured remote provider; request-level consent is now required for provider calls. It is not grounded in immutable run evidence and has no shared budget, kill switch, actions or evaluation. | Deterministic grounding first, shared provider budget, explicit action workflows and eval; core stays offline. |
 | PAPER-01 | deferred | No interactive paper pages found. | Reviewed paper content, primary citations and validated presets. |
 | LEARN-01 | planned | Existing `/resources` and educational content are present. | Native concept paths/challenges with computed grading and local progress. |
 | GALLERY-01 | deferred | No experiment publishing/gallery found. | Wait for private run model and complete security/redaction/moderation review. |
 | ARCH-01 | in-progress | Approved target architecture documented in ADR-001; current deployment remains Next + FastAPI + Redis. | Local engines and Hono/Workers foundation, runtime/cost/browser validation. |
-| MIG-01 | planned | Existing source locations and dependencies identified; no Python extraction yet. | Freeze fixtures, pure-core extraction, native/Pyodide parity and only then remove server glue. |
-| ARCH-02 | planned | No engine router or shared module registry/protocol found. | Capability router, worker events and truthful provenance. |
+| MIG-01 | in-progress | First native extraction exists in `packages/ml-core` for seeded blobs, logistic-regression construction/probability-grid evaluation, NumPy meshgrid/bounds, and shared sanitization. Existing API adapters still delegate; frozen fixture checks features, labels, class order and probabilities. See [`ml-core-extraction-status.md`](../ml-core-extraction-status.md). | Package/image build in network-enabled CI; Pyodide worker parity, package-size/runtime measurements, all algorithm/dataset extraction and route retirement gates. |
+| ARCH-02 | planned | No engine router or shared worker protocol yet; the Python extraction is the first engine-ready package boundary. | Capability router, worker events and truthful provenance. |
 | ARCH-03 | planned | No Dexie/OPFS/local-first run store or sync outbox found. | Local storage, export/restore, conflict/deletion behavior and explicit sync. |
 | ARCH-04 | planned | FastAPI is current production API; no Hono app found. | Bounded Hono API, auth/schema/origin/budget controls and integration tests. |
 | ARCH-05 | planned | Existing WebSockets implement training/streaming; no versioned worker event contract. | Versioned event lifecycle, sequence/stale handling and worker cancellation. |
@@ -70,7 +72,7 @@
 | SEC-01 | in-progress | Upload read bound and provider consent implemented with tests; corrected `SECURITY.md`; Docker/CI supply-chain findings recorded. | Tenant-bound artifacts, request body limits, shared quotas/budgets, secret/dependency scanning, CSP, threat-model test coverage. |
 | OPS-01 | planned | Docker and health check exist; no new serverless runbooks/metrics. | Browser/device performance, recovery, deployment and rollback evidence. |
 | COST-01 | planned | Optional Redis and current hosted API exist; no lab compute budgets. | Local routing, caches, batching, caps, measured cost/accounting, provider budget and kill switch. |
-| QA-01 | in-progress | 59 passed/1 skipped on baseline system Python 3.13; focused metric tests passed. CI now includes pytest. | Verify full updated suite under Python 3.11, Pyodide parity, UI/E2E/accessibility/performance/security tests. |
+| QA-01 | in-progress | Latest full backend suite with extracted package source on `PYTHONPATH`: 74 passed/1 skipped on system Python 3.13; frontend lint/typecheck/build exit 0; CI now runs pytest. | Verify clean package installation and full updated suite under Python 3.11; Pyodide parity, UI/E2E/accessibility/performance/security tests. |
 | WORK-01 | in-progress | Current feature branch and user-owned untracked files preserved; no commit/deploy/publish. | Small commits/PRs, exact validation, review and rollback plan per phase. |
 | PRODUCT-01 | planned | Existing open-source repo and community resources inspected. | Preserve core, opt-in privacy-safe signals only if approved, no billing or unapproved spend. |
 
@@ -83,8 +85,10 @@
 | Held-out metrics and multiclass ROC correctness | CORE-03, ML-03, QA-01 | in-progress | Focused suite: 35 passed. Full backend suite: 71 passed, 1 skipped, 1 joblib Windows-core warning. Stratified CV, no in-sample fallback, micro-average named in ROC chart, and uneven generator sizes covered. | Run on pinned Python 3.11; broaden dataset/model fixtures and inspect calibration, transforms and clustering. |
 | Recommendation evidence semantics | CORE-03, ML-02 | in-progress | Numeric heuristic confidence removed from responses/UI; tests assert compatibility field is `null`; included in full suite. | Recommendations remain heuristics and must not imply measured performance. |
 | Backend CI executes pytest | QA-01 | in-progress | Workflow installs `requirements-dev.txt` and runs `python -m pytest -q`; local full suite passes on Python 3.13. | Confirm green in pinned Python 3.11 Actions environment. |
-| Frontend validation | QA-01, OPS-01 | in-progress | `npm run lint`, `npm run typecheck`, and `npm run build` each exit 0; build generated 12 static pages and `/app` First Load JS is 435 kB. Lint/build report 3 existing source warnings; `next lint` is deprecated. | Resolve warnings, replace deprecated lint command, capture browser/mobile/accessibility evidence. |
-| Scientific dataset/evaluation fixes | CORE-03, ML-03, QA-01 | in-progress | Latest focused command `python -m pytest tests/test_metrics.py tests/test_classification_endpoints.py tests/test_datasets_upload.py tests/test_hardening.py -q`: 35 passed. Full `python -m pytest -q`: 71 passed, 1 skipped, 1 joblib Windows-core warning on Python 3.13. | Expand fixtures to all dataset/model combinations and verify on Python 3.11 before extraction. |
+| Frontend validation | QA-01, OPS-01 | in-progress | Latest `npm run lint`, `npm run typecheck`, and `npm run build` each exit 0; build generated 12 static pages and `/app` First Load JS is 436 kB. Lint/build report 3 existing source warnings; `next lint` is deprecated. | Resolve warnings, replace deprecated lint command, capture browser/mobile/accessibility evidence. |
+| Scientific dataset/evaluation fixes | CORE-03, ML-03, QA-01 | in-progress | Focused P0 command: 35 passed. Latest full backend command with `packages/ml-core/src` on `PYTHONPATH`: 74 passed, 1 skipped, 1 joblib Windows-core warning on Python 3.13. | Expand fixtures to all dataset/model combinations and verify on Python 3.11 before extraction. |
+| Clustering grid semantics | CORE-03, ML-02, VIS-03 | in-progress | KMeans grid now uses estimator `predict()`. Other methods identify the 5-NN extrapolation surrogate and DBSCAN noise-label behavior in the metrics panel. `python -m pytest tests/test_clustering_router.py -q`: 3 passed; `npm run typecheck`, `npm run lint`, and `npm run build`: exit 0. | Add stronger algorithm-specific cluster/noise tests and describe projected-space meaning/accessibility in browser review. |
+| Native ML core extraction pilot | MIG-01, ML-01, ARCH-02, QA-01 | in-progress | `python -c "import sys,runpy; sys.path.insert(0,r'../packages/ml-core/src'); sys.argv=['pytest','-q']; runpy.run_module('pytest',run_name='__main__')"`: **74 passed, 1 skipped**, 1 joblib warning; Python 3.13. `docker compose config --quiet`: exit 0. `npm run lint`, `npm run typecheck`, `npm run build`: exit 0. | Package installation and image build could not be verified because PyPI is blocked. Pyodide/browser parity not run. Current Pyodide stable package set advertises scikit-learn 1.8.0; Pyodide 0.27.5 advertises 1.6.1, matching the backend pin. Pin/runtime selection needs security, support and parity review; do not claim compatibility from package listings alone. |
 | Upload/provider boundary hardening | SEC-01, COST-01 | in-progress | Tests cover oversize CSV rejection and no provider call without explicit consent; provider mocked call requires consent. Frontend typecheck passes. | Add upstream body-size limits, shared provider quota/budget and authenticated ownership before hosted storage. |
 | Browser trace/screenshot/mobile review | P0, UX-01, UX-02, VIS-03, QA-01 | blocked | Tried in-app browser and Edge extension at localhost; both timed out; shell loopback request also timed out. | Repeat when preview server is reachable from an interactive browser. |
 
