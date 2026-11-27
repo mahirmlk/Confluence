@@ -16,6 +16,9 @@ class PredictionExplainer:
             gini = tree.impurity[node]
             n_samples = tree.n_node_samples[node]
             value = tree.value[node].tolist()[0]
+            total = float(sum(value))
+            proportions = [float(v) / total for v in value] if total else [0.0 for v in value]
+            class_counts = [int(round(p * n_samples)) for p in proportions]
 
             direction = "left" if point[feature] <= threshold else "right"
             path.append({
@@ -27,26 +30,41 @@ class PredictionExplainer:
                 "direction": direction,
                 "gini": round(float(gini), 4),
                 "samples": int(n_samples),
-                "class_counts": [int(v) for v in value],
+                "class_counts": class_counts,
                 "point_value": round(float(point[feature]), 4),
             })
             node = tree.children_left[node] if direction == "left" else tree.children_right[node]
 
         leaf_value = tree.value[node].tolist()[0]
+        total = float(sum(leaf_value))
+        proportions = [float(v) / total for v in leaf_value] if total else [0.0 for v in leaf_value]
+        leaf_samples = int(tree.n_node_samples[node])
         path.append({
             "node_id": int(node),
             "type": "leaf",
-            "prediction": int(np.argmax(leaf_value)),
-            "class_counts": [int(v) for v in leaf_value],
-            "samples": int(tree.n_node_samples[node]),
-            "confidence": round(float(max(leaf_value) / sum(leaf_value)), 4),
+            "prediction": int(model.classes_[np.argmax(leaf_value)]),
+            "class_counts": [int(round(p * leaf_samples)) for p in proportions],
+            "samples": leaf_samples,
+            "confidence": round(max(proportions, default=0.0), 4),
         })
         return {"path": path, "model_type": "tree"}
 
     @staticmethod
-    def explain_linear(model, point: np.ndarray, feature_names: list[str]) -> dict:
+    def explain_linear(model, point: np.ndarray, feature_names: list[str], prediction: int) -> dict:
         coef = model.coef_[0] if model.coef_.ndim > 1 else model.coef_
         intercept = float(model.intercept_[0]) if hasattr(model.intercept_, '__len__') else float(model.intercept_)
+        classes = getattr(model, "classes_", None)
+        if classes is not None and model.coef_.ndim > 1:
+            class_index = int(np.flatnonzero(classes == prediction)[0])
+            coef = model.coef_[class_index]
+            intercept = float(model.intercept_[class_index])
+            target_class = int(classes[class_index])
+        elif classes is not None and len(classes) == 2 and prediction == classes[0]:
+            coef = -coef
+            intercept = -intercept
+            target_class = int(classes[0])
+        else:
+            target_class = int(prediction)
 
         contributions = []
         for i, (feat_val, weight) in enumerate(zip(point, coef)):
@@ -66,6 +84,7 @@ class PredictionExplainer:
             "contributions": contributions,
             "intercept": round(intercept, 4),
             "raw_score": round(raw_score, 4),
+            "target_class": target_class,
             "model_type": "linear",
         }
 
@@ -142,7 +161,7 @@ class PredictionExplainer:
         if hasattr(model, 'tree_'):
             explanation = cls.explain_tree(model, point, feature_names)
         elif hasattr(model, 'coef_'):
-            explanation = cls.explain_linear(model, point, feature_names)
+            explanation = cls.explain_linear(model, point, feature_names, prediction)
         elif hasattr(model, 'estimators_') and hasattr(model, 'feature_importances_'):
             explanation = cls.explain_ensemble(model, point, feature_names)
         elif hasattr(model, 'n_neighbors') and X_train is not None and y_train is not None:

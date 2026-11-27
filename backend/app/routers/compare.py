@@ -38,7 +38,9 @@ async def compare_hyperparameters(request: HyperparamComparisonRequest):
     if request.algorithm not in CLASSIFICATION_ALGORITHMS:
         raise ValueError(f"Unknown algorithm: {request.algorithm}")
 
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=y
+    )
 
     x_min, x_max, y_min, y_max = compute_grid_bounds(X)
     xx, yy = generate_meshgrid((x_min, x_max), (y_min, y_max), request.resolution)
@@ -98,7 +100,9 @@ async def algorithm_race(ws: WebSocket):
         resolution = min(int(data.get("resolution", 80)), 120)
 
         X, y = await asyncio.to_thread(generate_dataset, dataset_name, n_samples=n_samples, noise=noise)
-        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.2, random_state=42, stratify=y
+        )
 
         x_min, x_max, y_min, y_max = compute_grid_bounds(X)
         xx, yy = generate_meshgrid((x_min, x_max), (y_min, y_max), resolution)
@@ -172,7 +176,9 @@ async def run_benchmark(request: BenchmarkRequest):
         except Exception:
             continue
 
-        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.2, random_state=42, stratify=y
+        )
 
         for algo_name in request.algorithms:
             if algo_name not in CLASSIFICATION_ALGORITHMS:

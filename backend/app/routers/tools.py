@@ -283,6 +283,7 @@ y_pred = model.predict(X_test)
 class AssistantRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     context: dict = Field(default={}, max_length=20)
+    allow_provider: bool = False
 
 
 # LLM provider configs
@@ -378,7 +379,7 @@ async def assistant_chat(request: Request, body: AssistantRequest, response: Res
     llm_api_key = os.getenv("LLM_API_KEY", "")
     llm_model = os.getenv("LLM_MODEL", "")
 
-    if llm_provider and llm_api_key:
+    if body.allow_provider and llm_provider and llm_api_key:
         result = await _call_llm(llm_provider, llm_api_key, llm_model, system_prompt, body.message)
         if result:
             return {"response": result, "source": "llm", "provider": llm_provider}

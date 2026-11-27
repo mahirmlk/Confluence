@@ -62,13 +62,13 @@ async def explain_metric(request: ExplainMetricRequest):
     else:
         raise ValueError(f"Only classification algorithms supported for metric explanation")
 
-    from sklearn.model_selection import cross_val_predict
-    try:
-        y_probas = await asyncio.to_thread(cross_val_predict, model, X, y, cv=5, method="predict_proba")
-        y_pred = y_probas.argmax(axis=1)
-    except Exception:
-        model.fit(X, y)
-        y_pred = model.predict(X)
+    from sklearn.model_selection import StratifiedKFold, cross_val_predict
+    _, class_counts = np.unique(y, return_counts=True)
+    n_splits = min(5, int(class_counts.min()))
+    if n_splits < 2:
+        raise ValueError("Metric explanations require at least two samples per class for held-out cross-validation")
+    cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+    y_pred = await asyncio.to_thread(cross_val_predict, model, X, y, cv=cv, method="predict")
 
     y_true = y.astype(int)
     y_pred = y_pred.astype(int)

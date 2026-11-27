@@ -35,5 +35,5 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -r requirements.txt
-      - run: python -c "import app; print('Backend imports OK')"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q

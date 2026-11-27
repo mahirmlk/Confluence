@@ -26,6 +26,15 @@ def test_upload_rejects_non_csv(client):
     assert response.status_code == 400
 
 
+def test_upload_rejects_oversized_csv(client):
+    content = b"a,b\n" + b"1,2\n" * (3 * 1024 * 1024)
+    response = client.post(
+        "/api/datasets/upload",
+        files={"file": ("large.csv", content, "text/csv")},
+    )
+    assert response.status_code == 413
+
+
 def test_upload_rejects_formula(client):
     csv_content = "x1,y\n=cmd|'/C calc'!A0,1\n1.0,0\n"
     file = io.BytesIO(csv_content.encode())
@@ -89,3 +98,4 @@ def test_recommend(client):
     assert "recommendations" in data
     assert len(data["recommendations"]) > 0
     assert all("name" in r and "label" in r and "confidence" in r and "reason" in r for r in data["recommendations"])
+    assert all(r["confidence"] is None for r in data["recommendations"])

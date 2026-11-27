@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 _uploaded_store: dict[str, dict] = {}
 _STORE_TTL = 3600
 _MAX_STORE_SIZE = 100  # max concurrent uploads
+_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 def _cleanup_expired():
@@ -75,7 +76,8 @@ class RecommendRequest(BaseModel):
 class AlgorithmRecommendation(BaseModel):
     name: str
     label: str
-    confidence: float
+    # Kept nullable for compatibility; qualitative rules are not probabilities.
+    confidence: float | None = None
     reason: str
 
 
@@ -87,7 +89,7 @@ _FORBIDDEN_PATTERNS = ["=", "+", "-", "@", "\t"]
 
 
 def _validate_csv_content(content: str) -> tuple[list[str], list[list[str]]]:
-    if len(content) > 10 * 1024 * 1024:
+    if len(content) > _MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File too large (max 10MB)")
 
     reader = csv.reader(io.StringIO(content))
@@ -151,8 +153,10 @@ async def upload_csv(file: UploadFile = File(...)):
     if ext not in ("csv", "tsv", "txt"):
         raise HTTPException(status_code=400, detail="Only .csv, .tsv, .txt files are accepted")
 
-    raw = await file.read()
-    if len(raw) > 10 * 1024 * 1024:
+    # Read at most one byte over the limit so this endpoint never duplicates an
+    # arbitrarily large uploaded file in application memory.
+    raw = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(raw) > _MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File too large (max 10MB)")
 
     try:
@@ -306,60 +310,60 @@ async def recommend_algorithms(request: RecommendRequest):
     recommendations = []
     seen = set()
 
-    def add(name, label, confidence, reason):
+    def add(name, label, reason):
         if name not in seen:
             seen.add(name)
             recommendations.append(AlgorithmRecommendation(
-                name=name, label=label, confidence=confidence, reason=reason
+                name=name, label=label, confidence=None, reason=reason
             ))
 
     # Dataset-specific recommendations
     dataset_tips = {
-        "titanic": ("logistic-regression", "Logistic Regression", 0.9, "Titanic — sex and class are strong linear predictors"),
-        "penguins": ("knn", "K-Nearest Neighbors", 0.9, "Penguins — bill/flipper measurements cluster well by neighbor proximity"),
-        "heart-disease": ("random-forest", "Random Forest", 0.9, "Heart Disease — mixed feature types benefit from ensemble splits"),
-        "adult-income": ("gradient-boosting", "Gradient Boosting", 0.9, "Adult Income — tabular data with mixed types, boosting excels"),
-        "mushroom": ("decision-tree", "Decision Tree", 0.95, "Mushroom — categorical features with clear decision rules"),
-        "wine-quality": ("random-forest", "Random Forest", 0.9, "Wine Quality — chemical features with non-linear interactions"),
-        "iris": ("knn", "K-Nearest Neighbors", 0.95, "Iris — small, well-separated clusters, KNN is ideal"),
-        "wine": ("random-forest", "Random Forest", 0.9, "Wine — 3 classes with feature interactions"),
-        "breast-cancer": ("logistic-regression", "Logistic Regression", 0.9, "Breast Cancer — linearly separable features"),
-        "california-housing": ("random-forest-regressor", "Random Forest Regressor", 0.9, "Housing — non-linear feature interactions"),
-        "california-housing-kaggle": ("gradient-boosting-regressor", "Gradient Boosting Regressor", 0.9, "Housing — mixed features, boosting handles well"),
-        "diabetes": ("ridge", "Ridge Regression", 0.85, "Diabetes — small dataset, regularization prevents overfitting"),
-        "insurance": ("gradient-boosting-regressor", "Gradient Boosting Regressor", 0.9, "Insurance — smoker/age interactions need boosting"),
-        "concrete": ("random-forest-regressor", "Random Forest Regressor", 0.9, "Concrete — non-linear curing age relationship"),
-        "mall-customers": ("kmeans", "K-Means", 0.9, "Mall Customers — clear income/spending clusters"),
-        "wholesale-customers": ("kmeans", "K-Means", 0.85, "Wholesale — spending pattern clusters"),
-        "seeds": ("agglomerative", "Agglomerative Clustering", 0.9, "Seeds — hierarchical structure in measurements"),
+        "titanic": ("logistic-regression", "Logistic Regression", "Titanic — sex and class are strong linear predictors"),
+        "penguins": ("knn", "K-Nearest Neighbors", "Penguins — bill/flipper measurements cluster well by neighbor proximity"),
+        "heart-disease": ("random-forest", "Random Forest", "Heart Disease — mixed feature types benefit from ensemble splits"),
+        "adult-income": ("gradient-boosting", "Gradient Boosting", "Adult Income — tabular data with mixed types, boosting excels"),
+        "mushroom": ("decision-tree", "Decision Tree", "Mushroom — categorical features with clear decision rules"),
+        "wine-quality": ("random-forest", "Random Forest", "Wine Quality — chemical features with non-linear interactions"),
+        "iris": ("knn", "K-Nearest Neighbors", "Iris — small, well-separated clusters, KNN is ideal"),
+        "wine": ("random-forest", "Random Forest", "Wine — 3 classes with feature interactions"),
+        "breast-cancer": ("logistic-regression", "Logistic Regression", "Breast Cancer — linearly separable features"),
+        "california-housing": ("random-forest-regressor", "Random Forest Regressor", "Housing — non-linear feature interactions"),
+        "california-housing-kaggle": ("gradient-boosting-regressor", "Gradient Boosting Regressor", "Housing — mixed features, boosting handles well"),
+        "diabetes": ("ridge", "Ridge Regression", "Diabetes — small dataset, regularization can reduce overfitting"),
+        "insurance": ("gradient-boosting-regressor", "Gradient Boosting Regressor", "Insurance — smoker/age interactions need boosting"),
+        "concrete": ("random-forest-regressor", "Random Forest Regressor", "Concrete — non-linear curing age relationship"),
+        "mall-customers": ("kmeans", "K-Means", "Mall Customers — clear income/spending clusters"),
+        "wholesale-customers": ("kmeans", "K-Means", "Wholesale — spending pattern clusters"),
+        "seeds": ("agglomerative", "Agglomerative Clustering", "Seeds — hierarchical structure in measurements"),
     }
 
     if request.dataset_name in dataset_tips:
-        name, label, conf, reason = dataset_tips[request.dataset_name]
-        add(name, label, conf, reason)
+        name, label, reason = dataset_tips[request.dataset_name]
+        add(name, label, reason)
 
     # Size-based recommendations
     if n_samples_actual < 500:
-        add("knn", "K-Nearest Neighbors", 0.85, "Small dataset — KNN works well with limited samples")
-        add("gaussian-nb", "Gaussian Naive Bayes", 0.8, "Small dataset — Naive Bayes is robust with few samples")
+        add("knn", "K-Nearest Neighbors", "Small dataset — KNN is a simple baseline to compare")
+        add("gaussian-nb", "Gaussian Naive Bayes", "Small dataset — Naive Bayes is a lightweight baseline")
     elif n_samples_actual < 2000:
-        add("random-forest", "Random Forest", 0.85, "Medium dataset — ensemble method handles complexity well")
-        add("rbf-svm", "SVM (RBF Kernel)", 0.8, "Medium dataset — RBF SVM captures non-linear boundaries")
+        add("random-forest", "Random Forest", "Medium dataset — an ensemble gives a useful nonlinear comparison")
+        add("rbf-svm", "SVM (RBF Kernel)", "Medium dataset — an RBF kernel can model nonlinear boundaries")
     else:
-        add("gradient-boosting", "Gradient Boosting", 0.85, "Large dataset — gradient boosting excels with ample data")
-        add("random-forest", "Random Forest", 0.8, "Large dataset — scales well, resistant to overfitting")
+        add("gradient-boosting", "Gradient Boosting", "Large dataset — compare a boosting ensemble under the current runtime budget")
+        add("random-forest", "Random Forest", "Large dataset — compare a bagged tree ensemble under the current runtime budget")
 
     # Class balance recommendations
     if class_balance < 0.5:
-        add("random-forest", "Random Forest", 0.75, "Imbalanced classes — ensemble methods handle imbalance better")
+        add("random-forest", "Random Forest", "Class imbalance detected — inspect per-class metrics and thresholds")
 
     # High dimensionality
     if n_features > 10:
-        add("random-forest", "Random Forest", 0.8, "High dimensionality — built-in feature importance")
+        add("random-forest", "Random Forest", "Many features — compare an ensemble and inspect supported feature importance")
 
     # Multi-class
     if n_classes > 2:
-        add("gradient-boosting", "Gradient Boosting", 0.8, "Multi-class — gradient boosting handles multiple classes well")
+        add("gradient-boosting", "Gradient Boosting", "Multiple classes — compare a multiclass-capable estimator")
 
     return RecommendResponse(recommendations=recommendations[:5])
 

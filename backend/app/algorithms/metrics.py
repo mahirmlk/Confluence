@@ -5,7 +5,8 @@ from sklearn.metrics import (
     confusion_matrix, roc_curve, log_loss,
     r2_score, mean_squared_error, mean_absolute_error
 )
-from sklearn.model_selection import cross_val_predict, KFold
+from sklearn.model_selection import cross_val_predict, KFold, StratifiedKFold
+from sklearn.preprocessing import label_binarize
 from ..algorithms.classification import CLASSIFICATION_ALGORITHMS
 from ..algorithms.regression import REGRESSION_ALGORITHMS
 from ..algorithms.datasets import generate_dataset
@@ -27,31 +28,35 @@ def compute_classification_metrics(
 
     model = CLASSIFICATION_ALGORITHMS[algorithm_name](params)
 
-    try:
-        y_probas = cross_val_predict(model, X, y, cv=5, method="predict_proba")
-    except ValueError as e:
-        logger.warning("cross_val_predict failed (%s), falling back to train-set predictions", e)
-        model.fit(X, y)
-        y_probas = model.predict_proba(X)
+    classes, class_counts = np.unique(y, return_counts=True)
+    n_splits = min(5, int(class_counts.min()))
+    if n_splits < 2:
+        raise ValueError("Classification metrics require at least two samples per class for held-out cross-validation")
 
-    y_pred = y_probas.argmax(axis=1)
+    cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+    y_probas = cross_val_predict(model, X, y, cv=cv, method="predict_proba")
+    y_pred = classes[y_probas.argmax(axis=1)]
 
     accuracy = float(accuracy_score(y, y_pred))
     precision = float(precision_score(y, y_pred, average="weighted", zero_division=0))
     recall = float(recall_score(y, y_pred, average="weighted", zero_division=0))
     f1 = float(f1_score(y, y_pred, average="weighted", zero_division=0))
-    cm = confusion_matrix(y, y_pred).tolist()
+    cm = confusion_matrix(y, y_pred, labels=classes).tolist()
 
-    n_classes = y_probas.shape[1]
+    n_classes = len(classes)
     if n_classes == 2:
-        fpr, tpr, _ = roc_curve(y, y_probas[:, 1])
-        roc = {"fpr": fpr.tolist(), "tpr": tpr.tolist()}
+        fpr, tpr, _ = roc_curve(y, y_probas[:, 1], pos_label=classes[1])
+        roc = {"fpr": fpr.tolist(), "tpr": tpr.tolist(), "average": "binary"}
     else:
-        fpr, tpr, _ = roc_curve(y, y_probas, multi_class="ovr")
-        roc = {"fpr": fpr.tolist(), "tpr": tpr.tolist()}
+        # A single micro-averaged curve preserves the existing chart contract.
+        # Flatten one-vs-rest targets and scores so every class/sample pair is
+        # represented; `roc_curve` itself does not accept multiclass targets.
+        y_binary = label_binarize(y, classes=classes)
+        fpr, tpr, _ = roc_curve(y_binary.ravel(), y_probas.ravel())
+        roc = {"fpr": fpr.tolist(), "tpr": tpr.tolist(), "average": "micro"}
 
     try:
-        ll = float(log_loss(y, y_probas))
+        ll = float(log_loss(y, y_probas, labels=classes))
     except ValueError as e:
         logger.warning("log_loss computation failed: %s", e)
         ll = None
@@ -85,11 +90,9 @@ def compute_regression_metrics(
 
     model = REGRESSION_ALGORITHMS[algorithm_name](params)
 
-    try:
-        y_pred = cross_val_predict(model, X, y, cv=5)
-    except Exception:
-        model.fit(X, y)
-        y_pred = model.predict(X)
+    y_pred = cross_val_predict(
+        model, X, y, cv=KFold(n_splits=5, shuffle=True, random_state=42)
+    )
 
     r2 = float(r2_score(y, y_pred))
     mse = float(mean_squared_error(y, y_pred))
@@ -123,10 +126,13 @@ def compute_cross_validation(
     if algorithm_name not in CLASSIFICATION_ALGORITHMS:
         raise ValueError(f"Unknown algorithm: {algorithm_name}")
 
-    kf = KFold(n_splits=n_folds, shuffle=True, random_state=42)
+    _, class_counts = np.unique(y, return_counts=True)
+    if int(class_counts.min()) < n_folds:
+        raise ValueError("Each class must have at least n_folds samples for stratified cross-validation")
+    kf = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=42)
     folds = []
 
-    for fold_idx, (train_idx, test_idx) in enumerate(kf.split(X)):
+    for fold_idx, (train_idx, test_idx) in enumerate(kf.split(X, y)):
         X_train, X_test = X[train_idx], X[test_idx]
         y_train, y_test = y[train_idx], y[test_idx]
 
@@ -216,6 +222,21 @@ def compute_learning_curve(
         raise ValueError(f"Unknown algorithm: {algorithm_name}")
 
     n = len(X)
+    classes, class_counts = np.unique(y, return_counts=True)
+    folds = min(5, int(class_counts.min()))
+    if folds < 2:
+        raise ValueError("Learning curves require at least two samples per class")
+
+    # Build a deterministic, approximately stratified sample order. Prefixes then
+    # represent every class instead of inheriting generator class blocks.
+    rng = np.random.RandomState(42)
+    class_indices = [rng.permutation(np.flatnonzero(y == label)).tolist() for label in classes]
+    stratified_order = []
+    for offset in range(max(class_counts)):
+        for indices in class_indices:
+            if offset < len(indices):
+                stratified_order.append(indices[offset])
+    stratified_order = np.asarray(stratified_order, dtype=int)
     steps = 10
     train_sizes = []
     train_scores = []
@@ -225,14 +246,16 @@ def compute_learning_curve(
         size = max(10, int(n * frac))
         train_sizes.append(size)
 
-        X_sub = X[:size]
-        y_sub = y[:size]
+        size = min(n, max(size, len(classes) * folds))
+        train_sizes[-1] = size
+        selected = stratified_order[:size]
+        X_sub, y_sub = X[selected], y[selected]
 
-        kf = KFold(n_splits=min(5, size), shuffle=True, random_state=42)
+        kf = StratifiedKFold(n_splits=min(folds, int(np.unique(y_sub, return_counts=True)[1].min())), shuffle=True, random_state=42)
         fold_train_scores = []
         fold_val_scores = []
 
-        for train_idx, val_idx in kf.split(X_sub):
+        for train_idx, val_idx in kf.split(X_sub, y_sub):
             X_train, X_val = X_sub[train_idx], X_sub[val_idx]
             y_train, y_val = y_sub[train_idx], y_sub[val_idx]
 

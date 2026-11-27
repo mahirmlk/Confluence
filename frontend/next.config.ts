@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const wsBase = apiBase.replace(/^http/, "ws");
+const projectRoot = process.cwd();
 
 const cspHeader = `
   default-src 'self';
@@ -21,6 +22,8 @@ const cspHeader = `
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  outputFileTracingRoot: projectRoot,
+  turbopack: { root: projectRoot },
   headers: async () => [
     {
       source: "/(.*)",

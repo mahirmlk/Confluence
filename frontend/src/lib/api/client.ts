@@ -447,6 +447,7 @@ export async function generateCode(request: {
 export async function assistantChat(request: {
   message: string;
   context?: Record<string, unknown>;
+  allow_provider?: boolean;
 }): Promise<AssistantResponse> {
   const { data } = await api.post("/api/tools/assistant", request);
   return data;

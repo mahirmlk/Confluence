@@ -28,6 +28,7 @@ export function FloatingAIAssistant({ algorithm = "logistic-regression", dataset
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const [allowProvider, setAllowProvider] = useState(false);
   const [loading, setLoading] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
 
@@ -49,6 +50,7 @@ export function FloatingAIAssistant({ algorithm = "logistic-regression", dataset
       const res = await assistantChat({
         message: text,
         context: { algorithm, dataset: datasetName, metrics },
+        allow_provider: allowProvider,
       });
       const assistantMsg: Message = { role: "assistant", content: res.response, source: res.source };
       setMessages((prev) => [...prev, assistantMsg]);
@@ -139,19 +141,25 @@ export function FloatingAIAssistant({ algorithm = "logistic-regression", dataset
           </div>
 
           {/* Input */}
-          <form onSubmit={handleSubmit} className="flex gap-2 p-3 border-t border-border">
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask a question..."
-              className="flex-1 px-3 py-2 max-md:min-h-[44px] max-md:text-[16px] rounded-lg border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-              disabled={loading}
-            />
-            <button type="submit" disabled={loading || !input.trim()}
-              className="px-3 py-2 max-md:min-h-[44px] rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
-              Send
-            </button>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-2 p-3 border-t border-border">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Ask a question..."
+                className="flex-1 px-3 py-2 max-md:min-h-[44px] max-md:text-[16px] rounded-lg border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                disabled={loading}
+              />
+              <button type="submit" disabled={loading || !input.trim()}
+                className="px-3 py-2 max-md:min-h-[44px] rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
+                Send
+              </button>
+            </div>
+            <label className="flex items-start gap-2 text-[10px] leading-relaxed text-muted-foreground">
+              <input type="checkbox" checked={allowProvider} onChange={(event) => setAllowProvider(event.target.checked)} />
+              Send my question and the selected algorithm/dataset context to the configured AI provider.
+            </label>
           </form>
         </div>
       )}
