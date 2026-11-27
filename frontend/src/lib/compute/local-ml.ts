@@ -1,0 +1,115 @@
+import type { PredictionResponse } from "@/lib/api/client";
+
+export interface LocalLogisticRequest {
+  algorithm: "logistic-regression";
+  dataset_name: "blobs";
+  hyperparameters: { C?: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export interface LocalRuntimeProvenance {
+  engine: "Pyodide Web Worker";
+  pyodide_version: string;
+  python_version: string;
+  scikit_learn_version: string;
+  scikit_image_version: string;
+  numpy_version: string;
+  seed: number;
+}
+
+type WorkerMessage =
+  | { type: "progress"; request_id: number; message: string }
+  | {
+      type: "result";
+      request_id: number;
+      result: PredictionResponse;
+      provenance: LocalRuntimeProvenance;
+    }
+  | { type: "error"; request_id: number; message: string };
+
+interface PendingRun {
+  resolve: (result: { result: PredictionResponse; provenance: LocalRuntimeProvenance }) => void;
+  reject: (error: Error) => void;
+  onProgress: (message: string) => void;
+}
+
+/** Reuses one lazily-created Pyodide worker for the lifetime of the page. */
+export class LocalMlWorkerClient {
+  private worker: Worker | null = null;
+  private nextRequestId = 1;
+  private pending = new Map<number, PendingRun>();
+
+  run(
+    request: LocalLogisticRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: PredictionResponse; provenance: LocalRuntimeProvenance }> } {
+    const requestId = this.nextRequestId++;
+    const worker = this.getWorker();
+    const promise = new Promise<{
+      result: PredictionResponse;
+      provenance: LocalRuntimeProvenance;
+    }>((resolve, reject) => {
+      this.pending.set(requestId, { resolve, reject, onProgress });
+    });
+
+    worker.postMessage({ type: "run", request_id: requestId, request });
+    return { requestId, promise };
+  }
+
+  cancel(requestId: number): void {
+    const pending = this.pending.get(requestId);
+    if (!pending) return;
+
+    // A synchronous sklearn fit cannot process a cancel message mid-call.
+    // Terminating the worker is the supported hard-cancel boundary.
+    this.worker?.terminate();
+    this.worker = null;
+    this.pending.delete(requestId);
+    pending.reject(new DOMException("Local computation canceled", "AbortError"));
+    for (const [otherId, other] of this.pending) {
+      this.pending.delete(otherId);
+      other.reject(new DOMException("Local worker stopped", "AbortError"));
+    }
+  }
+
+  dispose(): void {
+    this.worker?.terminate();
+    this.worker = null;
+    for (const pending of this.pending.values()) {
+      pending.reject(new DOMException("Local worker disposed", "AbortError"));
+    }
+    this.pending.clear();
+  }
+
+  private getWorker(): Worker {
+    if (!this.worker) {
+      const worker = new Worker("/workers/ml-core.worker.js", { name: "confluence-ml-core" });
+      worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+        const message = event.data;
+        const pending = this.pending.get(message.request_id);
+        if (!pending) return;
+
+        if (message.type === "progress") {
+          pending.onProgress(message.message);
+        } else if (message.type === "result") {
+          this.pending.delete(message.request_id);
+          pending.resolve({ result: message.result, provenance: message.provenance });
+        } else {
+          this.pending.delete(message.request_id);
+          pending.reject(new Error(message.message));
+        }
+      };
+      worker.onerror = (event) => {
+        const error = new Error(event.message || "The local compute worker failed.");
+        for (const pending of this.pending.values()) pending.reject(error);
+        this.pending.clear();
+        worker.terminate();
+        this.worker = null;
+      };
+      this.worker = worker;
+    }
+    return this.worker;
+  }
+}

@@ -58,6 +58,7 @@ import {
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
+import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 
 const queryClient = new QueryClient();
 
@@ -79,7 +80,7 @@ function useWindowSize() {
 }
 
 function ExploreView() {
-  const { family, algorithm, hyperparameters, datasetName, noise, nSamples, setAlgorithm, uploadedDatasetId, customDatasetId } = useAppStore();
+  const { family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, setAlgorithm, uploadedDatasetId, customDatasetId } = useAppStore();
   const [result, setResult] = useState<PredictionResponse | RegressionResponse | ClusteringResponse | DimReductionResponse | null>(null);
   const [classMetrics, setClassMetrics] = useState<ClassificationMetrics | null>(null);
   const [regMetrics, setRegMetrics] = useState<RegressionMetricsResponse | null>(null);
@@ -90,6 +91,13 @@ function ExploreView() {
   const [dpResult, setDpResult] = useState<DecisionPathResponse | null>(null);
   const [elbowResult, setElbowResult] = useState<{ k_values: number[]; inertias: number[]; silhouettes: number[] } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [localLoading, setLocalLoading] = useState(false);
+  const [localProgress, setLocalProgress] = useState("");
+  const [localError, setLocalError] = useState("");
+  const [localProvenance, setLocalProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const localWorkerRef = useRef<LocalMlWorkerClient | null>(null);
+  const localRequestRef = useRef<number | null>(null);
+  const resultGenerationRef = useRef(0);
   const [show3D, setShow3D] = useState(false);
   const [dataSource, setDataSource] = useState<DataSource>("synthetic");
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
@@ -105,6 +113,7 @@ function ExploreView() {
   const { width: winW, height: winH } = useWindowSize();
 
   const fetchPrediction = useCallback(async () => {
+    const generation = ++resultGenerationRef.current;
     setLoading(true);
     try {
       const base: Record<string, unknown> = { algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples };
@@ -113,13 +122,67 @@ function ExploreView() {
       } else if (dataSource === "custom" && customDatasetId) {
         base.session_id = customDatasetId;
       }
-      if (family === "classification") setResult(await predictClassification(base as never));
-      else if (family === "regression") setResult(await predictRegression(base as never));
-      else if (family === "clustering") setResult(await predictClustering(base as never));
-      else if (family === "dim-reduction") setResult(await reduceDimensions({ ...base, n_components: 2 } as never));
+      if (family === "classification") {
+        const next = await predictClassification(base as never);
+        if (generation === resultGenerationRef.current) setResult(next);
+      } else if (family === "regression") {
+        const next = await predictRegression(base as never);
+        if (generation === resultGenerationRef.current) setResult(next);
+      } else if (family === "clustering") {
+        const next = await predictClustering(base as never);
+        if (generation === resultGenerationRef.current) setResult(next);
+      } else if (family === "dim-reduction") {
+        const next = await reduceDimensions({ ...base, n_components: 2 } as never);
+        if (generation === resultGenerationRef.current) setResult(next);
+      }
     } catch (err) { console.error(err); }
     setLoading(false);
   }, [family, algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId]);
+
+  const runLocalPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setLocalLoading(true);
+    setLocalProgress("Starting local worker…");
+    const generation = ++resultGenerationRef.current;
+    const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+    const { requestId, promise } = workerClient.run({
+      algorithm: "logistic-regression",
+      dataset_name: "blobs",
+      hyperparameters: { C: hyperparameters.C ?? 1 },
+      noise,
+      n_samples: nSamples,
+      resolution,
+    }, setLocalProgress);
+    localRequestRef.current = requestId;
+    try {
+      const output = await promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.C, noise, nSamples, resolution]);
+
+  const cancelLocalPreview = useCallback(() => {
+    if (localRequestRef.current !== null) {
+      localWorkerRef.current?.cancel(localRequestRef.current);
+      localRequestRef.current = null;
+    }
+    setLocalLoading(false);
+    setLocalProgress("Local run canceled.");
+  }, []);
+
+  useEffect(() => () => localWorkerRef.current?.dispose(), []);
 
   const fetchClassMetrics = useCallback(async () => {
     try {
@@ -307,6 +370,12 @@ function ExploreView() {
           {loading ? "Computing..." : "Run"}
         </button>
 
+        {family === "classification" && algorithm === "logistic-regression" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <button onClick={localLoading ? cancelLocalPreview : runLocalPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run local preview with Pyodide"}>
+            {localLoading ? "Cancel local" : "Run locally · preview"}
+          </button>
+        )}
+
         {showMetricsBtn && (
           <button
             onClick={() => {
@@ -370,6 +439,15 @@ function ExploreView() {
           />
         </div>
       </div>
+
+      {(localLoading || localProgress || localError || localProvenance) && (
+        <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite">
+          {localLoading && <p>{localProgress}</p>}
+          {localError && <p className="text-destructive">Local preview failed: {localError}</p>}
+          {localProvenance && <p>Local result · Pyodide {localProvenance.pyodide_version} · Python {localProvenance.python_version} · scikit-learn {localProvenance.scikit_learn_version} · scikit-image {localProvenance.scikit_image_version} · NumPy {localProvenance.numpy_version} · seed {localProvenance.seed}. Preview supports logistic regression + synthetic blobs only.</p>}
+          {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
+        </div>
+      )}
 
       {/* Mobile-only overflow actions — same callbacks as desktop hidden buttons */}
       {showMore && (

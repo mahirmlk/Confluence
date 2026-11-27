@@ -8,4 +8,4 @@ def extract_contours(grid: np.ndarray, threshold: float = 0.5) -> list[list[list
     result = []
     for contour in contours:
         result.append(contour.tolist())
-    return result\n
+    return result

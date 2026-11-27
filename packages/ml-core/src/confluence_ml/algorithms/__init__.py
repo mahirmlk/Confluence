@@ -1,1 +1,1 @@
-"""Algorithm construction and execution helpers."""\n
+"""Algorithm construction and execution helpers."""
