@@ -97,6 +97,18 @@
 | Upload/provider boundary hardening | SEC-01, COST-01 | in-progress | Tests cover oversize CSV rejection and no provider call without explicit consent; provider mocked call requires consent. Frontend typecheck passes. | Add upstream body-size limits, shared provider quota/budget and authenticated ownership before hosted storage. |
 | Browser trace/screenshot/mobile review | P0, UX-01, UX-02, VIS-03, QA-01 | blocked | Tried in-app browser and Edge extension at localhost; both timed out; shell loopback request also timed out. | Repeat when preview server is reachable from an interactive browser. |
 
+## Parallel phase slices (local branches; integration pending)
+
+These are committed isolated worktrees for owner review. Their evidence is specific to each slice; none is merged into this status branch, and no production or remote deployment occurred.
+
+| Slice / requirement IDs | Branch / commit | Evidence observed | Status and remaining work |
+|---|---|---|---|
+| Guest local run workspace — CORE-01, ARCH-03, COMPUTE-01, SEC-01 | `codex/p1-local-workspace` / `ee0c525` | Focused Node suite: 4/4; temporary TypeScript project check: exit 0; diff check: exit 0. Adds versioned IndexedDB immutable snapshots, bounded export/clear, replay with API fetch suppressed, and compatible comparison with probability-grid MAE labeled as surface difference. | In-progress, pending branch review/integration. Browser IndexedDB behavior and integrated production build unverified; currently supports only local blobs/logistic runs. |
+| Neural lab — DL-01, DL-02, DL-03, ML-03 | `codex/p2-neural-lab` / implementation commit pending at this update | Focused tests reported 5/5; typecheck reported exit 0 after exact Next/eslint-config-next patch to 15.5.29; final build still running at update time. | In-progress, pending final build and branch review. npm audit after patch reported 8 remaining advisories (2 moderate, 6 high), zero critical; exact dependency remediation and scope are documented in the branch. |
+| Retrieval lab — RAG-01, RAG-02, RAG-04 | `codex/p3-rag-lab` / `82726c9` | `node --test frontend/tests/retrieval-core.test.mjs`: 6/6; `git diff --check`: exit 0. Implements real chunk offsets, BM25 term scoring, fixed relevance-labeled queries and actual retrieval metrics. | In-progress, pending branch review/integration. Build compiled and generated pages but final tracing failed with Windows `EPERM`; no successful integrated build or browser review. |
+| Agent trace lab — AGENT-01, AGENT-02 | `codex/p4-agent-trace` / `c991456` | `node --experimental-strip-types --test src/lib/agents/workflow.test.mjs`: 7/7; worker syntax check and diff check: exit 0. | In-progress, pending branch review/integration. Typecheck/build/browser rendering unverified because dependencies were unavailable; fixed local workflow only. |
+| Reinforcement learning lab — RL-01 | `codex/p5-rl-lab` / `182f44c` | `node --experimental-strip-types --test tests/rl/gridworld.test.mjs`: 7/7; diff check: exit 0. Includes seeded MDP, Bellman value iteration, Q-learning/SARSA updates and bounded evaluation/comparison. | In-progress, pending branch review/integration. Typecheck/build/browser review unverified; DQN/PPO and broader shell integration remain deferred. |
+
 ## Active blockers and risks
 
 1. Interactive browser evidence is blocked by local loopback access in the current execution environment.
