@@ -73,6 +73,8 @@ function createHarness() {
     pythonRuns,
     packageLoads,
     dispatch(data) {
+      if (data.protocol_version === undefined) data.protocol_version = 1;
+      if (data.sequence === undefined) data.sequence = 0;
       context.messageJson = JSON.stringify(data);
       return runInNewContext("self.onmessage({ data: JSON.parse(messageJson) })", context);
     },
@@ -93,6 +95,9 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   });
   const result = harness.messages.find((message) => message.type === "result");
   assert.ok(result);
+  assert.equal(result.protocol_version, 1);
+  assert.equal(result.request_id, 1);
+  assert.ok(Number.isInteger(result.sequence) && result.sequence > 0);
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
@@ -103,6 +108,73 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_kmeans_visualization"));
   assert.ok(computeCode, "worker dispatches to the reusable K-Means core");
   assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("worker events use correlated strictly increasing sequences and one terminal result", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 21, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  const events = harness.messages.filter((message) => message.request_id === 21);
+  assert.ok(events.length >= 2);
+  assert.ok(events.every((message) => message.protocol_version === 1));
+  assert.deepEqual(events.map((message) => message.sequence), events.map((_, index) => index + 1));
+  assert.ok(events.slice(0, -1).every((message) => message.type === "progress"));
+  assert.equal(events.at(-1).type, "result");
+  assert.equal(harness.messages.some((message) => message.request_id !== 21), false);
+});
+
+test("unsupported protocol versions fail with a versioned correlated error", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ protocol_version: 99, type: "run", request_id: 22, sequence: 0, request: {} });
+  assert.equal(harness.messages.length, 1);
+  assert.equal(harness.messages[0].protocol_version, 1);
+  assert.equal(harness.messages[0].type, "error");
+  assert.equal(harness.messages[0].request_id, 22);
+  assert.equal(harness.messages[0].sequence, 1);
+  assert.match(harness.messages[0].message, /Unsupported local worker protocol version: 99/);
+  assert.equal(harness.fetchCount, 0);
+});
+
+test("worker rejects a stale request sequence before computation", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ protocol_version: 1, type: "run", request_id: 23, sequence: 3, request: {} });
+  assert.equal(harness.messages[0].type, "error");
+  assert.equal(harness.messages[0].request_id, 23);
+  assert.equal(harness.messages[0].sequence, 1);
+  assert.match(harness.messages[0].message, /sequence must start at 0/);
+  assert.equal(harness.fetchCount, 0);
+});
+
+test("worker failures are terminal, correlated protocol events", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 24, request: {
+    algorithm: "knn", dataset_name: "blobs", hyperparameters: { n_neighbors: 10 },
+    noise: 0.5, n_samples: 10, resolution: 24,
+  } });
+  const error = harness.messages.at(-1);
+  assert.equal(error.type, "error");
+  assert.equal(error.protocol_version, 1);
+  assert.equal(error.request_id, 24);
+  assert.equal(error.sequence, 1);
+  assert.match(error.message, /lower than the sample count/);
+});
+
+test("cancel command has a correlated terminal acknowledgment and prevents execution", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ protocol_version: 1, type: "cancel", request_id: 25, sequence: 0 });
+  assert.equal(harness.messages.length, 1);
+  assert.equal(harness.messages[0].protocol_version, 1);
+  assert.equal(harness.messages[0].type, "canceled");
+  assert.equal(harness.messages[0].request_id, 25);
+  assert.equal(harness.messages[0].sequence, 1);
+  assert.equal(harness.fetchCount, 0);
+  await harness.dispatch({ type: "run", request_id: 25, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  assert.equal(harness.messages.length, 1);
 });
 
 test("existing logistic preview still lazily loads scikit-image for contours", async () => {
