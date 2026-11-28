@@ -19,7 +19,7 @@
 - P1 work in progress: extracted the deterministic blobs + logistic-regression probability-grid slice and NumPy meshgrid/bounds into `packages/ml-core`; the legacy backend adapters delegate to it. Added a frozen fixture and import audit. A narrow Pyodide worker preview is wired for this one path; the existing API-backed app remains intact and the runtime has not yet passed a real browser parity run.
 - Parallel phase slices are committed in isolated local `codex/*` branches, with test evidence listed below. Remote push/PR creation was rejected by the automatic approval review for the configured GitHub destination; no branch has been published. User-owned untracked `UPDATE.md` and `docs/backend.md` remain untouched.
 - Infrastructure retirement: **not started**. FastAPI, Redis, Docker and routes remain in the repository.
-- No claim is made that any of the nine new labs, Hono/D1/R2, general Pyodide coverage or local-first persistence is implemented. Pyodide exists only as the explicitly limited one-path preview tracked below.
+- On this branch, Pyodide is still a one-path preview and no local run store is integrated. Separate local branches now contain partial slices for guest run history, a Hono read-only foundation, neural, retrieval, agent trace, tokenizer, transformer, inference efficiency, reinforcement learning, vision, and analytic diffusion; see the evidence ledger below. No lab is complete, and D1/R2/auth, broad Pyodide routing, and retirement of FastAPI/Redis are not implemented.
 
 ## Requirement matrix
 
