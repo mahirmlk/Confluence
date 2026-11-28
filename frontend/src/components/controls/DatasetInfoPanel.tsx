@@ -94,12 +94,50 @@ export function DatasetInfoPanel({ dataset }: DatasetInfoPanelProps) {
         ))}
       </div>
 
-      {/* License */}
-      {dataset.license && (
+      {/* Provenance: legacy source/license labels are declarations, not proof. */}
+      <section aria-label="Dataset provenance" className="space-y-1 rounded border border-border p-2">
+        <div className="font-medium text-foreground">Provenance</div>
         <div className="text-muted-foreground">
-          License: <span className="text-foreground">{dataset.license}</span>
+          Source label: <span className="text-foreground">{dataset.source}</span>
         </div>
-      )}
+        {dataset.publisher && (
+          <div className="text-muted-foreground">
+            Publisher: <span className="text-foreground">{dataset.publisher}</span>
+          </div>
+        )}
+        {dataset.source_url && (
+          <div>
+            <a href={dataset.source_url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">
+              Upstream source
+            </a>
+          </div>
+        )}
+        <div className="text-muted-foreground">
+          Declared license: <span className="text-foreground">{dataset.license ?? "Not recorded"}</span>
+        </div>
+        {dataset.license_url && (
+          <div>
+            <a href={dataset.license_url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">
+              License evidence
+            </a>
+          </div>
+        )}
+        <div className="text-muted-foreground" role="status">
+          Evidence status: <span className="text-foreground">
+            {dataset.provenance_status === "verified" ? "Reviewed" :
+              dataset.provenance_status === "restricted" ? "Restricted" :
+                dataset.provenance_status === "not-applicable" ? "Not applicable" : "Unverified"}
+          </span>
+        </div>
+        {dataset.provenance_status === "unverified" && (
+          <p className="text-muted-foreground">The catalog’s source and license labels have not been substantiated for redistribution.</p>
+        )}
+        {dataset.source_version && <div className="text-muted-foreground">Source version: {dataset.source_version}</div>}
+        {dataset.retrieved_at && <div className="text-muted-foreground">Retrieved: {dataset.retrieved_at}</div>}
+        {dataset.attribution && <div className="text-muted-foreground">Attribution: {dataset.attribution}</div>}
+        {dataset.preprocessing_notes && <div className="text-muted-foreground">Preprocessing: {dataset.preprocessing_notes}</div>}
+        {dataset.derived_sha256 && <div className="break-all font-mono text-muted-foreground">Derived SHA-256: {dataset.derived_sha256}</div>}
+      </section>
     </div>
   );
 }

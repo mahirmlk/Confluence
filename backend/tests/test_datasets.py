@@ -22,3 +22,29 @@ def test_unknown_dataset_raises():
     import pytest
     with pytest.raises(ValueError, match="Unknown dataset"):
         generate_dataset("nonexistent-dataset")
+
+
+def test_dataset_catalog_marks_legacy_license_labels_unverified(client):
+    response = client.get("/api/datasets/v2/datasets")
+
+    assert response.status_code == 200
+    datasets = response.json()["datasets"]
+    assert datasets
+    assert all(dataset["provenance_status"] == "unverified" for dataset in datasets)
+
+    titanic = next(dataset for dataset in datasets if dataset["name"] == "titanic")
+    assert titanic["license"] == "DbCL-1.0"
+    assert titanic["license_url"] is None
+    assert titanic["source_url"] is None
+    assert titanic["derived_sha256"] is None
+
+
+def test_dataset_detail_exposes_provenance_evidence_fields(client):
+    response = client.get("/api/datasets/v2/datasets/iris")
+
+    assert response.status_code == 200
+    metadata = response.json()["metadata"]
+    assert metadata["provenance_status"] == "unverified"
+    assert metadata["source_url"] is None
+    assert metadata["license_url"] is None
+    assert metadata["preprocessing_notes"] is None

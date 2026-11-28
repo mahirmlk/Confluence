@@ -1,6 +1,6 @@
 import numpy as np
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Literal, Optional
 
 
 class DatasetSample(BaseModel):
@@ -282,6 +282,16 @@ class DatasetMetadataV2(BaseModel):
     recommended_algorithms: list[str]
     tags: list[str]
     license: Optional[str] = None
+    provenance_status: Literal["unverified", "verified", "restricted", "not-applicable"] = "unverified"
+    source_url: Optional[str] = None
+    publisher: Optional[str] = None
+    source_version: Optional[str] = None
+    retrieved_at: Optional[str] = None
+    license_url: Optional[str] = None
+    attribution: Optional[str] = None
+    source_sha256: Optional[str] = None
+    derived_sha256: Optional[str] = None
+    preprocessing_notes: Optional[str] = None
 
 
 class DatasetListV2Response(BaseModel):
