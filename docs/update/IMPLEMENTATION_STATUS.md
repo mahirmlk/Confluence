@@ -17,6 +17,7 @@
 - Current scope in code: 38 algorithm entries, 25 registered datasets, classical ML visualizer, training/comparison/explanation/tools and related REST/WebSocket APIs.
 - P0 work in this branch: removed build-time Google Fonts fetching; corrected silent in-sample metric fallbacks; fixed multiclass ROC, stratification, uneven generator sample counts and class-label explanations; removed unsupported recommendation confidence percentages; bounded upload reads; made remote assistant calls require explicit per-request consent; updated CI to execute pytest; corrected stale security guidance; added regression coverage and audit/ADR records.
 - P1 work in progress: extracted the deterministic blobs + logistic-regression probability-grid slice and NumPy meshgrid/bounds into `packages/ml-core`; the legacy backend adapters delegate to it. Added a frozen fixture and import audit. A narrow Pyodide worker preview is wired for this one path; the existing API-backed app remains intact and the runtime has not yet passed a real browser parity run.
+- Parallel phase slices are committed in isolated local `codex/*` branches, with test evidence listed below. Remote push/PR creation was rejected by the automatic approval review for the configured GitHub destination; no branch has been published. User-owned untracked `UPDATE.md` and `docs/backend.md` remain untouched.
 - Infrastructure retirement: **not started**. FastAPI, Redis, Docker and routes remain in the repository.
 - No claim is made that any of the nine new labs, Hono/D1/R2, general Pyodide coverage or local-first persistence is implemented. Pyodide exists only as the explicitly limited one-path preview tracked below.
 
@@ -76,7 +77,7 @@
 | OPS-01 | planned | Docker and health check exist; no new serverless runbooks/metrics. | Browser/device performance, recovery, deployment and rollback evidence. |
 | COST-01 | planned | Optional Redis and current hosted API exist; no lab compute budgets. | Local routing, caches, batching, caps, measured cost/accounting, provider budget and kill switch. |
 | QA-01 | in-progress | Latest full backend suite with extracted package source on `PYTHONPATH`: **75 passed, 1 skipped** on system Python 3.13 (1 Windows joblib core-detection warning); frontend lint/typecheck/build exit 0; CI now runs pytest. | Verify clean package installation and full updated suite under Python 3.11; Pyodide browser parity, UI/E2E/accessibility/performance/security tests. |
-| WORK-01 | in-progress | Current feature branch and user-owned untracked files preserved; no commit/deploy/publish. | Small commits/PRs, exact validation, review and rollback plan per phase. |
+| WORK-01 | in-progress | Root implementation/status commits are local on `feature/frontend-work`; phase slices have separate local `codex/*` commits. User-owned untracked files are preserved. No remote push, PR, production deployment or paid service use occurred. | Remote branch/PR publication awaits approval of the exact GitHub destination; continue small reviewable commits, exact validation and rollback notes per phase. |
 | PRODUCT-01 | planned | Existing open-source repo and community resources inspected. | Preserve core, opt-in privacy-safe signals only if approved, no billing or unapproved spend. |
 
 ## Phase work ledger
