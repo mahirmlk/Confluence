@@ -2,7 +2,7 @@
 
 import React, { useCallback, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useAppStore } from "@/lib/store";
+import { useAppStore, ALGORITHMS } from "@/lib/store";
 import { AlgorithmPanel } from "@/components/controls/AlgorithmPanel";
 import { UploadPanel } from "@/components/controls/UploadPanel";
 import { InlineDataEditor } from "@/components/controls/InlineDataEditor";
@@ -59,12 +59,18 @@ import {
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { loadAudienceMode, saveAudienceMode, type AudienceMode } from "@/lib/audience-mode.mjs";
 
 const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
 type AnalysisPanel = "metrics" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+const AUDIENCE_MODE_OPTIONS: { value: AudienceMode; label: string }[] = [
+  { value: "learn", label: "Learn" },
+  { value: "explore", label: "Explore" },
+  { value: "research", label: "Research" },
+];
 
 interface CustomPoint { x: number; y: number; label: number; }
 
@@ -79,7 +85,7 @@ function useWindowSize() {
   return size;
 }
 
-function ExploreView() {
+function ExploreView({ audienceMode }: { audienceMode: AudienceMode }) {
   const { family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, setAlgorithm, uploadedDatasetId, customDatasetId } = useAppStore();
   const [result, setResult] = useState<PredictionResponse | RegressionResponse | ClusteringResponse | DimReductionResponse | null>(null);
   const [classMetrics, setClassMetrics] = useState<ClassificationMetrics | null>(null);
@@ -331,6 +337,53 @@ function ExploreView() {
   const isClass = (r: unknown): r is PredictionResponse => r !== null && "contour_lines" in (r as Record<string, unknown>);
   const isReg = (r: unknown): r is RegressionResponse => r !== null && "uncertainty_grid" in (r as Record<string, unknown>);
   const isClust = (r: unknown): r is ClusteringResponse => r !== null && "label_grid" in (r as Record<string, unknown>);
+  const algorithmInfo = ALGORITHMS.find((item) => item.name === algorithm);
+  const researchOutput = !result
+    ? { state: "No computed result is available in this view." }
+    : isClass(result)
+      ? {
+          kind: "classification probability surface",
+          algorithm: result.algorithm,
+          cache_hit: result.cache_hit,
+          grid_shape: [result.grid.length, result.grid[0]?.length ?? 0],
+          first_values: result.grid.slice(0, 2).map((row) => row.slice(0, 4)),
+          grid_bounds: result.grid_bounds,
+          class_names: result.viz_metadata?.class_names ?? "Not included in this response",
+        }
+      : isReg(result)
+        ? {
+            kind: "regression surface",
+            algorithm: result.algorithm,
+            cache_hit: result.cache_hit,
+            grid_shape: [result.grid.length, result.grid[0]?.length ?? 0],
+            first_values: result.grid.slice(0, 2).map((row) => row.slice(0, 4)),
+            uncertainty_grid_included: Boolean(result.uncertainty_grid),
+            grid_bounds: result.grid_bounds,
+          }
+        : isClust(result)
+          ? {
+              kind: "cluster label surface",
+              algorithm: result.algorithm,
+              cache_hit: result.cache_hit,
+              grid_shape: [result.label_grid.length, result.label_grid[0]?.length ?? 0],
+              first_values: result.label_grid.slice(0, 2).map((row) => row.slice(0, 4)),
+              metrics: result.metrics,
+              grid_bounds: result.grid_bounds,
+            }
+          : {
+              kind: "dimensionality-reduction embedding",
+              algorithm: result.algorithm,
+              cache_hit: result.cache_hit,
+              embedding_shape: [result.embedding.length, result.embedding[0]?.length ?? 0],
+              first_values: result.embedding.slice(0, 4),
+              info: result.info,
+            };
+
+  const audienceModeIntro = audienceMode === "learn"
+    ? "Start with the idea, then make one change and see what this experiment computes."
+    : audienceMode === "explore"
+      ? "Change the data or model, run it, then compare the computed output."
+      : "Inspect the selected inputs, a bounded sample of actual output values, and the provenance the response provides.";
 
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
@@ -389,7 +442,7 @@ function ExploreView() {
   // navbar≈45px, toolbar≈50px
   const sidebarW = winW >= 768 ? 320 : 0;
   const rightPanelW = winW >= 1024 ? 224 : 0;
-  const navbarH = 48;  // h-12 = 48px
+  const navbarH = 132; // app navbar, audience mode row, and persistent caveat band
   const toolbarH = 56; // p-3 top+bottom + ~32px buttons
   const padX = 48;
   const padY = 48;
@@ -398,6 +451,41 @@ function ExploreView() {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
+      {audienceMode === "learn" && (
+        <section aria-labelledby="learn-context-title" className="border-b border-border bg-card/40 px-3 py-3 md:px-5">
+          <h1 id="learn-context-title" className="text-sm font-semibold">Learn this experiment</h1>
+          <p className="mt-1 text-xs text-muted-foreground">{audienceModeIntro} {algorithmInfo?.label ?? algorithm}: {algorithmInfo?.description ?? "The selected algorithm computes an output from the chosen data."}</p>
+          <p className="mt-1 text-xs leading-5">Try it: predict one change, run the current setup, then change one setting and run again. Compare the same visible output before drawing a conclusion.</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">A concept path about sigmoid and thresholds is also available at <a className="underline underline-offset-2" href="/learn">Learn</a>. This mode works without AI Copilot or an account.</p>
+        </section>
+      )}
+      {audienceMode === "research" && (
+        <section aria-labelledby="research-evidence-title" className="border-b border-border bg-card/40 px-3 py-3 md:px-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h1 id="research-evidence-title" className="text-sm font-semibold">Research evidence</h1>
+              <p className="mt-1 text-xs text-muted-foreground">{audienceModeIntro}</p>
+              <dl className="mt-3 grid gap-x-5 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                <div><dt className="text-muted-foreground">Algorithm</dt><dd>{algorithmInfo?.label ?? algorithm} ({algorithm})</dd></div>
+                <div><dt className="text-muted-foreground">Data selection</dt><dd>{dataSource} · {datasetName}</dd></div>
+                <div><dt className="text-muted-foreground">Rows / grid resolution</dt><dd>{nSamples} · {resolution} × {resolution}</dd></div>
+                <div><dt className="text-muted-foreground">Hyperparameters</dt><dd className="break-all font-mono">{JSON.stringify(hyperparameters)}</dd></div>
+              </dl>
+            </div>
+            <div className="w-full min-w-0 lg:w-[min(48%,34rem)]">
+              <h2 className="text-xs font-semibold">Current response values</h2>
+              <pre className="mt-1 max-h-40 overflow-auto rounded border border-border bg-background p-2 text-[10px] leading-4">{JSON.stringify(researchOutput, null, 2)}</pre>
+              <p className="mt-1 break-words text-[10px] text-muted-foreground">
+                {localProvenance
+                  ? `Runtime provenance: Pyodide ${localProvenance.pyodide_version}, Python ${localProvenance.python_version}, scikit-learn ${localProvenance.scikit_learn_version}, NumPy ${localProvenance.numpy_version}, seed ${localProvenance.seed}, core SHA-256 ${localProvenance.ml_core_sha256}.`
+                  : result
+                    ? "Runtime and package version provenance is not included in this result response."
+                    : "No result is available; runtime and package provenance are unavailable."}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
       {/* Toolbar */}
       <div className="flex items-center gap-1.5 p-2 md:p-3 border-b border-border bg-card/50 flex-wrap">
         {/* Data source selector */}
@@ -740,10 +828,34 @@ function ExploreView() {
 function AppContent() {
   const [tab, setTab] = useState<Tab>("explore");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [audienceMode, setAudienceMode] = useState<AudienceMode>("explore");
   const { algorithm, hyperparameters, datasetName, resolution, noise, nSamples } = useAppStore();
   const { width: appWinW } = useWindowSize();
   const streamSize = Math.max(280, Math.min(600, (appWinW || 360) - 32));
   useUrlState();
+
+  useEffect(() => {
+    try {
+      setAudienceMode(loadAudienceMode(window.localStorage));
+    } catch {
+      setAudienceMode("explore");
+    }
+  }, []);
+
+  const selectAudienceMode = (nextMode: AudienceMode) => {
+    setAudienceMode(nextMode);
+    try {
+      saveAudienceMode(window.localStorage, nextMode);
+    } catch {
+      // Keep the preference for this session if browser storage is unavailable.
+    }
+  };
+
+  const audienceModeDescription = audienceMode === "learn"
+    ? "Intuition and guided prompts; current controls and caveats remain available."
+    : audienceMode === "explore"
+      ? "Full experiment controls and comparison tools."
+      : "Current inputs, bounded raw output values, and available provenance.";
 
   const tabButtons = (
     <div className="flex flex-wrap max-md:flex-nowrap max-md:overflow-x-auto max-md:mobile-snap-x gap-0.5 mb-4 md:mb-6 border border-border rounded-lg p-0.5">
@@ -758,6 +870,26 @@ function AppContent() {
   return (
     <div className="flex flex-col h-screen bg-background">
       <AppNavbar />
+      <div className="flex min-h-11 flex-wrap items-center gap-2 border-b border-border bg-card/70 px-3 py-1.5 md:px-4">
+        <span className="text-[11px] font-medium text-muted-foreground">Presentation</span>
+        <div role="group" aria-label="Audience mode" className="flex gap-1">
+          {AUDIENCE_MODE_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={audienceMode === option.value}
+              onClick={() => selectAudienceMode(option.value)}
+              className={`min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${audienceMode === option.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-accent"}`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[10px] text-muted-foreground" aria-live="polite">{audienceModeDescription} Mode changes only presentation; your selected experiment and current result are preserved.</p>
+      </div>
+      <aside role="note" aria-label="Interpretation caveat" className="border-b border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] leading-5 text-muted-foreground md:px-5">
+        Interpretation limit: a plotted output is computed over the current view; it is not a held-out performance score. Evaluate generalization with an appropriate split, and remember that a two-dimensional projection can omit information.
+      </aside>
       <FloatingAIAssistant algorithm={algorithm} datasetName={datasetName} />
       <div className="flex flex-1 overflow-hidden flex-col md:flex-row">
         {/* Mobile sidebar toggle */}
@@ -815,7 +947,7 @@ function AppContent() {
         )}
 
         <main className="flex-1 overflow-auto bg-background">
-          {tab === "explore" && <ExploreView />}
+          {tab === "explore" && <ExploreView audienceMode={audienceMode} />}
           {tab === "taxonomy" && <div className="p-4 md:p-8"><TaxonomyExplorer /></div>}
           {tab === "compare" && (
             <div className="p-4 md:p-8 space-y-6 md:space-y-8">
