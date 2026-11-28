@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { getWorkflowDefinition, replayAt, type TraceSpan, type WorkflowResult } from "@/lib/agents/workflow";
 
 const template = getWorkflowDefinition();
@@ -60,6 +61,7 @@ export function AgentWorkflowLab() {
         <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Agents · AGENT-01 / AGENT-02</p>
         <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Make a workflow inspectable</h1>
         <p className="mt-3 text-base leading-7 text-muted-foreground">Run a fixed, read-only workflow against a tiny local teaching catalog. Inspect what each step actually received and returned, then scrub the saved trace without running tools again.</p>
+        <Link href="/labs/agents/guardrails" className="mt-4 inline-flex rounded-md border border-border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Open MCP and guardrails lesson →</Link>
       </header>
 
       <div className="mb-5 flex flex-wrap items-center gap-2" aria-label="Run provenance">
