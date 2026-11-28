@@ -142,7 +142,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
                   <li key={run.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2 text-xs">
                     <div className="min-w-0">
                       <p className="truncate font-medium">{run.title}</p>
-                      <p className="text-muted-foreground">{new Date(run.created_at).toLocaleString()} · {run.config.algorithm === "gaussian-nb" ? `var_smoothing=${run.config.hyperparameters.var_smoothing}` : `C=${run.config.hyperparameters.C}`} · noise={run.config.noise} · {Math.ceil(run.byte_length / 1024)} KB</p>
+                      <p className="text-muted-foreground">{new Date(run.created_at).toLocaleString()} · {run.config.algorithm === "gaussian-nb" ? `var_smoothing=${run.config.hyperparameters.var_smoothing}` : run.config.algorithm === "decision-tree" ? `max_depth=${run.config.hyperparameters.max_depth}` : `C=${run.config.hyperparameters.C}`} · noise={run.config.noise} · {Math.ceil(run.byte_length / 1024)} KB</p>
                     </div>
                     <div className="flex gap-1">
                       <button type="button" onClick={() => onReplay(run)} className="rounded border border-border px-2 py-1 hover:bg-accent">Replay</button>

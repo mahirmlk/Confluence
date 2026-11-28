@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.3/confluence_ml_core-0.1.3-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.4/confluence_ml_core-0.1.4-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 function createHarness() {
@@ -45,7 +45,7 @@ function createHarness() {
         };
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "2695d916ef4c6932d25dcd7ff25fecb777c8d7b61f176cbab97ad99f26babf2b" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "415ae5ad5f63fee75f40360d4d992918ff7631cf0675ac7dcfdd4cd46c52651c" },
       });
     },
   };
@@ -96,7 +96,7 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "2695d916ef4c6932d25dcd7ff25fecb777c8d7b61f176cbab97ad99f26babf2b");
+  assert.equal(result.provenance.ml_core_sha256, "415ae5ad5f63fee75f40360d4d992918ff7631cf0675ac7dcfdd4cd46c52651c");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
@@ -137,11 +137,32 @@ test("GaussianNB preview uses the shared core and returns a bounded probability 
   assert.ok(result);
   assert.equal(result.result.algorithm, "gaussian-nb");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "2695d916ef4c6932d25dcd7ff25fecb777c8d7b61f176cbab97ad99f26babf2b");
+  assert.equal(result.provenance.ml_core_sha256, "415ae5ad5f63fee75f40360d4d992918ff7631cf0675ac7dcfdd4cd46c52651c");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
   assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("decision-tree preview reuses the shared classifier core and lazy-loads contour support", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 5,
+    request: {
+      algorithm: "decision-tree", dataset_name: "blobs", hyperparameters: { max_depth: 4 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "decision-tree");
+  assert.equal(result.result.grid.length, 2);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_decision_tree_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable DecisionTreeClassifier core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+  assert.match(computeCode, /find_contours\(grid, level=0\.5\)/);
 });
 
 test("invalid K-Means bounds are rejected before runtime or asset loading", async () => {

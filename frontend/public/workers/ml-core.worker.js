@@ -1,8 +1,8 @@
 /* A narrow, fixed-command worker. It never accepts or evaluates user Python. */
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.3/confluence_ml_core-0.1.3-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "2695d916ef4c6932d25dcd7ff25fecb777c8d7b61f176cbab97ad99f26babf2b";
+const CORE_WHEEL_URL = "/ml-core/v0.1.4/confluence_ml_core-0.1.4-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "415ae5ad5f63fee75f40360d4d992918ff7631cf0675ac7dcfdd4cd46c52651c";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 let runtimePromise;
@@ -20,16 +20,18 @@ function validate(request) {
   if (requestKeys.some((key) => !["algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"].includes(key))) {
     throw new Error("The local preview request contains unsupported fields.");
   }
-  if (request.dataset_name !== "blobs" || !["logistic-regression", "gaussian-nb", "kmeans"].includes(request.algorithm)) {
-    throw new Error("The local pilot supports logistic regression, Gaussian Naive Bayes, or K-Means with the built-in blobs dataset only.");
+  if (request.dataset_name !== "blobs" || !["logistic-regression", "gaussian-nb", "decision-tree", "kmeans"].includes(request.algorithm)) {
+    throw new Error("The local pilot supports logistic regression, Gaussian Naive Bayes, decision trees, or K-Means with the built-in blobs dataset only.");
   }
   const allowedHyperparameters = request.algorithm === "logistic-regression" ? ["C"]
-    : request.algorithm === "gaussian-nb" ? ["var_smoothing"] : ["n_clusters"];
+    : request.algorithm === "gaussian-nb" ? ["var_smoothing"]
+      : request.algorithm === "decision-tree" ? ["max_depth"] : ["n_clusters"];
   if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype || Object.keys(request.hyperparameters).some((key) => !allowedHyperparameters.includes(key))) {
     throw new Error(request.algorithm === "logistic-regression"
       ? "The local preview accepts only the logistic-regression C parameter."
       : request.algorithm === "gaussian-nb" ? "The local preview accepts only Gaussian Naive Bayes var_smoothing."
-      : "The local preview accepts only the K-Means n_clusters parameter.");
+        : request.algorithm === "decision-tree" ? "The local preview accepts only the decision-tree max_depth parameter."
+          : "The local preview accepts only the K-Means n_clusters parameter.");
   }
   if (!Number.isInteger(request.n_samples) || request.n_samples < 10 || request.n_samples > MAX_SAMPLES) {
     throw new Error(`Choose between 10 and ${MAX_SAMPLES} samples for this local pilot.`);
@@ -53,6 +55,12 @@ function validate(request) {
       throw new Error("Gaussian Naive Bayes var_smoothing must be between 0 and 1.");
     }
     hyperparameters = { var_smoothing: varSmoothing };
+  } else if (request.algorithm === "decision-tree") {
+    const maxDepth = request.hyperparameters?.max_depth ?? 5;
+    if (!Number.isInteger(maxDepth) || maxDepth < 1 || maxDepth > 20) {
+      throw new Error("Decision-tree max_depth must be an integer between 1 and 20.");
+    }
+    hyperparameters = { max_depth: maxDepth };
   } else {
     const nClusters = request.hyperparameters?.n_clusters ?? 3;
     if (!Number.isInteger(nClusters) || nClusters < 2 || nClusters > 10 || nClusters >= request.n_samples) {
@@ -148,6 +156,8 @@ async function run(requestId, rawRequest) {
     ? "Standardizing blobs, fitting K-Means and predicting the label grid…"
     : request.algorithm === "gaussian-nb"
       ? "Standardizing blobs and fitting Gaussian Naive Bayes probabilities locally…"
+      : request.algorithm === "decision-tree"
+        ? "Standardizing blobs and fitting the seeded decision tree locally…"
       : "Fitting logistic regression and evaluating the probability grid…";
   sendProgress(requestId, progress);
   pyodide.globals.set("confluence_request_json", JSON.stringify(request));
@@ -184,6 +194,22 @@ elif request["algorithm"] == "gaussian-nb":
     from skimage.measure import find_contours
     from sklearn.preprocessing import StandardScaler
     from confluence_ml.algorithms.classification import fit_gaussian_nb_probability_grid
+    X = StandardScaler().fit_transform(X)
+    scikit_image_version = skimage.__version__
+    metadata = {
+        "original_features": 2,
+        "displayed_dimensions": 2,
+        "scaled": True,
+        "pca_applied": False,
+        "explained_variance_ratio": None,
+        "total_variance_explained": None,
+        "class_names": ["Class 0", "Class 1"]
+    }
+elif request["algorithm"] == "decision-tree":
+    import skimage
+    from skimage.measure import find_contours
+    from sklearn.preprocessing import StandardScaler
+    from confluence_ml.algorithms.classification import fit_decision_tree_probability_grid
     X = StandardScaler().fit_transform(X)
     scikit_image_version = skimage.__version__
     metadata = {
@@ -234,6 +260,23 @@ if request["algorithm"] == "logistic-regression":
     }
 elif request["algorithm"] == "gaussian-nb":
     grid, model = fit_gaussian_nb_probability_grid(
+        request["hyperparameters"], X, y, xx, yy
+    )
+    contours = find_contours(grid, level=0.5)
+    result = {
+        "grid": grid.tolist(),
+        "contour_lines": [contour.tolist() for contour in contours],
+        "points": {"X": X.tolist(), "y": y.astype(float).tolist()},
+        "algorithm": request["algorithm"],
+        "cache_hit": False,
+        "grid_bounds": {
+            "x_min": float(x_min), "x_max": float(x_max),
+            "y_min": float(y_min), "y_max": float(y_max)
+        },
+        "viz_metadata": metadata
+    }
+elif request["algorithm"] == "decision-tree":
+    grid, model = fit_decision_tree_probability_grid(
         request["hyperparameters"], X, y, xx, yy
     )
     contours = find_contours(grid, level=0.5)

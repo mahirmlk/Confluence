@@ -91,6 +91,16 @@ test("GaussianNB snapshots validate and compare var_smoothing", () => {
   assert.equal(result.mean_absolute_probability_grid_change, 0);
 });
 
+test("decision-tree snapshots validate and compare max_depth", () => {
+  const baseline = makeRun({ config: { algorithm: "decision-tree", hyperparameters: { max_depth: 3 } } });
+  const candidate = makeRun({ config: { algorithm: "decision-tree", hyperparameters: { max_depth: 6 } } });
+  const result = compareGuestRuns(baseline, candidate);
+  assert.equal(baseline.config.algorithm, "decision-tree");
+  assert.equal(result.compatible, true);
+  assert.deepEqual(result.changed_parameters, [{ name: "max_depth", baseline: 3, candidate: 6 }]);
+  assert.equal(result.mean_absolute_probability_grid_change, 0);
+});
+
 test("incompatible plot resolution does not fabricate a grid comparison", () => {
   const candidate = makeRun();
   candidate.config.resolution = 20;
@@ -101,5 +111,5 @@ test("incompatible plot resolution does not fabricate a grid comparison", () => 
 });
 
 test("unsupported dataset snapshots are rejected", () => {
-  assert.throws(() => makeRun({ config: { dataset_name: "private-upload" } }), /Only validated logistic-regression or Gaussian Naive Bayes blobs previews/);
+  assert.throws(() => makeRun({ config: { dataset_name: "private-upload" } }), /Only validated logistic-regression, Gaussian Naive Bayes, or decision-tree blobs previews/);
 });
