@@ -72,3 +72,15 @@ export const guidedQueries = [
     expectedEvidence: "Compare chunk boundaries, term contributions, and the relevance labels",
   },
 ];
+
+/** Human-authored teaching triples. `quote` is validated against the cited source at runtime. */
+export const curatedGraphEdges = [
+  { id: "bm25-lexical", subject: "BM25", predicate: "is", object: "lexical retrieval", documentId: "ranking", quote: "BM25 is lexical" },
+  { id: "bm25-term-frequency", subject: "BM25", predicate: "uses", object: "query-term frequency", documentId: "ranking", quote: "query-term frequency in a candidate" },
+  { id: "bm25-length-normalization", subject: "BM25", predicate: "uses", object: "document-length normalization", documentId: "ranking", quote: "document-length normalization term" },
+  { id: "context-passage", subject: "context assembly", predicate: "chooses", object: "passages", documentId: "context", quote: "Context assembly chooses passages" },
+  { id: "context-budget", subject: "context assembly", predicate: "observes", object: "size budget", documentId: "context", quote: "observes a token or size budget" },
+  { id: "citation-source", subject: "citation", predicate: "points to", object: "stable source", documentId: "context", quote: "a stable source and the exact passage" },
+  { id: "retrieved-untrusted", subject: "retrieved text", predicate: "remains", object: "untrusted data", documentId: "context", quote: "Retrieved text must remain untrusted data" },
+  { id: "overlap-duplication", subject: "overlap", predicate: "creates", object: "duplicate text", documentId: "chunking", quote: "creates duplicate text" },
+];

@@ -177,3 +177,173 @@ export function getIndexStats(chunks, documents) {
     duplicationPercent: sourceCharacters === 0 ? 0 : Math.max(0, ((indexedCharacters / sourceCharacters) - 1) * 100),
   };
 }
+
+/** Count UTF-8 bytes as tokens for the explicitly named educational byte tokenizer. */
+export function countByteTokens(text) {
+  return new TextEncoder().encode(text).length;
+}
+
+const QUERY_EXPANSIONS = new Map([
+  ["chunk", ["passage"]],
+  ["chunking", ["passage"]],
+  ["ranking", ["retrieval"]],
+  ["citation", ["source"]],
+  ["citations", ["source"]],
+  ["budget", ["limit"]],
+]);
+
+/** Deterministic lexical variants; additions are visible and are not model rewrites. */
+export function buildQueryVariants(query, { maxQueries = 4 } = {}) {
+  if (!Number.isInteger(maxQueries) || maxQueries < 1 || maxQueries > 8) throw new RangeError("Query count must be from 1 to 8.");
+  const clean = String(query).trim().slice(0, 240);
+  if (!clean) return [];
+  const variants = [{ query: clean, reason: "Original query" }];
+  const normalized = tokenize(clean);
+  for (const term of normalized) {
+    const additions = QUERY_EXPANSIONS.get(term) ?? [];
+    if (additions.length) {
+      variants.push({ query: [...new Set([...normalized, ...additions])].join(" "), reason: `Curated lexical expansion: ${term} → ${additions.join(", ")}` });
+      break;
+    }
+  }
+  const clauses = clean.split(/\b(?:and|while|when|plus)\b|[?;.!]/iu).map((part) => part.trim()).filter((part) => tokenize(part).length >= 2);
+  for (const clause of clauses) {
+    if (!variants.some((item) => item.query.toLocaleLowerCase() === clause.toLocaleLowerCase())) variants.push({ query: clause, reason: "Deterministic clause decomposition" });
+    if (variants.length >= maxQueries) break;
+  }
+  return variants.slice(0, maxQueries);
+}
+
+/** Merge rankings by reciprocal rank; scores are fusion ranks, not BM25 values. */
+export function retrieveMultiQuery(chunks, query, options = {}) {
+  const variants = buildQueryVariants(query, { maxQueries: options.maxQueries ?? 4 });
+  const fused = new Map();
+  for (const variant of variants) {
+    const ranking = searchBM25(chunks, variant.query, { ...options, topK: Math.min(10, options.perQueryK ?? 5) });
+    ranking.results.forEach((result, index) => {
+      const id = result.chunk.id;
+      const current = fused.get(id) ?? { ...result, fusionScore: 0, matchedQueries: [] };
+      current.fusionScore += 1 / (60 + index + 1);
+      current.matchedQueries.push(variant.query);
+      fused.set(id, current);
+    });
+  }
+  const results = [...fused.values()].sort((a, b) => b.fusionScore - a.fusionScore || a.chunk.documentId.localeCompare(b.chunk.documentId) || a.chunk.start - b.chunk.start);
+  return { variants, results: results.slice(0, options.topK ?? 5) };
+}
+
+/**
+ * Deterministic sentence extraction with exact source spans. Sentences are ordered
+ * by distinct query-term coverage, then source position; no generated summary.
+ */
+export function extractiveSentences(chunk, query, { maxSentences = 3 } = {}) {
+  if (!Number.isInteger(maxSentences) || maxSentences < 1 || maxSentences > 12) throw new RangeError("Sentence limit must be from 1 to 12.");
+  const terms = new Set(tokenize(query));
+  const spans = [...chunk.text.matchAll(/[^.!?\n]+(?:[.!?]+|$)/gu)].map((match) => {
+    const text = match[0].trim();
+    const localStart = match.index + match[0].indexOf(text);
+    const sentenceTerms = new Set(tokenize(text));
+    return { text, start: chunk.start + localStart, end: chunk.start + localStart + text.length, coverage: [...terms].filter((term) => sentenceTerms.has(term)).length };
+  }).filter((sentence) => sentence.text.length > 0);
+  return spans.sort((a, b) => b.coverage - a.coverage || a.start - b.start).slice(0, maxSentences).sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Assemble evidence under exact UTF-8-byte token budget. `includedIds` pins candidate
+ * order, exclusions remove candidates; budget always remains a hard limit.
+ */
+export function assembleContext(candidates, { budget = 1200, includedIds = [], excludedIds = [], order = "rank", query = "", compress = false } = {}) {
+  if (!Number.isInteger(budget) || budget < 0 || budget > 20_000) throw new RangeError("Byte-token budget must be from 0 to 20,000.");
+  if (!["rank", "source"].includes(order)) throw new RangeError("Order must be rank or source.");
+  const included = new Set(includedIds);
+  const excluded = new Set(excludedIds);
+  const prepared = candidates.map((candidate, index) => {
+    const sentences = compress ? extractiveSentences(candidate.chunk, query) : [{ text: candidate.chunk.text, start: candidate.chunk.start, end: candidate.chunk.end, coverage: 0 }];
+    const text = sentences.map((sentence) => sentence.text).join(" ");
+    return { id: candidate.chunk.id, candidate, text, sentences, evidenceSpans: sentences.map(({ start, end }) => ({ start, end })), tokens: countByteTokens(text), pinned: included.has(candidate.chunk.id), originalIndex: index };
+  }).filter((item) => !excluded.has(item.id));
+  prepared.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (order === "source"
+    ? a.candidate.chunk.documentId.localeCompare(b.candidate.chunk.documentId) || a.candidate.chunk.start - b.candidate.chunk.start
+    : b.candidate.score - a.candidate.score || a.originalIndex - b.originalIndex));
+  const selected = [];
+  const excludedEvidence = [];
+  const truncatedEvidence = [];
+  let used = 0;
+  const seenSourceSpans = new Map();
+  for (const item of prepared) {
+    const spanKey = item.candidate.chunk.documentId;
+    const oldSpans = seenSourceSpans.get(spanKey) ?? [];
+    const duplicates = oldSpans.some(([start, end]) => item.sentences.length > 0 && item.sentences.every((sentence) => sentence.start >= start && sentence.end <= end));
+    if (duplicates) {
+      excludedEvidence.push({ ...item, reason: "Duplicate source span" });
+      continue;
+    }
+    const remaining = budget - used;
+    if (item.tokens > remaining) {
+      const points = Array.from(item.text);
+      let low = 0;
+      let high = points.length;
+      while (low < high) {
+        const middle = Math.ceil((low + high) / 2);
+        if (countByteTokens(`${points.slice(0, middle).join("").trimEnd()}…`) <= remaining) low = middle;
+        else high = middle - 1;
+      }
+      const prefix = `${points.slice(0, low).join("").trimEnd()}…`;
+      const prefixTokens = countByteTokens(prefix);
+      if (low < 16 || prefixTokens > remaining) {
+        excludedEvidence.push({ ...item, reason: `Budget limit: needs ${item.tokens}, ${remaining} remain` });
+        continue;
+      }
+      const keptText = prefix.slice(0, -1);
+      let remainingCharacters = keptText.length;
+      const evidenceSpans = [];
+      for (const sentence of item.sentences) {
+        if (remainingCharacters <= 0) break;
+        const kept = Math.min(sentence.text.length, remainingCharacters);
+        evidenceSpans.push({ start: sentence.start, end: sentence.start + kept });
+        remainingCharacters -= kept;
+      }
+      const shortened = { ...item, text: prefix, tokens: prefixTokens, evidenceSpans, wasTruncated: true };
+      selected.push(shortened);
+      truncatedEvidence.push({ ...shortened, originalTokens: item.tokens, reason: `Truncated to ${prefixTokens} of ${item.tokens} byte-tokens` });
+      used += prefixTokens;
+      continue;
+    }
+    used += item.tokens;
+    selected.push({ ...item, wasTruncated: false });
+    seenSourceSpans.set(spanKey, [...oldSpans, [item.candidate.chunk.start, item.candidate.chunk.end]]);
+  }
+  return { selected, excluded: [...excludedEvidence, ...candidates.filter((candidate) => excluded.has(candidate.chunk.id)).map((candidate) => ({ id: candidate.chunk.id, candidate, text: candidate.chunk.text, tokens: countByteTokens(candidate.chunk.text), reason: "Manually excluded" }))], truncated: truncatedEvidence, used, budget, tokenizer: "UTF-8 byte tokenizer (demo; not a model tokenizer)", order, compress };
+}
+
+/** Check and traverse a manually curated, quote-backed graph. */
+export function traverseCuratedGraph(query, edges, documents, { maxDepth = 2, topic = "all" } = {}) {
+  if (!Number.isInteger(maxDepth) || maxDepth < 1 || maxDepth > 3) throw new RangeError("Graph traversal depth must be from 1 to 3.");
+  const byId = new Map(documents.map((document) => [document.id, document]));
+  const validEdges = edges.map((edge) => {
+    const document = byId.get(edge.documentId);
+    const start = document?.content.indexOf(edge.quote) ?? -1;
+    const valid = start >= 0 && (topic === "all" || document.topic === topic);
+    return { ...edge, start, end: valid ? start + edge.quote.length : -1, valid };
+  }).filter((edge) => edge.valid);
+  const terms = new Set(tokenize(query));
+  const seeds = new Set(validEdges.flatMap((edge) => [edge.subject, edge.object]).filter((node) => tokenize(node).some((term) => terms.has(term))));
+  const visited = new Set(seeds);
+  const selected = [];
+  let frontier = seeds;
+  for (let depth = 1; depth <= maxDepth && frontier.size; depth++) {
+    const next = new Set();
+    for (const edge of validEdges) {
+      const forward = frontier.has(edge.subject);
+      const backward = frontier.has(edge.object);
+      if (!forward && !backward) continue;
+      selected.push({ ...edge, depth });
+      const node = forward ? edge.object : edge.subject;
+      if (!visited.has(node)) { visited.add(node); next.add(node); }
+    }
+    frontier = next;
+  }
+  const uniqueEdges = new Map();
+  for (const edge of selected) if (!uniqueEdges.has(edge.id)) uniqueEdges.set(edge.id, edge);
+  return { seeds: [...seeds], nodes: [...visited], edges: [...uniqueEdges.values()] };
+}
