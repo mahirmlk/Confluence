@@ -79,7 +79,7 @@ function useWindowSize() {
   return size;
 }
 
-function ExploreView() {
+function ExploreView({ sidebarCollapsed }: { sidebarCollapsed: boolean }) {
   const { family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, setAlgorithm, uploadedDatasetId, customDatasetId } = useAppStore();
   const [result, setResult] = useState<PredictionResponse | RegressionResponse | ClusteringResponse | DimReductionResponse | null>(null);
   const [classMetrics, setClassMetrics] = useState<ClassificationMetrics | null>(null);
@@ -387,7 +387,7 @@ function ExploreView() {
 
   // sidebar=320px on desktop, right panel=224px when synthetic, padding=48px each axis
   // navbar≈45px, toolbar≈50px
-  const sidebarW = winW >= 768 ? 320 : 0;
+  const sidebarW = winW >= 768 ? (sidebarCollapsed ? 64 : 320) : 0;
   const rightPanelW = winW >= 1024 ? 224 : 0;
   const navbarH = 48;  // h-12 = 48px
   const toolbarH = 56; // p-3 top+bottom + ~32px buttons
@@ -740,10 +740,29 @@ function ExploreView() {
 function AppContent() {
   const [tab, setTab] = useState<Tab>("explore");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const { algorithm, hyperparameters, datasetName, resolution, noise, nSamples } = useAppStore();
   const { width: appWinW } = useWindowSize();
   const streamSize = Math.max(280, Math.min(600, (appWinW || 360) - 32));
   useUrlState();
+
+  useEffect(() => {
+    try {
+      setSidebarCollapsed(window.localStorage.getItem("confluence:app-sidebar-collapsed:v1") === "true");
+    } catch {
+      // Keep the expanded default when browser storage is unavailable.
+    }
+  }, []);
+
+  const toggleSidebarCollapsed = () => {
+    const nextCollapsed = !sidebarCollapsed;
+    setSidebarCollapsed(nextCollapsed);
+    try {
+      window.localStorage.setItem("confluence:app-sidebar-collapsed:v1", String(nextCollapsed));
+    } catch {
+      // The control remains usable when browser storage is unavailable.
+    }
+  };
 
   const tabButtons = (
     <div className="flex flex-wrap max-md:flex-nowrap max-md:overflow-x-auto max-md:mobile-snap-x gap-0.5 mb-4 md:mb-6 border border-border rounded-lg p-0.5">
@@ -780,14 +799,32 @@ function AppContent() {
           ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
           md:translate-x-0
           fixed md:static inset-y-0 left-0 z-40
-          w-80 md:w-80 max-md:w-[86vw] max-md:max-w-[320px]
+          ${sidebarCollapsed ? "md:w-16" : "md:w-80"}
+          w-80 max-md:w-[86vw] max-md:max-w-[320px]
+          ${sidebarCollapsed ? "md:p-2" : ""}
           border-r border-border bg-card p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] overflow-y-auto flex-shrink-0
-          transition-transform duration-300 ease-in-out
-        `}>
-          <div className="flex items-center gap-2 mb-4 px-1">
-            <ShareButton />
-            <ThemeToggle />
+          transition-[transform,width] duration-300 ease-in-out motion-reduce:transition-none
+        `} aria-label="Algorithm controls">
+          <div className={`flex items-center gap-2 mb-4 px-1 ${sidebarCollapsed ? "md:justify-center" : "justify-between"}`}>
+            <div className={`items-center gap-2 ${sidebarCollapsed ? "hidden" : "flex"}`}>
+              <ShareButton />
+              <ThemeToggle />
+            </div>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              aria-label={sidebarCollapsed ? "Expand algorithm controls" : "Collapse algorithm controls"}
+              aria-expanded={!sidebarCollapsed}
+              aria-controls="app-sidebar-content"
+              title={sidebarCollapsed ? "Expand controls" : "Collapse controls"}
+              className="hidden md:inline-flex items-center justify-center min-w-9 min-h-9 rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {sidebarCollapsed ? <><path d="m9 18 6-6-6-6" /><path d="M4 4v16" /></> : <><path d="m15 18-6-6 6-6" /><path d="M20 4v16" /></>}
+              </svg>
+            </button>
           </div>
+          <div id="app-sidebar-content" className={sidebarCollapsed ? "md:hidden" : ""}>
           {tabButtons}
           {(tab === "explore" || tab === "stream" || tab === "playground") && <AlgorithmPanel />}
           {tab === "tools" && (
@@ -804,6 +841,7 @@ function AppContent() {
           )}
           {tab === "taxonomy" && <div className="px-4 text-xs text-muted-foreground">Filter algorithms by boundary geometry</div>}
           {tab === "help" && <HelpPanel />}
+          </div>
         </aside>
 
         {/* Mobile sidebar backdrop */}
@@ -815,7 +853,7 @@ function AppContent() {
         )}
 
         <main className="flex-1 overflow-auto bg-background">
-          {tab === "explore" && <ExploreView />}
+          {tab === "explore" && <ExploreView sidebarCollapsed={sidebarCollapsed} />}
           {tab === "taxonomy" && <div className="p-4 md:p-8"><TaxonomyExplorer /></div>}
           {tab === "compare" && (
             <div className="p-4 md:p-8 space-y-6 md:space-y-8">
