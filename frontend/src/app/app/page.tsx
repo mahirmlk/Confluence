@@ -59,6 +59,7 @@ import {
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 
 const queryClient = new QueryClient();
 
@@ -67,6 +68,26 @@ type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
 type AnalysisPanel = "metrics" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 interface CustomPoint { x: number; y: number; label: number; }
+
+type ResultProvenance =
+  | {
+      mode: "api-result";
+      observedAt: string;
+      algorithm: string;
+      requestedDataset: string;
+      selectedSource: string;
+      sourceReference: string | null;
+      request: { hyperparameters: Record<string, unknown>; noise: number; n_samples: number };
+      cacheHit: boolean | null;
+    }
+  | {
+      mode: "local-computation";
+      observedAt: string;
+      algorithm: string;
+      dataset: string;
+      request: { C: number; noise: number; n_samples: number; resolution: number };
+      runtime: LocalRuntimeProvenance;
+    };
 
 function useWindowSize() {
   const [size, setSize] = useState({ width: typeof window !== "undefined" ? window.innerWidth : 1200, height: typeof window !== "undefined" ? window.innerHeight : 800 });
@@ -95,6 +116,7 @@ function ExploreView() {
   const [localProgress, setLocalProgress] = useState("");
   const [localError, setLocalError] = useState("");
   const [localProvenance, setLocalProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [resultProvenance, setResultProvenance] = useState<ResultProvenance | null>(null);
   const localWorkerRef = useRef<LocalMlWorkerClient | null>(null);
   const localRequestRef = useRef<number | null>(null);
   const resultGenerationRef = useRef(0);
@@ -126,6 +148,7 @@ function ExploreView() {
     }
     const generation = ++resultGenerationRef.current;
     setLoading(true);
+    setResultProvenance(null);
     try {
       const base: Record<string, unknown> = { algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples };
       if (dataSource === "upload" && uploadedDatasetId) {
@@ -137,6 +160,7 @@ function ExploreView() {
         const next = await predictClassification(base as never);
         if (generation === resultGenerationRef.current) {
           setResult(next);
+          setResultProvenance({ mode: "api-result", observedAt: new Date().toISOString(), algorithm, requestedDataset: datasetName, selectedSource: dataSource, sourceReference: dataSource === "upload" ? uploadedDatasetId : dataSource === "custom" ? customDatasetId : null, request: { hyperparameters, noise, n_samples: nSamples }, cacheHit: typeof (next as { cache_hit?: unknown }).cache_hit === "boolean" ? (next as { cache_hit: boolean }).cache_hit : null });
           setLocalProvenance(null);
           setLocalError("");
           setLocalProgress("");
@@ -145,6 +169,7 @@ function ExploreView() {
         const next = await predictRegression(base as never);
         if (generation === resultGenerationRef.current) {
           setResult(next);
+          setResultProvenance({ mode: "api-result", observedAt: new Date().toISOString(), algorithm, requestedDataset: datasetName, selectedSource: dataSource, sourceReference: dataSource === "upload" ? uploadedDatasetId : dataSource === "custom" ? customDatasetId : null, request: { hyperparameters, noise, n_samples: nSamples }, cacheHit: typeof (next as { cache_hit?: unknown }).cache_hit === "boolean" ? (next as { cache_hit: boolean }).cache_hit : null });
           setLocalProvenance(null);
           setLocalError("");
           setLocalProgress("");
@@ -153,6 +178,7 @@ function ExploreView() {
         const next = await predictClustering(base as never);
         if (generation === resultGenerationRef.current) {
           setResult(next);
+          setResultProvenance({ mode: "api-result", observedAt: new Date().toISOString(), algorithm, requestedDataset: datasetName, selectedSource: dataSource, sourceReference: dataSource === "upload" ? uploadedDatasetId : dataSource === "custom" ? customDatasetId : null, request: { hyperparameters, noise, n_samples: nSamples }, cacheHit: typeof (next as { cache_hit?: unknown }).cache_hit === "boolean" ? (next as { cache_hit: boolean }).cache_hit : null });
           setLocalProvenance(null);
           setLocalError("");
           setLocalProgress("");
@@ -161,6 +187,7 @@ function ExploreView() {
         const next = await reduceDimensions({ ...base, n_components: 2 } as never);
         if (generation === resultGenerationRef.current) {
           setResult(next);
+          setResultProvenance({ mode: "api-result", observedAt: new Date().toISOString(), algorithm, requestedDataset: datasetName, selectedSource: dataSource, sourceReference: dataSource === "upload" ? uploadedDatasetId : dataSource === "custom" ? customDatasetId : null, request: { hyperparameters, noise, n_samples: nSamples }, cacheHit: typeof (next as { cache_hit?: unknown }).cache_hit === "boolean" ? (next as { cache_hit: boolean }).cache_hit : null });
           setLocalProvenance(null);
           setLocalError("");
           setLocalProgress("");
@@ -175,6 +202,7 @@ function ExploreView() {
   const runLocalPreview = useCallback(async () => {
     setLocalError("");
     setLocalProvenance(null);
+    setResultProvenance(null);
     setLocalLoading(true);
     setLoading(false);
     setLocalProgress("Starting local worker…");
@@ -196,6 +224,14 @@ function ExploreView() {
       if (generation === resultGenerationRef.current) {
         setResult(output.result);
         setLocalProvenance(output.provenance);
+        setResultProvenance({
+          mode: "local-computation",
+          observedAt: new Date().toISOString(),
+          algorithm: "logistic-regression",
+          dataset: "synthetic blobs",
+          request: { C: hyperparameters.C ?? 1, noise, n_samples: nSamples, resolution },
+          runtime: output.provenance,
+        });
         setLocalProgress("Local preview completed.");
       }
     } catch (error) {
@@ -225,6 +261,7 @@ function ExploreView() {
     previousPreviewConfigKeyRef.current = previewConfigKey;
     resultGenerationRef.current++;
     setLocalProvenance(null);
+    setResultProvenance(null);
     setLocalError("");
     setLoading(false);
     if (localRequestRef.current !== null) {
@@ -502,9 +539,37 @@ function ExploreView() {
         <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite" aria-busy={localLoading}>
           {localLoading && <p>{localProgress}</p>}
           {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
-          {localProvenance && <p>Local result · Pyodide {localProvenance.pyodide_version} · Python {localProvenance.python_version} · scikit-learn {localProvenance.scikit_learn_version} · scikit-image {localProvenance.scikit_image_version} · NumPy {localProvenance.numpy_version} · seed {localProvenance.seed} · core {localProvenance.ml_core_sha256.slice(0, 12)}. Preview supports logistic regression + synthetic blobs only.</p>}
+          {localProvenance && <p>Local preview completed. See result provenance below. This path supports only logistic regression on generated blobs.</p>}
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
         </div>
+      )}
+
+      {result && (
+        <section className="px-3 py-3 border-b border-border bg-card text-xs" aria-labelledby="result-provenance-title">
+          <h2 id="result-provenance-title" className="font-semibold text-foreground">Result provenance</h2>
+          {!resultProvenance ? (
+            <p className="mt-1 text-muted-foreground">Provenance is unavailable while the result is stale or a new request is pending.</p>
+          ) : resultProvenance.mode === "api-result" ? (
+            <div className="mt-1 space-y-1 text-muted-foreground">
+              <p><span className="font-medium text-foreground">Mode:</span> {describeApiResultMode(resultProvenance.cacheHit)} · <span className="font-medium text-foreground">Source:</span> HTTP API</p>
+              <p>Algorithm: {resultProvenance.algorithm} · Requested dataset: {resultProvenance.requestedDataset}</p>
+              <p>Selected workspace source: {resultProvenance.selectedSource}{resultProvenance.sourceReference ? ` · session ${resultProvenance.sourceReference}` : ""} · Request: noise={resultProvenance.request.noise}, samples={resultProvenance.request.n_samples}, hyperparameters={JSON.stringify(resultProvenance.request.hyperparameters)}</p>
+              <p>The API response does not echo the dataset revision or confirm which source supplied its input.</p>
+              <p>Received by this browser: <time dateTime={resultProvenance.observedAt}>{new Date(resultProvenance.observedAt).toLocaleString()}</time> (client receipt time, not server run time)</p>
+              <p>{describeApiCacheStatus(resultProvenance.cacheHit)}</p>
+              <p>Runtime versions, seed, source-data revision, and run ID: unavailable in this response.</p>
+            </div>
+          ) : (
+            <div className="mt-1 space-y-1 text-muted-foreground">
+              <p><span className="font-medium text-foreground">Mode:</span> live local computation · <span className="font-medium text-foreground">Source:</span> Pyodide Web Worker</p>
+              <p>Algorithm: {resultProvenance.algorithm} · Dataset: {resultProvenance.dataset}</p>
+              <p>Request: C={resultProvenance.request.C}, noise={resultProvenance.request.noise}, samples={resultProvenance.request.n_samples}, grid resolution={resultProvenance.request.resolution}</p>
+              <p>Observed by this browser: <time dateTime={resultProvenance.observedAt}>{new Date(resultProvenance.observedAt).toLocaleString()}</time> (client completion time)</p>
+              <p>Pyodide {resultProvenance.runtime.pyodide_version} · Python {resultProvenance.runtime.python_version} · scikit-learn {resultProvenance.runtime.scikit_learn_version} · scikit-image {resultProvenance.runtime.scikit_image_version} · NumPy {resultProvenance.runtime.numpy_version} · seed {resultProvenance.runtime.seed} · ml-core SHA-256 {resultProvenance.runtime.ml_core_sha256}</p>
+              <p>This is a narrow local preview; it does not establish provenance coverage for other algorithms or workspace views.</p>
+            </div>
+          )}
+        </section>
       )}
 
       {/* Mobile-only overflow actions — same callbacks as desktop hidden buttons */}
