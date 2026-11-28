@@ -5,6 +5,7 @@ import {
   DEFAULT_GRID,
   compareAlgorithms,
   createRandom,
+  evaluateGreedy,
   qLearningUpdate,
   sampleTransition,
   sarsaUpdate,
@@ -68,6 +69,21 @@ test("seeded stochastic episodes and Q tables repeat exactly", () => {
   const randomA = createRandom(88);
   const randomB = createRandom(88);
   assert.deepEqual(Array.from({ length: 12 }, randomA), Array.from({ length: 12 }, randomB));
+});
+
+test("replayed training transition records the action that produced it", () => {
+  const config = { width: 2, height: 2, start: 0, goal: 3, obstacles: [], slipProbability: 0, stepReward: 0, goalReward: 1, discount: 0.9 };
+  const result = trainTd(config, "q-learning", { seed: 2, interactionBudget: 1, alpha: 0.2, epsilon: 1 });
+  assert.deepEqual(result.finalEpisodeTrace, [{
+    state: 0, action: "right", reward: 0, cumulativeReturn: 0, nextState: 1, terminated: false,
+  }]);
+});
+
+test("greedy evaluation enforces a bounded episode horizon", () => {
+  const q = Array.from({ length: DEFAULT_GRID.width * DEFAULT_GRID.height }, () => [0, 0, 0, 0]);
+  assert.throws(() => evaluateGreedy(DEFAULT_GRID, q, { episodes: 1, seed: 1, maxEpisodeSteps: 0 }), /Evaluation step cap/);
+  assert.throws(() => evaluateGreedy(DEFAULT_GRID, q, { episodes: 1, seed: 1, maxEpisodeSteps: 1_001 }), /Evaluation step cap/);
+  assert.equal(evaluateGreedy(DEFAULT_GRID, q, { episodes: 1, seed: 1, maxEpisodeSteps: 1 }).episodes[0].steps, 1);
 });
 
 test("model transition probabilities sum to one and blocked moves stay in place", () => {

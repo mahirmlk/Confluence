@@ -11,7 +11,7 @@
 | RL-01 educational/trajectory context | Partial | Formula, on/off-policy explanation, actual final-episode replay with state/action/reward/cumulative return, success and shaped return separated |
 | RL-01 deep / modern methods and broader integration | Deferred | DQN, policy gradients/PPO and LLM post-training are explicitly listed below; no placeholder or fabricated result is shown |
 
-Focused validation on Node v24.13.0: `node --experimental-strip-types --test tests/rl/gridworld.test.mjs` passed all 7 tests. `git diff --check` passed. Frontend typecheck/build remain unverified because this isolated worktree has no `node_modules` and the TypeScript compiler is not installed globally.
+Focused validation on Node v24.13.0: `node --experimental-strip-types --test tests/rl/gridworld.test.mjs` passed all 9 tests, including recorded-action fidelity and evaluation horizon bounds. `git diff --check` passed. Frontend typecheck/build remain unverified because this isolated worktree has no `node_modules` and the TypeScript compiler is not installed globally.
 
 ## Implemented
 
