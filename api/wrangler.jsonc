@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "confluence-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-28",
+  "vars": {
+    "ALLOWED_ORIGINS": "http://localhost:3000"
+  },
+  "env": {
+    "preview": {
+      "name": "confluence-api-preview",
+      "vars": {
+        "ALLOWED_ORIGINS": "https://preview.confluence.example"
+      }
+    },
+    "production": {
+      "name": "confluence-api-production",
+      "vars": {
+        "ALLOWED_ORIGINS": "https://confluence.example"
+      }
+    }
+  }
+}
