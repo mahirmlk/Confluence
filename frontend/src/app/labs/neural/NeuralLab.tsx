@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import inspection from "./neural-inspection.cjs";
+import representationDebugger from "./representation-debugger.cjs";
 
 type Label = 0 | 1;
 type Sample = { id: number; x: number; y: number; label: Label; split?: "train" | "validation" | "unknown" };
@@ -186,6 +187,153 @@ function LossPlot({ history }: { history: EpochSnapshot[] }) {
   );
 }
 
+function RepresentationDebugger({
+  analysis,
+  selectedUnit,
+  onSelectUnit,
+  selectedSampleId,
+  onSelectSample,
+  epoch,
+  trainingMetrics,
+  batchSize,
+  onExport,
+}: {
+  analysis: ReturnType<typeof representationDebugger.analyzeRepresentations> | null;
+  selectedUnit: number;
+  onSelectUnit: (unit: number) => void;
+  selectedSampleId: number | null;
+  onSelectSample: (sampleId: number) => void;
+  epoch: number | null;
+  trainingMetrics: Pick<EpochSnapshot, "train_loss" | "validation_loss" | "train_accuracy" | "validation_accuracy"> | null;
+  batchSize: number;
+  onExport: () => void;
+}) {
+  if (!analysis || epoch === null) {
+    return <section className="border-t border-border pt-4" aria-labelledby="representation-title"><h2 id="representation-title" className="text-sm font-semibold">Representation debugger</h2><p className="mt-1 text-xs text-muted-foreground">Train the network to inspect activations, gradients and layer-wise class structure from a recorded checkpoint.</p></section>;
+  }
+  if (analysis.units.length === 0) {
+    return <section className="border-t border-border pt-4" aria-labelledby="representation-title"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 id="representation-title" className="text-sm font-semibold">Representation debugger</h2><p className="mt-1 text-xs text-muted-foreground">No finite checkpoint activations are available to plot at epoch {epoch}.</p></div><span className="text-xs text-destructive">{analysis.non_finite_weight_count} non-finite weight(s) · {analysis.invalid_samples.length} invalid sample(s)</span></div></section>;
+  }
+  const activeUnit = Math.max(0, Math.min(selectedUnit, analysis.units.length - 1));
+  const unit = analysis.units[activeUnit];
+  const secondUnit = analysis.units.length > 1 ? (activeUnit + 1) % analysis.units.length : activeUnit;
+  const histogramBins = 12;
+  const histogram = Array.from({ length: histogramBins }, () => 0);
+  for (const point of analysis.points) {
+    const value = point.hidden_activation[activeUnit];
+    const bin = Math.min(histogramBins - 1, Math.max(0, Math.floor(((value + 1) / 2) * histogramBins)));
+    histogram[bin]++;
+  }
+  const maxBin = Math.max(1, ...histogram);
+  const lossGap = trainingMetrics ? trainingMetrics.validation_loss - trainingMetrics.train_loss : null;
+  const underfitSignal = Boolean(trainingMetrics && trainingMetrics.train_accuracy < 0.65 && trainingMetrics.validation_accuracy < 0.65);
+  const overfitSignal = Boolean(trainingMetrics && lossGap !== null && lossGap > 0.2 && trainingMetrics.train_accuracy > trainingMetrics.validation_accuracy);
+  const remediation = unit.saturation_rate >= 0.5
+    ? "Compare with a 2× lower learning rate using the same seed and split; check whether saturation and held-out loss change. This is a test, not a guaranteed fix."
+    : underfitSignal
+      ? "Try a larger hidden layer or more epochs while keeping the seed and split fixed, then compare held-out loss."
+      : overfitSignal
+        ? "Try fewer epochs or a smaller hidden layer on this same split, then compare the held-out curve."
+        : "No simple under/overfitting signal crossed the stated thresholds. Change one setting at a time and keep the seed and split fixed.";
+  const parameterCount = 3 * analysis.units.length + 1;
+  const fp32WeightBytes = parameterCount * 4;
+  const batchActivationBytes = batchSize * (analysis.units.length + 3) * 4;
+  const multiplyAccumulatesPerSample = 3 * analysis.units.length;
+  const biasAddsPerSample = analysis.units.length + 1;
+  const width = 460;
+  const height = 210;
+  const pointX = (value: number) => 38 + ((value + 1) / 2) * 390;
+  const pointY = (value: number) => 18 + ((1 - value) / 2) * 155;
+  const barWidth = 380 / histogramBins;
+  return (
+    <section className="border-t border-border pt-4" aria-labelledby="representation-title">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h2 id="representation-title" className="text-sm font-semibold">Representation debugger</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Actual tanh activations and analytic sample gradients, recomputed over {analysis.analyzed_count} samples from epoch {epoch}. This view uses the first two hidden units as axes; it is not PCA and may omit information in other units.</p></div>
+        <button type="button" onClick={onExport} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Export PyTorch reference + checkpoint</button>
+      </div>
+      {(analysis.invalid_samples.length > 0 || analysis.non_finite_weight_count > 0 || (analysis.non_finite_result_count ?? 0) > 0) && (
+        <p role="alert" className="mt-3 rounded border border-destructive/40 px-3 py-2 text-xs text-destructive">Input/checkpoint diagnostics: {analysis.invalid_samples.length} invalid sample(s), {analysis.non_finite_weight_count} non-finite weight(s), and {analysis.non_finite_result_count ?? 0} sample(s) with non-finite activations, gradients, or outputs. Invalid samples are excluded from summaries.</p>
+      )}
+      <div className="mt-4 grid gap-5 lg:grid-cols-2">
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold">Hidden representation</h3>
+            <label className="text-xs text-muted-foreground">Histogram neuron
+              <select aria-label="Histogram neuron" value={activeUnit} onChange={(event) => onSelectUnit(Number(event.target.value))} className="ml-2 rounded border border-border bg-card px-2 py-1 text-foreground">
+                {analysis.units.map((item) => <option key={item.unit} value={item.unit}>h{item.unit + 1}</option>)}
+              </select>
+            </label>
+          </div>
+          <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Actual hidden representation for ${analysis.analyzed_count} samples. Horizontal axis hidden unit 1, vertical axis hidden unit ${secondUnit + 1}.`} className="mt-2 w-full rounded border border-border bg-card">
+            <title>Recorded sample positions after the tanh hidden layer</title>
+            <desc>Every point comes from the selected epoch weights. Blue circles are class zero and amber diamonds are class one. The two axes are hidden neurons, not a PCA projection.</desc>
+            <line x1="38" x2="428" y1="95.5" y2="95.5" stroke="var(--border)" />
+            <line x1="233" x2="233" y1="18" y2="173" stroke="var(--border)" />
+            {analysis.points.map((point) => {
+              const cx = pointX(point.hidden_activation[0]);
+              const cy = pointY(point.hidden_activation[secondUnit]);
+              const selected = point.id === selectedSampleId;
+              const selectWithKeyboard = (event: KeyboardEvent<SVGElement>) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelectSample(point.id);
+                }
+              };
+              return point.label === 0
+                ? <circle key={point.id} cx={cx} cy={cy} r={selected ? 5 : 4} fill="#2563eb" stroke={selected ? "var(--foreground)" : "var(--background)"} strokeWidth={selected ? 2 : 1} role="button" tabIndex={0} aria-label={`Select sample ${point.id}, class 0 in hidden representation`} onClick={() => onSelectSample(point.id)} onKeyDown={selectWithKeyboard}><title>Sample {point.id}, class 0, h1 {pretty(point.hidden_activation[0], 3)}, h{secondUnit + 1} {pretty(point.hidden_activation[secondUnit], 3)}</title></circle>
+                : <rect key={point.id} x={cx - (selected ? 4.5 : 3.5)} y={cy - (selected ? 4.5 : 3.5)} width={selected ? 9 : 7} height={selected ? 9 : 7} transform={`rotate(45 ${cx} ${cy})`} fill="#d97706" stroke={selected ? "var(--foreground)" : "var(--background)"} strokeWidth={selected ? 2 : 1} role="button" tabIndex={0} aria-label={`Select sample ${point.id}, class 1 in hidden representation`} onClick={() => onSelectSample(point.id)} onKeyDown={selectWithKeyboard}><title>Sample {point.id}, class 1, h1 {pretty(point.hidden_activation[0], 3)}, h{secondUnit + 1} {pretty(point.hidden_activation[secondUnit], 3)}</title></rect>;
+            })}
+            <text x="233" y="198" textAnchor="middle" fontSize="10" fill="var(--foreground)">hidden unit h1 · tanh output</text>
+            <text x="12" y="95" textAnchor="middle" fontSize="10" fill="var(--foreground)" transform="rotate(-90 12 95)">h{secondUnit + 1} · tanh output</text>
+          </svg>
+          <div className="mt-2 flex gap-4 text-[11px]"><span className="text-[#2563eb]">● Class 0</span><span className="text-[#d97706]">◆ Class 1</span><span className="text-muted-foreground">Blue circles / amber diamonds</span></div>
+          <p className="mt-2 text-[11px] text-muted-foreground">Hidden-space class centroid distance: {analysis.class_separation ? pretty(analysis.class_separation.centroid_distance, 4) : "unavailable"} · centroid / pooled RMS-radius ratio: {analysis.class_separation?.ratio === null ? "undefined (zero within-class spread)" : analysis.class_separation ? pretty(analysis.class_separation.ratio, 4) : "unavailable"}. {analysis.class_separation?.definition}</p>
+          <p className="mt-1 text-[10px] text-muted-foreground">Input audit: {analysis.analyzed_count}/{analysis.sample_count} finite two-feature samples · class 0: {analysis.class_counts?.[0] ?? 0} · class 1: {analysis.class_counts?.[1] ?? 0}.</p>
+          <p className="mt-1 text-[10px] text-muted-foreground">Fit indicator: {underfitSignal ? "possible underfit: both accuracies below 65%" : overfitSignal ? `possible generalization gap: validation loss exceeds train loss by ${pretty(lossGap ?? 0, 3)}` : "no underfit/gap threshold crossed"}. Heuristics for this one small synthetic run; repeat seeds before drawing conclusions.</p>
+        </div>
+        <div>
+          <h3 className="text-xs font-semibold">Activation distribution · h{activeUnit + 1} · epoch {epoch}</h3>
+          <svg viewBox="0 0 460 210" role="img" aria-label={`Histogram of measured tanh activation values for hidden unit ${activeUnit + 1}`} className="mt-2 w-full rounded border border-border bg-card">
+            <title>Activation histogram computed from the run's samples</title>
+            <desc>Equal-width bins span tanh's possible output range from minus one to one. Counts are from the samples in this recorded run.</desc>
+            {[0, 0.5, 1].map((fraction) => <line key={fraction} x1="38" x2="428" y1={173 - fraction * 145} y2={173 - fraction * 145} stroke="var(--border)" />)}
+            {histogram.map((count, index) => {
+              const barHeight = (count / maxBin) * 145;
+              return <rect key={index} x={40 + index * barWidth} y={173 - barHeight} width={barWidth - 2} height={barHeight} fill="#2563eb" opacity="0.76"><title>Activation bin {index + 1}: {count} samples</title></rect>;
+            })}
+            <text x="38" y="196" fontSize="10" fill="var(--foreground)">−1</text><text x="233" y="196" textAnchor="middle" fontSize="10" fill="var(--foreground)">0</text><text x="428" y="196" textAnchor="end" fontSize="10" fill="var(--foreground)">1</text>
+          </svg>
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]">
+            <div><dt className="text-muted-foreground">Mean ± population SD</dt><dd className="font-mono">{pretty(unit.mean, 4)} ± {pretty(unit.standard_deviation, 4)}</dd></div>
+            <div><dt className="text-muted-foreground">Saturated |a| ≥ 0.95</dt><dd className="font-mono">{pretty(unit.saturation_rate * 100, 1)}%</dd></div>
+            <div><dt className="text-muted-foreground">Low response |a| &lt; 0.05</dt><dd className="font-mono">{pretty(unit.low_response_rate * 100, 1)}%</dd></div>
+            <div><dt className="text-muted-foreground">Class means · 0 / 1</dt><dd className="font-mono">{unit.class_mean.map((value) => value === null ? "—" : pretty(value, 3)).join(" / ")}</dd></div>
+          </dl>
+          <p className="mt-2 text-[10px] leading-4 text-muted-foreground">Thresholds are inspection heuristics. This network uses tanh; low-response is not labeled a dead ReLU. Gradient RMS is computed per sample for this checkpoint, not the optimizer's batch gradient.</p>
+          <p className="mt-2 border-l-2 border-[#d97706] pl-2 text-[10px] leading-4 text-muted-foreground"><span className="font-semibold text-foreground">Reproducible next test: </span>{remediation}</p>
+        </div>
+      </div>
+      <div className="mt-4 border-t border-border pt-3">
+        <h3 className="text-xs font-semibold">Per-layer sample gradient norm · root mean square</h3>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {analysis.gradient_rms_by_layer.map((layer) => <div key={layer.layer} className="flex items-center gap-3 rounded border border-border px-3 py-2 text-xs"><span className="w-28 text-muted-foreground">{layer.label}</span><span className="font-mono">{pretty(layer.rms, 5)}</span><span className="ml-auto text-[10px] text-muted-foreground">max {pretty(layer.maximum, 5)}</span></div>)}
+        </div>
+      </div>
+      <div className="mt-4 border-t border-border pt-3">
+        <h3 className="text-xs font-semibold">Model cost estimate · explicit assumptions</h3>
+        <dl className="mt-2 grid gap-x-4 gap-y-2 text-[11px] sm:grid-cols-2 lg:grid-cols-4">
+          <div><dt className="text-muted-foreground">Trainable parameters</dt><dd className="font-mono">{parameterCount}</dd></div>
+          <div><dt className="text-muted-foreground">FP32 weight storage</dt><dd className="font-mono">{fp32WeightBytes} bytes</dd></div>
+          <div><dt className="text-muted-foreground">Dense forward arithmetic / sample</dt><dd className="font-mono">≈ {multiplyAccumulatesPerSample} MAC + {biasAddsPerSample} bias adds</dd></div>
+          <div><dt className="text-muted-foreground">Batch activation values</dt><dd className="font-mono">≈ {batchActivationBytes} bytes</dd></div>
+        </dl>
+        <p className="mt-2 text-[10px] leading-4 text-muted-foreground">Estimate assumes 32-bit parameter and activation values and counts only dense layer weights/biases. Activation functions, gradients, optimizer slots, tensors retained by the framework and JavaScript overhead are excluded; this is not a measured device-memory report.</p>
+      </div>
+      <table className="sr-only"><caption>Computed hidden activations for the selected checkpoint</caption><thead><tr><th>Sample ID</th><th>Class</th>{analysis.units.map((item) => <th key={item.unit}>Hidden unit {item.unit + 1}</th>)}</tr></thead><tbody>{analysis.points.map((point) => <tr key={point.id}><td>{point.id}</td><td>{point.label}</td>{point.hidden_activation.map((value, index) => <td key={index}>{value}</td>)}</tr>)}</tbody></table>
+    </section>
+  );
+}
+
 function NetworkDiagram({ weights, sample }: { weights: LayerWeights[]; sample: Sample | null }) {
   const hiddenCount = weights[0]?.weights[1]?.values.length ?? 4;
   const inputWeights = weights[0]?.weights[0]?.values ?? [];
@@ -230,6 +378,7 @@ export function NeuralLab() {
   const [history, setHistory] = useState<EpochSnapshot[]>([]);
   const [selectedEpoch, setSelectedEpoch] = useState<number | null>(null);
   const [selectedSampleId, setSelectedSampleId] = useState<number | null>(null);
+  const [selectedUnit, setSelectedUnit] = useState(0);
   const [provenance, setProvenance] = useState<Provenance | null>(null);
   const [durationMs, setDurationMs] = useState<number | null>(null);
   const [finalResult, setFinalResult] = useState<FinalResult | null>(null);
@@ -253,6 +402,7 @@ export function NeuralLab() {
     setHistory([]);
     setSelectedEpoch(null);
     setSelectedSampleId(null);
+    setSelectedUnit(0);
     setFinalResult(null);
     setProvenance(null);
     setDurationMs(null);
@@ -334,9 +484,43 @@ export function NeuralLab() {
     if (!selectedSnapshot || !selectedSample) return null;
     return inspection.inspectSample(selectedSnapshot.weights, selectedSample);
   }, [selectedSnapshot, selectedSample]);
+  const representation = useMemo(() => {
+    if (!selectedSnapshot || samples.length === 0) return null;
+    return representationDebugger.analyzeRepresentations(selectedSnapshot.weights, samples);
+  }, [samples, selectedSnapshot]);
   const parameterCount = config.hiddenUnits * 3 + 1;
   const latest = history.at(-1) ?? null;
   const gridValues = selectedSnapshot?.decision_grid;
+
+  const exportPyTorchReference = useCallback(() => {
+    if (!selectedSnapshot || !representation || !latest) return;
+    const trainIds = samples.filter((sample) => sample.split === "train").map((sample) => sample.id);
+    const validationIds = samples.filter((sample) => sample.split === "validation").map((sample) => sample.id);
+    const predictions = new Map(representation.points.map((point) => [point.id, point.probability]));
+    const source = representationDebugger.buildPyTorchReference({
+      weights: selectedSnapshot.weights,
+      samples,
+      trainIds,
+      validationIds,
+      config,
+      epoch: selectedSnapshot.epoch,
+      metrics: {
+        train_loss: selectedSnapshot.train_loss,
+        validation_loss: selectedSnapshot.validation_loss,
+        train_accuracy: selectedSnapshot.train_accuracy,
+        validation_accuracy: selectedSnapshot.validation_accuracy,
+      },
+      predictions: samples.map((sample) => predictions.get(sample.id) ?? Number.NaN),
+    });
+    const url = URL.createObjectURL(new Blob([source], { type: "text/x-python;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `confluence-neural-epoch-${selectedSnapshot.epoch}.py`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }, [config, latest, representation, samples, selectedSnapshot]);
 
   const updateConfig = <K extends keyof TrainingConfig>(key: K, value: TrainingConfig[K]) => setConfig((current) => ({ ...current, [key]: value }));
   const reset = () => {
@@ -467,6 +651,8 @@ export function NeuralLab() {
                 <NetworkDiagram weights={selectedSnapshot?.weights ?? []} sample={selectedSample} />
               </div>
             </div>
+
+            <RepresentationDebugger analysis={representation} selectedUnit={selectedUnit} onSelectUnit={setSelectedUnit} selectedSampleId={selectedSampleId} onSelectSample={setSelectedSampleId} epoch={selectedSnapshot?.epoch ?? null} trainingMetrics={selectedSnapshot} batchSize={config.batchSize} onExport={exportPyTorchReference} />
 
             <div className="grid gap-4 sm:grid-cols-2">
               <article className="border-l-2 border-[#2563eb] pl-3">
