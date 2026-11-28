@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "test:neural": "node --test tests/neural-engine.test.cjs",
     "generate-types": "openapi-typescript http://localhost:8000/openapi.json -o src/lib/api/types.ts"
   },
   "dependencies": {
@@ -20,9 +21,10 @@
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@tanstack/react-query": "^5.64.1",
+    "@tensorflow/tfjs": "4.22.0",
     "axios": "^1.7.9",
     "framer-motion": "^11.18.2",
-    "next": "15.5.19",
+    "next": "15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.184.0",
@@ -35,7 +37,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "15.5.19",
+    "eslint-config-next": "15.5.29",
     "openapi-typescript": "^7.6.1",
     "tailwindcss": "^4.1.4",
     "typescript": "^5"

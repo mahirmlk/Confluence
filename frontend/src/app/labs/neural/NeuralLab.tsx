@@ -1,0 +1,558 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { AppNavbar } from "@/components/layout/AppNavbar";
+import inspection from "./neural-inspection.cjs";
+
+type Label = 0 | 1;
+type Sample = { id: number; x: number; y: number; label: Label; split?: "train" | "validation" | "unknown" };
+type WeightTensor = { shape: number[]; values: number[] };
+type LayerWeights = { name: string; weights: WeightTensor[] };
+type EpochSnapshot = {
+  epoch: number;
+  train_loss: number;
+  validation_loss: number;
+  train_accuracy: number;
+  validation_accuracy: number;
+  weights: LayerWeights[];
+  decision_grid?: Float32Array;
+};
+type TrainingConfig = {
+  hiddenUnits: number;
+  epochs: number;
+  batchSize: number;
+  learningRate: number;
+  optimizer: "adam" | "sgd";
+  seed: number;
+  sampleCount: number;
+};
+type Provenance = {
+  mode: "live-local";
+  engine: "TensorFlow.js";
+  version: string;
+  backend: string;
+  started_at: string;
+  seed: number;
+};
+type FinalResult = {
+  train_count: number;
+  validation_count: number;
+  weights: LayerWeights[];
+  selected_sample: Sample;
+  selected_forward: {
+    hiddenPreactivation: number[];
+    hiddenActivation: number[];
+    logit: number;
+    probability: number;
+    target: number;
+    loss: number;
+  };
+  selected_gradient_norms: number[];
+  runtime: { tensorflowjs_version: string; backend: string; seed: number };
+};
+type WorkerMessage = {
+  type: "started" | "dataset" | "epoch" | "completed" | "canceled" | "error";
+  run_id: string;
+  provenance?: Provenance;
+  samples?: Sample[];
+  train_count?: number;
+  validation_count?: number;
+  training_ids?: number[];
+  validation_ids?: number[];
+  snapshot?: EpochSnapshot;
+  decision_grid?: Float32Array;
+  grid_resolution?: number;
+  duration_ms?: number;
+  result?: FinalResult;
+  message?: string;
+};
+type RunStatus = "idle" | "running" | "canceling" | "completed" | "canceled" | "failed";
+
+const DEFAULT_CONFIG: TrainingConfig = {
+  hiddenUnits: 4,
+  epochs: 120,
+  batchSize: 16,
+  learningRate: 0.08,
+  optimizer: "adam",
+  seed: 42,
+  sampleCount: 160,
+};
+const plot = { left: 52, top: 18, width: 510, height: 292 };
+
+function pretty(value: number, digits = 4) {
+  if (!Number.isFinite(value)) return "not finite";
+  return value.toFixed(digits);
+}
+
+function decisionColor(probability: number) {
+  const classColor = probability >= 0.5 ? "#d97706" : "#2563eb";
+  const opacity = 0.12 + Math.min(1, Math.abs(probability - 0.5) * 2) * 0.38;
+  return { classColor, opacity };
+}
+
+function DecisionPlot({
+  samples,
+  grid,
+  selectedSampleId,
+  onSelectSample,
+}: {
+  samples: Sample[];
+  grid: Float32Array | undefined;
+  selectedSampleId: number | null;
+  onSelectSample: (sample: Sample) => void;
+}) {
+  const resolution = 32;
+  const cellWidth = plot.width / resolution;
+  const cellHeight = plot.height / resolution;
+  const x = (value: number) => plot.left + ((value + 1.5) / 3) * plot.width;
+  const y = (value: number) => plot.top + ((1.5 - value) / 3) * plot.height;
+
+  return (
+    <div className="overflow-x-auto">
+      <svg viewBox="0 0 590 370" role="img" aria-label="XOR samples over the neural network&apos;s measured decision surface" className="mx-auto w-full min-w-[440px] max-w-[720px]">
+        <title>Decision surface computed from the current trained network</title>
+        <desc>Blue circles are class zero and amber diamonds are class one. Surface cells show the trained network&apos;s probability for class one. Select a sample in the inspector to examine its forward pass.</desc>
+        <rect x={plot.left} y={plot.top} width={plot.width} height={plot.height} fill="var(--surface-2)" />
+        {grid && Array.from(grid).map((probability, index) => {
+          const row = Math.floor(index / resolution);
+          const column = index % resolution;
+          const color = decisionColor(probability);
+          return <rect key={`g${index}`} x={plot.left + column * cellWidth} y={plot.top + row * cellHeight} width={cellWidth + 0.4} height={cellHeight + 0.4} fill={color.classColor} opacity={color.opacity} />;
+        })}
+        {[ -1, 0, 1 ].map((tick) => (
+          <g key={`axis${tick}`}>
+            <line x1={x(tick)} x2={x(tick)} y1={plot.top} y2={plot.top + plot.height} stroke="var(--border)" strokeDasharray={tick === 0 ? "3 4" : undefined} />
+            <line x1={plot.left} x2={plot.left + plot.width} y1={y(tick)} y2={y(tick)} stroke="var(--border)" strokeDasharray={tick === 0 ? "3 4" : undefined} />
+            <text x={x(tick)} y={plot.top + plot.height + 18} textAnchor="middle" fill="var(--muted-foreground)" fontSize="11">{tick}</text>
+            <text x={plot.left - 12} y={y(tick) + 4} textAnchor="end" fill="var(--muted-foreground)" fontSize="11">{tick}</text>
+          </g>
+        ))}
+        {samples.map((sample) => {
+          const selected = sample.id === selectedSampleId;
+          const cx = x(sample.x);
+          const cy = y(sample.y);
+          const common = { stroke: selected ? "var(--foreground)" : "var(--background)", strokeWidth: selected ? 2.4 : 1.2 };
+          return sample.label === 0 ? (
+            <circle key={sample.id} cx={cx} cy={cy} r={selected ? 5.5 : 4.3} fill="#2563eb" {...common} role="button" tabIndex={0} aria-label={`Select sample ${sample.id}, class zero`} onClick={() => onSelectSample(sample)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelectSample(sample); }}>
+              <title>Sample {sample.id}: class 0, x₁ {pretty(sample.x, 2)}, x₂ {pretty(sample.y, 2)}</title>
+            </circle>
+          ) : (
+            <rect key={sample.id} x={cx - (selected ? 5 : 4)} y={cy - (selected ? 5 : 4)} width={selected ? 10 : 8} height={selected ? 10 : 8} transform={`rotate(45 ${cx} ${cy})`} fill="#d97706" rx="1" {...common} role="button" tabIndex={0} aria-label={`Select sample ${sample.id}, class one`} onClick={() => onSelectSample(sample)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelectSample(sample); }}>
+              <title>Sample {sample.id}: class 1, x₁ {pretty(sample.x, 2)}, x₂ {pretty(sample.y, 2)}</title>
+            </rect>
+          );
+        })}
+        <line x1={plot.left} y1={plot.top + plot.height} x2={plot.left + plot.width} y2={plot.top + plot.height} stroke="var(--foreground)" />
+        <line x1={plot.left} y1={plot.top} x2={plot.left} y2={plot.top + plot.height} stroke="var(--foreground)" />
+        <text x={plot.left + plot.width / 2} y="354" textAnchor="middle" fill="var(--foreground)" fontSize="12">x₁ · first input feature</text>
+        <text x="14" y={plot.top + plot.height / 2} textAnchor="middle" fill="var(--foreground)" fontSize="12" transform={`rotate(-90 14 ${plot.top + plot.height / 2})`}>x₂ · second input feature</text>
+        {samples.length === 0 && <text x="307" y="165" textAnchor="middle" fill="var(--muted-foreground)" fontSize="14">Run training to generate the seeded sample set.</text>}
+      </svg>
+    </div>
+  );
+}
+
+function LossPlot({ history }: { history: EpochSnapshot[] }) {
+  if (history.length < 2) {
+    return <div className="flex h-44 items-center justify-center text-sm text-muted-foreground">Actual train and validation loss will appear as epochs finish.</div>;
+  }
+  const width = 560;
+  const height = 190;
+  const margins = { left: 44, right: 18, top: 14, bottom: 30 };
+  const values = history.flatMap((snapshot) => [snapshot.train_loss, snapshot.validation_loss]);
+  const maxLoss = Math.max(0.1, ...values) * 1.08;
+  const px = (index: number) => margins.left + (index / (history.length - 1)) * (width - margins.left - margins.right);
+  const py = (loss: number) => margins.top + (1 - loss / maxLoss) * (height - margins.top - margins.bottom);
+  const pathFor = (key: "train_loss" | "validation_loss") => history.map((snapshot, index) => `${index === 0 ? "M" : "L"} ${px(index).toFixed(1)} ${py(snapshot[key]).toFixed(1)}`).join(" ");
+  return (
+    <div className="overflow-x-auto">
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Measured binary cross-entropy loss across completed epochs" className="mx-auto w-full min-w-[420px]">
+        <title>Training and validation binary cross-entropy</title>
+        {[0, 0.5, 1].map((fraction) => {
+          const guideY = margins.top + fraction * (height - margins.top - margins.bottom);
+          return <g key={fraction}><line x1={margins.left} x2={width - margins.right} y1={guideY} y2={guideY} stroke="var(--border)" /><text x={margins.left - 8} y={guideY + 4} textAnchor="end" fill="var(--muted-foreground)" fontSize="10">{pretty(maxLoss * (1 - fraction), 2)}</text></g>;
+        })}
+        <path d={pathFor("train_loss")} fill="none" stroke="#2563eb" strokeWidth="2.5" />
+        <path d={pathFor("validation_loss")} fill="none" stroke="#d97706" strokeWidth="2.5" />
+        <text x={margins.left} y={height - 5} fill="var(--muted-foreground)" fontSize="10">epoch 1</text>
+        <text x={width - margins.right} y={height - 5} textAnchor="end" fill="var(--muted-foreground)" fontSize="10">epoch {history.at(-1)?.epoch}</text>
+      </svg>
+      <div className="mt-1 flex justify-center gap-5 text-[11px]">
+        <span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-[#2563eb]" /> Training loss</span>
+        <span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-[#d97706]" /> Validation loss</span>
+      </div>
+    </div>
+  );
+}
+
+function NetworkDiagram({ weights, sample }: { weights: LayerWeights[]; sample: Sample | null }) {
+  const hiddenCount = weights[0]?.weights[1]?.values.length ?? 4;
+  const inputWeights = weights[0]?.weights[0]?.values ?? [];
+  const hiddenBias = weights[0]?.weights[1]?.values ?? [];
+  const outputWeights = weights[1]?.weights[0]?.values ?? [];
+  const outputBias = weights[1]?.weights[1]?.values[0] ?? 0;
+  const inputY = [58, 126];
+  const hiddenYs = Array.from({ length: hiddenCount }, (_, index) => 33 + index * (152 / Math.max(1, hiddenCount - 1)));
+  const connection = (weight: number) => ({ stroke: weight >= 0 ? "#2563eb" : "#d97706", opacity: 0.3 + Math.min(0.65, Math.abs(weight) * 0.45), width: 0.8 + Math.min(3.4, Math.abs(weight)) });
+  return (
+    <svg viewBox="0 0 310 210" role="img" aria-label={`${sample ? `Network for sample ${sample.id}` : "Neural network architecture"}: two inputs, ${hiddenCount} tanh hidden units, and one sigmoid output`} className="w-full">
+      <title>Dense 2–{hiddenCount}–1 network. Edge color and width reflect the selected snapshot&apos;s actual weight.</title>
+      {inputY.flatMap((yValue, inputIndex) => hiddenYs.map((hiddenY, unit) => {
+        const weight = inputWeights[inputIndex * hiddenCount + unit] ?? 0;
+        const style = connection(weight);
+        return <line key={`in${inputIndex}-${unit}`} x1="48" y1={yValue} x2="181" y2={hiddenY + 15} stroke={style.stroke} strokeOpacity={style.opacity} strokeWidth={style.width} />;
+      }))}
+      {hiddenYs.map((hiddenY, unit) => {
+        const weight = outputWeights[unit] ?? 0;
+        const style = connection(weight);
+        return <line key={`out${unit}`} x1="211" y1={hiddenY + 15} x2="264" y2="92" stroke={style.stroke} strokeOpacity={style.opacity} strokeWidth={style.width} />;
+      })}
+      {inputY.map((yValue, inputIndex) => <g key={`input${inputIndex}`}><circle cx="34" cy={yValue} r="13" fill="var(--card)" stroke="var(--border-strong)" strokeWidth="1.5" /><text x="34" y={yValue + 4} fontSize="11" textAnchor="middle" fill="var(--foreground)">{inputIndex === 0 ? (sample ? pretty(sample.x, 1) : "x₁") : (sample ? pretty(sample.y, 1) : "x₂")}</text></g>)}
+      {hiddenYs.map((hiddenY, unit) => <g key={`hidden${unit}`}><circle cx="196" cy={hiddenY + 15} r="14" fill="var(--card)" stroke="var(--border-strong)" strokeWidth="1.5" /><text x="196" y={hiddenY + 19} fontSize="10" textAnchor="middle" fill="var(--foreground)">h{unit + 1}</text><title>Hidden unit {unit + 1}, tanh activation, bias {pretty(hiddenBias[unit] ?? 0, 3)}</title></g>)}
+      <g><circle cx="278" cy="92" r="15" fill="var(--card)" stroke="var(--border-strong)" strokeWidth="1.5" /><text x="278" y="96" fontSize="10" textAnchor="middle" fill="var(--foreground)">ŷ</text><title>Sigmoid output; bias {pretty(outputBias, 3)}</title></g>
+      <text x="34" y="180" textAnchor="middle" fill="var(--muted-foreground)" fontSize="10">Inputs</text>
+      <text x="196" y="180" textAnchor="middle" fill="var(--muted-foreground)" fontSize="10">tanh</text>
+      <text x="278" y="180" textAnchor="middle" fill="var(--muted-foreground)" fontSize="10">sigmoid</text>
+      <text x="155" y="202" textAnchor="middle" fill="var(--muted-foreground)" fontSize="9">Blue = positive weight · amber = negative weight</text>
+    </svg>
+  );
+}
+
+export function NeuralLab() {
+  const [config, setConfig] = useState<TrainingConfig>(DEFAULT_CONFIG);
+  const [status, setStatus] = useState<RunStatus>("idle");
+  const [statusMessage, setStatusMessage] = useState("No run yet. Training is local and starts only when you press Run.");
+  const [error, setError] = useState("");
+  const [samples, setSamples] = useState<Sample[]>([]);
+  const [trainCount, setTrainCount] = useState(0);
+  const [validationCount, setValidationCount] = useState(0);
+  const [history, setHistory] = useState<EpochSnapshot[]>([]);
+  const [selectedEpoch, setSelectedEpoch] = useState<number | null>(null);
+  const [selectedSampleId, setSelectedSampleId] = useState<number | null>(null);
+  const [provenance, setProvenance] = useState<Provenance | null>(null);
+  const [durationMs, setDurationMs] = useState<number | null>(null);
+  const [finalResult, setFinalResult] = useState<FinalResult | null>(null);
+  const workerRef = useRef<Worker | null>(null);
+  const runIdRef = useRef<string | null>(null);
+  const running = status === "running" || status === "canceling";
+
+  const stopWorker = useCallback(() => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    runIdRef.current = null;
+  }, []);
+
+  useEffect(() => () => stopWorker(), [stopWorker]);
+
+  const startTraining = useCallback((event?: FormEvent) => {
+    event?.preventDefault();
+    stopWorker();
+    setError("");
+    setSamples([]);
+    setHistory([]);
+    setSelectedEpoch(null);
+    setSelectedSampleId(null);
+    setFinalResult(null);
+    setProvenance(null);
+    setDurationMs(null);
+    setTrainCount(0);
+    setValidationCount(0);
+    setStatus("running");
+    setStatusMessage("Starting a dedicated CPU worker and initializing TensorFlow.js…");
+
+    const runId = crypto.randomUUID();
+    const worker = new Worker(new URL("./training.worker.ts", import.meta.url), {
+      type: "module",
+      name: "confluence-neural-training",
+    });
+    workerRef.current = worker;
+    runIdRef.current = runId;
+    worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+      const message = event.data;
+      if (message.run_id !== runIdRef.current) return;
+      if (message.type === "started" && message.provenance) {
+        setProvenance(message.provenance);
+        setStatusMessage("Training the seeded XOR network on the TensorFlow.js CPU backend.");
+      } else if (message.type === "dataset") {
+        const trainingIds = new Set(message.training_ids ?? []);
+        const validationIds = new Set(message.validation_ids ?? []);
+        setSamples((message.samples ?? []).map((sample) => ({
+          ...sample,
+          split: trainingIds.has(sample.id) ? "train" : validationIds.has(sample.id) ? "validation" : "unknown",
+        })));
+        setTrainCount(message.train_count ?? 0);
+        setValidationCount(message.validation_count ?? 0);
+        const firstSample = message.samples?.[0];
+        if (firstSample) setSelectedSampleId(firstSample.id);
+      } else if (message.type === "epoch" && message.snapshot) {
+        const snapshot = { ...message.snapshot, decision_grid: message.decision_grid };
+        setHistory((current) => [...current, snapshot]);
+        if (snapshot.decision_grid) setSelectedEpoch(snapshot.epoch);
+        setStatusMessage(`Epoch ${snapshot.epoch} of ${config.epochs} · training loss ${pretty(snapshot.train_loss)} · validation loss ${pretty(snapshot.validation_loss)}.`);
+      } else if (message.type === "completed" && message.result) {
+        setFinalResult(message.result);
+        setDurationMs(message.duration_ms ?? null);
+        setStatus("completed");
+        setStatusMessage(`Completed ${config.epochs} epochs. The run and its checkpoints exist only in this tab's memory.`);
+        stopWorker();
+      } else if (message.type === "canceled") {
+        setStatus("canceled");
+        setStatusMessage(message.message ?? "Training canceled at a batch boundary; the worker released its tensors.");
+        stopWorker();
+      } else if (message.type === "error") {
+        setError(message.message ?? "The training worker failed.");
+        setStatus("failed");
+        setStatusMessage("Training stopped with an error. No result was recorded.");
+        stopWorker();
+      }
+    };
+    worker.onerror = (event) => {
+      setError(event.message || "The neural training worker could not start.");
+      setStatus("failed");
+      setStatusMessage("Worker error. Try a smaller run or use the existing ML visualizer.");
+      stopWorker();
+    };
+    worker.postMessage({ type: "train", run_id: runId, config });
+  }, [config, stopWorker]);
+
+  const cancelTraining = useCallback(() => {
+    const runId = runIdRef.current;
+    if (!runId || !workerRef.current) return;
+    workerRef.current.postMessage({ type: "cancel", run_id: runId });
+    setStatus("canceling");
+    setStatusMessage("Stop requested. The worker will finish its current batch, dispose tensors, then report cancellation.");
+  }, []);
+
+  const selectedSnapshot = useMemo(() => {
+    if (history.length === 0) return null;
+    if (selectedEpoch === null) return history.at(-1) ?? null;
+    return history.find((snapshot) => snapshot.epoch === selectedEpoch) ?? history.at(-1) ?? null;
+  }, [history, selectedEpoch]);
+  const selectedSample = useMemo(() => samples.find((sample) => sample.id === selectedSampleId) ?? null, [samples, selectedSampleId]);
+  const forwardPass = useMemo(() => {
+    if (!selectedSnapshot || !selectedSample) return null;
+    return inspection.inspectSample(selectedSnapshot.weights, selectedSample);
+  }, [selectedSnapshot, selectedSample]);
+  const parameterCount = config.hiddenUnits * 3 + 1;
+  const latest = history.at(-1) ?? null;
+  const gridValues = selectedSnapshot?.decision_grid;
+
+  const updateConfig = <K extends keyof TrainingConfig>(key: K, value: TrainingConfig[K]) => setConfig((current) => ({ ...current, [key]: value }));
+  const reset = () => {
+    if (running) cancelTraining();
+    setConfig(DEFAULT_CONFIG);
+    setError("");
+    setStatus("idle");
+    setStatusMessage("Controls reset. No computation runs until you press Run.");
+    setSamples([]);
+    setHistory([]);
+    setSelectedEpoch(null);
+    setSelectedSampleId(null);
+    setProvenance(null);
+    setFinalResult(null);
+    setDurationMs(null);
+  };
+
+  return (
+    <div className="min-h-dvh bg-background text-foreground">
+      <AppNavbar />
+      <main className="mx-auto w-full max-w-[1640px] px-4 py-5 md:px-7 md:py-8">
+        <header className="mb-6 grid gap-5 border-b border-border pb-6 md:grid-cols-[minmax(0,1fr)_minmax(260px,440px)] md:items-end">
+          <div>
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] font-medium uppercase tracking-[0.13em] text-muted-foreground">
+              <span>Deep learning</span><span aria-hidden="true">/</span><span>Neural network lab</span>
+              <span className="rounded-full border border-border px-2 py-0.5 text-[9px] tracking-[0.1em]">Live · local · CPU</span>
+            </div>
+            <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Give XOR a hidden layer.</h1>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground md:text-base">
+              A single linear boundary cannot separate the diagonal XOR groups. Train a small nonlinear network, then inspect its actual weights, validation loss and sample-level gradients.
+            </p>
+          </div>
+          <p className="border-l-2 border-foreground/20 pl-4 text-sm leading-6 text-muted-foreground">
+            <strong className="font-medium text-foreground">One measured run, not a benchmark.</strong> The worker uses a seeded 80/20 stratified split. A single seed shows this run&apos;s behavior; it does not establish that one architecture or optimizer is generally better.
+          </p>
+        </header>
+
+        <div className="grid gap-5 xl:grid-cols-[270px_minmax(0,1fr)_330px]">
+          <aside className="h-fit border-y border-border py-4 xl:border-y-0 xl:border-r xl:pr-5" aria-label="Training configuration">
+            <form onSubmit={startTraining} className="space-y-5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Experiment setup</p>
+                <label className="mt-4 block text-sm font-medium" htmlFor="dataset">Dataset</label>
+                <select id="dataset" value="xor" disabled className="mt-1.5 w-full rounded-md border border-border bg-card px-3 py-2 text-sm disabled:opacity-80">
+                  <option value="xor">XOR · 160 generated points</option>
+                </select>
+                <p className="mt-1.5 text-xs leading-5 text-muted-foreground">Two features, two classes, generated from seed {config.seed}. No network request or upload is used by this lab.</p>
+              </div>
+
+              <div className="space-y-4">
+                <label className="block text-sm">
+                  <span className="flex justify-between font-medium"><span>Hidden units</span><span className="font-mono text-muted-foreground">{config.hiddenUnits}</span></span>
+                  <input className="mt-2 w-full accent-foreground" type="range" min="2" max="16" step="1" value={config.hiddenUnits} disabled={running} onChange={(event) => updateConfig("hiddenUnits", Number(event.target.value))} />
+                  <span className="mt-1 flex justify-between text-[10px] text-muted-foreground"><span>2 units</span><span>16 units</span></span>
+                </label>
+                <label className="block text-sm">
+                  <span className="flex justify-between font-medium"><span>Epochs</span><span className="font-mono text-muted-foreground">{config.epochs}</span></span>
+                  <input className="mt-2 w-full accent-foreground" type="range" min="10" max="200" step="10" value={config.epochs} disabled={running} onChange={(event) => updateConfig("epochs", Number(event.target.value))} />
+                  <span className="mt-1 flex justify-between text-[10px] text-muted-foreground"><span>10</span><span>200</span></span>
+                </label>
+                <label className="block text-sm">
+                  <span className="flex justify-between font-medium"><span>Learning rate</span><span className="font-mono text-muted-foreground">{config.learningRate.toFixed(3)}</span></span>
+                  <input className="mt-2 w-full accent-foreground" type="range" min="0.001" max="0.3" step="0.001" value={config.learningRate} disabled={running} onChange={(event) => updateConfig("learningRate", Number(event.target.value))} />
+                  <span className="mt-1 flex justify-between text-[10px] text-muted-foreground"><span>0.001</span><span>0.3</span></span>
+                </label>
+                <label className="block text-sm">
+                  <span className="font-medium">Optimizer</span>
+                  <select value={config.optimizer} disabled={running} onChange={(event) => updateConfig("optimizer", event.target.value as TrainingConfig["optimizer"])} className="mt-1.5 w-full rounded-md border border-border bg-card px-3 py-2">
+                    <option value="adam">Adam</option><option value="sgd">SGD</option>
+                  </select>
+                </label>
+                <label className="block text-sm">
+                  <span className="font-medium">Batch size</span>
+                  <select value={config.batchSize} disabled={running} onChange={(event) => updateConfig("batchSize", Number(event.target.value))} className="mt-1.5 w-full rounded-md border border-border bg-card px-3 py-2">
+                    {[8, 16, 32, 64].map((size) => <option value={size} key={size}>{size} samples</option>)}
+                  </select>
+                </label>
+                <label className="block text-sm">
+                  <span className="font-medium">Seed</span>
+                  <input type="number" min="0" max="65535" step="1" value={config.seed} disabled={running} onChange={(event) => updateConfig("seed", Math.max(0, Math.min(65535, Number(event.target.value))))} className="mt-1.5 w-full rounded-md border border-border bg-card px-3 py-2 font-mono" />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button type="submit" disabled={running} className="rounded-md bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50">{status === "completed" ? "Run again" : "Run network"}</button>
+                {running ? <button type="button" onClick={cancelTraining} disabled={status === "canceling"} className="rounded-md border border-border px-3 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50">{status === "canceling" ? "Stopping…" : "Stop run"}</button> : <button type="button" onClick={reset} className="rounded-md border border-border px-3 py-2.5 text-sm font-medium hover:bg-accent">Reset</button>}
+              </div>
+            </form>
+
+            <div className="mt-6 border-t border-border pt-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">This network</p>
+              <dl className="mt-2 divide-y divide-border text-xs">
+                <div className="flex justify-between py-2"><dt>Shape</dt><dd className="font-mono">2 → {config.hiddenUnits} → 1</dd></div>
+                <div className="flex justify-between py-2"><dt>Trainable parameters</dt><dd className="font-mono">{parameterCount}</dd></div>
+                <div className="flex justify-between py-2"><dt>Activation / output</dt><dd className="font-mono">tanh / sigmoid</dd></div>
+                <div className="flex justify-between py-2"><dt>Loss</dt><dd className="font-mono">binary cross-entropy</dd></div>
+                <div className="flex justify-between py-2"><dt>Split</dt><dd className="font-mono">80 / 20 · stratified</dd></div>
+              </dl>
+            </div>
+          </aside>
+
+          <section className="min-w-0 space-y-5" aria-label="Live experiment views">
+            <div className="border-b border-border pb-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div><h2 className="text-base font-semibold">Learned boundary</h2><p className="text-xs text-muted-foreground">Actual class-one probabilities from the selected TensorFlow.js weight snapshot.</p></div>
+                <span className="rounded border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground">{selectedSnapshot ? `epoch ${selectedSnapshot.epoch}` : "not trained"}</span>
+              </div>
+              <DecisionPlot samples={samples} grid={gridValues} selectedSampleId={selectedSampleId} onSelectSample={(sample) => setSelectedSampleId(sample.id)} />
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-5 text-[11px]">
+                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#2563eb]" /> Class 0 · circle</span>
+                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rotate-45 bg-[#d97706]" /> Class 1 · diamond</span>
+                <span className="text-muted-foreground">Surface tint shows predicted class and probability margin.</span>
+              </div>
+            </div>
+
+            <div className="grid gap-4 border-b border-border pb-5 sm:grid-cols-2">
+              <div><h2 className="text-sm font-semibold">Loss over epochs</h2><p className="mb-2 text-xs text-muted-foreground">Binary cross-entropy computed separately on training and held-out validation samples.</p><LossPlot history={history} /></div>
+              <div>
+                <h2 className="text-sm font-semibold">Network weights</h2>
+                <p className="mb-2 text-xs text-muted-foreground">Line sign and width encode actual snapshot weights. Choose a measured boundary checkpoint after training.</p>
+                {history.filter((snapshot) => snapshot.decision_grid).length > 1 && !running && (
+                  <label className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">Inspect epoch
+                    <select value={selectedSnapshot?.epoch ?? ""} onChange={(event) => setSelectedEpoch(Number(event.target.value))} className="rounded border border-border bg-card px-2 py-1 font-mono text-foreground">
+                      {history.filter((snapshot) => snapshot.decision_grid).map((snapshot) => <option key={snapshot.epoch} value={snapshot.epoch}>{snapshot.epoch}</option>)}
+                    </select>
+                  </label>
+                )}
+                <NetworkDiagram weights={selectedSnapshot?.weights ?? []} sample={selectedSample} />
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <article className="border-l-2 border-[#2563eb] pl-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Training set</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">{latest ? `${(latest.train_accuracy * 100).toFixed(1)}%` : "—"}</p>
+                <p className="text-xs text-muted-foreground">{trainCount} samples · loss {latest ? pretty(latest.train_loss) : "—"}</p>
+              </article>
+              <article className="border-l-2 border-[#d97706] pl-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Held-out validation</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">{latest ? `${(latest.validation_accuracy * 100).toFixed(1)}%` : "—"}</p>
+                <p className="text-xs text-muted-foreground">{validationCount} samples · loss {latest ? pretty(latest.validation_loss) : "—"}</p>
+              </article>
+            </div>
+
+            <div className="border-t border-border pt-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">What the training step does</p>
+              <p className="mt-2 max-w-3xl text-sm leading-6">For each mini-batch, TensorFlow.js runs the forward pass, differentiates binary cross-entropy with respect to every trainable weight, and applies the chosen optimizer. The validation set is never used for a weight update. The learned surface is generated by the trained model over a bounded 32 × 32 grid.</p>
+              <p className="mt-2 font-mono text-xs text-muted-foreground">ŷ = sigmoid(W₂ · tanh(W₁x + b₁) + b₂) · BCE(y, ŷ) = −[y log ŷ + (1−y) log(1−ŷ)]</p>
+            </div>
+          </section>
+
+          <aside className="h-fit border-t border-border pt-4 xl:border-l xl:border-t-0 xl:pl-5" aria-label="Sample inspector">
+            <h2 className="text-base font-semibold">Sample inspector</h2>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">Follow one actual point through the selected snapshot. Click a point or choose it here.</p>
+            <label htmlFor="sample-select" className="mt-4 block text-xs font-medium">Input sample</label>
+            <select id="sample-select" disabled={samples.length === 0} value={selectedSampleId ?? ""} onChange={(event) => setSelectedSampleId(Number(event.target.value))} className="mt-1.5 w-full rounded-md border border-border bg-card px-3 py-2 text-sm">
+              {samples.length === 0 ? <option value="">Run to generate samples</option> : samples.map((sample) => <option key={sample.id} value={sample.id}>#{sample.id} · class {sample.label} · {"split" in sample ? sample.split : "synthetic"}</option>)}
+            </select>
+
+            {selectedSample && forwardPass && selectedSnapshot ? (
+              <div className="mt-4 space-y-4">
+                <div className="grid grid-cols-2 gap-3 border-y border-border py-3 text-xs">
+                  <div><p className="text-muted-foreground">Coordinates</p><p className="mt-1 font-mono">[{pretty(selectedSample.x, 3)}, {pretty(selectedSample.y, 3)}]</p></div>
+                  <div><p className="text-muted-foreground">Target class</p><p className="mt-1 font-mono">{selectedSample.label}</p></div>
+                  <div><p className="text-muted-foreground">Predicted P(class 1)</p><p className="mt-1 font-mono">{pretty(forwardPass.probability, 5)}</p></div>
+                  <div><p className="text-muted-foreground">Sample BCE</p><p className="mt-1 font-mono">{pretty(forwardPass.loss, 5)}</p></div>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold">Forward values · epoch {selectedSnapshot.epoch}</p>
+                  <div className="mt-2 space-y-1.5 font-mono text-[11px]">
+                    <p className="flex justify-between gap-2"><span className="text-muted-foreground">input shape</span><span>[1, 2]</span></p>
+                    <p className="flex justify-between gap-2"><span className="text-muted-foreground">hidden W₁ shape</span><span>[2, {config.hiddenUnits}]</span></p>
+                    <p className="flex justify-between gap-2"><span className="text-muted-foreground">z₁ = xW₁ + b₁</span><span className="text-right">[{forwardPass.hiddenPreactivation.map((value) => pretty(value, 3)).join(", ")}]</span></p>
+                    <p className="flex justify-between gap-2"><span className="text-muted-foreground">h = tanh(z₁)</span><span className="text-right">[{forwardPass.hiddenActivation.map((value) => pretty(value, 3)).join(", ")}]</span></p>
+                    <p className="flex justify-between gap-2"><span className="text-muted-foreground">logit z₂</span><span>{pretty(forwardPass.logit, 5)}</span></p>
+                    <p className="flex justify-between gap-2"><span className="text-muted-foreground">ŷ = sigmoid(z₂)</span><span>{pretty(forwardPass.probability, 5)}</span></p>
+                  </div>
+                </div>
+                <div className="border-t border-border pt-3">
+                  <p className="text-xs font-semibold">Backpropagation · one sample</p>
+                  <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Analytic chain rule for sigmoid + binary cross-entropy and tanh, checked against TensorFlow.js autodiff in the CPU reference test.</p>
+                  <div className="mt-2 space-y-1 font-mono text-[11px]">
+                    <p>dL/dz₂ = ŷ − y = {pretty(forwardPass.gradients.output_delta, 5)}</p>
+                    <p>∥∇W₁,b₁∥₂ = {pretty(forwardPass.gradient_norms[0], 5)}</p>
+                    <p>∥∇W₂,b₂∥₂ = {pretty(forwardPass.gradient_norms[1], 5)}</p>
+                  </div>
+                </div>
+                <div className="border-t border-border pt-3">
+                  <p className="text-xs font-semibold">Parameters · {selectedSnapshot.epoch} epoch snapshot</p>
+                  <div className="mt-2 space-y-2 text-[11px]">
+                    {selectedSnapshot.weights.map((layer) => (
+                      <div key={layer.name} className="border-b border-border pb-2">
+                        <p className="font-medium">{layer.name}</p>
+                        {layer.weights.map((weight, index) => <p key={index} className="mt-1 font-mono text-muted-foreground">{index === 0 ? "kernel" : "bias"} [{weight.shape.join("×")}] · {weight.values.length} values</p>)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : <div className="mt-6 border-y border-border py-5 text-sm text-muted-foreground">Run the network to inspect its computed tensors and gradients.</div>}
+
+            {finalResult && durationMs !== null && <p className="mt-4 text-[11px] text-muted-foreground">Worker time {durationMs.toFixed(0)} ms · backend {finalResult.runtime.backend} · seed {finalResult.runtime.seed}.</p>}
+          </aside>
+        </div>
+
+        <section className="mt-6 border-t border-border pt-4" aria-label="Run status and provenance">
+          <div role="status" aria-live="polite" aria-busy={running} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className={`h-2 w-2 rounded-full ${status === "running" ? "animate-pulse bg-[#2563eb]" : status === "failed" ? "bg-destructive" : status === "completed" ? "bg-[#16a34a]" : "bg-muted-foreground"}`} aria-hidden="true" />
+            <span className="font-medium">{status.toUpperCase()}</span>
+            <span className="text-muted-foreground">{statusMessage}</span>
+            {running && <span className="font-mono tabular-nums">{history.at(-1)?.epoch ?? 0}/{config.epochs} epochs</span>}
+          </div>
+          {provenance && <p className="mt-2 text-[10px] text-muted-foreground">Source: local worker · TensorFlow.js {provenance.version} · {provenance.backend} backend · seed {provenance.seed} · started {new Date(provenance.started_at).toLocaleTimeString()} · no upload or provider request from this lab.</p>}
+          {error && <p className="mt-2 rounded border border-destructive/40 px-3 py-2 text-xs text-destructive">{error}</p>}
+        </section>
+      </main>
+    </div>
+  );
+}
