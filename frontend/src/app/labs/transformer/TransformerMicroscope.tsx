@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { MAX_PROMPT_CHARS, MODEL_PROVENANCE, outputVocabulary, runTinyTransformer, type TinyTransformerResult } from "@/lib/transformer/tiny-transformer";
+import { MAX_PROMPT_CHARS, MODEL_PROVENANCE, outputVocabulary, runTinyTransformer, runTinyTransformerWithMlpInputWeights, getTinyTransformerMlpInputWeights, type TinyTransformerResult } from "@/lib/transformer/tiny-transformer";
+import { computeLoraUpdate, createDefaultLoraFactors } from "@/lib/transformer/lora-adapter";
+import type { LoraFactors } from "@/lib/transformer/lora-adapter";
 
 const DEFAULT_PROMPT = "the cat sat";
 const format = (value: number) => value.toFixed(3);
@@ -14,6 +16,73 @@ function VectorTable({ label, values, names }: { label: string; values: number[]
       <tbody>{values.map((row, index) => <tr key={index} className="border-t border-slate-100"><th scope="row" className="px-3 py-2 font-medium">{names[index]}</th>{row.map((value, dimension) => <td key={dimension} className="px-3 py-2 font-mono tabular-nums">{format(value)}</td>)}</tr>)}</tbody>
     </table>
   </div>;
+}
+
+function LoraAdapterInspector({ prompt }: { prompt: string }) {
+  const [rank, setRank] = useState(1);
+  const [alpha, setAlpha] = useState(1);
+  const [factors, setFactors] = useState<LoraFactors>(() => createDefaultLoraFactors(1));
+  const baseWeights = useMemo(() => getTinyTransformerMlpInputWeights(), []);
+  const update = useMemo(() => computeLoraUpdate(baseWeights, { ...factors, alpha }), [baseWeights, factors, alpha]);
+  const baseline = useMemo(() => runTinyTransformer(prompt), [prompt]);
+  const adapted = useMemo(() => runTinyTransformerWithMlpInputWeights(prompt, update.effectiveWeights), [prompt, update.effectiveWeights]);
+  const names = outputVocabulary();
+  const updateFactor = (factor: "A" | "B", row: number, column: number, value: number) => {
+    setFactors((current) => ({
+      ...current,
+      [factor]: current[factor].map((values, rowIndex) => values.map((item, columnIndex) =>
+        rowIndex === row && columnIndex === column ? value : item,
+      )),
+    }));
+  };
+  const changeRank = (nextRank: number) => {
+    setRank(nextRank);
+    setAlpha(nextRank);
+    setFactors(createDefaultLoraFactors(nextRank));
+  };
+  return <section aria-labelledby="lora-heading" className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5">
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-800">LLM-05 · post-training mechanics</p>
+      <h2 id="lora-heading" className="mt-1 text-xl font-semibold">Low-rank adapter on the actual MLP projection</h2>
+      <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">The frozen fixture matrix W₁ is combined with ΔW = (α / r)AB, where A is 4×r and B is r×4. Change factors and rerun the same forward pass to see the measured logits. This is an interactive mechanics lesson over hand-authored, untrained weights; it does not fine-tune a language model or measure model quality.</p>
+    </div>
+    <div className="grid gap-4 md:grid-cols-3">
+      <label className="text-sm font-medium">Adapter rank r
+        <select value={rank} onChange={(event) => changeRank(Number(event.target.value))} className="mt-1 block w-full rounded-md border border-emerald-300 bg-white px-3 py-2"><option value={1}>1</option><option value={2}>2</option><option value={3}>3</option><option value={4}>4</option></select>
+      </label>
+      <label className="text-sm font-medium">Scale α · {alpha.toFixed(1)}
+        <input aria-label="LoRA alpha" type="range" min="0" max="8" step="0.1" value={alpha} onChange={(event) => setAlpha(Number(event.target.value))} className="mt-3 block w-full" />
+      </label>
+      <div className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm"><p>Frozen W₁ parameters: <strong>{update.baseParameterCount}</strong></p><p>Trainable A/B values: <strong>{update.trainableParameterCount}</strong> ({(update.trainableFraction * 100).toFixed(0)}% of this tiny matrix)</p><p>Applied scale α/r: <strong>{update.scaling.toFixed(3)}</strong></p></div>
+    </div>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <fieldset className="rounded-xl border border-emerald-200 bg-white p-3">
+        <legend className="px-1 text-sm font-semibold">A · 4×{rank} trainable factors</legend>
+        <div className="grid grid-cols-4 gap-2">{factors.A.flatMap((row, rowIndex) => row.map((value, columnIndex) => <label key={`${rowIndex}-${columnIndex}`} className="text-[11px] text-slate-600">A{rowIndex + 1},{columnIndex + 1}
+          <input aria-label={`A ${rowIndex + 1},${columnIndex + 1}`} type="number" min="-4" max="4" step="0.1" value={value} onChange={(event) => updateFactor("A", rowIndex, columnIndex, Math.max(-4, Math.min(4, Number(event.target.value))))} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 font-mono text-slate-900" />
+        </label>))}</div>
+      </fieldset>
+      <fieldset className="rounded-xl border border-emerald-200 bg-white p-3">
+        <legend className="px-1 text-sm font-semibold">B · {rank}×4 trainable factors</legend>
+        <div className="grid grid-cols-4 gap-2">{factors.B.flatMap((row, rowIndex) => row.map((value, columnIndex) => <label key={`${rowIndex}-${columnIndex}`} className="text-[11px] text-slate-600">B{rowIndex + 1},{columnIndex + 1}
+          <input aria-label={`B ${rowIndex + 1},${columnIndex + 1}`} type="number" min="-4" max="4" step="0.1" value={value} onChange={(event) => updateFactor("B", rowIndex, columnIndex, Math.max(-4, Math.min(4, Number(event.target.value))))} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 font-mono text-slate-900" />
+        </label>))}</div>
+      </fieldset>
+    </div>
+    <div className="grid gap-4 xl:grid-cols-3">
+      <VectorTable label="Frozen base W₁" values={update.baseWeights} names={["input 0", "input 1", "input 2", "input 3"]} />
+      <VectorTable label={`Low-rank update ΔW · rank ${update.rank}`} values={update.deltaWeights} names={["input 0", "input 1", "input 2", "input 3"]} />
+      <VectorTable label="Effective W₁ = W₁ + ΔW" values={update.effectiveWeights} names={["input 0", "input 1", "input 2", "input 3"]} />
+    </div>
+    <div className="overflow-x-auto rounded-xl border border-emerald-200 bg-white p-4">
+      <table className="w-full min-w-[28rem] text-left text-xs"><caption className="mb-2 text-left font-semibold">Same prompt · {baseline.prompt} · actual next-token output distribution</caption><thead><tr><th scope="col" className="p-2">Token</th><th scope="col" className="p-2">Base probability</th><th scope="col" className="p-2">With adapter</th><th scope="col" className="p-2">Difference</th></tr></thead><tbody>{names.map((token, index) => {
+        const before = baseline.probabilities[index];
+        const after = adapted.probabilities[index];
+        return <tr key={token} className="border-t border-emerald-100"><th scope="row" className="p-2 font-medium">{token}</th><td className="p-2 font-mono">{(before * 100).toFixed(2)}%</td><td className="p-2 font-mono">{(after * 100).toFixed(2)}%</td><td className="p-2 font-mono">{((after - before) * 100).toFixed(2)} pp</td></tr>;
+      })}</tbody></table>
+      <p className="mt-3 text-xs text-slate-600">Both distributions are recomputed locally with identical prompt, tokenization, attention and remaining fixture weights. This is a forward-pass comparison only; the A/B values are user-edited, not optimizer-trained, and no held-out quality or generalization claim is made.</p>
+    </div>
+  </section>;
 }
 
 export function TransformerMicroscope() {
@@ -106,6 +175,7 @@ export function TransformerMicroscope() {
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{outputVocabulary().map((token, index) => <div key={token} className="rounded-lg border border-slate-200 p-3"><div className="flex justify-between font-mono text-sm"><span>{token}</span><span>{format(result.probabilities[index] * 100)}%</span></div><div className="mt-2 h-2 rounded bg-slate-100"><div className="h-2 rounded bg-indigo-600" style={{ width: `${result.probabilities[index] * 100}%` }} /></div><p className="mt-1 text-xs text-slate-500">logit {format(result.logits[index])}</p></div>)}</div>
         <p className="text-xs text-slate-500">Probability sum: {format(result.probabilities.reduce((sum, value) => sum + value, 0))}. All outputs are recomputed locally from the fixed fixture.</p>
       </section>
+      <LoraAdapterInspector prompt={result.prompt} />
     </div>
   </main>;
 }
