@@ -59,6 +59,8 @@ import {
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
+import type { GuestRunConfig, GuestRunSnapshot } from "@/lib/workspace/guest-runs";
 
 const queryClient = new QueryClient();
 
@@ -105,6 +107,7 @@ function ExploreView() {
     dataSource, uploadedDatasetId, customDatasetId,
   ]);
   const previousPreviewConfigKeyRef = useRef(previewConfigKey);
+  const replayAutoFetchKeyRef = useRef<string | null>(null);
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
   const [customPoints, setCustomPoints] = useState<CustomPoint[]>([]);
   const [showPointEditor, setShowPointEditor] = useState(false);
@@ -223,6 +226,8 @@ function ExploreView() {
   useLayoutEffect(() => {
     if (previousPreviewConfigKeyRef.current === previewConfigKey) return;
     previousPreviewConfigKeyRef.current = previewConfigKey;
+    if (replayAutoFetchKeyRef.current === previewConfigKey) return;
+    replayAutoFetchKeyRef.current = null;
     resultGenerationRef.current++;
     setLocalProvenance(null);
     setLocalError("");
@@ -324,13 +329,64 @@ function ExploreView() {
   }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
 
   useEffect(() => {
+    if (replayAutoFetchKeyRef.current) {
+      if (replayAutoFetchKeyRef.current === previewConfigKey) {
+        replayAutoFetchKeyRef.current = null;
+        return;
+      }
+      replayAutoFetchKeyRef.current = null;
+    }
     const timer = setTimeout(() => { fetchPrediction(); }, 300);
     return () => clearTimeout(timer);
-  }, [fetchPrediction]);
+  }, [fetchPrediction, previewConfigKey]);
 
   const isClass = (r: unknown): r is PredictionResponse => r !== null && "contour_lines" in (r as Record<string, unknown>);
   const isReg = (r: unknown): r is RegressionResponse => r !== null && "uncertainty_grid" in (r as Record<string, unknown>);
   const isClust = (r: unknown): r is ClusteringResponse => r !== null && "label_grid" in (r as Record<string, unknown>);
+
+  const replayGuestRun = (run: GuestRunSnapshot) => {
+    const config = run.config;
+    const nextKey = JSON.stringify([
+      config.family, config.algorithm, config.hyperparameters, config.dataset_name,
+      config.noise, config.n_samples, config.resolution, "synthetic", null, null,
+    ]);
+    const changed = nextKey !== previewConfigKey;
+    replayAutoFetchKeyRef.current = changed ? nextKey : null;
+    resultGenerationRef.current++;
+    if (localRequestRef.current !== null) {
+      localWorkerRef.current?.cancel(localRequestRef.current);
+      localRequestRef.current = null;
+      setLocalLoading(false);
+    }
+    setDataSource("synthetic");
+    useAppStore.setState({
+      family: config.family,
+      algorithm: config.algorithm,
+      hyperparameters: config.hyperparameters,
+      datasetName: config.dataset_name,
+      noise: config.noise,
+      nSamples: config.n_samples,
+      resolution: config.resolution,
+      uploadedDatasetId: null,
+      customDatasetId: null,
+    });
+    setLoading(false);
+    setResult(run.result);
+    setLocalError("");
+    setLocalProvenance(run.provenance);
+    setLocalProgress("Replayed the saved local result. Metrics were not recomputed.");
+  };
+
+  const guestRunConfig: GuestRunConfig = {
+    family: "classification",
+    algorithm: "logistic-regression",
+    dataset_name: "blobs",
+    hyperparameters: { C: hyperparameters.C ?? 1 },
+    noise,
+    n_samples: nSamples,
+    resolution,
+    seed: 42,
+  };
 
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
@@ -506,6 +562,13 @@ function ExploreView() {
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
         </div>
       )}
+
+      <GuestRunWorkspace
+        result={isClass(result) ? result : null}
+        config={guestRunConfig}
+        provenance={localProvenance}
+        onReplay={replayGuestRun}
+      />
 
       {/* Mobile-only overflow actions — same callbacks as desktop hidden buttons */}
       {showMore && (
