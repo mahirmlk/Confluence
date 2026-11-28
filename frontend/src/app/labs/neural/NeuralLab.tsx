@@ -5,6 +5,8 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import inspection from "./neural-inspection.cjs";
 import representationDebugger from "./representation-debugger.cjs";
+import lessonManifest from "./xor-lesson-manifest.cjs";
+import type { LessonManifest } from "./lesson-contract.cjs";
 
 type Label = 0 | 1;
 type Sample = { id: number; x: number; y: number; label: Label; split?: "train" | "validation" | "unknown" };
@@ -69,6 +71,7 @@ type WorkerMessage = {
   message?: string;
 };
 type RunStatus = "idle" | "running" | "canceling" | "completed" | "canceled" | "failed";
+const lesson = lessonManifest as LessonManifest;
 
 const DEFAULT_CONFIG: TrainingConfig = {
   hiddenUnits: 4,
@@ -523,6 +526,12 @@ export function NeuralLab() {
   }, [config, latest, representation, samples, selectedSnapshot]);
 
   const updateConfig = <K extends keyof TrainingConfig>(key: K, value: TrainingConfig[K]) => setConfig((current) => ({ ...current, [key]: value }));
+  const applyLessonPreset = (preset: LessonManifest["experiment"]["preset"]) => {
+    if (running) return;
+    reset();
+    setConfig((current) => ({ ...current, ...preset.values }) as TrainingConfig);
+    setStatusMessage(`${preset.id} controls loaded and prior displayed run cleared. Press Run network to compute a new result.`);
+  };
   const reset = () => {
     if (running) cancelTraining();
     setConfig(DEFAULT_CONFIG);
@@ -558,9 +567,35 @@ export function NeuralLab() {
           </p>
         </header>
 
+        <section className="mb-7 border-b border-border pb-6" aria-labelledby="lesson-title">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div><p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Lesson · {lesson.version} · reviewed {lesson.reviewedOn}</p><h2 id="lesson-title" className="mt-1 text-xl font-semibold">{lesson.title}</h2></div>
+            <span className="text-xs text-muted-foreground">{lesson.id}</span>
+          </div>
+          <div className="mt-4 grid gap-5 lg:grid-cols-3">
+            <article><h3 className="text-sm font-semibold">The problem</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.context.problem} {lesson.context.whyItMatters}</p><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">When used:</strong> {lesson.context.whenUsed}</p><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Example:</strong> {lesson.context.example}</p></article>
+            <article><h3 className="text-sm font-semibold">A new representation</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.intuition.story}</p><dl className="mt-2 space-y-1 text-xs">{lesson.intuition.inputs.map((entry) => <div key={entry.label}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}{lesson.intuition.outputs.map((entry) => <div key={entry.label}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}</dl><ul className="mt-2 space-y-1 text-xs text-muted-foreground">{lesson.intuition.visualEncoding.map((entry) => <li key={entry.label}><strong className="text-foreground">{entry.label}:</strong> {entry.meaning}</li>)}</ul></article>
+            <article id="lesson-experiment"><h3 className="text-sm font-semibold">Predict, then run</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.experiment.predictionPrompt}</p><p className="mt-2 text-xs leading-5 text-muted-foreground">{lesson.experiment.presetDescription}</p><button type="button" disabled={running} onClick={() => applyLessonPreset(lesson.experiment.preset)} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent disabled:opacity-50">Load {lesson.experiment.presetLabel}</button><a href="#experiment-controls" className="ml-3 text-xs underline underline-offset-4">Go to controls</a></article>
+          </div>
+          <details className="mt-4 border-t border-border pt-3">
+            <summary className="cursor-pointer text-sm font-semibold">Training steps, math, evidence, and references</summary>
+            <div className="mt-4 grid gap-6 lg:grid-cols-2">
+              <div><h3 className="text-sm font-semibold">{lesson.steps.kind === "temporal" ? "Actual training sequence" : "Linked inspection"}</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.steps.description}</p><ol className="mt-3 space-y-2">{lesson.steps.items.map((step, index) => <li key={step.title} className="text-xs leading-5"><span className="font-semibold">{index + 1}. {step.title} — </span><span className="text-muted-foreground">{step.evidence} </span>{step.view && <a className="underline underline-offset-2" href={`#${step.view}`}>Inspect view</a>}</li>)}</ol>
+                <h3 className="mt-5 text-sm font-semibold">Math for this network</h3><p className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 font-mono text-xs leading-6">{lesson.math.equation}</p><dl className="mt-2 grid gap-1 sm:grid-cols-2">{lesson.math.symbols.map((symbol) => <div key={symbol.name} className="text-xs"><dt className="inline font-mono font-medium">{symbol.name}: </dt><dd className="inline text-muted-foreground">{symbol.description}</dd></div>)}</dl><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Numeric example:</strong> {lesson.math.numericExample}</p><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Derivation:</strong> {lesson.math.derivation}</p>
+              </div>
+              <div><h3 className="text-sm font-semibold">What to notice in your run</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.evidence.observation}</p>{latest ? <dl className="mt-2 grid grid-cols-2 gap-2 text-xs"><div className="rounded border border-border p-2"><dt className="text-muted-foreground">Train BCE · epoch {latest.epoch}</dt><dd className="mt-1 font-mono">{pretty(latest.train_loss)}</dd></div><div className="rounded border border-border p-2"><dt className="text-muted-foreground">Validation BCE · epoch {latest.epoch}</dt><dd className="mt-1 font-mono">{pretty(latest.validation_loss)}</dd></div><div className="rounded border border-border p-2"><dt className="text-muted-foreground">Train accuracy</dt><dd className="mt-1 font-mono">{(latest.train_accuracy * 100).toFixed(1)}%</dd></div><div className="rounded border border-border p-2"><dt className="text-muted-foreground">Validation accuracy</dt><dd className="mt-1 font-mono">{(latest.validation_accuracy * 100).toFixed(1)}%</dd></div></dl> : <p className="mt-2 rounded border border-border p-2 text-xs text-muted-foreground">No run evidence yet. Values will appear from the next completed epoch; no example result is substituted.</p>}<p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Limitations:</strong> {lesson.evidence.limitations}</p><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Provenance:</strong> {lesson.evidence.provenance}</p>
+                <h3 className="mt-5 text-sm font-semibold">Professional inspection</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.inspection.description}</p><p className="mt-2 text-xs leading-5 text-muted-foreground">{lesson.references.methodology}</p>
+              </div>
+            </div>
+            <div className="mt-5 border-t border-border pt-4"><h3 className="text-sm font-semibold">Try a contrast</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.challenge.prompt}</p><p className="mt-1 text-xs text-muted-foreground">{lesson.challenge.contrastingPresetDescription}</p><button type="button" disabled={running} onClick={() => applyLessonPreset(lesson.challenge.contrastingPreset)} className="mt-2 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent disabled:opacity-50">Load {lesson.challenge.contrastingPresetLabel}</button><button type="button" disabled={running} onClick={reset} className="ml-2 mt-2 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent disabled:opacity-50">{lesson.challenge.resetLabel}</button><ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">{lesson.challenge.actions.map((action) => <li key={action.label}><a className="underline underline-offset-2" href={`#${action.view}`}>{action.label}</a><span className="text-muted-foreground"> — {action.description}</span></li>)}</ul></div>
+            <div className="mt-5 border-t border-border pt-4"><h3 className="text-sm font-semibold">References and content review</h3><ul className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-xs">{lesson.references.sources.map((source) => <li key={source.url}><a className="underline underline-offset-2" href={source.url} target="_blank" rel="noreferrer">{source.label}</a><span className="ml-1 text-muted-foreground">{source.description}</span></li>)}</ul><p className="mt-2 text-[11px] text-muted-foreground">{lesson.references.reviewNote}</p></div>
+            <nav className="mt-4 border-t border-border pt-3" aria-label="Lesson links"><ul className="flex flex-wrap gap-x-4 gap-y-2 text-xs">{lesson.links.map((link) => <li key={link.view}><a className="underline underline-offset-2" href={`#${link.view}`}>{link.label}</a><span className="ml-1 text-muted-foreground">— {link.description}</span></li>)}</ul></nav>
+          </details>
+        </section>
+
         <div className="grid gap-5 xl:grid-cols-[270px_minmax(0,1fr)_330px]">
           <aside className="h-fit border-y border-border py-4 xl:border-y-0 xl:border-r xl:pr-5" aria-label="Training configuration">
-            <form onSubmit={startTraining} className="space-y-5">
+            <form id="experiment-controls" onSubmit={startTraining} className="space-y-5">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Experiment setup</p>
                 <label className="mt-4 block text-sm font-medium" htmlFor="dataset">Dataset</label>
@@ -623,7 +658,7 @@ export function NeuralLab() {
           </aside>
 
           <section className="min-w-0 space-y-5" aria-label="Live experiment views">
-            <div className="border-b border-border pb-4">
+            <div id="learned-boundary" className="border-b border-border pb-4">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div><h2 className="text-base font-semibold">Learned boundary</h2><p className="text-xs text-muted-foreground">Actual class-one probabilities from the selected TensorFlow.js weight snapshot.</p></div>
                 <span className="rounded border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground">{selectedSnapshot ? `epoch ${selectedSnapshot.epoch}` : "not trained"}</span>
@@ -637,7 +672,7 @@ export function NeuralLab() {
             </div>
 
             <div className="grid gap-4 border-b border-border pb-5 sm:grid-cols-2">
-              <div><h2 className="text-sm font-semibold">Loss over epochs</h2><p className="mb-2 text-xs text-muted-foreground">Binary cross-entropy computed separately on training and held-out validation samples.</p><LossPlot history={history} /></div>
+              <div id="loss-over-epochs"><h2 className="text-sm font-semibold">Loss over epochs</h2><p className="mb-2 text-xs text-muted-foreground">Binary cross-entropy computed separately on training and held-out validation samples.</p><LossPlot history={history} /></div>
               <div>
                 <h2 className="text-sm font-semibold">Network weights</h2>
                 <p className="mb-2 text-xs text-muted-foreground">Line sign and width encode actual snapshot weights. Choose a measured boundary checkpoint after training.</p>
@@ -652,7 +687,7 @@ export function NeuralLab() {
               </div>
             </div>
 
-            <RepresentationDebugger analysis={representation} selectedUnit={selectedUnit} onSelectUnit={setSelectedUnit} selectedSampleId={selectedSampleId} onSelectSample={setSelectedSampleId} epoch={selectedSnapshot?.epoch ?? null} trainingMetrics={selectedSnapshot} batchSize={config.batchSize} onExport={exportPyTorchReference} />
+            <div id="representation-debugger"><RepresentationDebugger analysis={representation} selectedUnit={selectedUnit} onSelectUnit={setSelectedUnit} selectedSampleId={selectedSampleId} onSelectSample={setSelectedSampleId} epoch={selectedSnapshot?.epoch ?? null} trainingMetrics={selectedSnapshot} batchSize={config.batchSize} onExport={exportPyTorchReference} /></div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <article className="border-l-2 border-[#2563eb] pl-3">
@@ -674,7 +709,7 @@ export function NeuralLab() {
             </div>
           </section>
 
-          <aside className="h-fit border-t border-border pt-4 xl:border-l xl:border-t-0 xl:pl-5" aria-label="Sample inspector">
+          <aside id="sample-inspector" className="h-fit border-t border-border pt-4 xl:border-l xl:border-t-0 xl:pl-5" aria-label="Sample inspector">
             <h2 className="text-base font-semibold">Sample inspector</h2>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Follow one actual point through the selected snapshot. Click a point or choose it here.</p>
             <label htmlFor="sample-select" className="mt-4 block text-xs font-medium">Input sample</label>
