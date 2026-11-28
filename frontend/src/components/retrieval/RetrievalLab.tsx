@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { buildChunkIndex, evaluateRetrieval, getIndexStats, searchBM25 } from "@/lib/retrieval/core.mjs";
-import { corpus, guidedQueries } from "@/lib/retrieval/corpus.mjs";
+import { assembleContext, buildChunkIndex, countByteTokens, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph } from "@/lib/retrieval/core.mjs";
+import { corpus, curatedGraphEdges, guidedQueries } from "@/lib/retrieval/corpus.mjs";
 
 const DEFAULTS = { queryId: "split-evidence", chunkSize: 420, overlap: 64, topK: 5, topic: "all", k1: 1.2, b: 0.75 };
 
@@ -51,6 +51,9 @@ export function RetrievalLab() {
   const [k1, setK1] = useState(DEFAULTS.k1);
   const [b, setB] = useState(DEFAULTS.b);
   const [selectedChunkId, setSelectedChunkId] = useState<string | null>(null);
+  const [contextBudget, setContextBudget] = useState(1200);
+  const [manualChoices, setManualChoices] = useState<Record<string, "include" | "exclude">>({});
+  const [graphDepth, setGraphDepth] = useState(2);
 
   const activeGuidedQuery = guidedQueries.find((item) => item.id === queryId) ?? null;
   const query = activeGuidedQuery?.query ?? customQuery;
@@ -62,6 +65,21 @@ export function RetrievalLab() {
     : null, [activeGuidedQuery, search.results, topK]);
   const selected = search.results.find((result) => result.chunk.id === selectedChunkId) ?? search.results[0] ?? null;
   const selectedSource = selected ? corpus.find((document) => document.id === selected.chunk.documentId) ?? null : null;
+  const multiQuery = useMemo(() => retrieveMultiQuery(index, query, { topK: 5, perQueryK: 5, topic, k1, b }), [index, query, topic, k1, b]);
+  const graph = useMemo(() => traverseCuratedGraph(query, curatedGraphEdges, corpus, { maxDepth: graphDepth, topic }), [query, graphDepth, topic]);
+  const contextCandidates = useMemo(() => {
+    const lexical = multiQuery.results.map((result) => ({ ...result, score: result.fusionScore, id: result.chunk.id, method: "multi-query BM25 / RRF" }));
+    const graphResults = graph.edges.map((edge) => {
+      const document = corpus.find((item) => item.id === edge.documentId)!;
+      const chunk = { id: `graph:${edge.id}`, documentId: edge.documentId, title: document.title, topic: document.topic, source: document.source, contentVersion: document.contentVersion, start: edge.start, end: edge.end, text: edge.quote, length: edge.quote.split(/\s+/u).length };
+      return { chunk, score: 0, contributions: [], fusionScore: 0, matchedQueries: [], id: chunk.id, method: "curated graph" };
+    });
+    return [...lexical, ...graphResults];
+  }, [multiQuery, graph]);
+  const includedIds = Object.entries(manualChoices).filter(([, choice]) => choice === "include").map(([id]) => id);
+  const excludedIds = Object.entries(manualChoices).filter(([, choice]) => choice === "exclude").map(([id]) => id);
+  const contextA = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "rank", query, compress: true }), [contextCandidates, contextBudget, manualChoices, query]);
+  const contextB = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "source", query, compress: true }), [contextCandidates, contextBudget, manualChoices, query]);
 
   const reset = () => {
     setQueryId(DEFAULTS.queryId);
@@ -73,6 +91,9 @@ export function RetrievalLab() {
     setK1(DEFAULTS.k1);
     setB(DEFAULTS.b);
     setSelectedChunkId(null);
+    setContextBudget(1200);
+    setManualChoices({});
+    setGraphDepth(2);
   };
 
   return (
@@ -279,6 +300,54 @@ export function RetrievalLab() {
           </section>
         </div>
       </div>
+
+      <section aria-labelledby="context-engineering-title" className="mt-8 rounded-2xl border border-border bg-card p-5 md:p-7">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">Stage 4 · deterministic context engineering</p>
+            <h2 id="context-engineering-title" className="mt-1 text-xl font-semibold tracking-tight text-foreground">Assemble evidence within a budget</h2>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Visible lexical query variants feed BM25; exact duplicate source spans are removed, relevant sentences are selected extractively, then evidence is packed. Counts use a declared UTF-8 byte demo tokenizer, not a language-model tokenizer. No answer is generated.</p>
+          </div>
+          <label htmlFor="context-budget" className="w-full max-w-xs text-sm font-medium text-foreground">Context budget <span className="font-mono">{contextBudget} byte-tokens</span>
+            <input id="context-budget" type="range" min="128" max="4096" step="128" value={contextBudget} onChange={(event) => setContextBudget(Number(event.target.value))} className="mt-2 block w-full accent-foreground" />
+          </label>
+        </div>
+
+        <div className="mt-5 grid gap-4 lg:grid-cols-2">
+          <div className="rounded-xl border border-border bg-background p-4">
+            <h3 className="font-medium text-foreground">Query decomposition and retrieval</h3>
+            <ol className="mt-3 space-y-2 text-xs leading-5 text-muted-foreground">{multiQuery.variants.map((variant, i) => <li key={`${variant.query}-${i}`}><span className="font-mono text-foreground">Q{i + 1}</span> {variant.reason}: “{variant.query}”</li>)}</ol>
+            <p className="mt-3 text-xs text-muted-foreground">Reciprocal rank fusion combines lexical rankings. It is a rank score, not a relevance probability.</p>
+          </div>
+          <div className="rounded-xl border border-border bg-background p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div><h3 className="font-medium text-foreground">Curated source-backed graph</h3><p className="mt-1 text-xs text-muted-foreground">Human-authored teaching edges; every edge quote is checked against its cited source.</p></div>
+              <label className="text-xs text-muted-foreground">Traversal depth <select aria-label="Graph traversal depth" value={graphDepth} onChange={(event) => setGraphDepth(Number(event.target.value))} className="ml-1 rounded border border-border bg-background px-2 py-1 text-foreground"><option value={1}>1</option><option value={2}>2</option><option value={3}>3</option></select></label>
+            </div>
+            {graph.edges.length ? <ul className="mt-3 space-y-2">{graph.edges.map((edge) => <li key={`${edge.id}-${edge.depth}`} className="text-xs leading-5 text-muted-foreground"><span className="font-medium text-foreground">{edge.subject} → {edge.object}</span> · {edge.predicate} · depth {edge.depth}<blockquote className="mt-1 border-l-2 border-border pl-2">“{edge.quote}” — {corpus.find((doc) => doc.id === edge.documentId)?.title} [{edge.start}, {edge.end})</blockquote></li>)}</ul> : <p className="mt-3 text-xs text-muted-foreground">No curated graph node matches this query; graph retrieval adds no evidence.</p>}
+            <p className="mt-3 text-xs text-muted-foreground">Edges are curated statements, not automatically extracted facts. The graph is tiny, incomplete and cannot establish truth beyond its cited passage.</p>
+          </div>
+        </div>
+
+        <div className="mt-5 rounded-xl border border-border bg-background p-4">
+          <h3 className="font-medium text-foreground">Evidence selection</h3>
+          <p className="mt-1 text-xs text-muted-foreground">Choose automatic, include first, or exclude for each candidate. Includes remain subject to the hard budget. Extractive compression keeps original sentence spans.</p>
+          <ul className="mt-3 grid gap-2 md:grid-cols-2">{contextCandidates.map((candidate) => <li key={candidate.id} className="flex items-center gap-2 rounded-lg border border-border p-2 text-xs">
+            <label className="sr-only" htmlFor={`candidate-${candidate.id}`}>Evidence selection for {candidate.chunk.title}</label>
+            <select id={`candidate-${candidate.id}`} aria-label={`Evidence selection for ${candidate.chunk.title}`} value={manualChoices[candidate.id] ?? "auto"} onChange={(event) => setManualChoices((current) => { const next = { ...current }; if (event.target.value === "auto") delete next[candidate.id]; else next[candidate.id] = event.target.value as "include" | "exclude"; return next; })} className="rounded border border-border bg-background px-2 py-1 text-foreground"><option value="auto">Automatic</option><option value="include">Include first</option><option value="exclude">Exclude</option></select>
+            <span className="min-w-0 flex-1"><span className="font-medium text-foreground">{candidate.chunk.title}</span><span className="ml-2 text-muted-foreground">{candidate.method} · {countByteTokens(candidate.chunk.text)} byte-tokens</span></span>
+          </li>)}</ul>
+        </div>
+
+        <div className="mt-5 grid gap-4 lg:grid-cols-2">
+          {[{ label: "Context A · fused rank order", context: contextA }, { label: "Context B · source order", context: contextB }].map(({ label, context }) => <div key={label} className="rounded-xl border border-border bg-background p-4">
+            <div className="flex items-center justify-between gap-2"><h3 className="font-medium text-foreground">{label}</h3><span className="font-mono text-xs text-muted-foreground">{context.used}/{context.budget}</span></div>
+            <p className="mt-1 text-xs text-muted-foreground">{context.selected.length} passages · {context.excluded.length} excluded · {context.truncated.length} truncated · {context.tokenizer}</p>
+            <ol className="mt-3 space-y-3">{context.selected.map((item) => <li key={item.id} className="rounded-lg border border-border p-3"><div className="flex justify-between gap-2 text-xs"><span className="font-medium text-foreground">{item.candidate.chunk.title}{item.wasTruncated ? " · truncated to fit" : ""}</span><span className="font-mono text-muted-foreground">{item.tokens} bytes · source {item.evidenceSpans.map((span) => `[${span.start}, ${span.end})`).join(", ")}</span></div><p className="mt-2 text-xs leading-5 text-muted-foreground">{item.text}</p></li>)}</ol>
+            <details className="mt-3"><summary className="cursor-pointer text-xs font-medium text-foreground">Excluded evidence ({context.excluded.length}) and truncations ({context.truncated.length})</summary><ul className="mt-2 space-y-2">{context.excluded.map((item) => <li key={item.id} className="text-xs leading-5 text-muted-foreground">{item.candidate.chunk.title}: {item.reason} · source [{item.candidate.chunk.start}, {item.candidate.chunk.end})</li>)}{context.truncated.map((item) => <li key={`truncated-${item.id}`} className="text-xs leading-5 text-muted-foreground">{item.candidate.chunk.title}: {item.reason} · kept source {item.evidenceSpans.map((span) => `[${span.start}, ${span.end})`).join(", ")}</li>)}</ul></details>
+          </div>)}
+        </div>
+      </section>
 
       <section aria-labelledby="corpus-title" className="mt-8 rounded-2xl border border-border bg-card p-5 md:p-7">
         <div className="flex flex-wrap items-end justify-between gap-4">
