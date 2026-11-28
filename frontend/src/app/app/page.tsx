@@ -213,6 +213,44 @@ function ExploreView() {
     }
   }, [hyperparameters.C, noise, nSamples, resolution]);
 
+  const runLocalKMeansPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local K-Means worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "kmeans",
+        dataset_name: "blobs",
+        hyperparameters: { n_clusters: hyperparameters.n_clusters ?? 3 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setLocalProgress("Local K-Means preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.n_clusters, noise, nSamples, resolution]);
+
   const cancelLocalPreview = useCallback(() => {
     if (localRequestRef.current !== null) {
       resultGenerationRef.current++;
@@ -490,6 +528,15 @@ function ExploreView() {
           </>
         )}
 
+        {family === "clustering" && algorithm === "kmeans" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalKMeansPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local K-Means preview" : "Run K-Means locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Local K-Means uses generated blobs; first run downloads pinned Python runtime files from jsDelivr.</span>
+          </>
+        )}
+
         {showMetricsBtn && (
           <button
             onClick={() => {
@@ -557,8 +604,8 @@ function ExploreView() {
       {(localLoading || localProgress || localError || localProvenance) && (
         <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite" aria-busy={localLoading}>
           {localLoading && <p>{localProgress}</p>}
-          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
-          {localProvenance && <p>Local result · Pyodide {localProvenance.pyodide_version} · Python {localProvenance.python_version} · scikit-learn {localProvenance.scikit_learn_version} · scikit-image {localProvenance.scikit_image_version} · NumPy {localProvenance.numpy_version} · seed {localProvenance.seed} · core {localProvenance.ml_core_sha256.slice(0, 12)}. Preview supports logistic regression + synthetic blobs only.</p>}
+          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={algorithm === "kmeans" ? runLocalKMeansPreview : runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
+          {localProvenance && <p>Local result · Pyodide {localProvenance.pyodide_version} · Python {localProvenance.python_version} · scikit-learn {localProvenance.scikit_learn_version} · scikit-image {localProvenance.scikit_image_version ?? "not loaded"} · NumPy {localProvenance.numpy_version} · seed {localProvenance.seed} · core {localProvenance.ml_core_sha256.slice(0, 12)}. Local previews support logistic regression or K-Means with synthetic blobs only.</p>}
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
         </div>
       )}

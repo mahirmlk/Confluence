@@ -1,4 +1,4 @@
-import type { PredictionResponse } from "@/lib/api/client";
+import type { ClusteringResponse, PredictionResponse } from "@/lib/api/client";
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -9,12 +9,24 @@ export interface LocalLogisticRequest {
   resolution: number;
 }
 
+export interface LocalKMeansRequest {
+  algorithm: "kmeans";
+  dataset_name: "blobs";
+  hyperparameters: { n_clusters: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export type LocalComputeRequest = LocalLogisticRequest | LocalKMeansRequest;
+export type LocalComputeResponse = PredictionResponse | ClusteringResponse;
+
 export interface LocalRuntimeProvenance {
   engine: "Pyodide Web Worker";
   pyodide_version: string;
   python_version: string;
   scikit_learn_version: string;
-  scikit_image_version: string;
+  scikit_image_version: string | null;
   numpy_version: string;
   seed: number;
   ml_core_sha256: string;
@@ -25,13 +37,13 @@ type WorkerMessage =
   | {
       type: "result";
       request_id: number;
-      result: PredictionResponse;
+      result: LocalComputeResponse;
       provenance: LocalRuntimeProvenance;
     }
   | { type: "error"; request_id: number; message: string };
 
 interface PendingRun {
-  resolve: (result: { result: PredictionResponse; provenance: LocalRuntimeProvenance }) => void;
+  resolve: (result: { result: LocalComputeResponse; provenance: LocalRuntimeProvenance }) => void;
   reject: (error: Error) => void;
   onProgress: (message: string) => void;
 }
@@ -43,13 +55,13 @@ export class LocalMlWorkerClient {
   private pending = new Map<number, PendingRun>();
 
   run(
-    request: LocalLogisticRequest,
+    request: LocalComputeRequest,
     onProgress: (message: string) => void,
-  ): { requestId: number; promise: Promise<{ result: PredictionResponse; provenance: LocalRuntimeProvenance }> } {
+  ): { requestId: number; promise: Promise<{ result: LocalComputeResponse; provenance: LocalRuntimeProvenance }> } {
     const requestId = this.nextRequestId++;
     let rejectRun!: (error: Error) => void;
     const promise = new Promise<{
-      result: PredictionResponse;
+      result: LocalComputeResponse;
       provenance: LocalRuntimeProvenance;
     }>((resolve, reject) => {
       rejectRun = reject;

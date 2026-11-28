@@ -64,11 +64,17 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
   );
 
   const saveCurrent = async () => {
-    if (!result || !provenance) return;
+    const imagePackageVersion = provenance?.scikit_image_version;
+    if (!result || !provenance || !imagePackageVersion) return;
     setBusy(true);
     setError("");
     try {
-      const saved = await saveGuestRun({ title, config, result, provenance });
+      const saved = await saveGuestRun({
+        title,
+        config,
+        result,
+        provenance: { ...provenance, scikit_image_version: imagePackageVersion },
+      });
       setTitle("");
       await refresh();
       setOpened(true);

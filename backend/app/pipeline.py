@@ -105,6 +105,10 @@ class VisualizationPipeline:
         # Step 1: Always scale before PCA (prevents large-range features dominating)
         self.pca_scaler = StandardScaler()
         X_scaled = self.pca_scaler.fit_transform(X)
+        # `scaled` describes all StandardScaler preprocessing visible to the
+        # learner, including this always-on step (not only the optional second
+        # scale-sensitive-algorithm transform below).
+        metadata["scaled"] = True
 
         # Step 2: PCA projection if >2 features
         if X.shape[1] > 2:
