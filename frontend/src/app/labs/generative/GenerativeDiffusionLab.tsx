@@ -1,0 +1,381 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  DEFAULT_MIXTURE,
+  posteriorComponentProbabilities,
+  posteriorMean,
+  summarize,
+  theoreticalMarginal,
+  type DiffusionResult,
+} from "./diffusion-core.mjs";
+
+type WorkerResponse =
+  | { type: "result"; requestId: number; result: DiffusionResult }
+  | { type: "error"; requestId: number; message: string };
+
+function HistogramChart({ result, timestep }: { result: DiffusionResult; timestep: number }) {
+  const noisy = result.forwardSamplesByT[timestep];
+  const series = [
+    { label: "Target mixture", color: "#2563eb", values: result.targetValues },
+    { label: "Forward noised · t=" + timestep, color: "#d97706", values: noisy },
+    { label: "Exact-posterior reverse", color: "#16a34a", values: result.generatedValues },
+  ];
+  const bins = 32;
+  const low = -5;
+  const high = 5;
+  const counts = series.map(({ values }) => {
+    const current = Array(bins).fill(0) as number[];
+    for (const value of values) {
+      const index = Math.max(0, Math.min(bins - 1, Math.floor(((value - low) / (high - low)) * bins)));
+      current[index] += 1;
+    }
+    return current;
+  });
+  const fractions = counts.map((values, index) => values.map((count) => count / series[index].values.length));
+  const maxFraction = Math.max(...fractions.flat(), 0.01);
+  const chart = { left: 46, top: 16, width: 664, height: 205 };
+  const groupWidth = chart.width / bins;
+  const barWidth = groupWidth / series.length - 1;
+  return (
+    <figure aria-labelledby="distribution-title" className="min-w-0">
+      <svg viewBox="0 0 760 278" role="img" aria-labelledby="distribution-title distribution-description" className="w-full overflow-visible">
+        <title id="distribution-title">Target, forward-noised and reverse-generated sample distributions</title>
+        <desc id="distribution-description">
+          Empirical histogram of {result.sampleCount} samples per series. The x axis is value from minus five to five. Values outside that interval are grouped into edge bins.
+        </desc>
+        {[0, 0.25, 0.5, 0.75, 1].map((fraction) => {
+          const y = chart.top + chart.height * (1 - fraction);
+          return <g key={fraction}><line x1={chart.left} x2={chart.left + chart.width} y1={y} y2={y} stroke="currentColor" opacity="0.12" /><text x={chart.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">{(fraction * maxFraction).toFixed(2)}</text></g>;
+        })}
+        {series.map((item, seriesIndex) => counts[seriesIndex].map((count, bin) => {
+          const fraction = count / item.values.length;
+          const height = (fraction / maxFraction) * chart.height;
+          const x = chart.left + bin * groupWidth + seriesIndex * (groupWidth / series.length);
+          const y = chart.top + chart.height - height;
+          const lower = low + (bin / bins) * (high - low);
+          const upper = low + ((bin + 1) / bins) * (high - low);
+          const tooltip = item.label + ": " + count + " samples in [" + lower.toFixed(2) + ", " + upper.toFixed(2) + ")";
+          return <rect key={seriesIndex + "-" + bin} x={x} y={y} width={barWidth} height={height} fill={item.color} opacity="0.78"><title>{tooltip}</title></rect>;
+        }))}
+        <line x1={chart.left} x2={chart.left + chart.width} y1={chart.top + chart.height} y2={chart.top + chart.height} stroke="currentColor" />
+        {[-5, -2.5, 0, 2.5, 5].map((value) => {
+          const x = chart.left + ((value - low) / (high - low)) * chart.width;
+          return <g key={value}><line x1={x} x2={x} y1={chart.top + chart.height} y2={chart.top + chart.height + 5} stroke="currentColor" /><text x={x} y={chart.top + chart.height + 20} textAnchor="middle" fontSize="11" fill="currentColor">{value}</text></g>;
+        })}
+        <text x={chart.left + chart.width / 2} y="270" textAnchor="middle" fontSize="12" fill="currentColor">sample value</text>
+      </svg>
+      <figcaption className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
+        {series.map((item) => <span key={item.label} className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: item.color }} />{item.label}</span>)}
+        <span>Empirical fraction per bin · plot clipped to [−5, 5]</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+function TrajectoryChart({ result, timestep }: { result: DiffusionResult; timestep: number }) {
+  const forward = result.selectedForwardPath;
+  const reverse = result.reversePaths[0];
+  const values = [...forward, ...reverse];
+  const min = Math.min(...values) - 0.25;
+  const max = Math.max(...values) + 0.25;
+  const width = 664;
+  const height = 190;
+  const xAt = (index: number) => 45 + (index / result.schedule.steps) * width;
+  const yAt = (value: number) => 14 + (1 - (value - min) / (max - min || 1)) * height;
+  const toPoints = (path: number[]) => path.map((value, index) => xAt(index) + "," + yAt(value)).join(" ");
+  const selectedTitle = "Selected forward state at t=" + timestep + ": " + forward[timestep].toFixed(3);
+  return (
+    <figure aria-labelledby="trajectory-title" className="min-w-0">
+      <svg viewBox="0 0 760 252" role="img" aria-labelledby="trajectory-title trajectory-description" className="w-full overflow-visible">
+        <title id="trajectory-title">Computed forward and reverse sample trajectories</title>
+        <desc id="trajectory-description">The blue line adds Gaussian noise to one target sample. The green line draws reverse states using exact Gaussian-mixture posterior transitions. Both use step zero through {result.schedule.steps}.</desc>
+        {[0, 0.5, 1].map((fraction) => {
+          const y = 14 + fraction * height;
+          const value = max - fraction * (max - min);
+          return <g key={fraction}><line x1="45" x2="709" y1={y} y2={y} stroke="currentColor" opacity="0.12" /><text x="38" y={y + 4} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">{value.toFixed(1)}</text></g>;
+        })}
+        <polyline points={toPoints(forward)} fill="none" stroke="#2563eb" strokeWidth="2" />
+        <polyline points={toPoints(reverse)} fill="none" stroke="#16a34a" strokeWidth="2" />
+        <circle cx={xAt(timestep)} cy={yAt(forward[timestep])} r="4.5" fill="#d97706" stroke="white" strokeWidth="1.5"><title>{selectedTitle}</title></circle>
+        <circle cx={xAt(timestep)} cy={yAt(reverse[timestep])} r="4.5" fill="#16a34a" stroke="white" strokeWidth="1.5"><title>{"Reverse sample at t=" + timestep + ": " + reverse[timestep].toFixed(3)}</title></circle>
+        <text x="12" y="112" transform="rotate(-90 12 112)" textAnchor="middle" fontSize="11" fill="currentColor">sample value</text>
+        <text x="45" y="232" fontSize="10" fill="currentColor">t = 0</text>
+        <text x="709" y="232" textAnchor="end" fontSize="10" fill="currentColor">t = {result.schedule.steps}</text>
+        <text x="377" y="248" textAnchor="middle" fontSize="12" fill="currentColor">diffusion timestep</text>
+      </svg>
+      <figcaption className="mt-2 flex gap-5 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-0.5 w-4 bg-blue-600" />Forward path from a sampled x₀</span>
+        <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-0.5 w-4 bg-green-600" />Reverse path from exact p(xT)</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+function ScheduleBars({ result, timestep }: { result: DiffusionResult; timestep: number }) {
+  const { schedule } = result;
+  const beta = schedule.beta.slice(1);
+  const signal = schedule.alphaBar.slice(1);
+  const maxBeta = Math.max(...beta);
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="mb-1 flex justify-between text-xs"><span>βₜ · variance added per step</span><span>{schedule.beta[timestep].toFixed(4)}</span></div>
+        <svg viewBox="0 0 600 34" role="img" aria-label={"Linear beta schedule. Selected step beta is " + schedule.beta[timestep].toFixed(4) + "."} className="h-9 w-full">
+          {beta.map((value, index) => <rect key={index} x={(index / beta.length) * 600} y={28 - (value / maxBeta) * 25} width={Math.max(1, 600 / beta.length - 1)} height={(value / maxBeta) * 25} fill={index + 1 === timestep ? "#d97706" : "#71717a"} opacity={index + 1 === timestep ? 1 : 0.55} />)}
+        </svg>
+        <div className="flex justify-between text-[10px] text-muted-foreground"><span>t=1 · β={beta[0].toFixed(3)}</span><span>t={schedule.steps} · β={beta[beta.length - 1].toFixed(3)}</span></div>
+      </div>
+      <div>
+        <div className="mb-1 flex justify-between text-xs"><span>ᾱₜ · signal retained from x₀</span><span>{schedule.alphaBar[timestep].toFixed(4)}</span></div>
+        <svg viewBox="0 0 600 34" role="img" aria-label={"Cumulative signal retention schedule. Selected step alpha bar is " + schedule.alphaBar[timestep].toFixed(4) + "."} className="h-9 w-full">
+          {signal.map((value, index) => <rect key={index} x={(index / signal.length) * 600} y={28 - value * 25} width={Math.max(1, 600 / signal.length - 1)} height={value * 25} fill={index + 1 === timestep ? "#2563eb" : "#71717a"} opacity={index + 1 === timestep ? 1 : 0.55} />)}
+        </svg>
+        <div className="flex justify-between text-[10px] text-muted-foreground"><span>t=0 · ᾱ=1</span><span>t={schedule.steps} · ᾱ={schedule.alphaBar[schedule.steps].toFixed(4)}</span></div>
+      </div>
+    </div>
+  );
+}
+
+function format(value: number) {
+  return value.toFixed(3);
+}
+
+export default function GenerativeDiffusionLab() {
+  const [steps, setSteps] = useState(64);
+  const [betaEnd, setBetaEnd] = useState(0.2);
+  const [sampleCount, setSampleCount] = useState(256);
+  const [seed, setSeed] = useState(42);
+  const [timestep, setTimestep] = useState(0);
+  const [result, setResult] = useState<DiffusionResult | null>(null);
+  const [isRunning, setIsRunning] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [error, setError] = useState("");
+  const workerRef = useRef<Worker | null>(null);
+  const requestRef = useRef(0);
+
+  const selectedPathValue = result?.selectedForwardPath[timestep] ?? 0;
+  const selectedPreviousEstimate = result && timestep > 0
+    ? posteriorMean(selectedPathValue, timestep, DEFAULT_MIXTURE, result.schedule)
+    : null;
+  const selectedNoisySummary = useMemo(
+    () => result ? summarize(result.forwardSamplesByT[timestep]) : null,
+    [result, timestep],
+  );
+  const selectedTheory = result ? theoreticalMarginal(DEFAULT_MIXTURE, result.schedule, timestep) : null;
+  const selectedResponsibilities = result && timestep > 0
+    ? posteriorComponentProbabilities(selectedPathValue, timestep, DEFAULT_MIXTURE, result.schedule)
+    : null;
+  const isStale = Boolean(result && (
+    result.seed !== seed
+    || result.sampleCount !== sampleCount
+    || result.schedule.steps !== steps
+    || Math.abs(result.schedule.beta[result.schedule.steps] - betaEnd) > 1e-10
+  ));
+
+  const cancelRun = () => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setIsRunning(false);
+  };
+
+  const run = () => {
+    cancelRun();
+    setError("");
+    setIsPlaying(false);
+    setIsRunning(true);
+    const requestId = ++requestRef.current;
+    try {
+      const worker = new Worker(new URL("./diffusion.worker.ts", import.meta.url), { type: "module" });
+      workerRef.current = worker;
+      worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+        if (event.data.requestId !== requestId) return;
+        worker.terminate();
+        workerRef.current = null;
+        setIsRunning(false);
+        if (event.data.type === "error") {
+          setError(event.data.message);
+          return;
+        }
+        setResult(event.data.result);
+        setTimestep(0);
+      };
+      worker.onerror = () => {
+        worker.terminate();
+        workerRef.current = null;
+        setIsRunning(false);
+        setError("The local diffusion worker stopped unexpectedly. Retry with fewer samples or steps.");
+      };
+      worker.postMessage({ type: "run", requestId, options: { steps, betaStart: 0.02, betaEnd, sampleCount, seed } });
+    } catch {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+      setIsRunning(false);
+      setError("The browser could not start the local computation worker. Check worker support and retry.");
+    }
+  };
+
+  useEffect(() => {
+    if (!isPlaying || !result) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const delay = reducedMotion ? 1200 : 450;
+    if (timestep >= result.schedule.steps) {
+      setIsPlaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setTimestep(timestep + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [isPlaying, result, timestep]);
+
+  useEffect(() => () => workerRef.current?.terminate(), []);
+
+  return (
+    <main id="main" className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-7xl px-4 py-9 sm:px-6 lg:px-8">
+        <header className="mb-8 border-b border-border pb-7">
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            <span>Generative models</span><span aria-hidden="true">/</span><span>Diffusion</span>
+            <span className="ml-auto rounded-full border border-border px-2.5 py-1 tracking-normal text-foreground">Analytic toy · local computation</span>
+          </div>
+          <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Noise in. Distribution out.</h1>
+          <p className="mt-3 max-w-3xl text-base leading-7 text-muted-foreground">
+            Watch a known Gaussian mixture become noisy, then reverse it with exact one-step posteriors. The forward samples and reverse trajectories are computed from the equations below.
+          </p>
+          <p className="mt-3 max-w-4xl text-sm leading-6">
+            <strong>This is not a trained neural diffusion model.</strong> Because the target distribution is known analytically, the reverse process can use exact Bayesian conditionals. It demonstrates the sampling math while leaving out score-network training and production image generation.
+          </p>
+        </header>
+
+        <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <aside className="space-y-5">
+            <section aria-labelledby="controls-heading" className="rounded-lg border border-border bg-card p-5">
+              <h2 id="controls-heading" className="text-lg font-semibold">Experiment controls</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Synthetic target: three Gaussian components.</p>
+              <dl className="mt-4 grid grid-cols-2 gap-y-2 text-xs">
+                <dt className="text-muted-foreground">Component means</dt><dd className="text-right font-mono">−3, 0, +3</dd>
+                <dt className="text-muted-foreground">Mixture weights</dt><dd className="text-right font-mono">0.25, 0.50, 0.25</dd>
+                <dt className="text-muted-foreground">Component σ</dt><dd className="text-right font-mono">0.45</dd>
+                <dt className="text-muted-foreground">β start</dt><dd className="text-right font-mono">0.020 (fixed)</dd>
+              </dl>
+
+              <div className="mt-5 space-y-4">
+                <label className="block text-sm" htmlFor="steps-control">
+                  <span className="mb-1 flex justify-between"><span>Diffusion steps</span><span className="font-mono">{steps}</span></span>
+                  <input id="steps-control" type="range" min="8" max="100" step="1" value={steps} onChange={(event) => setSteps(Number(event.target.value))} className="w-full accent-foreground" />
+                </label>
+                <label className="block text-sm" htmlFor="beta-control">
+                  <span className="mb-1 flex justify-between"><span>Final β</span><span className="font-mono">{betaEnd.toFixed(3)}</span></span>
+                  <input id="beta-control" type="range" min="0.08" max="0.3" step="0.005" value={betaEnd} onChange={(event) => setBetaEnd(Number(event.target.value))} className="w-full accent-foreground" />
+                </label>
+                <label className="block text-sm" htmlFor="sample-control">
+                  <span className="mb-1 flex justify-between"><span>Samples per distribution</span><span className="font-mono">{sampleCount}</span></span>
+                  <input id="sample-control" type="range" min="64" max="512" step="64" value={sampleCount} onChange={(event) => setSampleCount(Number(event.target.value))} className="w-full accent-foreground" />
+                </label>
+                <label className="block text-sm" htmlFor="seed-control">
+                  <span className="mb-1 block">Seed</span>
+                  <input id="seed-control" type="number" min="0" max="2147483647" value={seed} onChange={(event) => setSeed(Math.max(0, Math.min(2147483647, Number(event.target.value) || 0)))} className="w-full rounded border border-border bg-background px-3 py-2 font-mono" />
+                </label>
+              </div>
+              <div className="mt-5 flex gap-2">
+                <button type="button" onClick={run} disabled={isRunning} className="min-h-10 flex-1 rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
+                  {isRunning ? "Computing…" : result ? "Run again" : "Run experiment"}
+                </button>
+                {isRunning && <button type="button" onClick={cancelRun} className="min-h-10 rounded border border-border px-3 py-2 text-sm">Cancel</button>}
+              </div>
+              <p role="status" aria-live="polite" className="mt-3 min-h-5 text-xs text-muted-foreground">
+                {isRunning ? "Running bounded local sampling in a dedicated Web Worker." : result ? (isStale ? "Controls changed. Charts still show the previous completed run." : "Computed locally · seed " + result.seed + " · " + result.sampleCount + " samples · " + result.schedule.steps + " steps.") : "No run yet. Starting a run does not upload data or use a model service."}
+              </p>
+              {error && <p role="alert" className="mt-2 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+            </section>
+
+            <section aria-labelledby="equation-heading" className="rounded-lg border border-border bg-card p-5">
+              <h2 id="equation-heading" className="text-lg font-semibold">The process</h2>
+              <div className="mt-4 space-y-4 text-sm leading-6">
+                <div><p className="font-medium">Forward Markov step</p><p className="mt-1 rounded bg-surface px-3 py-2 font-mono text-xs">xₜ = √αₜ · xₜ₋₁ + √βₜ · ε, ε ∼ N(0,1)</p></div>
+                <div><p className="font-medium">Marginal at step t</p><p className="mt-1 rounded bg-surface px-3 py-2 font-mono text-xs">xₜ = √ᾱₜ · x₀ + √(1−ᾱₜ) · ε</p></div>
+                <div><p className="font-medium">Exact component posterior</p><p className="mt-1 rounded bg-surface px-3 py-2 font-mono text-xs">p(k | xₜ) ∝ wₖ · N(xₜ; √αₜ mₖ, αₜvₖ + βₜ)</p></div>
+                <div><p className="font-medium">Reverse conditional</p><p className="mt-1 rounded bg-surface px-3 py-2 font-mono text-xs">xₜ₋₁ | xₜ,k ∼ N(μpost, vpost)</p><p className="mt-1 text-xs text-muted-foreground">The mixture posterior samples a component, then its Gaussian conditional. It is not a learned noise predictor.</p></div>
+              </div>
+            </section>
+
+            <section className="rounded-lg border border-amber-400/70 bg-amber-50/60 p-4 text-sm leading-6 dark:bg-amber-950/20">
+              <h2 className="font-semibold">Why the prior is unusual here</h2>
+              <p className="mt-1 text-muted-foreground">Reverse sampling starts from the exact analytic terminal marginal p(xT), including its remaining mixture structure. Real diffusion models usually start from a simple Gaussian and learn a reverse process. This toy isolates the posterior math without pretending to train that model.</p>
+            </section>
+          </aside>
+
+          <div className="min-w-0 space-y-5">
+            {isStale && <p role="status" className="rounded-lg border border-amber-500/60 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 dark:bg-amber-950/20 dark:text-amber-100">The charts show the previous completed run (seed {result?.seed}, {result?.sampleCount} samples, {result?.schedule.steps} steps). Run again to compute the current controls.</p>}
+            {!result && (
+              <section className="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-border bg-card p-8 text-center">
+                <div className="max-w-md"><p className="text-lg font-medium">A computed experiment will appear here</p><p className="mt-2 text-sm leading-6 text-muted-foreground">Adjust the schedule and sample budget, then run. You can inspect every forward step and compare finite samples with analytic moments.</p></div>
+              </section>
+            )}
+            {result && (
+              <>
+                <section aria-labelledby="distribution-heading" className="rounded-lg border border-border bg-card p-5">
+                  <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                    <div><h2 id="distribution-heading" className="text-lg font-semibold">Distribution at the selected step</h2><p className="mt-1 text-sm text-muted-foreground">Sample histograms at equal sample counts; lines are not fitted curves.</p></div>
+                    <div className="flex items-center gap-2">
+                      <button type="button" disabled={isPlaying} onClick={() => setTimestep((current) => Math.max(0, current - 1))} aria-label="Previous diffusion step" className="min-h-9 rounded border border-border px-3 text-sm disabled:opacity-50">← Step</button>
+                      <button type="button" onClick={() => setIsPlaying((current) => !current)} aria-pressed={isPlaying} className="min-h-9 rounded border border-border px-3 text-sm">{isPlaying ? "Pause" : "Play steps"}</button>
+                      <button type="button" disabled={isPlaying} onClick={() => setTimestep((current) => Math.min(result.schedule.steps, current + 1))} aria-label="Next diffusion step" className="min-h-9 rounded border border-border px-3 text-sm disabled:opacity-50">Step →</button>
+                    </div>
+                  </div>
+                  <label htmlFor="timestep-control" className="mb-2 flex justify-between text-sm"><span>Inspect timestep</span><span className="font-mono">t = {timestep} / {result.schedule.steps}</span></label>
+                  <input id="timestep-control" type="range" min="0" max={result.schedule.steps} step="1" value={timestep} onChange={(event) => { setIsPlaying(false); setTimestep(Number(event.target.value)); }} className="mb-4 w-full accent-foreground" />
+                  <HistogramChart result={result} timestep={timestep} />
+                </section>
+
+                <section aria-labelledby="schedule-heading" className="rounded-lg border border-border bg-card p-5">
+                  <div className="mb-4"><h2 id="schedule-heading" className="text-lg font-semibold">Noise schedule and linked sample paths</h2><p className="mt-1 text-sm text-muted-foreground">The highlighted β and ᾱ correspond to the selected t. Paths are sampled states, not smoothed interpolations.</p></div>
+                  <ScheduleBars result={result} timestep={timestep} />
+                  <div className="my-5 border-t border-border" />
+                  <TrajectoryChart result={result} timestep={timestep} />
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <div className="rounded bg-surface p-3"><p className="text-xs text-muted-foreground">Selected forward state xₜ</p><p className="mt-1 font-mono text-sm">{selectedPathValue.toFixed(4)}</p></div>
+                    <div className="rounded bg-surface p-3"><p className="text-xs text-muted-foreground">Posterior mean E[xₜ₋₁ | xₜ]</p><p className="mt-1 font-mono text-sm">{selectedPreviousEstimate === null ? "— at t=0" : selectedPreviousEstimate.toFixed(4)}</p></div>
+                    <div className="rounded bg-surface p-3"><p className="text-xs text-muted-foreground">Posterior-component probabilities</p><p className="mt-1 font-mono text-sm">{selectedResponsibilities === null ? "— at t=0" : selectedResponsibilities.map((value) => value.toFixed(2)).join(" · ")}</p></div>
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">For t=0, there is no previous step. Component probabilities are ordered by target means −3, 0, +3.</p>
+                </section>
+
+                <section aria-labelledby="moments-heading" className="rounded-lg border border-border bg-card p-5">
+                  <h2 id="moments-heading" className="text-lg font-semibold">Numerical check: analytic moments vs samples</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">Analytic values come from the declared mixture and schedule; observed values come from this seeded finite run. Differences are descriptive Monte Carlo variation, not a model quality score.</p>
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+                      <caption className="sr-only">Mean and population variance for the target, selected forward marginal, analytic prediction, and reverse-generated samples.</caption>
+                      <thead><tr className="border-b border-border text-xs text-muted-foreground"><th scope="col" className="py-2 pr-4 font-medium">Distribution</th><th scope="col" className="py-2 pr-4 font-medium">Samples</th><th scope="col" className="py-2 pr-4 font-medium">Mean</th><th scope="col" className="py-2 pr-4 font-medium">Variance</th></tr></thead>
+                      <tbody>
+                        <MetricRow label="Target x₀ · observed" summary={result.targetSummary} />
+                        <MetricRow label={"Forward xₜ · observed at t=" + timestep} summary={selectedNoisySummary!} />
+                        <tr className="border-b border-border/70"><th scope="row" className="py-2 pr-4 font-medium">Forward xₜ · analytic</th><td className="py-2 pr-4">—</td><td className="py-2 pr-4 font-mono">{format(selectedTheory!.mean)}</td><td className="py-2 pr-4 font-mono">{format(selectedTheory!.variance)}</td></tr>
+                        <MetricRow label="Reverse x₀ · generated" summary={result.generatedSummary} />
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-3 text-xs text-muted-foreground">Population variance uses denominator N. Histogram counts and table summaries are computed from the displayed run.</p>
+                </section>
+
+                <details className="rounded-lg border border-border bg-card p-5">
+                  <summary className="cursor-pointer font-semibold">Numerical definitions and provenance</summary>
+                  <div className="mt-3 space-y-2 text-sm leading-6 text-muted-foreground">
+                    <p>Mixture: weights (0.25, 0.50, 0.25), means (−3, 0, +3), and within-component standard deviation 0.45. Sampling uses a seeded local pseudorandom generator and Box–Muller standard-normal draws.</p>
+                    <p>Schedule: βₜ is linearly interpolated from 0.02 to the selected final β; αₜ = 1−βₜ and ᾱₜ = ∏ᵢ₌₁ᵗ αᵢ. Forward Markov transitions use independent Gaussian noise per step.</p>
+                    <p>At each reverse step, p(k|xₜ) is evaluated from each component's forward marginal. Given component k, a scalar Gaussian conditioning formula provides p(xₜ₋₁|xₜ,k); both the component and conditional value are sampled. The reverse run starts from the exact known p(xT), not N(0,1).</p>
+                    <p>All outputs are deterministic for the chosen seed and fixed implementation. This experiment does not train or call a neural network, load model weights, or estimate a learned score.</p>
+                  </div>
+                </details>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function MetricRow({ label, summary }: { label: string; summary: { count: number; mean: number; variance: number } }) {
+  return <tr className="border-b border-border/70"><th scope="row" className="py-2 pr-4 font-medium">{label}</th><td className="py-2 pr-4">{summary.count}</td><td className="py-2 pr-4 font-mono">{format(summary.mean)}</td><td className="py-2 pr-4 font-mono">{format(summary.variance)}</td></tr>;
+}

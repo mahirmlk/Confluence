@@ -16,6 +16,7 @@
     "test:dataset-studio": "node --test tests/csv-studio.test.cjs tests/dataset-studio-ui.test.cjs",
     "test:llm-sampling-controls": "node --test tests/llm/sampling-controls.test.mjs",
     "test:vision": "node --experimental-strip-types --test tests/vision/image-ops.test.mjs",
+    "test:diffusion": "node --test tests/generative/diffusion-core.test.mjs",
     "generate-types": "openapi-typescript http://localhost:8000/openapi.json -o src/lib/api/types.ts"
   },
   "dependencies": {
