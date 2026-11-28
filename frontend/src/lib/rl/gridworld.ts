@@ -263,21 +263,22 @@ export function trainTd(
     let success = false;
     const trace: TrainingResult["finalEpisodeTrace"] = [];
     while (steps < maxEpisodeSteps && interactions < interactionBudget) {
-      const transition = sampleTransition(config, state, action, random);
+      const currentAction = action;
+      const transition = sampleTransition(config, state, currentAction, random);
       const nextAction = transition.terminated ? null : algorithm === "sarsa" ? epsilonGreedy(q[transition.nextState], epsilon, random) : null;
       const nextValue = transition.terminated ? 0 : algorithm === "sarsa"
         ? q[transition.nextState][ACTIONS.indexOf(nextAction!)]
         : Math.max(...q[transition.nextState]);
       const update = algorithm === "sarsa"
-        ? sarsaUpdate(q[state][ACTIONS.indexOf(action)], transition.reward, nextValue, alpha, config.discount, transition.terminated)
-        : qLearningUpdate(q[state][ACTIONS.indexOf(action)], transition.reward, q[transition.nextState], alpha, config.discount, transition.terminated);
-      q[state][ACTIONS.indexOf(action)] = update.newValue;
+        ? sarsaUpdate(q[state][ACTIONS.indexOf(currentAction)], transition.reward, nextValue, alpha, config.discount, transition.terminated)
+        : qLearningUpdate(q[state][ACTIONS.indexOf(currentAction)], transition.reward, q[transition.nextState], alpha, config.discount, transition.terminated);
+      q[state][ACTIONS.indexOf(currentAction)] = update.newValue;
       state = transition.nextState;
       action = nextAction ?? ACTIONS[0];
       steps += 1;
       interactions += 1;
       shapedReturn += transition.reward;
-      trace.push({ state: transition.state, action, reward: transition.reward, cumulativeReturn: shapedReturn, nextState: transition.nextState, terminated: transition.terminated });
+      trace.push({ state: transition.state, action: currentAction, reward: transition.reward, cumulativeReturn: shapedReturn, nextState: transition.nextState, terminated: transition.terminated });
       if (transition.terminated) { success = true; break; }
     }
     episodes.push({ steps, shapedReturn, success });
@@ -291,6 +292,7 @@ export function evaluateGreedy(configInput: GridConfig, q: number[][], options: 
   const config = validateGrid(configInput);
   const maxEpisodeSteps = options.maxEpisodeSteps ?? 100;
   if (!Number.isInteger(options.episodes) || options.episodes < 1 || options.episodes > 1_000) throw new RangeError("Evaluation episodes must be 1–1,000.");
+  if (!Number.isInteger(maxEpisodeSteps) || maxEpisodeSteps < 1 || maxEpisodeSteps > 1_000) throw new RangeError("Evaluation step cap must be 1–1,000.");
   const random = createRandom(options.seed);
   const episodes: EpisodeSummary[] = [];
   for (let episode = 0; episode < options.episodes; episode += 1) {
