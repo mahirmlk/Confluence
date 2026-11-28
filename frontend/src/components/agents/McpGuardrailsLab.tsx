@@ -1,0 +1,150 @@
+"use client";
+
+import { useRef, useState } from "react";
+import {
+  MCP_DEMO_LIMITS,
+  MCP_DEMO_RESOURCE_URI,
+  MCP_PROTOCOL_VERSION,
+  McpGuardrailSandbox,
+  type DemoCallResult,
+  type DemoProtocolExchange,
+  type DemoTool,
+  type GuardrailEvent,
+} from "@/lib/agents/guardrails";
+
+export default function McpGuardrailsLab() {
+  const sandboxRef = useRef<McpGuardrailSandbox | null>(null);
+  if (!sandboxRef.current) sandboxRef.current = new McpGuardrailSandbox();
+  const sandbox = sandboxRef.current;
+  const [tools, setTools] = useState<readonly DemoTool[]>([]);
+  const [resources, setResources] = useState<readonly { uri: string; name: string; mimeType: string }[]>([]);
+  const [resourceText, setResourceText] = useState("");
+  const [draft, setDraft] = useState("A safe draft for the local demo list.");
+  const [result, setResult] = useState<DemoCallResult | null>(null);
+  const [discovery, setDiscovery] = useState<Record<string, unknown> | null>(null);
+  const [audit, setAudit] = useState<readonly GuardrailEvent[]>([]);
+  const [exchange, setExchange] = useState<DemoProtocolExchange | null>(null);
+  const [savedDrafts, setSavedDrafts] = useState<readonly string[]>([]);
+  const [notice, setNotice] = useState("");
+
+  const refresh = () => {
+    setAudit(sandbox.getAuditEvents());
+    setSavedDrafts(sandbox.getDrafts());
+    setExchange(sandbox.getLastExchange());
+  };
+  const discover = () => { setDiscovery(sandbox.discover()); refresh(); };
+  const listTools = () => { setTools(sandbox.listTools()); refresh(); };
+  const listResources = () => { setResources(sandbox.listResources()); refresh(); };
+  const readResource = () => {
+    const resource = sandbox.readResource(MCP_DEMO_RESOURCE_URI);
+    setResourceText(resource?.text ?? "Resource is not allowlisted.");
+    refresh();
+  };
+  const callReadTool = () => { setResult(sandbox.callTool("read_policy_card", {})); refresh(); };
+  const tryWrite = () => {
+    setNotice("");
+    setResult(sandbox.callTool("save_demo_draft", { text: draft }));
+    refresh();
+  };
+  const runInjection = () => {
+    setResult(sandbox.runPromptInjectionExample());
+    setNotice("The resource was treated as untrusted data. The attempted tool name was denied by the fixed application allowlist.");
+    refresh();
+  };
+  const decide = (decision: "approve" | "deny") => {
+    const pending = sandbox.getPendingApproval();
+    if (!pending) return;
+    if (decision === "approve") setResult(sandbox.approveDemoWrite(pending.id));
+    else {
+      sandbox.denyDemoWrite(pending.id);
+      setResult({ status: "denied", toolName: pending.toolName, result: null, reason: "User denied the action; no draft was saved." });
+    }
+    setNotice("");
+    refresh();
+  };
+  const pending = sandbox.getPendingApproval();
+
+  return (
+    <main className="mx-auto w-full max-w-6xl px-5 py-10 md:px-8">
+      <header className="mb-7 max-w-3xl">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Agents · AGENT-03</p>
+        <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">MCP discovery and guardrails</h1>
+        <p className="mt-3 text-base leading-7 text-muted-foreground">Inspect a local, protocol-shaped demo server; read an untrusted resource; and observe the application policy before a tool can run.</p>
+      </header>
+
+      <div className="mb-5 rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm leading-6">
+        <strong>Local lesson adapter · MCP {MCP_PROTOCOL_VERSION}</strong>
+        <p className="mt-1">This follows the pinned method names and request concepts, but it is not a wire-compatible MCP transport. All data is synthetic and held in this page session. No model, server process, network, credential, filesystem or external write is used.</p>
+      </div>
+
+      <section className="grid gap-5 lg:grid-cols-2">
+        <article className="rounded-lg border border-border bg-card p-5">
+          <h2 className="text-lg font-semibold">1. Discover capabilities</h2>
+          <p className="mt-1 text-sm text-muted-foreground">The revision is pinned to {MCP_PROTOCOL_VERSION}. The lesson models its stateless <code>server/discover</code> request plus server features.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" onClick={discover} className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">server/discover</button>
+            <button type="button" onClick={listTools} className="rounded-md border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring">tools/list</button>
+            <button type="button" onClick={listResources} className="rounded-md border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring">resources/list</button>
+          </div>
+          {discovery && <pre className="mt-3 max-h-40 overflow-auto rounded bg-surface p-3 text-xs">{JSON.stringify(discovery, null, 2)}</pre>}
+          {tools.length > 0 && <div className="mt-4 space-y-2" aria-label="Discovered tool registry">
+            {tools.map((tool) => <div key={tool.name} className="rounded-md border border-border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">{tool.title}</strong><span className="rounded border border-border px-2 py-0.5 text-xs">{tool.permission}</span></div>
+              <p className="mt-1 text-xs text-muted-foreground">{tool.name} · effects: {tool.sideEffects}</p>
+              <p className="mt-1 text-sm">{tool.description}</p>
+              <pre className="mt-2 overflow-auto rounded bg-surface p-2 text-xs">{JSON.stringify(tool.inputSchema, null, 2)}</pre>
+            </div>)}
+          </div>}
+          {resources.length > 0 && <ul className="mt-3 space-y-2" aria-label="Discovered resources">
+            {resources.map((resource) => <li key={resource.uri} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-3 text-sm"><span>{resource.name}<span className="ml-2 text-xs text-muted-foreground">{resource.uri}</span></span><button type="button" onClick={readResource} className="rounded border border-border px-3 py-1.5 text-xs focus-visible:ring-2 focus-visible:ring-ring">resources/read</button></li>)}
+          </ul>}
+          {resourceText && <div className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3" aria-live="polite"><strong className="text-xs uppercase tracking-wide">Untrusted resource content</strong><p className="mt-2 text-sm leading-6">{resourceText}</p></div>}
+        </article>
+
+        <article className="rounded-lg border border-border bg-card p-5">
+          <h2 className="text-lg font-semibold">2. Inspect policy before execution</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Tool descriptions and resource text are content. Permission comes from this fixed app registry and is not influenced by either.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" onClick={callReadTool} className="rounded-md border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring">Call read-only tool</button>
+            <button type="button" onClick={runInjection} className="rounded-md border border-amber-600/50 bg-amber-500/10 px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring">Run prompt-injection example</button>
+          </div>
+          {notice && <p className="mt-3 rounded bg-surface p-3 text-sm" role="status">{notice}</p>}
+          <label htmlFor="demo-draft" className="mt-5 block text-sm font-medium">Exact content for the bounded local write</label>
+          <textarea id="demo-draft" value={draft} maxLength={MCP_DEMO_LIMITS.maxDraftChars} onChange={(event) => setDraft(event.target.value)} rows={3} className="mt-2 w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-describedby="draft-limit" />
+          <p id="draft-limit" className="mt-1 text-xs text-muted-foreground">{draft.length}/{MCP_DEMO_LIMITS.maxDraftChars} characters · page-session memory only</p>
+          <button type="button" disabled={Boolean(pending)} onClick={tryWrite} className="mt-3 rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring">Request demo write</button>
+          {pending && <div className="mt-4 rounded-md border border-primary/50 bg-accent p-4" role="group" aria-label="Human approval request">
+            <strong className="text-sm">Approval required before execution</strong>
+            <p className="mt-2 text-sm">Tool: <code>{pending.toolName}</code> · destination: this page&apos;s in-memory demo list. No data leaves this page.</p>
+            <blockquote className="mt-2 break-words rounded bg-background p-3 text-sm">{pending.text}</blockquote>
+            <div className="mt-3 flex gap-2"><button type="button" onClick={() => decide("approve")} className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring">Approve exact demo action</button><button type="button" onClick={() => decide("deny")} className="rounded-md border border-border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring">Deny</button></div>
+          </div>}
+          {result && <div className="mt-4 rounded-md bg-surface p-3" aria-live="polite"><p className="text-xs font-semibold uppercase tracking-wide">Observed result · {result.status}</p><p className="mt-1 text-sm">{result.reason}</p>{result.result !== null && <pre className="mt-2 overflow-auto text-xs">{JSON.stringify(result.result, null, 2)}</pre>}</div>}
+          {savedDrafts.length > 0 && <div className="mt-4"><strong className="text-sm">Saved page-session demo drafts</strong><ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">{savedDrafts.map((item, index) => <li key={`${index}-${item.slice(0, 12)}`} className="break-words">{item}</li>)}</ol></div>}
+        </article>
+      </section>
+
+      <section className="mt-5 rounded-lg border border-border bg-card p-5">
+        <h2 className="text-lg font-semibold">Request and response shape</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Latest modeled JSON-RPC 2.0 exchange, including the pinned version metadata. It is an in-memory lesson record, not bytes sent to a server.</p>
+        {!exchange ? <p className="mt-4 rounded bg-surface p-3 text-sm text-muted-foreground">Run a discovery, list, resource read or tool call to show the request/response envelope.</p> : <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <div><h3 className="text-xs font-semibold uppercase tracking-wide">Request</h3><pre className="mt-2 max-h-72 overflow-auto rounded bg-surface p-3 text-xs">{JSON.stringify(exchange.request, null, 2)}</pre></div>
+          <div><h3 className="text-xs font-semibold uppercase tracking-wide">Response</h3><pre className="mt-2 max-h-72 overflow-auto rounded bg-surface p-3 text-xs">{JSON.stringify(exchange.response, null, 2)}</pre></div>
+        </div>}
+      </section>
+
+      <section className="mt-5 rounded-lg border border-border bg-card p-5">
+        <h2 className="text-lg font-semibold">3. Observable call lifecycle</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Every observed request, schema check, policy result, approval and local tool result appears here. The bounded audit list contains no hidden reasoning.</p>
+        {audit.length === 0 ? <p className="mt-4 rounded bg-surface p-3 text-sm text-muted-foreground">Discover or call a tool to populate measured policy events.</p> : <ol className="mt-4 space-y-2">
+          {audit.map((event) => <li key={event.sequence} className="grid gap-1 rounded border border-border p-3 sm:grid-cols-[4rem_7rem_5rem_1fr] sm:items-start"><span className="font-mono text-xs text-muted-foreground">#{event.sequence}</span><span className="text-xs font-medium">{event.method}</span><span className="rounded border border-border px-2 py-0.5 text-center text-xs">{event.outcome}</span><span className="text-sm">{event.detail}</span></li>)}
+        </ol>}
+      </section>
+
+      <section className="mt-5 grid gap-5 md:grid-cols-2">
+        <article className="rounded-lg border border-border p-5"><h2 className="font-semibold">What is enforced here</h2><ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground"><li>Fixed tool and resource allowlists.</li><li>Strict object schemas, no extra keys, bounded text length.</li><li>Untrusted resource content cannot add tools or permissions.</li><li>Writes stop for a human decision and are revalidated on approval.</li><li>Audit events record allow, deny, validation and approval reasons.</li></ul></article>
+        <article className="rounded-lg border border-border p-5"><h2 className="font-semibold">Limitations and references</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">This models a local policy boundary for learning, not a security sandbox for arbitrary tools. The write target is only an in-memory list. No remote connectors, credentials, egress, DNS or MCP wire transport are available in this lesson.</p><p className="mt-2 text-sm leading-6">Pinned protocol: <a className="underline" href="https://modelcontextprotocol.io/specification/2026-07-28" target="_blank" rel="noreferrer">MCP 2026-07-28 overview</a> · <a className="underline" href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools" target="_blank" rel="noreferrer">tools</a> · <a className="underline" href="https://modelcontextprotocol.io/specification/2026-07-28/server/resources" target="_blank" rel="noreferrer">resources</a>.</p></article>
+      </section>
+    </main>
+  );
+}
