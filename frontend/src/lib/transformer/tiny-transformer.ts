@@ -41,6 +41,7 @@ export interface TinyTransformerResult {
   afterAttention: number[][];
   mlpPreActivation: number[][];
   mlpActivation: number[][];
+  mlpInputWeights: number[][];
   output: number[][];
   logits: number[];
   probabilities: number[];
@@ -106,12 +107,24 @@ function makeAttentionHead(queries: number[][], keys: number[][], values: number
 }
 
 export function runTinyTransformer(rawPrompt: unknown): TinyTransformerResult {
+  return runTinyTransformerWithMlpInputWeights(rawPrompt, W_1);
+}
+
+export function getTinyTransformerMlpInputWeights(): number[][] {
+  return W_1.map((row) => [...row]);
+}
+
+export function runTinyTransformerWithMlpInputWeights(rawPrompt: unknown, mlpInputWeights: number[][]): TinyTransformerResult {
   if (typeof rawPrompt !== "string") throw new TypeError("Prompt must be text.");
   const prompt = rawPrompt.trim();
   if (!prompt) throw new RangeError("Enter a prompt with at least one token.");
   if (prompt.length > MAX_PROMPT_CHARS) throw new RangeError(`Prompt is limited to ${MAX_PROMPT_CHARS} characters.`);
   const tokens = tokenize(prompt);
   if (tokens.length > MAX_SEQUENCE_LENGTH) throw new RangeError(`Prompt is limited to ${MAX_SEQUENCE_LENGTH - 1} text tokens plus BOS.`);
+  if (!Array.isArray(mlpInputWeights) || mlpInputWeights.length !== MODEL_DIM
+    || mlpInputWeights.some((row) => !Array.isArray(row) || row.length !== MODEL_DIM || row.some((value) => !Number.isFinite(value)))) {
+    throw new TypeError("MLP input weights must be a finite 4×4 matrix.");
+  }
 
   const input = tokens.map((token, position) => EMBEDDINGS[token.id].map((value, dimension) => value + sinusoidalPosition(position)[dimension]));
   const queries = multiply(input, W_Q);
@@ -121,7 +134,7 @@ export function runTinyTransformer(rawPrompt: unknown): TinyTransformerResult {
   const concatenatedValues = tokens.map((_, position) => headResults.flatMap((result) => result.context[position]));
   const attentionOutput = multiply(concatenatedValues, W_O);
   const afterAttention = attentionOutput.map((row, position) => layerNorm(row.map((value, dimension) => value + input[position][dimension])));
-  const mlpPreActivation = multiply(afterAttention, W_1);
+  const mlpPreActivation = multiply(afterAttention, mlpInputWeights);
   const mlpActivation = mlpPreActivation.map((row) => row.map((value) => Math.max(0, value)));
   const mlpOutput = multiply(mlpActivation, W_2);
   const output = mlpOutput.map((row, position) => layerNorm(row.map((value, dimension) => value + afterAttention[position][dimension])));
@@ -130,7 +143,7 @@ export function runTinyTransformer(rawPrompt: unknown): TinyTransformerResult {
     return result;
   }, Array(TOKENS.length).fill(0) as number[]);
   const probabilities = softmax(logits);
-  return { prompt, tokens, input, queries, keys, values, heads: headResults.map((result) => result.detail), concatenatedValues, attentionOutput, afterAttention, mlpPreActivation, mlpActivation, output, logits, probabilities };
+  return { prompt, tokens, input, queries, keys, values, heads: headResults.map((result) => result.detail), concatenatedValues, attentionOutput, afterAttention, mlpPreActivation, mlpActivation, mlpInputWeights: mlpInputWeights.map((row) => [...row]), output, logits, probabilities };
 }
 
 export function outputVocabulary(): readonly string[] { return TOKENS; }
