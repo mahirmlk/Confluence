@@ -10,9 +10,9 @@ const DB_VERSION = 1;
 
 export interface GuestRunConfig {
   family: "classification";
-  algorithm: "logistic-regression";
+  algorithm: "logistic-regression" | "gaussian-nb";
   dataset_name: "blobs";
-  hyperparameters: { C: number };
+  hyperparameters: { C?: number; var_smoothing?: number };
   noise: number;
   n_samples: number;
   resolution: number;
@@ -87,14 +87,15 @@ function estimateBytes(value: unknown): number {
 }
 
 export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnapshot {
-  if (input.config.algorithm !== "logistic-regression" || input.config.dataset_name !== "blobs") {
-    throw new Error("Only the validated logistic-regression blobs preview can be saved in this workspace version.");
+  if (!(["logistic-regression", "gaussian-nb"] as const).includes(input.config.algorithm) || input.config.dataset_name !== "blobs") {
+    throw new Error("Only validated logistic-regression or Gaussian Naive Bayes blobs previews can be saved in this workspace version.");
   }
   if (!isFiniteGrid(input.result?.grid)) {
     throw new Error("This result has an unsupported probability-grid shape.");
   }
   if (input.result.algorithm !== input.config.algorithm
-    || !Number.isFinite(input.config.hyperparameters.C) || input.config.hyperparameters.C <= 0 || input.config.hyperparameters.C > 10000
+    || (input.config.algorithm === "logistic-regression" && (!Number.isFinite(input.config.hyperparameters.C) || input.config.hyperparameters.C! <= 0 || input.config.hyperparameters.C! > 10000))
+    || (input.config.algorithm === "gaussian-nb" && (!Number.isFinite(input.config.hyperparameters.var_smoothing) || input.config.hyperparameters.var_smoothing! < 0 || input.config.hyperparameters.var_smoothing! > 1))
     || !Number.isFinite(input.config.noise) || input.config.noise < 0 || input.config.noise > 5
     || input.config.seed !== 42
     || input.result.grid.some((row) => row.some((value) => value < 0 || value > 1))) {
@@ -228,8 +229,11 @@ export function compareGuestRuns(baseline: GuestRunSnapshot, candidate: GuestRun
       ? candidate.config[name] : undefined;
     return before === after ? [] : [{ name, baseline: before, candidate: after }];
   });
-  if (baseline.config.hyperparameters.C !== candidate.config.hyperparameters.C) {
-    changedParameters.push({ name: "C", baseline: baseline.config.hyperparameters.C, candidate: candidate.config.hyperparameters.C });
+  const parameterName = baseline.config.algorithm === "gaussian-nb" ? "var_smoothing" : "C";
+  const baselineValue = baseline.config.hyperparameters[parameterName];
+  const candidateValue = candidate.config.hyperparameters[parameterName];
+  if (baselineValue !== candidateValue) {
+    changedParameters.push({ name: parameterName, baseline: baselineValue, candidate: candidateValue });
   }
   const boundNames: (keyof GuestRunResult["grid_bounds"])[] = ["x_min", "x_max", "y_min", "y_max"];
   const samePlotBounds = boundNames.every((name) => Math.abs(baseline.result.grid_bounds[name] - candidate.result.grid_bounds[name]) <= 1e-12);

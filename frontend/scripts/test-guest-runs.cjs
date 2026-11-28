@@ -81,6 +81,16 @@ test("compatible comparison reports surface change, not a quality score", () => 
   assert.equal(result.changed_parameters.length, 0);
 });
 
+test("GaussianNB snapshots validate and compare var_smoothing", () => {
+  const baseline = makeRun({ config: { algorithm: "gaussian-nb", hyperparameters: { var_smoothing: 1e-9 } } });
+  const candidate = makeRun({ config: { algorithm: "gaussian-nb", hyperparameters: { var_smoothing: 1e-6 } } });
+  const result = compareGuestRuns(baseline, candidate);
+  assert.equal(baseline.config.algorithm, "gaussian-nb");
+  assert.equal(result.compatible, true);
+  assert.deepEqual(result.changed_parameters, [{ name: "var_smoothing", baseline: 1e-9, candidate: 1e-6 }]);
+  assert.equal(result.mean_absolute_probability_grid_change, 0);
+});
+
 test("incompatible plot resolution does not fabricate a grid comparison", () => {
   const candidate = makeRun();
   candidate.config.resolution = 20;
@@ -91,5 +101,5 @@ test("incompatible plot resolution does not fabricate a grid comparison", () => 
 });
 
 test("unsupported dataset snapshots are rejected", () => {
-  assert.throws(() => makeRun({ config: { dataset_name: "private-upload" } }), /Only the validated logistic-regression blobs preview/);
+  assert.throws(() => makeRun({ config: { dataset_name: "private-upload" } }), /Only validated logistic-regression or Gaussian Naive Bayes blobs previews/);
 });

@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.2/confluence_ml_core-0.1.2-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.3/confluence_ml_core-0.1.3-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 function createHarness() {
@@ -38,14 +38,14 @@ function createHarness() {
           grid: [[0.1, 0.9], [0.2, 0.8]],
           contour_lines: [[[0, 1], [1, 1]]],
           points: { X: [[0, 0], [1, 1]], y: [0, 1] },
-          algorithm: "logistic-regression",
+          algorithm: request.algorithm,
           cache_hit: false,
           grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
           viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
         };
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "41934b82d0ae7c5ff94b7bd28d6c37ac5cdf7920d442671fe1c3598d9fefa0c9" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "2695d916ef4c6932d25dcd7ff25fecb777c8d7b61f176cbab97ad99f26babf2b" },
       });
     },
   };
@@ -96,7 +96,7 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "41934b82d0ae7c5ff94b7bd28d6c37ac5cdf7920d442671fe1c3598d9fefa0c9");
+  assert.equal(result.provenance.ml_core_sha256, "2695d916ef4c6932d25dcd7ff25fecb777c8d7b61f176cbab97ad99f26babf2b");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
@@ -121,6 +121,27 @@ test("existing logistic preview still lazily loads scikit-image for contours", a
   assert.equal(result.result.contour_lines.length, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   assert.ok(harness.pythonRuns.some((code) => code.includes("find_contours")));
+});
+
+test("GaussianNB preview uses the shared core and returns a bounded probability surface", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 4,
+    request: {
+      algorithm: "gaussian-nb", dataset_name: "blobs", hyperparameters: { var_smoothing: 1e-8 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "gaussian-nb");
+  assert.equal(result.result.grid.length, 2);
+  assert.equal(result.provenance.ml_core_sha256, "2695d916ef4c6932d25dcd7ff25fecb777c8d7b61f176cbab97ad99f26babf2b");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
 });
 
 test("invalid K-Means bounds are rejected before runtime or asset loading", async () => {

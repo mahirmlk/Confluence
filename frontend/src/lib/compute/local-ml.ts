@@ -18,7 +18,16 @@ export interface LocalKMeansRequest {
   resolution: number;
 }
 
-export type LocalComputeRequest = LocalLogisticRequest | LocalKMeansRequest;
+export interface LocalGaussianNBRequest {
+  algorithm: "gaussian-nb";
+  dataset_name: "blobs";
+  hyperparameters: { var_smoothing?: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalKMeansRequest;
 export type LocalComputeResponse = PredictionResponse | ClusteringResponse;
 
 export interface LocalRuntimeProvenance {
