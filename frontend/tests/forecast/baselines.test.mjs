@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  runAnomalyExperiment,
   forecastBaselines,
   forecastMetrics,
   fitLinearTrend,
@@ -75,4 +76,57 @@ test("metric input must be finite and paired", () => {
   assert.throws(() => forecastMetrics([], []), /non-empty/);
   assert.throws(() => forecastMetrics([1], [1, 2]), /matching/);
   assert.throws(() => forecastMetrics([Number.NaN], [1]), /finite/);
+});
+
+test("seasonal residual detector catches a holdout impulse with exact zero-MAD semantics", () => {
+  const stableConfig = { ...config, level: 2, trendPerStep: 0, seasonalAmplitude: 0, noiseStd: 0 };
+  const values = runForecastExperiment(stableConfig).series;
+  const original = values.slice();
+  const result = runAnomalyExperiment(values, stableConfig, { threshold: 4, impulseMagnitude: 12 });
+
+  assert.deepEqual(values, original, "injection does not mutate the source series");
+  assert.equal(result.scores.length, values.length - result.splitIndex);
+  assert.equal(result.training.count, result.splitIndex - stableConfig.period);
+  assert.equal(result.training.median, 0);
+  assert.ok(result.training.mad < 1e-12);
+  assert.equal(result.training.robustScale, 0, "round-off-sized MAD is treated as a zero scale");
+  assert.equal(result.scores.filter((point) => point.injected).length, 1);
+  assert.equal(result.scores.filter((point) => point.detected && !point.injected).length, 0);
+  assert.equal(result.metrics.truePositive, 1);
+  assert.equal(result.metrics.falsePositive, 0);
+  assert.equal(result.metrics.falseNegative, 0);
+  assert.equal(result.metrics.precision, 1);
+  assert.equal(result.metrics.recall, 1);
+  assert.equal(result.scores.find((point) => point.injected).score, Number.POSITIVE_INFINITY);
+  assert.match(result.evaluation, /training data only/);
+});
+
+test("holdout scoring does not use later holdout observations to fit its baseline", () => {
+  const values = runForecastExperiment(config).series;
+  const changedFuture = values.slice();
+  const splitIndex = Math.floor(config.length * config.trainingFraction);
+  changedFuture.fill(500, splitIndex + 1);
+  const baselineRun = runAnomalyExperiment(values, config);
+  const futureChangedRun = runAnomalyExperiment(changedFuture, config);
+
+  assert.equal(futureChangedRun.training.median, baselineRun.training.median);
+  assert.equal(futureChangedRun.training.mad, baselineRun.training.mad);
+  assert.equal(futureChangedRun.scores[0].baseline, baselineRun.scores[0].baseline);
+  assert.equal(futureChangedRun.scores[0].score, baselineRun.scores[0].score);
+  assert.deepEqual(futureChangedRun.scores.map((point) => point.index), baselineRun.scores.map((point) => point.index));
+});
+
+test("threshold changes the actual classification counts without changing computed scores", () => {
+  const values = runForecastExperiment(config).series;
+  const low = runAnomalyExperiment(values, config, { threshold: 1, impulseMagnitude: 12 });
+  const high = runAnomalyExperiment(values, config, { threshold: 10, impulseMagnitude: 12 });
+  assert.deepEqual(low.scores.map((point) => point.score), high.scores.map((point) => point.score));
+  assert.ok(low.metrics.truePositive + low.metrics.falsePositive >= high.metrics.truePositive + high.metrics.falsePositive);
+});
+
+test("anomaly detector validates score controls and series shape", () => {
+  const values = runForecastExperiment(config).series;
+  assert.throws(() => runAnomalyExperiment(values, config, { threshold: 0 }), /threshold/);
+  assert.throws(() => runAnomalyExperiment(values, config, { impulseMagnitude: 1001 }), /magnitude/);
+  assert.throws(() => runAnomalyExperiment(values.slice(1), config), /matching finite series/);
 });

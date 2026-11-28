@@ -28,6 +28,29 @@ export interface ForecastResult {
   evaluation: string;
   metrics: { naive: ForecastMetrics; seasonalNaive: ForecastMetrics; linearTrend: ForecastMetrics };
 }
+export interface AnomalyScore {
+  index: number;
+  observed: number;
+  baseline: number;
+  residual: number;
+  score: number;
+  detected: boolean;
+  injected: boolean;
+}
+export interface AnomalyResult {
+  config: ForecastConfig;
+  series: number[];
+  splitIndex: number;
+  period: number;
+  injectedIndex: number;
+  impulseMagnitude: number;
+  threshold: number;
+  training: { residuals: number[]; median: number; mad: number; robustScale: number; count: number };
+  scores: AnomalyScore[];
+  metrics: { truePositive: number; falsePositive: number; falseNegative: number; precision: number | null; recall: number | null };
+  evaluation: string;
+  scoreDefinition: string;
+}
 export const FORECAST_LIMITS: Readonly<Record<string, number>>;
 export const FORECAST_PROVENANCE: string;
 export function createRandom(seed: number): () => number;
@@ -36,3 +59,4 @@ export function fitLinearTrend(trainingValues: number[]): { slope: number; inter
 export function forecastBaselines(series: number[] | { values: number[] }, config: ForecastConfig): Omit<ForecastResult, "config" | "series" | "source" | "provenance">;
 export function forecastMetrics(actual: number[], predicted: number[]): ForecastMetrics;
 export function runForecastExperiment(config: ForecastConfig): ForecastResult;
+export function runAnomalyExperiment(series: number[], config: ForecastConfig, options?: { threshold?: number; impulseMagnitude?: number }): AnomalyResult;

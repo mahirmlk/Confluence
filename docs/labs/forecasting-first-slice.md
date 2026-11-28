@@ -28,7 +28,15 @@ These are single fixed-origin baselines, not walk-forward folds. Every method pr
 - `RMSE = sqrt(mean((y - y_hat)^2))`.
 - `sMAPE = mean(200 |y - y_hat| / (|y| + |y_hat|))` in percent. If both values are zero, that point contributes 0%; no epsilon is added.
 
-The metrics describe the selected seeded synthetic split. They do not establish that a method is generally superior. The series has no injected anomalies and does not imply real-world forecasting performance.
+The metrics describe the selected seeded synthetic split. They do not establish that a method is generally superior. The forecast comparison continues to use the unmodified seeded series; a separate anomaly experiment can add one labeled impulse to a copy of its holdout.
+
+## Seasonal residual anomaly experiment
+
+The anomaly panel starts from the same forecast series and inserts one positive impulse at the midpoint of the chronological holdout. It never edits the forecast result or source series. The fixed-origin seasonal-naive baseline repeats the final complete training cycle across the holdout. Training calibration residuals are `y[t] - y[t - period]` for `period ≤ t < splitIndex`; their median and MAD are computed only from training values.
+
+For a holdout observation, its residual is compared with the corresponding value from the repeated training cycle. Its score is `abs(residual - trainingResidualMedian) / (1.4826 × trainingResidualMAD)`. `1.4826 × MAD` is the normal-consistent robust scale. When that scale is zero up to floating-point tolerance, a residual at the training median scores `0`, and any different residual scores `∞`; no arbitrary epsilon is introduced. A score at or above the user threshold is flagged. Threshold changes reclassify the same measured scores.
+
+The experiment reports a score histogram and counts against the single injected ground-truth point: TP, FP, FN, precision and recall. Those metrics describe this synthetic fixture only. The fixed seasonal baseline can flag trend or seasonal changes as unusual residuals; a flag does not explain cause or establish data error. This is a teaching baseline, not a production detector or a real-world quality estimate.
 
 ## Bounds and remaining work
 
@@ -36,7 +44,7 @@ The metrics describe the selected seeded synthetic split. They do not establish 
 - Level, trend, amplitude, and noise are finite and capped. Training must contain at least two full seasonal cycles.
 - Each run computes at most 240 synthetic values and three prediction arrays.
 
-Anomaly detection, walk-forward evaluation, prediction intervals, real-data import, holiday/known-future covariates, and richer forecast models are deferred. Browser, screen-reader, mobile, and full Next production build review remain outstanding because this isolated worktree has no installed dependencies or reachable browser.
+Walk-forward evaluation, prediction intervals, real-data import, holiday/known-future covariates, richer forecast models, and additional detector families remain open. Browser, screen-reader, mobile, and full Next production build review remain outstanding because this isolated worktree has no installed dependencies or reachable browser.
 
 ## Validation
 
@@ -44,9 +52,9 @@ From `frontend/`:
 
 ```text
 node --test tests/forecast/baselines.test.mjs
-exit 0 — 7 passed, 0 failed
+exit 0 — 11 passed, 0 failed (forecast baselines and synthetic anomaly detector)
 ```
 
-Fixtures verify hand-computed MAE/RMSE/sMAPE, the exact OLS line, each baseline's holdout predictions, future-data noninterference, deterministic generation, input caps, and zero/zero sMAPE handling.
+Fixtures verify hand-computed MAE/RMSE/sMAPE, the exact OLS line, each baseline's holdout predictions, future-data noninterference, deterministic generation, input caps, and zero/zero sMAPE handling. Anomaly fixtures verify a known injected point, training-only center/scale, zero-MAD behavior, future-observation noninterference, threshold-dependent detection counts, and input bounds.
 
 Reference: [scikit-learn 1.6.1 `TimeSeriesSplit`](https://scikit-learn.org/1.6/modules/generated/sklearn.model_selection.TimeSeriesSplit.html). This first slice uses one chronological holdout rather than that class or repeated folds.

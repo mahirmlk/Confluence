@@ -157,3 +157,90 @@ export function runForecastExperiment(config) {
     ...forecastBaselines(generated.values, config),
   };
 }
+
+function median(values) {
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+}
+
+/**
+ * Score one synthetic impulse against a seasonal-naive, fixed-origin forecast.
+ * Residual center/scale use only training forecast errors; the holdout baseline
+ * repeats the final training cycle and never updates from holdout observations.
+ */
+export function runAnomalyExperiment(seriesInput, configInput, options = {}) {
+  const config = validateConfig(configInput);
+  const series = Array.isArray(seriesInput) ? seriesInput : seriesInput?.values;
+  if (!Array.isArray(series) || series.length !== config.length || !series.every(Number.isFinite)) {
+    throw new RangeError("Anomaly detection requires a matching finite series.");
+  }
+  const { threshold = 4, impulseMagnitude = 12 } = options;
+  if (!Number.isFinite(threshold) || threshold < 1 || threshold > 10) {
+    throw new RangeError("Anomaly threshold must be between 1 and 10 robust standard deviations.");
+  }
+  if (!Number.isFinite(impulseMagnitude) || impulseMagnitude < 1 || impulseMagnitude > 1_000) {
+    throw new RangeError("Injected anomaly magnitude must be between 1 and 1,000 series units.");
+  }
+
+  const splitIndex = Math.floor(config.length * config.trainingFraction);
+  const injectedIndex = splitIndex + Math.floor((config.length - splitIndex) / 2);
+  const observed = series.slice();
+  observed[injectedIndex] += impulseMagnitude;
+  const trainingResiduals = [];
+  for (let index = config.period; index < splitIndex; index += 1) {
+    trainingResiduals.push(series[index] - series[index - config.period]);
+  }
+  if (trainingResiduals.length < 3) {
+    throw new RangeError("Anomaly calibration needs at least three training seasonal residuals.");
+  }
+  const center = median(trainingResiduals);
+  const mad = median(trainingResiduals.map((residual) => Math.abs(residual - center)));
+  const zeroScaleTolerance = Number.EPSILON * Math.max(1, ...trainingResiduals.map(Math.abs)) * 8;
+  const rawRobustScale = 1.4826 * mad;
+  const robustScale = rawRobustScale <= zeroScaleTolerance ? 0 : rawRobustScale;
+  const scores = [];
+  for (let index = splitIndex; index < observed.length; index += 1) {
+    const cycleOffset = (index - splitIndex) % config.period;
+    const baselineIndex = splitIndex - config.period + cycleOffset;
+    const baseline = series[baselineIndex];
+    const residual = observed[index] - baseline;
+    const deviation = Math.abs(residual - center);
+    const score = robustScale === 0 ? (deviation <= zeroScaleTolerance ? 0 : Number.POSITIVE_INFINITY) : deviation / robustScale;
+    scores.push({
+      index,
+      observed: observed[index],
+      baseline,
+      residual,
+      score,
+      detected: score >= threshold,
+      injected: index === injectedIndex,
+    });
+  }
+  const truePositive = scores.filter((point) => point.injected && point.detected).length;
+  const falsePositive = scores.filter((point) => !point.injected && point.detected).length;
+  const falseNegative = scores.filter((point) => point.injected && !point.detected).length;
+  const detectedCount = truePositive + falsePositive;
+  return {
+    config: { ...config },
+    series: observed,
+    splitIndex,
+    period: config.period,
+    injectedIndex,
+    impulseMagnitude,
+    threshold,
+    training: { residuals: trainingResiduals, median: center, mad, robustScale, count: trainingResiduals.length },
+    scores,
+    metrics: {
+      truePositive,
+      falsePositive,
+      falseNegative,
+      precision: detectedCount ? truePositive / detectedCount : null,
+      recall: truePositive + falseNegative ? truePositive / (truePositive + falseNegative) : null,
+    },
+    evaluation: "single chronological holdout; robust residual center/scale and seasonal-naive baseline use training data only; holdout baseline is fixed-origin",
+    scoreDefinition: "absolute deviation from the training residual median divided by 1.4826 × training residual MAD; infinite when MAD is zero and residual differs from the median",
+  };
+}

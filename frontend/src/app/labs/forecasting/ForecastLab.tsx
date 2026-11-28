@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useMemo, useState } from "react";
-import { runForecastExperiment, type ForecastConfig, type ForecastResult } from "@/lib/forecast/baselines.mjs";
+import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "@/lib/forecast/baselines.mjs";
 
 const DEFAULT_CONFIG: ForecastConfig = {
   length: 96,
@@ -90,11 +90,104 @@ function ForecastChart({ result }: { result: ForecastResult }) {
   );
 }
 
+function AnomalyTimeline({ result }: { result: AnomalyResult }) {
+  const width = 760;
+  const height = 235;
+  const left = 48;
+  const right = 18;
+  const top = 18;
+  const bottom = 30;
+  const low = Math.min(...result.series);
+  const high = Math.max(...result.series);
+  const span = high - low || 1;
+  const x = (index: number) => left + (index / (result.series.length - 1)) * (width - left - right);
+  const y = (value: number) => top + ((high - value) / span) * (height - top - bottom);
+  const line = pathFor(result.series, result.series.map((_, index) => index), x, y);
+  const splitX = x(result.splitIndex - 0.5);
+  const detections = result.scores.filter((point) => point.detected);
+  const injected = result.scores.find((point) => point.injected);
+  return (
+    <figure className="space-y-2" aria-labelledby="anomaly-timeline-caption">
+      <div className="overflow-x-auto rounded-lg border border-border bg-background p-2">
+        <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[620px] w-full" role="img" aria-labelledby="anomaly-timeline-title anomaly-timeline-desc">
+          <title id="anomaly-timeline-title">Observed series with injected and detected anomaly points</title>
+          <desc id="anomaly-timeline-desc">A seeded synthetic time series with a known positive impulse at holdout index {result.injectedIndex}. Red circles mark every point that the selected threshold detects. The dashed line separates training and holdout.</desc>
+          <line x1={left} x2={width - right} y1={height / 2} y2={height / 2} stroke="currentColor" opacity="0.12" />
+          <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="#64748b" strokeDasharray="5 5" />
+          <path d={line} fill="none" stroke="#0f766e" strokeWidth="2" />
+          {injected && <line x1={x(injected.index)} x2={x(injected.index)} y1={top} y2={height - bottom} stroke="#d97706" strokeDasharray="3 3" opacity="0.65" />}
+          {detections.map((point) => <circle key={point.index} cx={x(point.index)} cy={y(point.observed)} r={point.injected ? 6 : 4.5} fill={point.injected ? "#d97706" : "#dc2626"} stroke="var(--background)" strokeWidth="1.5"><title>{`Index ${point.index}: ${point.injected ? "injected anomaly" : "detected point"}, score ${Number.isFinite(point.score) ? point.score.toFixed(2) : "infinite (zero MAD)"}`}</title></circle>)}
+          {injected && !injected.detected && <circle cx={x(injected.index)} cy={y(injected.observed)} r="6" fill="none" stroke="#d97706" strokeWidth="2"><title>{`Injected anomaly at index ${injected.index} was not detected`}</title></circle>}
+          <text x={left} y={height - 8} fontSize="10" fill="currentColor" opacity="0.7">index 0</text>
+          <text x={width - right} y={height - 8} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">index {result.series.length - 1}</text>
+          <text x={splitX + 4} y={top + 11} fontSize="10" fill="currentColor">train → holdout</text>
+        </svg>
+      </div>
+      <figcaption id="anomaly-timeline-caption" className="text-xs leading-5 text-muted-foreground">The amber marker is the injected positive impulse. Red markers are detector outputs; other holdout flags are false positives against this single synthetic truth label.</figcaption>
+    </figure>
+  );
+}
+
+function AnomalyScoreHistogram({ result }: { result: AnomalyResult }) {
+  const bins = 10;
+  const finiteScores = result.scores.map((point) => point.score).filter(Number.isFinite);
+  const largestFinite = finiteScores.length ? Math.max(...finiteScores) : result.threshold;
+  const axisMax = Math.max(result.threshold * 1.25, Math.min(20, largestFinite));
+  const counts = Array.from({ length: bins }, () => 0);
+  let overflow = 0;
+  for (const point of result.scores) {
+    if (!Number.isFinite(point.score) || point.score >= axisMax) overflow += 1;
+    else counts[Math.min(bins - 1, Math.floor((point.score / axisMax) * bins))] += 1;
+  }
+  counts[bins - 1] += overflow;
+  const maxCount = Math.max(1, ...counts);
+  const width = 500;
+  const height = 200;
+  const left = 42;
+  const top = 16;
+  const chartWidth = 430;
+  const chartHeight = 140;
+  const barWidth = chartWidth / bins;
+  const thresholdX = left + (result.threshold / axisMax) * chartWidth;
+  return (
+    <figure className="space-y-2" aria-labelledby="anomaly-histogram-caption">
+      <div className="overflow-x-auto rounded-lg border border-border bg-background p-2">
+        <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[430px] w-full" role="img" aria-labelledby="anomaly-histogram-title anomaly-histogram-desc">
+          <title id="anomaly-histogram-title">Holdout robust anomaly score distribution</title>
+          <desc id="anomaly-histogram-desc">Histogram of {result.scores.length} holdout scores. The vertical red line is threshold {result.threshold}; the final bin also includes scores beyond the displayed axis and infinite scores from a zero-MAD training residual distribution.</desc>
+          {[0, 0.5, 1].map((fraction) => {
+            const yy = top + (1 - fraction) * chartHeight;
+            return <g key={fraction}><line x1={left} x2={left + chartWidth} y1={yy} y2={yy} stroke="currentColor" opacity="0.12" /><text x={left - 6} y={yy + 3} textAnchor="end" fontSize="9" fill="currentColor">{Math.round(maxCount * fraction)}</text></g>;
+          })}
+          {counts.map((count, index) => {
+            const barHeight = (count / maxCount) * chartHeight;
+            return <rect key={index} x={left + index * barWidth + 1} y={top + chartHeight - barHeight} width={Math.max(1, barWidth - 2)} height={barHeight} fill={index === bins - 1 ? "#d97706" : "#0f766e"} opacity="0.82"><title>{`${count} holdout score(s) in bin ${index + 1}${index === bins - 1 ? " including overflow" : ""}`}</title></rect>;
+          })}
+          <line x1={thresholdX} x2={thresholdX} y1={top} y2={top + chartHeight} stroke="#dc2626" strokeWidth="2" />
+          <text x={Math.min(left + chartWidth - 45, thresholdX + 4)} y={top + 10} fontSize="9" fill="#dc2626">threshold</text>
+          <text x={left} y={height - 12} fontSize="9" fill="currentColor">score 0</text>
+          <text x={left + chartWidth} y={height - 12} textAnchor="end" fontSize="9" fill="currentColor">score ≥ {axisMax.toFixed(1)} (overflow)</text>
+        </svg>
+      </div>
+      <figcaption id="anomaly-histogram-caption" className="text-xs leading-5 text-muted-foreground">Histogram of the measured absolute robust residual scores. The final bin includes overflow so infinite scores remain visible when the training MAD is zero.</figcaption>
+    </figure>
+  );
+}
+
 export default function ForecastLab() {
   const [draft, setDraft] = useState<ForecastConfig>(DEFAULT_CONFIG);
   const [result, setResult] = useState<ForecastResult>(() => runForecastExperiment(DEFAULT_CONFIG));
   const [error, setError] = useState("");
+  const [anomalyThreshold, setAnomalyThreshold] = useState(4);
+  const [impulseMagnitude, setImpulseMagnitude] = useState(12);
+  const [anomalyResult, setAnomalyResult] = useState<AnomalyResult | null>(null);
+  const [anomalyError, setAnomalyError] = useState("");
   const isStale = useMemo(() => JSON.stringify(draft) !== JSON.stringify(result.config), [draft, result.config]);
+  const anomalyIsStale = anomalyResult !== null && (
+    JSON.stringify(result.config) !== JSON.stringify(anomalyResult.config)
+    || anomalyResult.threshold !== anomalyThreshold
+    || anomalyResult.impulseMagnitude !== impulseMagnitude
+  );
 
   const update = (key: keyof ForecastConfig, value: number) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -105,9 +198,34 @@ export default function ForecastLab() {
     try {
       const next = runForecastExperiment(draft);
       setResult(next);
+      setAnomalyResult(null);
       setError("");
+      setAnomalyError("");
     } catch (runError) {
       setError(runError instanceof Error ? runError.message : "Could not run this configuration.");
+    }
+  };
+
+  const runAnomalyDetection = () => {
+    try {
+      setAnomalyResult(runAnomalyExperiment(result.series, result.config, { threshold: anomalyThreshold, impulseMagnitude }));
+      setAnomalyError("");
+    } catch (runError) {
+      setAnomalyError(runError instanceof Error ? runError.message : "Could not score this anomaly experiment.");
+    }
+  };
+
+  const resetAnomalyDetection = () => {
+    const threshold = 4;
+    const magnitude = 12;
+    setAnomalyThreshold(threshold);
+    setImpulseMagnitude(magnitude);
+    try {
+      setAnomalyResult(runAnomalyExperiment(result.series, result.config, { threshold, impulseMagnitude: magnitude }));
+      setAnomalyError("");
+    } catch (runError) {
+      setAnomalyResult(null);
+      setAnomalyError(runError instanceof Error ? runError.message : "Could not reset this anomaly experiment.");
     }
   };
 
@@ -194,6 +312,59 @@ export default function ForecastLab() {
           </div>
         </section>
 
+        <section className="space-y-5 rounded-xl border border-border bg-card p-5 md:p-6" aria-labelledby="anomaly-title">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id="anomaly-title" className="text-lg font-semibold">Seasonal residual anomaly detection</h2>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">A fixed-origin seasonal-naive forecast repeats the final training cycle. The detector calibrates a robust center and scale from training residuals only, then scores later residuals using median absolute deviation (MAD). It never refits from holdout values.</p>
+            </div>
+            {anomalyIsStale && <span role="status" className="rounded-full border border-amber-700/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-900 dark:text-amber-200">Anomaly result is stale</span>}
+          </div>
+          <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+            <label className="block text-sm" htmlFor="anomaly-threshold">Threshold: {anomalyThreshold.toFixed(1)} robust standard deviations
+              <input id="anomaly-threshold" type="range" min={1} max={10} step={0.5} value={anomalyThreshold} onChange={(event) => setAnomalyThreshold(Number(event.target.value))} className="mt-2 w-full accent-primary" aria-describedby="anomaly-threshold-help" />
+              <span id="anomaly-threshold-help" className="block text-xs leading-5 text-muted-foreground">A point is flagged when its absolute robust residual score meets or exceeds this value.</span>
+            </label>
+            <label className="block text-sm" htmlFor="anomaly-injection">Injected holdout impulse (series units)
+              <input id="anomaly-injection" type="number" min={1} max={1000} step={1} value={impulseMagnitude} onChange={(event) => setImpulseMagnitude(Number(event.target.value))} className="mt-2 w-full rounded-md border border-border bg-background px-3 py-2" />
+              <span className="block text-xs leading-5 text-muted-foreground">One known positive anomaly is added at the midpoint of the holdout for measured detection/error counts.</span>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={runAnomalyDetection} disabled={isStale} className="rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50">Run anomaly detector</button>
+              <button type="button" onClick={resetAnomalyDetection} disabled={isStale} className="rounded-md border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50">Reset</button>
+            </div>
+          </div>
+          {isStale && <p role="status" className="text-xs text-amber-800 dark:text-amber-200">Run the forecast again before scoring changes to the underlying series configuration.</p>}
+          {anomalyError && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">{anomalyError}</p>}
+          {anomalyResult ? <>
+            <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
+              <AnomalyTimeline result={anomalyResult} />
+              <AnomalyScoreHistogram result={anomalyResult} />
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-lg border border-border p-4">
+                <h3 className="text-sm font-semibold">Measured holdout detection</h3>
+                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                  <dt className="text-muted-foreground">True positives</dt><dd className="font-mono tabular-nums">{anomalyResult.metrics.truePositive}</dd>
+                  <dt className="text-muted-foreground">False positives</dt><dd className="font-mono tabular-nums">{anomalyResult.metrics.falsePositive}</dd>
+                  <dt className="text-muted-foreground">False negatives</dt><dd className="font-mono tabular-nums">{anomalyResult.metrics.falseNegative}</dd>
+                  <dt className="text-muted-foreground">Precision / recall</dt><dd className="font-mono tabular-nums">{anomalyResult.metrics.precision === null ? "undefined" : anomalyResult.metrics.precision.toFixed(2)} / {anomalyResult.metrics.recall === null ? "undefined" : anomalyResult.metrics.recall.toFixed(2)}</dd>
+                  <dt className="text-muted-foreground">Injected holdout index</dt><dd className="font-mono tabular-nums">{anomalyResult.injectedIndex}</dd>
+                  <dt className="text-muted-foreground">Training residual count</dt><dd className="font-mono tabular-nums">{anomalyResult.training.count}</dd>
+                </dl>
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">Precision and recall are measured only against the one synthetic impulse label in this run. They are not estimates of real-world anomaly performance.</p>
+              </div>
+              <div className="rounded-lg border border-border p-4">
+                <h3 className="text-sm font-semibold">What the score means</h3>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">Score = {anomalyResult.scoreDefinition}. The seasonal-naive baseline, residual median, and MAD are computed from the {anomalyResult.splitIndex} training points; all {anomalyResult.scores.length} later scores use the same fixed baseline and scale. The injected observation is excluded from fitting.</p>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">This teaching detector may flag genuine but previously unseen changes in level or seasonality. A high score signals an unusual residual under this baseline; it does not explain cause or establish that an event is erroneous.</p>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">Training residual median: {anomalyResult.training.median.toFixed(3)} · MAD: {anomalyResult.training.mad.toFixed(3)} · robust scale: {anomalyResult.training.robustScale.toFixed(3)}</p>
+              </div>
+            </div>
+            {anomalyIsStale && <p className="text-xs text-amber-800 dark:text-amber-200">Controls changed after this run. Run the detector again to refresh its score distribution and counts.</p>}
+          </> : <p className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">Run the detector to generate a holdout anomaly, score the fixed chronological series, and inspect the measured score distribution.</p>}
+        </section>
+
         <section className="grid gap-4 md:grid-cols-3" aria-label="Forecasting concepts">
           <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Chronology matters</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">The first {result.splitIndex} points train the baselines. Later points form the holdout. Training is never shuffled across time.</p></article>
           <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Simple baselines first</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">A seasonal naive forecast repeats a cycle already observed before the holdout. A least-squares line estimates slope and intercept from training values only.</p></article>
@@ -201,7 +372,7 @@ export default function ForecastLab() {
         </section>
 
         <footer className="space-y-2 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
-          <p>{result.provenance} The synthetic series has no injected anomalies. Anomaly scoring, walk-forward folds, prediction intervals, and imported datasets are not part of this slice.</p>
+          <p>{result.provenance} The forecasting comparison itself uses the unmodified series. The separate detector adds one explicitly labeled positive holdout impulse; no claim is made about real-world anomaly performance. Walk-forward folds, prediction intervals, and imported datasets remain out of scope.</p>
           <p>Reference: <a className="underline underline-offset-4 hover:text-foreground" href="https://scikit-learn.org/1.6/modules/generated/sklearn.model_selection.TimeSeriesSplit.html" target="_blank" rel="noreferrer">scikit-learn 1.6.1 TimeSeriesSplit documentation</a>.</p>
         </footer>
       </div>
