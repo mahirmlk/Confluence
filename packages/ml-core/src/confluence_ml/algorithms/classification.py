@@ -6,6 +6,7 @@ import the rest of the estimator registry or server application.
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
 from confluence_ml.sanitize import sanitize_params
 
 
@@ -37,3 +38,16 @@ def fit_logistic_probability_grid(
     else:
         prob_grid = probabilities.argmax(axis=1).astype(float).reshape(xx.shape)
     return prob_grid, model
+
+
+def prepare_logistic_visualization_features(X: np.ndarray) -> np.ndarray:
+    """Apply the legacy two-dimensional logistic visualization scaling.
+
+    The visualization pipeline always standardizes before plotting, then applies
+    its algorithm-specific scaling step for logistic regression. Keep both
+    transforms here so native and browser runs share the public API semantics.
+    """
+    if X.ndim != 2 or X.shape[1] != 2:
+        raise ValueError("The logistic visualization helper requires exactly two features.")
+    transformed = StandardScaler().fit_transform(X)
+    return StandardScaler().fit_transform(transformed)

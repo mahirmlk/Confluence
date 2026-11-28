@@ -18,14 +18,14 @@ Status: implemented as a native Python extraction slice; Pyodide compatibility i
 - Reference fixture: `backend/tests/fixtures/ml_core_blobs_logistic.json` (scikit-learn 1.6.1, NumPy 2.2.1, `C=1.0`, 12 samples, seed 42).
 - Focused tests: `backend/tests/test_ml_core_slice.py`.
 - Native focused test result: 3 passed after the import audit was configured to block optional pandas imports.
-- Pyodide parity: not run. Current repository pins scikit-learn 1.6.1; the available current Pyodide package set noted during P1 review uses scikit-learn 1.8.0. That version difference needs a dedicated compatibility/parity run before any browser runtime claim.
-- Package installation was not verified in this sandbox: pip build isolation attempted to reach PyPI for setuptools, but network name resolution is unavailable. Tests ran with the package's `src` directory on `PYTHONPATH`.
-- Pyodide package-list lookup on 2026-11-27: the current stable package registry lists scikit-learn 1.8.0, while the 0.27.5 registry lists 1.6.1, matching this repository's pin. These registries establish package availability only; they do not establish that the full extracted wheel, browser APIs, or numerical outputs work. See [current stable packages](https://pyodide.org/en/stable/usage/packages-in-pyodide.html), [Pyodide 0.27.5 packages](https://pyodide.org/en/0.27.5/usage/packages-in-pyodide.html), and [package loading guidance](https://pyodide.org/en/stable/usage/loading-packages.html).
+- Pyodide parity: not run in a browser. The preview pins Pyodide 0.27.7; its package registry lists scikit-learn 1.6.1 and scikit-image 0.25.0, matching those backend pins, while NumPy 2.0.2 and SciPy 1.14.1 differ from the native reference's NumPy 2.2.1 and SciPy 1.15.0. Package-list availability is not numerical parity evidence. See [Pyodide 0.27.7 packages](https://pyodide.org/en/0.27.7/usage/packages-in-pyodide.html) and [package loading guidance](https://pyodide.org/en/0.27.7/usage/loading-packages.html).
+- The limited browser preview calls the extracted double-standardization helper used by the public logistic-regression visualization pipeline. A native regression test compares transformed points, bounds, probabilities, contour coordinates and metadata; a real Pyodide/browser comparison is still required.
+- A versioned pure-Python wheel is built locally and the worker verifies its SHA-256 before adding it to Pyodide's zip import path. The wheel has not been installed through pip in this sandbox. Tests continue to use the package source on `PYTHONPATH`.
 
 ### Remaining work and risks
 
 - Verify the package build/install and backend image build in a network-enabled environment; check `pip install -r requirements.txt` from `backend/` and `pip install -r requirements-dev.txt`.
 - Decide and test the Pyodide/scikit-learn version matrix. No Pyodide parity is claimed.
-- Add shared browser worker protocol, cancellation/progress, package loading and browser parity before switching any frontend route.
+- Worker protocol, progress, cancellation, strict request allowlists, version pinning and wheel checksum verification exist for the preview path. Verify runtime download, browser parity, CSP behavior, package weight and privacy/network trace before switching any broader frontend route.
 - Continue extracting remaining algorithms, datasets/loaders, metrics, explanations, comparison and training frames only after contracts and parity fixtures exist.
 - Dataset I/O, registry initialization, PCA, contours, and non-blob synthetic generators are outside this slice.

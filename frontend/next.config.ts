@@ -6,7 +6,7 @@ const projectRoot = process.cwd();
 
 const cspHeader = `
   default-src 'self';
-  script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com https://www.google-analytics.com https://ssl.google-analytics.com;
+  script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com https://ssl.google-analytics.com;
   style-src 'self' 'unsafe-inline';
   img-src 'self' blob: data: https://*.googleusercontent.com;
   font-src 'self' https://fonts.gstatic.com;
@@ -15,8 +15,19 @@ const cspHeader = `
   form-action 'self';
   frame-ancestors 'none';
   worker-src 'self';
-  connect-src 'self' https://cdn.jsdelivr.net https://www.google-analytics.com https://analytics.google.com https://stats.g.doubleclick.net ${apiBase} ${wsBase};
+  connect-src 'self' https://www.google-analytics.com https://analytics.google.com https://stats.g.doubleclick.net ${apiBase} ${wsBase};
   upgrade-insecure-requests;
+`
+  .replace(/\n/g, "")
+  .trim();
+
+const workerCspHeader = `
+  default-src 'none';
+  script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval';
+  connect-src 'self' https://cdn.jsdelivr.net;
+  object-src 'none';
+  base-uri 'none';
+  form-action 'none';
 `
   .replace(/\n/g, "")
   .trim();
@@ -42,11 +53,22 @@ const nextConfig: NextConfig = {
           key: "Strict-Transport-Security",
           value: "max-age=63072000; includeSubDomains; preload",
         },
-        { key: "Content-Security-Policy", value: cspHeader },
         {
           key: "Link",
           value: '</llms.txt>; rel="describedby"; type="text/markdown"',
         },
+      ],
+    },
+    {
+      source: "/((?!workers/).*)",
+      headers: [
+        { key: "Content-Security-Policy", value: cspHeader },
+      ],
+    },
+    {
+      source: "/workers/:path*",
+      headers: [
+        { key: "Content-Security-Policy", value: workerCspHeader },
       ],
     },
     {

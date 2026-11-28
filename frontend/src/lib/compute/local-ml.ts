@@ -17,6 +17,7 @@ export interface LocalRuntimeProvenance {
   scikit_image_version: string;
   numpy_version: string;
   seed: number;
+  ml_core_sha256: string;
 }
 
 type WorkerMessage =
@@ -46,15 +47,21 @@ export class LocalMlWorkerClient {
     onProgress: (message: string) => void,
   ): { requestId: number; promise: Promise<{ result: PredictionResponse; provenance: LocalRuntimeProvenance }> } {
     const requestId = this.nextRequestId++;
-    const worker = this.getWorker();
+    let rejectRun!: (error: Error) => void;
     const promise = new Promise<{
       result: PredictionResponse;
       provenance: LocalRuntimeProvenance;
     }>((resolve, reject) => {
+      rejectRun = reject;
       this.pending.set(requestId, { resolve, reject, onProgress });
     });
 
-    worker.postMessage({ type: "run", request_id: requestId, request });
+    try {
+      this.getWorker().postMessage({ type: "run", request_id: requestId, request });
+    } catch (error) {
+      this.pending.delete(requestId);
+      rejectRun(error instanceof Error ? error : new Error(String(error)));
+    }
     return { requestId, promise };
   }
 
