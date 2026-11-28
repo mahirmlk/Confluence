@@ -30,6 +30,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/labs/transformer": "../src/app/labs/transformer/page.tsx",
     "/labs/tokenizer": "../src/app/labs/tokenizer/page.tsx",
     "/labs/text-generation": "../src/app/labs/text-generation/page.tsx",
+    "/labs/inference-efficiency": "../src/app/labs/inference-efficiency/page.tsx",
     "/labs/forecasting": "../src/app/labs/forecasting/page.tsx",
   };
 
@@ -54,6 +55,7 @@ test("palette pages point only to routes that exist in the current app", () => {
       ["Transformer microscope", "/labs/transformer"],
       ["Tokenizer and position lab", "/labs/tokenizer"],
       ["Next-token sampling lab", "/labs/text-generation"],
+      ["Inference efficiency lab", "/labs/inference-efficiency"],
       ["Forecasting and anomaly lab", "/labs/forecasting"],
     ],
   );

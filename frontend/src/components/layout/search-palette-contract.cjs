@@ -19,6 +19,7 @@ const PALETTE_PAGES = Object.freeze([
   { label: "Transformer microscope", href: "/labs/transformer", hint: "Lab" },
   { label: "Tokenizer and position lab", href: "/labs/tokenizer", hint: "Lab" },
   { label: "Next-token sampling lab", href: "/labs/text-generation", hint: "Lab" },
+  { label: "Inference efficiency lab", href: "/labs/inference-efficiency", hint: "Lab" },
   { label: "Forecasting and anomaly lab", href: "/labs/forecasting", hint: "Lab" },
 ]);
 
