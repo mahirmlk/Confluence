@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.4/confluence_ml_core-0.1.4-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.5/confluence_ml_core-0.1.5-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 function createHarness() {
@@ -45,7 +45,7 @@ function createHarness() {
         };
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "415ae5ad5f63fee75f40360d4d992918ff7631cf0675ac7dcfdd4cd46c52651c" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3" },
       });
     },
   };
@@ -96,7 +96,7 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "415ae5ad5f63fee75f40360d4d992918ff7631cf0675ac7dcfdd4cd46c52651c");
+  assert.equal(result.provenance.ml_core_sha256, "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
@@ -137,7 +137,7 @@ test("GaussianNB preview uses the shared core and returns a bounded probability 
   assert.ok(result);
   assert.equal(result.result.algorithm, "gaussian-nb");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "415ae5ad5f63fee75f40360d4d992918ff7631cf0675ac7dcfdd4cd46c52651c");
+  assert.equal(result.provenance.ml_core_sha256, "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
@@ -163,6 +163,32 @@ test("decision-tree preview reuses the shared classifier core and lazy-loads con
   assert.ok(computeCode, "worker dispatches to the reusable DecisionTreeClassifier core");
   assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
   assert.match(computeCode, /find_contours\(grid, level=0\.5\)/);
+});
+
+test("KNN preview validates bounds and calls the shared classifier with standardized features", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 6, request: {
+    algorithm: "knn", dataset_name: "blobs", hyperparameters: { n_neighbors: 7 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "knn");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_knn_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable KNeighborsClassifier core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("KNN budget is enforced before loading runtime assets", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 7, request: {
+    algorithm: "knn", dataset_name: "blobs", hyperparameters: { n_neighbors: 5 },
+    noise: 0.5, n_samples: 1000, resolution: 120,
+  } });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /distance-computation budget/);
+  assert.equal(harness.fetchCount, 0);
 });
 
 test("invalid K-Means bounds are rejected before runtime or asset loading", async () => {

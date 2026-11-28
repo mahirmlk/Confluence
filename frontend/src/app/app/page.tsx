@@ -289,6 +289,44 @@ function ExploreView() {
     }
   }, [hyperparameters.var_smoothing, noise, nSamples, resolution]);
 
+  const runLocalKNNPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local KNN worker...");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "knn",
+        dataset_name: "blobs",
+        hyperparameters: { n_neighbors: hyperparameters.n_neighbors ?? 5 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setLocalProgress("Local KNN preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.n_neighbors, noise, nSamples, resolution]);
+
   const runLocalDecisionTreePreview = useCallback(async () => {
     setLocalError("");
     setLocalProvenance(null);
@@ -493,12 +531,13 @@ function ExploreView() {
 
   const guestRunConfig: GuestRunConfig = {
     family: "classification",
-    algorithm: algorithm === "gaussian-nb" ? "gaussian-nb" : algorithm === "decision-tree" ? "decision-tree" : "logistic-regression",
+    algorithm: algorithm === "gaussian-nb" ? "gaussian-nb" : algorithm === "decision-tree" ? "decision-tree" : algorithm === "knn" ? "knn" : "logistic-regression",
     dataset_name: "blobs",
     hyperparameters: algorithm === "gaussian-nb"
       ? { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 }
       : algorithm === "decision-tree" ? { max_depth: hyperparameters.max_depth ?? 5 }
-        : { C: hyperparameters.C ?? 1 },
+        : algorithm === "knn" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 }
+          : { C: hyperparameters.C ?? 1 },
     noise,
     n_samples: nSamples,
     resolution,
@@ -614,6 +653,15 @@ function ExploreView() {
             <span className="text-[10px] text-muted-foreground">Uses generated blobs; first run downloads pinned Pyodide assets from jsDelivr. GaussianNB estimates independent per-class feature distributions.</span>
           </>
         )}
+        {family === "classification" && algorithm === "knn" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalKNNPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run KNN locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">KNN votes among the selected nearest samples on standardized blobs; local work is bounded by a distance computation budget.</span>
+          </>
+        )}
+
         {family === "classification" && algorithm === "decision-tree" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
           <>
             <button onClick={localLoading ? cancelLocalPreview : runLocalDecisionTreePreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run decision tree locally with Pyodide"}>
@@ -699,8 +747,8 @@ function ExploreView() {
       {(localLoading || localProgress || localError || localProvenance) && (
         <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite" aria-busy={localLoading}>
           {localLoading && <p>{localProgress}</p>}
-          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={algorithm === "kmeans" ? runLocalKMeansPreview : algorithm === "gaussian-nb" ? runLocalGaussianNBPreview : algorithm === "decision-tree" ? runLocalDecisionTreePreview : runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
-          {localProvenance && <p>Local result · Pyodide {localProvenance.pyodide_version} · Python {localProvenance.python_version} · scikit-learn {localProvenance.scikit_learn_version} · scikit-image {localProvenance.scikit_image_version ?? "not loaded"} · NumPy {localProvenance.numpy_version} · seed {localProvenance.seed} · core {localProvenance.ml_core_sha256.slice(0, 12)}. Local previews support logistic regression, Gaussian Naive Bayes, decision trees, or K-Means with synthetic blobs only.</p>}
+          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={algorithm === "kmeans" ? runLocalKMeansPreview : algorithm === "gaussian-nb" ? runLocalGaussianNBPreview : algorithm === "decision-tree" ? runLocalDecisionTreePreview : algorithm === "knn" ? runLocalKNNPreview : runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
+          {localProvenance && <p>Local result · Pyodide {localProvenance.pyodide_version} · Python {localProvenance.python_version} · scikit-learn {localProvenance.scikit_learn_version} · scikit-image {localProvenance.scikit_image_version ?? "not loaded"} · NumPy {localProvenance.numpy_version} · seed {localProvenance.seed} · core {localProvenance.ml_core_sha256.slice(0, 12)}. Local previews support logistic regression, Gaussian Naive Bayes, decision trees, KNN, or K-Means with synthetic blobs only.</p>}
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
         </div>
       )}

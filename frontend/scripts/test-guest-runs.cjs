@@ -101,6 +101,16 @@ test("decision-tree snapshots validate and compare max_depth", () => {
   assert.equal(result.mean_absolute_probability_grid_change, 0);
 });
 
+test("KNN snapshots validate and compare neighbor count", () => {
+  const baseline = makeRun({ config: { algorithm: "knn", hyperparameters: { n_neighbors: 5 } } });
+  const candidate = makeRun({ config: { algorithm: "knn", hyperparameters: { n_neighbors: 9 } } });
+  const result = compareGuestRuns(baseline, candidate);
+  assert.equal(baseline.config.algorithm, "knn");
+  assert.deepEqual(result.changed_parameters, [{ name: "n_neighbors", baseline: 5, candidate: 9 }]);
+  assert.equal(result.compatible, true);
+  assert.throws(() => makeRun({ config: { algorithm: "knn", hyperparameters: { n_neighbors: 30 }, n_samples: 10 } }), /validated local preview contract/);
+});
+
 test("incompatible plot resolution does not fabricate a grid comparison", () => {
   const candidate = makeRun();
   candidate.config.resolution = 20;
@@ -111,5 +121,5 @@ test("incompatible plot resolution does not fabricate a grid comparison", () => 
 });
 
 test("unsupported dataset snapshots are rejected", () => {
-  assert.throws(() => makeRun({ config: { dataset_name: "private-upload" } }), /Only validated logistic-regression, Gaussian Naive Bayes, or decision-tree blobs previews/);
+  assert.throws(() => makeRun({ config: { dataset_name: "private-upload" } }), /Only validated logistic-regression, Gaussian Naive Bayes, decision-tree, or KNN blobs previews/);
 });

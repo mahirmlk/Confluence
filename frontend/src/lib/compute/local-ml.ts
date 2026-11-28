@@ -36,7 +36,16 @@ export interface LocalDecisionTreeRequest {
   resolution: number;
 }
 
-export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKMeansRequest;
+export interface LocalKNNRequest {
+  algorithm: "knn";
+  dataset_name: "blobs";
+  hyperparameters: { n_neighbors: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalKMeansRequest;
 export type LocalComputeResponse = PredictionResponse | ClusteringResponse;
 
 export interface LocalRuntimeProvenance {
