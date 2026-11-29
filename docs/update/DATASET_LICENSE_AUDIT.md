@@ -1,11 +1,11 @@
 # Dataset source and license audit
 
-**Date:** 2026-11-28  
+**Date:** 2026-11-29
 **Scope:** Static inventory of the 25 currently registered bundled datasets. This records repository metadata only; it is not a legal determination or proof of redistribution rights.
 
 ## Findings
 
-`backend/app/datasets/metadata.py` stores `source` and a free-text `license`, but has no source URL, dataset author, source version, retrieval date, attribution text, license document location, or content checksum. The CSV assets are bundled under `backend/app/datasets/data/`; the loader reads preprocessed assets without validating their origin or license at runtime.
+`backend/app/datasets/metadata.py` now has nullable fields for provenance status, source/license URLs, publisher, version, retrieval date, attribution, source/derived checksums, and preprocessing. The V2 catalog/detail API exposes those fields. A registry check confirms all 25 entries still have `provenance_status="unverified"`, and all currently lack source and license URLs; the new fields create an evidence contract but do not establish provenance or redistribution rights. The CSV assets remain bundled under `backend/app/datasets/data/`; the loader reads preprocessed assets without validating their origin or license at runtime.
 
 The runtime registry currently reports:
 
