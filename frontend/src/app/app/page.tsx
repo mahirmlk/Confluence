@@ -33,6 +33,16 @@ import { Scene3D } from "@/components/three/Scene3D";
 import { HelpPanel } from "@/components/controls/HelpPanel";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import {
+  COLLAPSED_SIDEBAR_WIDTH,
+  DEFAULT_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  SIDEBAR_RESIZER_WIDTH,
+  clampSidebarWidth,
+  readSidebarWidth,
+  resizeSidebarWidth,
+} from "@/components/layout/workspace-layout-contract.cjs";
+import {
   predictClassification,
   predictRegression,
   predictClustering,
@@ -79,7 +89,7 @@ function useWindowSize() {
   return size;
 }
 
-function ExploreView({ sidebarCollapsed }: { sidebarCollapsed: boolean }) {
+function ExploreView({ sidebarWidth }: { sidebarWidth: number }) {
   const { family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, setAlgorithm, uploadedDatasetId, customDatasetId } = useAppStore();
   const [result, setResult] = useState<PredictionResponse | RegressionResponse | ClusteringResponse | DimReductionResponse | null>(null);
   const [classMetrics, setClassMetrics] = useState<ClassificationMetrics | null>(null);
@@ -385,9 +395,9 @@ function ExploreView({ sidebarCollapsed }: { sidebarCollapsed: boolean }) {
 
   const showMetricsBtn = family === "classification" || family === "regression" || family === "clustering";
 
-  // sidebar=320px on desktop, right panel=224px when synthetic, padding=48px each axis
+  // Sidebar and its resize handle use their current desktop width; right panel=224px when synthetic.
   // navbar≈45px, toolbar≈50px
-  const sidebarW = winW >= 768 ? (sidebarCollapsed ? 64 : 320) : 0;
+  const sidebarW = winW >= 768 ? sidebarWidth : 0;
   const rightPanelW = winW >= 1024 ? 224 : 0;
   const navbarH = 48;  // h-12 = 48px
   const toolbarH = 56; // p-3 top+bottom + ~32px buttons
@@ -741,6 +751,8 @@ function AppContent() {
   const [tab, setTab] = useState<Tab>("explore");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number; lastWidth: number } | null>(null);
   const { algorithm, hyperparameters, datasetName, resolution, noise, nSamples } = useAppStore();
   const { width: appWinW } = useWindowSize();
   const streamSize = Math.max(280, Math.min(600, (appWinW || 360) - 32));
@@ -749,6 +761,7 @@ function AppContent() {
   useEffect(() => {
     try {
       setSidebarCollapsed(window.localStorage.getItem("confluence:app-sidebar-collapsed:v1") === "true");
+      setSidebarWidth(readSidebarWidth(window.localStorage.getItem("confluence:app-sidebar-width:v1")));
     } catch {
       // Keep the expanded default when browser storage is unavailable.
     }
@@ -762,6 +775,62 @@ function AppContent() {
     } catch {
       // The control remains usable when browser storage is unavailable.
     }
+  };
+
+  const persistSidebarWidth = (width: number) => {
+    try {
+      window.localStorage.setItem("confluence:app-sidebar-width:v1", String(width));
+    } catch {
+      // Resizing remains available when browser storage is unavailable.
+    }
+  };
+
+  const updateSidebarWidth = (width: number, persist = true) => {
+    const nextWidth = clampSidebarWidth(width);
+    setSidebarWidth(nextWidth);
+    if (persist) persistSidebarWidth(nextWidth);
+  };
+
+  const resetSidebarLayout = () => {
+    setSidebarCollapsed(false);
+    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+    try {
+      window.localStorage.setItem("confluence:app-sidebar-collapsed:v1", "false");
+      window.localStorage.setItem("confluence:app-sidebar-width:v1", String(DEFAULT_SIDEBAR_WIDTH));
+    } catch {
+      // The reset remains effective for this session when storage is unavailable.
+    }
+  };
+
+  const handleSidebarResizeStart = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || sidebarCollapsed) return;
+    event.preventDefault();
+    sidebarResizeRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: sidebarWidth, lastWidth: sidebarWidth };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handleSidebarResizeMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sidebarResizeRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const nextWidth = clampSidebarWidth(drag.startWidth + event.clientX - drag.startX);
+    sidebarResizeRef.current = { ...drag, lastWidth: nextWidth };
+    // Avoid synchronous localStorage writes for every pointer event; persist on pointer release.
+    updateSidebarWidth(nextWidth, false);
+  };
+
+  const stopSidebarResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sidebarResizeRef.current;
+    if (drag?.pointerId === event.pointerId) {
+      sidebarResizeRef.current = null;
+      persistSidebarWidth(drag.lastWidth);
+    }
+  };
+
+  const handleSidebarResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const nextWidth = resizeSidebarWidth(sidebarWidth, event.key);
+    if (nextWidth === null) return;
+    event.preventDefault();
+    updateSidebarWidth(nextWidth);
   };
 
   const tabButtons = (
@@ -799,12 +868,12 @@ function AppContent() {
           ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
           md:translate-x-0
           fixed md:static inset-y-0 left-0 z-40
-          ${sidebarCollapsed ? "md:w-16" : "md:w-80"}
+          ${sidebarCollapsed ? "md:w-16" : "md:w-[var(--app-sidebar-width)]"}
           w-80 max-md:w-[86vw] max-md:max-w-[320px]
           ${sidebarCollapsed ? "md:p-2" : ""}
           border-r border-border bg-card p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] overflow-y-auto flex-shrink-0
           transition-[transform,width] duration-300 ease-in-out motion-reduce:transition-none
-        `} aria-label="Algorithm controls">
+        `} style={{ "--app-sidebar-width": `${sidebarWidth}px` } as React.CSSProperties} aria-label="Algorithm controls">
           <div className={`flex items-center gap-2 mb-4 px-1 ${sidebarCollapsed ? "md:justify-center" : "justify-between"}`}>
             <div className={`items-center gap-2 ${sidebarCollapsed ? "hidden" : "flex"}`}>
               <ShareButton />
@@ -821,6 +890,17 @@ function AppContent() {
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {sidebarCollapsed ? <><path d="m9 18 6-6-6-6" /><path d="M4 4v16" /></> : <><path d="m15 18-6-6 6-6" /><path d="M20 4v16" /></>}
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={resetSidebarLayout}
+              aria-label="Reset sidebar layout"
+              title="Reset sidebar width and expanded state"
+              className="hidden md:inline-flex items-center justify-center min-w-9 min-h-9 rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" /><path d="M3 3v5h5" />
               </svg>
             </button>
           </div>
@@ -844,6 +924,31 @@ function AppContent() {
           </div>
         </aside>
 
+        {!sidebarCollapsed && (
+          <div
+            role="separator"
+            aria-label="Resize algorithm controls panel"
+            aria-orientation="vertical"
+            aria-controls="app-sidebar-content"
+            aria-valuemin={MIN_SIDEBAR_WIDTH}
+            aria-valuemax={MAX_SIDEBAR_WIDTH}
+            aria-valuenow={sidebarWidth}
+            aria-valuetext={`${sidebarWidth} pixels wide`}
+            tabIndex={0}
+            onPointerDown={handleSidebarResizeStart}
+            onPointerMove={handleSidebarResizeMove}
+            onPointerUp={stopSidebarResize}
+            onPointerCancel={stopSidebarResize}
+            onLostPointerCapture={stopSidebarResize}
+            onKeyDown={handleSidebarResizeKeyDown}
+            className="hidden md:flex flex-none items-center justify-center cursor-col-resize touch-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            style={{ width: SIDEBAR_RESIZER_WIDTH }}
+            title="Drag to resize; use arrow keys, Home, or End"
+          >
+            <span aria-hidden="true" className="h-10 w-1 rounded-full bg-border group-hover:bg-primary/60 group-focus-visible:bg-primary" />
+          </div>
+        )}
+
         {/* Mobile sidebar backdrop */}
         {sidebarOpen && (
           <div
@@ -853,7 +958,7 @@ function AppContent() {
         )}
 
         <main className="flex-1 overflow-auto bg-background">
-          {tab === "explore" && <ExploreView sidebarCollapsed={sidebarCollapsed} />}
+          {tab === "explore" && <ExploreView sidebarWidth={sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : sidebarWidth + SIDEBAR_RESIZER_WIDTH} />}
           {tab === "taxonomy" && <div className="p-4 md:p-8"><TaxonomyExplorer /></div>}
           {tab === "compare" && (
             <div className="p-4 md:p-8 space-y-6 md:space-y-8">
