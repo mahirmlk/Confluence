@@ -73,3 +73,19 @@ export function computeLoraUpdate(baseWeights: number[][], factors: LoraFactors)
     trainableFraction: trainableParameterCount / baseParameterCount,
   };
 }
+
+export function compareProbabilities(
+  base: number[],
+  adapted: number[],
+  tolerance = 1e-12,
+): { same: boolean; maxAbsDifference: number; tolerance: number } {
+  if (!Array.isArray(base) || !Array.isArray(adapted) || base.length === 0 || base.length !== adapted.length
+    || base.some((value) => !Number.isFinite(value)) || adapted.some((value) => !Number.isFinite(value))) {
+    throw new TypeError("Probability outputs must be equally sized, non-empty arrays of finite values.");
+  }
+  if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1e-3) {
+    throw new RangeError("Comparison tolerance must be between 0 and 1e-3.");
+  }
+  const maxAbsDifference = Math.max(...base.map((value, index) => Math.abs(value - adapted[index])));
+  return { same: maxAbsDifference <= tolerance, maxAbsDifference, tolerance };
+}

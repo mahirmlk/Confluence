@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeLoraUpdate, createDefaultLoraFactors } from "../../src/lib/transformer/lora-adapter.ts";
+import { compareProbabilities, computeLoraUpdate, createDefaultLoraFactors } from "../../src/lib/transformer/lora-adapter.ts";
 import {
   getTinyTransformerMlpInputWeights,
   runTinyTransformer,
@@ -43,6 +43,23 @@ test("adapter changes the same transformer forward pass and keeps output probabi
   assert.ok(changed.mlpPreActivation.some((row, rowIndex) => row.some((value, column) => Math.abs(value - baseline.mlpPreActivation[rowIndex][column]) > 1e-12)));
   assert.ok(changed.probabilities.some((value, index) => Math.abs(value - baseline.probabilities[index]) > 1e-12));
   assert.ok(Math.abs(sum(changed.probabilities) - 1) < 1e-12);
+});
+
+test("zero scale preserves the measured next-token probabilities and challenge comparison is tolerant", () => {
+  const prompt = "the cat sat";
+  const baseline = runTinyTransformer(prompt);
+  const factors = createDefaultLoraFactors(3);
+  factors.alpha = 0;
+  const adapter = computeLoraUpdate(getTinyTransformerMlpInputWeights(), factors);
+  const changed = runTinyTransformerWithMlpInputWeights(prompt, adapter.effectiveWeights);
+  assert.deepEqual(changed.probabilities, baseline.probabilities);
+  assert.deepEqual(compareProbabilities(baseline.probabilities, changed.probabilities), {
+    same: true,
+    maxAbsDifference: 0,
+    tolerance: 1e-12,
+  });
+  assert.deepEqual(compareProbabilities([0.25, 0.75], [0.25 + 1e-13, 0.75 - 1e-13]).same, true);
+  assert.throws(() => compareProbabilities([0.5], [0.5, 0.5]), /equally sized/);
 });
 
 test("matrix, factor, and rank limits reject malformed or non-finite values", () => {
