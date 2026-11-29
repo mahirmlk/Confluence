@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildContextVectors,
+  compareContextVectors,
   cosineSimilarity,
   learnBpe,
   nearestContextTokens,
@@ -16,6 +17,13 @@ test("byte BPE learning is deterministic and records actual pair counts", () => 
   assert.deepEqual(first.merges, second.merges);
   assert.equal(first.merges[0].count, 6);
   assert.ok(first.merges.every((merge, rank) => merge.id === 256 + rank));
+  assert.equal(first.steps.length, first.merges.length);
+  assert.deepEqual(first.steps[0].merge, first.merges[0]);
+  assert.equal(first.steps[0].topPairs[0].count, first.steps[0].merge.count);
+  assert.ok(first.steps.every((step) => step.before.length > step.after.length));
+  const finalTrace = first.steps.at(-1);
+  assert.deepEqual(finalTrace.after.map(({ id, start, end }) => ({ id, start, end })),
+    tokenize("banana bandana banana", first).map(({ id, start, end }) => ({ id, start, end })));
 });
 
 test("token IDs encode the original UTF-8 bytes and retain UTF-16 source spans", () => {
@@ -52,6 +60,13 @@ test("context vectors use observed radius-two counts and exact cosine values", (
   assert.equal(cosineSimilarity(new Map([[1, 1], [2, 1]]), new Map([[1, 1]])), 1 / Math.sqrt(2));
   assert.deepEqual(nearestContextTokens(vectors, 1).map((entry) => entry.id), [2, 3]);
   assert.equal(cosineSimilarity(new Map(), new Map([[1, 1]])), 0);
+  assert.deepEqual(compareContextVectors(new Map([[1, 1], [2, 1]]), new Map([[1, 1]])), {
+    dot: 1,
+    leftNorm: Math.sqrt(2),
+    rightNorm: 1,
+    cosine: 1 / Math.sqrt(2),
+    euclidean: 1,
+  });
 });
 
 test("sinusoidal position values match the stated even/odd formula", () => {

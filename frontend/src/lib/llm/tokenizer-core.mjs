@@ -76,6 +76,7 @@ function replacePair(symbols, left, right, mergedId, mergedBytes) {
 }
 
 /** @typedef {{id:number,left:number,right:number,bytes:number[],count:number}} BpeMerge */
+/** @typedef {{id:number,start:number,end:number,bytes:number[]}} BpeTraceToken */
 
 /** @param {string} corpus @param {number} [requestedMerges] */
 export function learnBpe(corpus, requestedMerges = MAX_MERGES) {
@@ -87,8 +88,10 @@ export function learnBpe(corpus, requestedMerges = MAX_MERGES) {
   const vocabBytes = new Map(Array.from({ length: 256 }, (_, id) => [id, [id]]));
   /** @type {BpeMerge[]} */
   const merges = [];
+  const steps = [];
   for (let rank = 0; rank < safeMerges; rank += 1) {
-    const pair = countPairs(symbols)[0];
+    const pairCounts = countPairs(symbols);
+    const pair = pairCounts[0];
     if (!pair || pair.count < 2) break;
     const mergedId = 256 + rank;
     const mergedBytes = [
@@ -98,9 +101,17 @@ export function learnBpe(corpus, requestedMerges = MAX_MERGES) {
     const merge = { id: mergedId, left: pair.left, right: pair.right, bytes: mergedBytes, count: pair.count };
     merges.push(merge);
     vocabBytes.set(mergedId, mergedBytes);
+    const before = symbols.map(({ id, start, end, bytes }) => ({ id, start, end, bytes: [...bytes] }));
     symbols = replacePair(symbols, pair.left, pair.right, mergedId, mergedBytes);
+    steps.push({
+      rank: rank + 1,
+      merge: { ...merge, bytes: [...merge.bytes] },
+      topPairs: pairCounts.slice(0, 5).map(({ left, right, count }) => ({ left, right, count })),
+      before,
+      after: symbols.map(({ id, start, end, bytes }) => ({ id, start, end, bytes: [...bytes] })),
+    });
   }
-  return { merges, vocabBytes, corpusBytes: byteLength };
+  return { merges, steps, vocabBytes, corpusBytes: byteLength };
 }
 
 /** @param {string} text @param {{merges:BpeMerge[],vocabBytes:Map<number,number[]>}} model */
@@ -152,6 +163,28 @@ export function cosineSimilarity(left, right) {
   if (leftNorm === 0 || rightNorm === 0) return 0;
   for (const [key, value] of left) dot += value * (right.get(key) ?? 0);
   return dot / Math.sqrt(leftNorm * rightNorm);
+}
+
+/** Exact metrics for two sparse count vectors built from the local teaching corpus. */
+export function compareContextVectors(left, right) {
+  const dimensions = new Set([...left.keys(), ...right.keys()]);
+  let dot = 0;
+  let squaredDistance = 0;
+  for (const id of dimensions) {
+    const a = left.get(id) ?? 0;
+    const b = right.get(id) ?? 0;
+    dot += a * b;
+    squaredDistance += (a - b) ** 2;
+  }
+  const leftNorm = Math.sqrt([...left.values()].reduce((sum, value) => sum + value ** 2, 0));
+  const rightNorm = Math.sqrt([...right.values()].reduce((sum, value) => sum + value ** 2, 0));
+  return {
+    dot,
+    leftNorm,
+    rightNorm,
+    cosine: cosineSimilarity(left, right),
+    euclidean: Math.sqrt(squaredDistance),
+  };
 }
 
 export function nearestContextTokens(vectors, selectedId, limit = 5) {
