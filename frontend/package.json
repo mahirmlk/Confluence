@@ -14,6 +14,7 @@
     "test:workspace": "node --test scripts/test-guest-runs.cjs",
     "test:local-kmeans-worker": "node --test scripts/test-local-kmeans-worker.cjs",
     "test:dataset-studio": "node --test tests/csv-studio.test.cjs tests/dataset-studio-ui.test.cjs",
+    "test:diffusion-ui": "node --test tests/generative/diffusion-ui.test.mjs",
     "test:llm-sampling-controls": "node --test tests/llm/sampling-controls.test.mjs",
     "test:vision": "node --experimental-strip-types --test tests/vision/image-ops.test.mjs",
     "test:diffusion": "node --test tests/generative/diffusion-core.test.mjs",

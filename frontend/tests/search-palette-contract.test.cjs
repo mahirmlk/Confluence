@@ -23,6 +23,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/labs/agents": "../src/app/labs/agents/page.tsx",
     "/labs/agent-evaluation": "../src/app/labs/agent-evaluation/page.tsx",
     "/labs/vision": "../src/app/labs/vision/page.tsx",
+    "/labs/generative": "../src/app/labs/generative/page.tsx",
   };
 
   assert.deepEqual(
@@ -39,6 +40,7 @@ test("palette pages point only to routes that exist in the current app", () => {
       ["Agent workflow lab", "/labs/agents"],
       ["Agent evaluation lab", "/labs/agent-evaluation"],
       ["Computer vision lab", "/labs/vision"],
+      ["Analytic diffusion lab", "/labs/generative"],
     ],
   );
   for (const { href } of PALETTE_PAGES) {
@@ -51,6 +53,12 @@ test("palette pages point only to routes that exist in the current app", () => {
 test("vision lab is discoverable by its scientific domain in the palette", () => {
   assert.deepEqual(filterPaletteItems(PALETTE_PAGES, "vision"), [
     { label: "Computer vision lab", href: "/labs/vision", hint: "Lab" },
+  ]);
+});
+
+test("analytic diffusion lab is discoverable in the palette", () => {
+  assert.deepEqual(filterPaletteItems(PALETTE_PAGES, "diffusion"), [
+    { label: "Analytic diffusion lab", href: "/labs/generative", hint: "Lab" },
   ]);
 });
 
