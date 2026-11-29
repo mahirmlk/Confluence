@@ -25,6 +25,20 @@ export function classifyAtThreshold(score, threshold) {
   return { score, probability, threshold, predictedClass: probability >= threshold ? 1 : 0 };
 }
 
+export function createSigmoidArtifact(score, threshold) {
+  const outputs = classifyAtThreshold(score, threshold);
+  return {
+    schema: "confluence.learn.sigmoid.v1",
+    contentVersion: "1.0.0",
+    experiment: "formula-only logistic probability and threshold",
+    mode: "live computation",
+    formula: "p = 1 / (1 + exp(-z)); class = 1 when p >= threshold",
+    inputs: { score, threshold },
+    outputs,
+    limitations: ["No fitted model or dataset is used.", "Probability is not a calibration or accuracy claim."],
+  };
+}
+
 export function makeSigmoidCurve(pointCount = 65) {
   if (!Number.isInteger(pointCount) || pointCount < 3 || pointCount > 201) {
     throw new RangeError("Curve point count must be an integer from 3 to 201.");

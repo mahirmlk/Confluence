@@ -20,6 +20,16 @@ export type SigmoidCurvePoint = { score: number; probability: number };
 
 export function sigmoid(score: number): number;
 export function classifyAtThreshold(score: number, threshold: number): { score: number; probability: number; threshold: number; predictedClass: 0 | 1 };
+export function createSigmoidArtifact(score: number, threshold: number): {
+  schema: "confluence.learn.sigmoid.v1";
+  contentVersion: "1.0.0";
+  experiment: string;
+  mode: "live computation";
+  formula: string;
+  inputs: { score: number; threshold: number };
+  outputs: { score: number; probability: number; threshold: number; predictedClass: 0 | 1 };
+  limitations: string[];
+};
 export function makeSigmoidCurve(pointCount?: number): SigmoidCurvePoint[];
 export function gradeSigmoidAnswer(answer: unknown): { valid: boolean; correct: boolean; expected: number; difference: number | null };
 export function emptyLessonProgress(): LessonProgress;

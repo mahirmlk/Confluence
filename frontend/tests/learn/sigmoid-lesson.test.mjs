@@ -5,6 +5,7 @@ import {
   LOGISTIC_LESSON_ID,
   classifyAtThreshold,
   clearLessonProgress,
+  createSigmoidArtifact,
   emptyLessonProgress,
   gradeSigmoidAnswer,
   makeSigmoidCurve,
@@ -40,6 +41,17 @@ test("threshold changes a decision without changing the computed probability", (
   assert.equal(high.predictedClass, 0);
   assert.equal(low.probability, high.probability);
   assert.throws(() => classifyAtThreshold(0, 1.01), RangeError);
+});
+
+test("export artifact contains this calculation and explicit formula-only limitations", () => {
+  const artifact = createSigmoidArtifact(1, 0.8);
+  assert.equal(artifact.schema, "confluence.learn.sigmoid.v1");
+  assert.deepEqual(artifact.inputs, { score: 1, threshold: 0.8 });
+  assert.equal(artifact.outputs.probability, sigmoid(1));
+  assert.equal(artifact.outputs.predictedClass, 0);
+  assert.equal(artifact.mode, "live computation");
+  assert.match(artifact.limitations.join(" "), /No fitted model or dataset/);
+  assert.throws(() => createSigmoidArtifact(100, 0.5), RangeError);
 });
 
 test("curve contains bounded monotone sigmoid values with stable point count", () => {
