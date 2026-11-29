@@ -10,8 +10,9 @@ const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.6/confluence_ml_cor
 const source = readFileSync(workerPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
-  for (let attempt = 0; attempt < 50 && harness.computationCount < expected; attempt += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
+  const deadline = Date.now() + 1_000;
+  while (harness.computationCount < expected && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2));
   }
   assert.equal(harness.computationCount, expected);
 }
