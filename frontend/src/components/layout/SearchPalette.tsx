@@ -14,6 +14,7 @@ const FAMILY_LABEL: Record<AlgorithmFamily, string> = {
 
 const PAGES = [
   { label: "Launch visualizer", href: "/app", hint: "Tool" },
+  { label: "Retrieval lab", href: "/labs/retrieval", hint: "Lab" },
   { label: "Algorithm encyclopedia", href: "/algorithms", hint: "Page" },
   { label: "Learning resources", href: "/resources", hint: "Page" },
 ];
