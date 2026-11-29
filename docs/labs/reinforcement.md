@@ -9,9 +9,10 @@
 | RL-01 tabular Q-learning and SARSA | Implemented in this slice | Separate max-Q and sampled-action update functions; exact TD tests include terminal target |
 | RL-01 reproduce, evaluate and compare | Implemented in this slice | Seeded stochastic repeatability test; greedy evaluation has zero exploratory actions; paired 4-seed comparison asserts equal environment transitions |
 | RL-01 educational/trajectory context | Partial | Formula, on/off-policy explanation, actual final-episode replay with state/action/reward/cumulative return, success and shaped return separated |
+| RL-01 route discoverability | Implemented in this follow-up | Command palette links to `/labs/reinforcement`; route-existence contract test passes |
 | RL-01 deep / modern methods and broader integration | Deferred | DQN, policy gradients/PPO and LLM post-training are explicitly listed below; no placeholder or fabricated result is shown |
 
-Focused validation on Node v24.13.0: `node --experimental-strip-types --test tests/rl/gridworld.test.mjs` passed all 9 tests, including recorded-action fidelity and evaluation horizon bounds. `git diff --check` passed. Frontend typecheck/build remain unverified because this isolated worktree has no `node_modules` and the TypeScript compiler is not installed globally.
+Focused validation on Node v24: `node --experimental-strip-types --test tests/rl/gridworld.test.mjs` passed 9/9, including recorded-action fidelity and evaluation horizon bounds; `node --test tests/search-palette-contract.test.cjs` passed 2/2; `npm run typecheck -- --pretty false` passed. The production route build exited 0 and prerendered `/labs/reinforcement`, but emitted a tracing warning because this validation worktree temporarily linked shared `node_modules`; repeat a clean standalone-output build with a local dependency install before release. `git diff --check` passed.
 
 ## Implemented
 
@@ -30,7 +31,7 @@ For nonterminal transitions, value iteration uses `r + γV(s′)`. For terminal 
 
 ## Limits and deferred work
 
-This first P5 slice covers RL-01's gridworld, MDP, Bellman planning, tabular Q-learning/SARSA, reward design controls, traces, reproducibility, and equal-budget multi-seed comparison. It does not yet implement policy iteration, a charted learning curve/return distribution, editable grid dimensions, arbitrary transition tables, DQN, policy gradients, actor-critic/PPO, modern post-training demonstrations, Gymnasium notebook export, shared lab-shell navigation, or common implementation-status integration. These are not represented as shipped functionality. There is no backend or hosted compute call and no dependency was added.
+This first P5 slice covers RL-01's gridworld, MDP, Bellman planning, tabular Q-learning/SARSA, reward design controls, traces, reproducibility, and equal-budget multi-seed comparison. The route is discoverable through the command palette; it is not yet in a shared sidebar lab index. It does not yet implement policy iteration, a charted learning curve/return distribution, editable grid dimensions, arbitrary transition tables, DQN, policy gradients, actor-critic/PPO, modern post-training demonstrations, Gymnasium notebook export, or common implementation-status integration. These are not represented as shipped functionality. There is no backend or hosted compute call and no dependency was added.
 
 ## Validation
 

@@ -15,6 +15,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/": "../src/app/page.tsx",
     "/app": "../src/app/app/page.tsx",
     "/algorithms": "../src/app/algorithms/page.tsx",
+    "/labs/reinforcement": "../src/app/labs/reinforcement/page.tsx",
     "/resources": "../src/app/resources/page.tsx",
   };
 
@@ -24,6 +25,7 @@ test("palette pages point only to routes that exist in the current app", () => {
       ["Home", "/"],
       ["Launch ML visualizer", "/app"],
       ["Algorithm encyclopedia", "/algorithms"],
+      ["Reinforcement learning lab", "/labs/reinforcement"],
       ["Learning resources", "/resources"],
     ],
   );
