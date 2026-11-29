@@ -16,6 +16,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/app": "../src/app/app/page.tsx",
     "/algorithms": "../src/app/algorithms/page.tsx",
     "/resources": "../src/app/resources/page.tsx",
+    "/labs/vision": "../src/app/labs/vision/page.tsx",
   };
 
   assert.deepEqual(
@@ -25,6 +26,7 @@ test("palette pages point only to routes that exist in the current app", () => {
       ["Launch ML visualizer", "/app"],
       ["Algorithm encyclopedia", "/algorithms"],
       ["Learning resources", "/resources"],
+      ["Computer vision lab", "/labs/vision"],
     ],
   );
   for (const { href } of PALETTE_PAGES) {
@@ -32,6 +34,12 @@ test("palette pages point only to routes that exist in the current app", () => {
     assert.ok(routeFile, `no route fixture registered for ${href}`);
     assert.ok(fs.existsSync(path.resolve(__dirname, routeFile)), `route does not exist: ${href}`);
   }
+});
+
+test("vision lab is discoverable by its scientific domain in the palette", () => {
+  assert.deepEqual(filterPaletteItems(PALETTE_PAGES, "vision"), [
+    { label: "Computer vision lab", href: "/labs/vision", hint: "Lab" },
+  ]);
 });
 
 test("search filters real algorithm metadata and caps results", () => {
