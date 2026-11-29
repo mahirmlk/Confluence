@@ -4,6 +4,7 @@ import {
   AGENT_EVALUATION_CASES,
   AGENT_EVALUATION_LIMITS,
   AGENT_EVALUATION_SUITE_VERSION,
+  evaluateAgentRegressionGate,
   runAgentEvaluationSuite,
   scoreAgentEvaluationCase,
 } from "./evaluation.ts";
@@ -71,4 +72,70 @@ test("an already-cancelled suite reports every case as skipped", async () => {
 
 test("suite wall-time budget cannot be raised beyond the reviewed cap", async () => {
   await assert.rejects(() => runAgentEvaluationSuite({ runWorkflow: runAgentWorkflow, maxDurationMs: AGENT_EVALUATION_LIMITS.maxSuiteDurationMs + 1 }), RangeError);
+});
+
+test("regression gate passes within explicit coverage and tolerated regression", async () => {
+  const baseline = await runAgentEvaluationSuite({ runWorkflow: runAgentWorkflow });
+  const candidate = { ...baseline, summary: { ...baseline.summary, taskExactMatchRate: 0.75 } };
+  const result = evaluateAgentRegressionGate({
+    baseline,
+    candidate,
+    minimumCoverage: 0.9,
+    rules: [{ metric: "taskExactMatchRate", direction: "higher-is-better", maxRegression: 0.25 }],
+  });
+  assert.equal(result.status, "pass");
+  assert.equal(result.metrics[0].delta, -0.25);
+  assert.equal(result.metrics[0].regression, 0.25);
+});
+
+test("regression gate reports a failure when any configured metric regresses past its allowance", async () => {
+  const baseline = await runAgentEvaluationSuite({ runWorkflow: runAgentWorkflow });
+  const candidate = { ...baseline, summary: { ...baseline.summary, taskExactMatchRate: 0.5, meanSteps: 5 } };
+  const result = evaluateAgentRegressionGate({
+    baseline,
+    candidate,
+    minimumCoverage: 1,
+    rules: [
+      { metric: "taskExactMatchRate", direction: "higher-is-better", maxRegression: 0.1 },
+      { metric: "meanSteps", direction: "lower-is-better", maxRegression: 0.5 },
+    ],
+  });
+  assert.equal(result.status, "fail");
+  assert.deepEqual(result.metrics.map((metric) => metric.status), ["fail", "fail"]);
+  assert.deepEqual(result.metrics.map((metric) => metric.regression), [0.5, 1]);
+});
+
+test("missing metrics and low coverage are insufficient data, never zero-score successes", async () => {
+  const baseline = await runAgentEvaluationSuite({ runWorkflow: runAgentWorkflow });
+  const candidate = { ...baseline, summary: { ...baseline.summary, coverage: 0.5, taskExactMatchRate: null } };
+  const result = evaluateAgentRegressionGate({
+    baseline,
+    candidate,
+    minimumCoverage: 0.75,
+    rules: [{ metric: "taskExactMatchRate", direction: "higher-is-better", maxRegression: 1 }],
+  });
+  assert.equal(result.status, "insufficient-data");
+  assert.equal(result.metrics[0].candidate, null);
+  assert.equal(result.metrics[0].regression, null);
+  assert.equal(result.metrics[0].status, "insufficient-data");
+});
+
+test("regression gate labels different suite versions incompatible", async () => {
+  const baseline = await runAgentEvaluationSuite({ runWorkflow: runAgentWorkflow });
+  const candidate = { ...baseline, suiteVersion: "agent-workflow-fixed-v2" };
+  const result = evaluateAgentRegressionGate({
+    baseline,
+    candidate,
+    minimumCoverage: 1,
+    rules: [{ metric: "toolSelectionRate", direction: "higher-is-better", maxRegression: 0 }],
+  });
+  assert.equal(result.status, "incompatible-suite");
+  assert.equal(result.suiteVersionMatches, false);
+});
+
+test("regression gate validates rule bounds and forbids duplicate metrics", async () => {
+  const baseline = await runAgentEvaluationSuite({ runWorkflow: runAgentWorkflow });
+  const rule = { metric: "toolSelectionRate", direction: "higher-is-better", maxRegression: 0 };
+  assert.throws(() => evaluateAgentRegressionGate({ baseline, candidate: baseline, minimumCoverage: 1.1, rules: [rule] }), RangeError);
+  assert.throws(() => evaluateAgentRegressionGate({ baseline, candidate: baseline, minimumCoverage: 1, rules: [rule, rule] }), TypeError);
 });

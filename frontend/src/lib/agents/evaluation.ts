@@ -89,6 +89,39 @@ export interface AgentEvaluationResult {
   timingNote: "single local run; not a benchmark";
 }
 
+export type AgentRegressionMetric =
+  | "taskExactMatchRate"
+  | "traceConformanceRate"
+  | "toolSelectionRate"
+  | "meanSteps"
+  | "meanTraceDepth"
+  | "meanDurationMs";
+
+export interface AgentRegressionRule {
+  metric: AgentRegressionMetric;
+  direction: "higher-is-better" | "lower-is-better";
+  /** Maximum tolerated regression in the metric's own units (rates are 0..1). */
+  maxRegression: number;
+}
+
+export interface AgentRegressionGateResult {
+  status: "pass" | "fail" | "insufficient-data" | "incompatible-suite";
+  minimumCoverage: number;
+  baselineCoverage: number;
+  candidateCoverage: number;
+  suiteVersionMatches: boolean;
+  metrics: Array<{
+    metric: AgentRegressionMetric;
+    direction: AgentRegressionRule["direction"];
+    baseline: number | null;
+    candidate: number | null;
+    delta: number | null;
+    regression: number | null;
+    maxRegression: number;
+    status: "pass" | "fail" | "insufficient-data";
+  }>;
+}
+
 function maxParentDepth(trace: readonly TraceSpan[]): number {
   const parentById = new Map(trace.map((span) => [span.spanId, span.parentSpanId]));
   return trace.reduce((maximum, span) => {
@@ -179,6 +212,78 @@ function summarize(cases: readonly AgentEvaluationCaseResult[], elapsedMs: numbe
     },
     elapsedMs,
     timingNote: "single local run; not a benchmark",
+  };
+}
+
+/** Compare two compatible evaluations without turning absent metrics into zero. */
+export function evaluateAgentRegressionGate(options: {
+  baseline: AgentEvaluationResult;
+  candidate: AgentEvaluationResult;
+  minimumCoverage: number;
+  rules: readonly AgentRegressionRule[];
+}): AgentRegressionGateResult {
+  const { baseline, candidate, minimumCoverage, rules } = options;
+  if (!Number.isFinite(minimumCoverage) || minimumCoverage < 0 || minimumCoverage > 1) {
+    throw new RangeError("Minimum coverage must be between 0 and 1.");
+  }
+  if (!Array.isArray(rules) || rules.length === 0 || rules.length > 6) {
+    throw new RangeError("Provide between 1 and 6 regression rules.");
+  }
+  const configuredRules = rules as readonly AgentRegressionRule[];
+  const supportedMetrics = new Set<AgentRegressionMetric>([
+    "taskExactMatchRate", "traceConformanceRate", "toolSelectionRate",
+    "meanSteps", "meanTraceDepth", "meanDurationMs",
+  ]);
+  const seen = new Set<AgentRegressionMetric>();
+  for (const rule of configuredRules) {
+    if (!rule || !supportedMetrics.has(rule.metric) || seen.has(rule.metric)) {
+      throw new TypeError("Regression rules must use unique supported metrics.");
+    }
+    if (rule.direction !== "higher-is-better" && rule.direction !== "lower-is-better") {
+      throw new TypeError("Regression rule direction is not supported.");
+    }
+    if (!Number.isFinite(rule.maxRegression) || rule.maxRegression < 0) {
+      throw new RangeError("Maximum regression must be a finite non-negative number.");
+    }
+    seen.add(rule.metric);
+  }
+
+  const suiteVersionMatches = baseline.suiteVersion === candidate.suiteVersion;
+  const sufficientCoverage = baseline.summary.coverage >= minimumCoverage
+    && candidate.summary.coverage >= minimumCoverage;
+  const metrics = configuredRules.map((rule) => {
+    const baselineValue = baseline.summary[rule.metric];
+    const candidateValue = candidate.summary[rule.metric];
+    const validValues = typeof baselineValue === "number" && Number.isFinite(baselineValue)
+      && typeof candidateValue === "number" && Number.isFinite(candidateValue);
+    const delta = validValues ? candidateValue - baselineValue : null;
+    const regression = delta === null ? null : rule.direction === "higher-is-better" ? -delta : delta;
+    const status = !suiteVersionMatches || !sufficientCoverage || regression === null
+      ? "insufficient-data" as const
+      : regression > rule.maxRegression ? "fail" as const : "pass" as const;
+    return {
+      metric: rule.metric,
+      direction: rule.direction,
+      baseline: typeof baselineValue === "number" && Number.isFinite(baselineValue) ? baselineValue : null,
+      candidate: typeof candidateValue === "number" && Number.isFinite(candidateValue) ? candidateValue : null,
+      delta,
+      regression,
+      maxRegression: rule.maxRegression,
+      status,
+    };
+  });
+  const status = !suiteVersionMatches
+    ? "incompatible-suite"
+    : !sufficientCoverage || metrics.some((metric) => metric.status === "insufficient-data")
+      ? "insufficient-data"
+      : metrics.some((metric) => metric.status === "fail") ? "fail" : "pass";
+  return {
+    status,
+    minimumCoverage,
+    baselineCoverage: baseline.summary.coverage,
+    candidateCoverage: candidate.summary.coverage,
+    suiteVersionMatches,
+    metrics,
   };
 }
 
