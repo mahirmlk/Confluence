@@ -3,6 +3,8 @@
 **Date:** 2026-11-29
 **Scope:** Static inventory of the 25 currently registered bundled datasets. This records repository metadata only; it is not a legal determination or proof of redistribution rights.
 
+The source-level review of all 25 registry IDs and local raw/derived asset fingerprints is recorded in [`DATASET_LICENSE_EVIDENCE_P0.md`](DATASET_LICENSE_EVIDENCE_P0.md). That review did not clear any bundled dataset for redistribution because no upstream version/hash match or complete rights chain was available.
+
 ## Findings
 
 `backend/app/datasets/metadata.py` now has nullable fields for provenance status, source/license URLs, publisher, version, retrieval date, attribution, source/derived checksums, and preprocessing. The V2 catalog/detail API exposes those fields. A registry check confirms all 25 entries still have `provenance_status="unverified"`, and all currently lack source and license URLs; the new fields create an evidence contract but do not establish provenance or redistribution rights. The CSV assets remain bundled under `backend/app/datasets/data/`; the loader reads preprocessed assets without validating their origin or license at runtime.

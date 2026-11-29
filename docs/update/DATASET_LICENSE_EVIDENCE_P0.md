@@ -38,7 +38,36 @@ The entries above cover all 25 registry IDs: 12 scikit-learn entries (including 
 
 ## Local asset fingerprints and missing evidence
 
-SHA-256 fingerprints were computed for all 13 raw CSVs and 13 preprocessed CSVs during this audit. These fingerprints identify repository files only; **they are not upstream checksums and do not establish provenance or rights**. Registry metadata currently has none of these hashes and no source version/retrieval date. The raw files are under `backend/app/datasets/data/raw/`; derived files are under `backend/app/datasets/data/preprocessed/`. `backend/app/datasets/preprocess.py` documents transformations, but no source-to-output lineage manifest ties them to upstream releases.
+SHA-256 fingerprints for the 13 raw and 13 preprocessed repository CSVs are recorded below. These fingerprints identify repository files only; **they are not upstream checksums and do not establish provenance or rights**. Registry metadata currently has none of these hashes and no source version/retrieval date. `backend/app/datasets/preprocess.py` documents transformations, but no source-to-output lineage manifest ties them to upstream releases.
+
+| Repository-relative file | Local SHA-256 |
+|---|---|
+| `backend/app/datasets/data/raw/classification/adult-income/adult.csv` | `250E154ED75714AE57A564926D66C6319CD6AAC1BCD32774CC76841A88D74E53` |
+| `backend/app/datasets/data/raw/classification/heart-disease/heart.csv` | `DDB2996B2F4DB2E00AAD13F4518200179FF69F79093838E3C21FFA672EBEC0F1` |
+| `backend/app/datasets/data/raw/classification/mushroom/mushrooms.csv` | `F0284C7A4210C4B0793713DE9C45841D66F9BB27F6408F8BFEDB6B34E6D6F53C` |
+| `backend/app/datasets/data/raw/classification/penguins/penguins.csv` | `6F3F26C3B214CA8C8155E7A58D0083F7F85808A4A5D9EC87791B58D0172B555E` |
+| `backend/app/datasets/data/raw/classification/titanic/train_and_test2.csv` | `5C3C684032FA169DCC8B4853E06A9A5296FBB2F1B8061A5527710C418F5FEAC4` |
+| `backend/app/datasets/data/raw/classification/wine-quality/winequality-red.csv` | `D6A0D9BD24806944818795F22500C46CB6424CBFF517AACDA36595D3ED9B2DAA` |
+| `backend/app/datasets/data/raw/clustering/mall-customers/Mall_Customers.csv` | `293887B3A8DE822AFA42629D01C2679006ADCC8269890B19EBA1FF8AB4A49075` |
+| `backend/app/datasets/data/raw/clustering/seeds/seeds.csv` | `8748E7A00D18F93E48E4BC73435AB5EDEA98F5FA0FFA0A8E871330CBFD3259F5` |
+| `backend/app/datasets/data/raw/clustering/wholesale-customers/Wholesale customers data.csv` | `C3D018C643565B85CEE733C4A2AC76DD76E080E857CB23F0CCFCC2E15A6C17EF` |
+| `backend/app/datasets/data/raw/regression/california-housing/housing.csv` | `8A3727F4CF54AC1A327F69B1D5B4DB54C5834EA81C6E4EFC0D163300022A685E` |
+| `backend/app/datasets/data/raw/regression/concrete/concrete_data.csv` | `760F99240F86420E1333863B9FFC1E96E32E7A1B3B08D68CA906F7B748FBB29B` |
+| `backend/app/datasets/data/raw/regression/diabetes-kaggle/diabetes.csv` | `D765AA828A47E8D3BA2F4DE925891BE77803FD0E9568D7C213CDF10C8E83D0B2` |
+| `backend/app/datasets/data/raw/regression/insurance/insurance.csv` | `388EFF679557D08AC19F463D025DE5E0B4ADC482537C8456D19934D78621FD47` |
+| `backend/app/datasets/data/preprocessed/classification/adult_income.csv` | `4A84EDE87B5FFF5A22062D43496E49C67C2828102527D50CA63B46F3A6FECAA6` |
+| `backend/app/datasets/data/preprocessed/classification/heart_disease.csv` | `9772D9699ECE49A24369EF876CD65189C648D7060B512650D9CC7AEEC5315CD9` |
+| `backend/app/datasets/data/preprocessed/classification/mushroom.csv` | `9E77D33FC97630D0B595DC43BBB147D4F33FA7CD0B04045D987598965F11F6AF` |
+| `backend/app/datasets/data/preprocessed/classification/penguins.csv` | `B26EA148CCF5718BCE05A30CF12FF6DE82725591296A4ECDC6C9D9D047C2F601` |
+| `backend/app/datasets/data/preprocessed/classification/titanic.csv` | `FF6282FA43199E9D6DB8B0F4DF0A8107403FCE755BD48B0B49FF557CB548FEF7` |
+| `backend/app/datasets/data/preprocessed/classification/wine_quality.csv` | `BD75EA5BBF69384FA28C9E438FBC3D0F43382D97C115499FE5165D18037E510F` |
+| `backend/app/datasets/data/preprocessed/clustering/mall_customers.csv` | `31E8BDBF811CA0931D4B97C926CE095DB6F4D8F994603F65D0EB4684FEC62AA0` |
+| `backend/app/datasets/data/preprocessed/clustering/seeds.csv` | `E662D2AF53DC7B224F84CEFA82E93D8DA814FE7A94C7B938EAF079DC94E2BD03` |
+| `backend/app/datasets/data/preprocessed/clustering/wholesale_customers.csv` | `3315BD9B0A8ED986185E231D4D0212FC7A6344F66DC76F2884390285E86AA548` |
+| `backend/app/datasets/data/preprocessed/regression/california_housing.csv` | `3FD27D38FAF1B743E6705B0C367AA48E7855BD7C00F020A5EE95FC2AB75B3090` |
+| `backend/app/datasets/data/preprocessed/regression/concrete.csv` | `5E126845A99571DFFCA3304FE2B448E986C07D328B725BECF01ABAF488C8563F` |
+| `backend/app/datasets/data/preprocessed/regression/diabetes.csv` | `33B91922887F26D2A6075DA06FD3B072A0A213BE15EE25519F8D7F16BB7B8D62` |
+| `backend/app/datasets/data/preprocessed/regression/insurance.csv` | `372F8FC09F6C93ED88E6D2E7C341859322DD0652E0692818DC4031081991E04C` |
 
 For each asset still under consideration, record the publisher download URL, revision/version and retrieval date; store upstream and local SHA-256; document transformation parameters and output hash; store the exact license artifact and required attribution; and have the owner confirm a rightsholder grant where the source page does not clearly authorize redistribution. The current inventory at [DATASET_LICENSE_AUDIT.md](DATASET_LICENSE_AUDIT.md) remains a useful registry snapshot, not legal clearance.
 
