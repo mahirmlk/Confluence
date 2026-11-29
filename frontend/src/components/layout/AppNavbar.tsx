@@ -10,6 +10,9 @@ export function AppNavbar() {
         <span className="text-sm font-bold text-foreground tracking-wider font-montserrat uppercase">Confluence</span>
       </Link>
       <div className="flex-1" />
+      <Link href="/datasets" className="mr-4 text-xs md:text-sm text-muted-foreground hover:text-foreground transition-colors">
+        Datasets
+      </Link>
       <Link href="/" className="text-xs md:text-sm text-muted-foreground hover:text-foreground transition-colors">
         Back to Home
       </Link>
