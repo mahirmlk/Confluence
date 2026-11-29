@@ -5,7 +5,7 @@ from sklearn.metrics import (
     confusion_matrix, roc_curve, log_loss,
     r2_score, mean_squared_error, mean_absolute_error
 )
-from sklearn.model_selection import cross_val_predict, KFold, StratifiedKFold
+from sklearn.model_selection import cross_val_predict, KFold, StratifiedKFold, train_test_split
 from sklearn.preprocessing import label_binarize
 from ..algorithms.classification import CLASSIFICATION_ALGORITHMS
 from ..algorithms.regression import REGRESSION_ALGORITHMS
@@ -395,24 +395,45 @@ def compute_sensitivity(
     if algorithm_name not in CLASSIFICATION_ALGORITHMS:
         raise ValueError(f"Unknown algorithm: {algorithm_name}")
 
+    classes, class_counts = np.unique(y, return_counts=True)
+    if len(classes) < 2 or int(class_counts.min()) < 2:
+        raise ValueError("Sensitivity evaluation requires at least two samples per class")
+
+    # Compare every hyperparameter pair on the same deterministic stratified
+    # holdout. Scoring the training rows would show resubstitution accuracy,
+    # which overstates generalization and makes high-capacity models look
+    # artificially strong.
+    test_size = max(len(classes), int(np.ceil(len(y) * 0.25)))
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=test_size, random_state=42, stratify=y
+    )
+
     accuracy_grid = []
+    error_grid = []
     for v1 in param1_range:
         row = []
+        errors = []
         for v2 in param2_range:
             test_params = {**params, param1: v1, param2: v2}
             try:
                 model = CLASSIFICATION_ALGORITHMS[algorithm_name](test_params)
-                model.fit(X, y)
-                y_pred = model.predict(X)
-                row.append(float(accuracy_score(y, y_pred)))
-            except Exception:
-                row.append(0.0)
+                model.fit(X_train, y_train)
+                y_pred = model.predict(X_test)
+                row.append(float(accuracy_score(y_test, y_pred)))
+                errors.append(None)
+            except (TypeError, ValueError) as error:
+                # A failed candidate is missing evidence, not a zero-score
+                # model. Preserve grid shape and expose the bounded reason.
+                row.append(None)
+                errors.append(f"{type(error).__name__}: {error}"[:200])
         accuracy_grid.append(row)
+        error_grid.append(errors)
 
     return {
         "param1_values": param1_range,
         "param2_values": param2_range,
         "accuracy_grid": accuracy_grid,
+        "error_grid": error_grid,
     }
 
 
