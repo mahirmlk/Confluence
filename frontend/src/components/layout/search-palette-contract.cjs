@@ -4,6 +4,7 @@ const PALETTE_PAGES = Object.freeze([
   { label: "Home", href: "/", hint: "Page" },
   { label: "Launch ML visualizer", href: "/app", hint: "Tool" },
   { label: "Algorithm encyclopedia", href: "/algorithms", hint: "Page" },
+  { label: "Reinforcement learning lab", href: "/labs/reinforcement", hint: "Lab" },
   { label: "Learning resources", href: "/resources", hint: "Page" },
   { label: "Dataset Studio", href: "/datasets", hint: "Tool" },
   { label: "Neural network lab", href: "/labs/neural", hint: "Lab" },
