@@ -9,10 +9,20 @@ const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
 const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.5/confluence_ml_core-0.1.5-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
+async function waitForComputationCount(harness, expected) {
+  for (let attempt = 0; attempt < 50 && harness.computationCount < expected; attempt += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(harness.computationCount, expected);
+}
+
 function createHarness() {
   const messages = [];
   const pythonRuns = [];
   const packageLoads = [];
+  let blockComputations = false;
+  let releaseBlockedComputations = [];
+  let computationCount = 0;
   let fetchCount = 0;
   let importCount = 0;
   let request = null;
@@ -26,6 +36,10 @@ function createHarness() {
     async runPythonAsync(code) {
       pythonRuns.push(code);
       if (code.includes("sys.path.insert")) return "";
+      computationCount += 1;
+      if (blockComputations) {
+        await new Promise((resolve) => releaseBlockedComputations.push(resolve));
+      }
       const result = request.algorithm === "kmeans" ? {
           label_grid: [[0, 1], [1, 0]],
           points: { X: [[0, 0], [1, 1]], y: [0, 1] },
@@ -80,6 +94,12 @@ function createHarness() {
     },
     get fetchCount() { return fetchCount; },
     get importCount() { return importCount; },
+    get computationCount() { return computationCount; },
+    blockComputations() { blockComputations = true; },
+    releaseComputations() {
+      blockComputations = false;
+      for (const resolve of releaseBlockedComputations.splice(0)) resolve();
+    },
   };
 }
 
@@ -175,6 +195,83 @@ test("cancel command has a correlated terminal acknowledgment and prevents execu
     noise: 0.5, n_samples: 100, resolution: 24,
   } });
   assert.equal(harness.messages.length, 1);
+});
+
+test("same-worker runs serialize access to the shared Pyodide namespace", async () => {
+  const harness = createHarness();
+  harness.blockComputations();
+  const first = harness.dispatch({ type: "run", request_id: 26, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await waitForComputationCount(harness, 1);
+
+  const second = harness.dispatch({ type: "run", request_id: 27, request: {
+    algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.computationCount, 1, "second request waits instead of overwriting Python globals");
+
+  harness.releaseComputations();
+  await Promise.all([first, second]);
+  const results = harness.messages.filter((message) => message.type === "result");
+  assert.deepEqual(results.map((message) => [message.request_id, message.result.algorithm]), [
+    [26, "kmeans"],
+    [27, "logistic-regression"],
+  ]);
+});
+
+test("canceling a queued run acknowledges it without executing it", async () => {
+  const harness = createHarness();
+  harness.blockComputations();
+  const first = harness.dispatch({ type: "run", request_id: 28, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await waitForComputationCount(harness, 1);
+  const second = harness.dispatch({ type: "run", request_id: 29, request: {
+    algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await new Promise((resolve) => setImmediate(resolve));
+  const cancel = harness.dispatch({ type: "cancel", request_id: 29, sequence: 0 });
+  const acknowledgment = harness.messages.find((message) => message.request_id === 29);
+  assert.equal(acknowledgment.type, "canceled");
+
+  harness.releaseComputations();
+  await Promise.all([first, second, cancel]);
+  assert.deepEqual(harness.messages.filter((message) => message.type === "result").map((message) => message.request_id), [28]);
+  assert.equal(harness.computationCount, 1);
+});
+
+test("worker bounds active plus queued runs", async () => {
+  const harness = createHarness();
+  harness.blockComputations();
+  const first = harness.dispatch({ type: "run", request_id: 30, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await waitForComputationCount(harness, 1);
+  const second = harness.dispatch({ type: "run", request_id: 31, request: {
+    algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await new Promise((resolve) => setImmediate(resolve));
+  await harness.dispatch({ type: "run", request_id: 32, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+
+  const rejected = harness.messages.find((message) => message.request_id === 32);
+  assert.equal(rejected.type, "error");
+  assert.equal(rejected.sequence, 1);
+  assert.match(rejected.message, /bounded in-flight request limit/);
+  assert.equal(harness.computationCount, 1);
+
+  harness.releaseComputations();
+  await Promise.all([first, second]);
+  assert.equal(harness.computationCount, 2);
 });
 
 test("existing logistic preview still lazily loads scikit-image for contours", async () => {

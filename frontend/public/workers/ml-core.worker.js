@@ -12,6 +12,9 @@ const loadedPackages = new Set();
 const requestSequences = new Map();
 const terminalRequests = new Set();
 const canceledRequests = new Set();
+const queuedRequests = new Set();
+const MAX_IN_FLIGHT_REQUESTS = 2;
+let runQueue = Promise.resolve();
 const TERMINAL_REQUEST_HISTORY = 256;
 
 function sendEvent(requestId, type, payload = {}) {
@@ -400,16 +403,33 @@ self.onmessage = async (event) => {
     return;
   }
   if (type === "cancel") {
+    if (terminalRequests.has(requestId)) return;
     canceledRequests.add(requestId);
     sendEvent(requestId, "canceled");
     return;
   }
-  if (type !== "run" || terminalRequests.has(requestId) || requestSequences.has(requestId)) return;
-  try {
-    await run(requestId, request);
-  } catch (error) {
-    sendEvent(requestId, "error", {
-      message: error instanceof Error ? error.message : String(error),
-    });
+  if (type !== "run" || terminalRequests.has(requestId) || queuedRequests.has(requestId) || requestSequences.has(requestId)) return;
+  if (queuedRequests.size >= MAX_IN_FLIGHT_REQUESTS) {
+    sendEvent(requestId, "error", { message: "The local worker is at its bounded in-flight request limit." });
+    return;
   }
+
+  // Pyodide exposes one mutable Python global namespace and isn't safe to run
+  // independent experiments concurrently. Keep a small FIFO so each request
+  // owns its globals until the corresponding result has been serialized.
+  queuedRequests.add(requestId);
+  const currentRun = runQueue.then(async () => {
+    try {
+      if (terminalRequests.has(requestId)) return;
+      await run(requestId, request);
+    } catch (error) {
+      sendEvent(requestId, "error", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      queuedRequests.delete(requestId);
+    }
+  });
+  runQueue = currentRun.catch(() => {});
+  await currentRun;
 };
