@@ -295,13 +295,21 @@ def compute_regression_learning_curve(
     train_sizes = []
     train_scores = []
     validation_scores = []
+    # The regression generator currently returns an i.i.d. sample, but preserve
+    # representativeness if a future registered source is sorted by time,
+    # target, or another meaningful feature. Prefix learning curves otherwise
+    # measure the ordering of the source instead of the requested sample size.
+    sample_order = np.random.RandomState(42).permutation(n)
 
     for frac in np.linspace(0.1, 1.0, steps):
         size = max(10, int(n * frac))
         train_sizes.append(size)
 
-        X_sub = X[:size]
-        y_sub = y[:size]
+        size = min(n, size)
+        train_sizes[-1] = size
+        selected = sample_order[:size]
+        X_sub = X[selected]
+        y_sub = y[selected]
 
         kf = KFold(n_splits=min(5, size), shuffle=True, random_state=42)
         fold_train_scores = []

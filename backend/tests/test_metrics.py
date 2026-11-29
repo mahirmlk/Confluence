@@ -1,11 +1,13 @@
 import numpy as np
 import pytest
 from app.algorithms import metrics
+from app.routers import regression as regression_router
 from app.algorithms.metrics import (
     compute_classification_metrics,
     compute_regression_metrics,
     compute_coefficients,
     compute_learning_curve,
+    compute_regression_learning_curve,
     compute_decision_path,
 )
 from app.algorithms.datasets import make_spirals, make_xor
@@ -108,6 +110,41 @@ def test_learning_curve_stratifies_ordered_spiral_prefixes():
     )
     assert result["train_sizes"] == sorted(result["train_sizes"])
     assert all(0 <= score <= 1 for score in result["validation_scores"])
+
+
+def test_regression_learning_curve_samples_deterministic_representative_subsets(monkeypatch):
+    n_samples = 100
+    features = np.arange(n_samples, dtype=float).reshape(-1, 1)
+    targets = features[:, 0] * 2
+    monkeypatch.setitem(
+        regression_router.DATASET_GENERATORS_REGRESSION,
+        "ordered-probe",
+        lambda **kwargs: (features.copy(), targets.copy()),
+    )
+    fitted_rows = []
+
+    class CaptureRegressor:
+        def fit(self, X, y):
+            fitted_rows.append(X[:, 0].astype(int).tolist())
+            self.mean_ = float(np.mean(y))
+            return self
+
+        def predict(self, X):
+            return np.full(len(X), self.mean_)
+
+    monkeypatch.setitem(
+        metrics.REGRESSION_ALGORITHMS,
+        "capture-probe",
+        lambda params: CaptureRegressor(),
+    )
+
+    result = compute_regression_learning_curve("capture-probe", {}, "ordered-probe", n_samples=n_samples)
+
+    expected_subset = set(np.random.RandomState(42).permutation(n_samples)[:10].tolist())
+    first_size_fold_rows = set().union(*(set(rows) for rows in fitted_rows[:5]))
+    assert result["train_sizes"][0] == 10
+    assert first_size_fold_rows == expected_subset
+    assert first_size_fold_rows != set(range(10))
 
 
 def test_tree_explanation_uses_model_class_labels_and_reconstructs_leaf_counts():
