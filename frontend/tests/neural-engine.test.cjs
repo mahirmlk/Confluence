@@ -61,6 +61,47 @@ test("live TensorFlow.js training learns XOR and exposes real forward/backward v
   assert.ok(recomputed.gradient_norms.every((norm, index) => Math.abs(norm - result.selected_gradient_norms[index]) < 1e-5));
 });
 
+test("analytic XOR backprop gradients match central finite differences for every parameter", async () => {
+  await tf.setBackend("cpu");
+  await tf.ready();
+  const result = await trainXor({
+    hiddenUnits: 3,
+    epochs: 10,
+    batchSize: 16,
+    learningRate: 0.05,
+    optimizer: "sgd",
+    seed: 19,
+    sampleCount: 40,
+  });
+  const sample = result.selected_sample;
+  const analytic = inspectSample(result.weights, sample).gradients;
+  const finiteDifferenceStep = 1e-4;
+  const tensors = [
+    { layer: 0, tensor: 0, gradient: analytic.hidden_kernel },
+    { layer: 0, tensor: 1, gradient: analytic.hidden_bias },
+    { layer: 1, tensor: 0, gradient: analytic.output_kernel },
+    { layer: 1, tensor: 1, gradient: analytic.output_bias },
+  ];
+
+  for (const { layer, tensor, gradient } of tensors) {
+    const values = result.weights[layer].weights[tensor].values;
+    assert.equal(values.length, gradient.length);
+    for (let index = 0; index < values.length; index++) {
+      const evaluateLoss = (offset) => {
+        const perturbedWeights = structuredClone(result.weights);
+        perturbedWeights[layer].weights[tensor].values[index] += offset;
+        return inspectSample(perturbedWeights, sample).loss;
+      };
+      const numerical = (evaluateLoss(finiteDifferenceStep) - evaluateLoss(-finiteDifferenceStep)) /
+        (2 * finiteDifferenceStep);
+      assert.ok(
+        Math.abs(numerical - gradient[index]) < 2e-6,
+        `layer ${layer} tensor ${tensor} parameter ${index}: numerical ${numerical}, analytic ${gradient[index]}`,
+      );
+    }
+  }
+});
+
 test("training cancellation stops at an epoch boundary", async () => {
   let cancel = false;
   await assert.rejects(
