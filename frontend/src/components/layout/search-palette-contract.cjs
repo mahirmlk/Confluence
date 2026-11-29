@@ -1,0 +1,25 @@
+"use strict";
+
+const PALETTE_PAGES = Object.freeze([
+  { label: "Home", href: "/", hint: "Page" },
+  { label: "Launch ML visualizer", href: "/app", hint: "Tool" },
+  { label: "Algorithm encyclopedia", href: "/algorithms", hint: "Page" },
+  { label: "Learning resources", href: "/resources", hint: "Page" },
+]);
+
+const MAX_RESULTS = 7;
+
+function filterPaletteItems(items, query, limit = MAX_RESULTS) {
+  const normalizedQuery = String(query ?? "").trim().toLocaleLowerCase();
+  if (!normalizedQuery) return items.slice(0, limit);
+
+  return items
+    .filter((item) =>
+      [item.label, item.name, item.taxonomyTag, item.family, item.href]
+        .filter((value) => typeof value === "string")
+        .some((value) => value.toLocaleLowerCase().includes(normalizedQuery)),
+    )
+    .slice(0, limit);
+}
+
+module.exports = { MAX_RESULTS, PALETTE_PAGES, filterPaletteItems };
