@@ -1,5 +1,5 @@
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 from typing import Literal, Optional
 
 
@@ -233,9 +233,9 @@ class SensitivityRequest(BaseModel):
     dataset_name: str = Field(min_length=1, max_length=50)
     hyperparameters: dict = Field(default={}, max_length=20)
     param1: str = Field(min_length=1, max_length=50)
-    param1_range: list[float] = Field(max_length=15)
+    param1_range: list[FiniteFloat] = Field(min_length=1, max_length=15)
     param2: str = Field(min_length=1, max_length=50)
-    param2_range: list[float] = Field(max_length=15)
+    param2_range: list[FiniteFloat] = Field(min_length=1, max_length=15)
     noise: float = Field(default=0.5, ge=0, le=5)
     n_samples: int = Field(default=300, ge=10, le=5000)
 
