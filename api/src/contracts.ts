@@ -18,6 +18,7 @@ export const CapabilitiesSchema = z.object({
   identity: z.literal("not-configured"),
   persistence: z.literal("not-configured"),
   hostedAI: z.literal("disabled"),
+  rateLimiting: z.enum(["configured-approximate", "not-configured"]),
   availableOperations: z.array(z.string()),
 });
 

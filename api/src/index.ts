@@ -5,6 +5,8 @@ import { ApiErrorSchema, CapabilitiesSchema, HealthSchema, OPENAPI_DOCUMENT, Req
 export type Bindings = {
   /** Comma-separated exact origins. Wildcards are deliberately unsupported. */
   ALLOWED_ORIGINS: string;
+  /** Cloudflare's approximate per-location request limiter; absent only in unconfigured tests/dev. */
+  RATE_LIMITER?: { limit(input: { key: string }): Promise<{ success: boolean }> };
 };
 type Variables = { requestId: string };
 
@@ -101,6 +103,45 @@ app.use("*", async (c, next) => {
 });
 
 app.use("*", async (c, next) => {
+  const limiter = c.env.RATE_LIMITER;
+  if (!limiter || c.req.method === "OPTIONS") return next();
+
+  try {
+    // Cloudflare overwrites CF-Connecting-IP at its edge. Hash the value before
+    // using it as a rate-limit key so the limiter does not retain the raw IP.
+    // An absent address gets one shared fallback bucket rather than bypassing
+    // the control entirely.
+    const suppliedIp = c.req.header("cf-connecting-ip")?.trim() ?? "";
+    const address = suppliedIp.length > 0 && suppliedIp.length <= 64 ? suppliedIp : "unknown";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(address));
+    const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const { success } = await limiter.limit({ key: `anonymous:${hash}` });
+    if (!success) {
+      return errorResponse(
+        c.get("requestId"),
+        "RATE_LIMITED",
+        "Request limit exceeded. Try again shortly.",
+        429,
+        true,
+        c.req.header("origin"),
+      );
+    }
+  } catch {
+    // Fail closed while the binding is configured: silently bypassing a broken
+    // control would turn a configuration/runtime fault into unlimited traffic.
+    return errorResponse(
+      c.get("requestId"),
+      "RATE_LIMIT_UNAVAILABLE",
+      "The request could not be processed right now.",
+      503,
+      true,
+      c.req.header("origin"),
+    );
+  }
+  await next();
+});
+
+app.use("*", async (c, next) => {
   if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.method !== "OPTIONS") {
     return errorResponse(c.get("requestId"), "METHOD_NOT_ALLOWED", "This API foundation accepts read-only requests only.", 405, false, c.req.header("origin"));
   }
@@ -125,6 +166,7 @@ app.get("/v1/capabilities", (c) => {
     identity: "not-configured",
     persistence: "not-configured",
     hostedAI: "disabled",
+    rateLimiting: c.env.RATE_LIMITER ? "configured-approximate" : "not-configured",
     availableOperations: ["health", "capabilities", "openapi"],
   });
   return c.json(capabilities);

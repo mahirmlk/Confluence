@@ -3,7 +3,12 @@ import test from "node:test";
 import { app } from "../src/index.js";
 
 const env = { ALLOWED_ORIGINS: "https://confluence.example,http://localhost:3000" };
-const request = (path: string, init?: RequestInit) => app.request(`https://api.example${path}`, init, env);
+type TestRateLimiter = { limit(input: { key: string }): Promise<{ success: boolean }> };
+const request = (
+  path: string,
+  init?: RequestInit,
+  rateLimiter?: TestRateLimiter,
+) => app.request(`https://api.example${path}`, init, { ...env, RATE_LIMITER: rateLimiter });
 
 test("health returns a request id and hardening headers", async () => {
   const response = await request("/v1/health");
@@ -25,8 +30,16 @@ test("capabilities truthfully report disabled cloud operations", async () => {
     identity: "not-configured",
     persistence: "not-configured",
     hostedAI: "disabled",
+    rateLimiting: "not-configured",
     availableOperations: ["health", "capabilities", "openapi"],
   });
+});
+
+test("reports the approximate rate limiter only when the binding exists", async () => {
+  const response = await request("/v1/capabilities", undefined, { limit: async () => ({ success: true }) });
+  assert.equal(response.status, 200);
+  const body = await response.json() as { rateLimiting: string };
+  assert.equal(body.rateLimiting, "configured-approximate");
 });
 
 test("OpenAPI paths match all advertised routes and reference Zod schemas", async () => {
@@ -115,4 +128,48 @@ test("uses a safe error envelope for unknown routes", async () => {
     retryable: false,
   });
   assert.equal(body.error.requestId, response.headers.get("x-request-id"));
+});
+
+test("applies the edge limiter using a hashed client address and returns a safe 429", async () => {
+  const seenKeys: string[] = [];
+  const response = await request(
+    "/v1/health",
+    { headers: { "cf-connecting-ip": "203.0.113.8", origin: "https://confluence.example" } },
+    { limit: async ({ key }) => { seenKeys.push(key); return { success: false }; } },
+  );
+
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://confluence.example");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  const body = await response.json() as { error: { code: string; retryable: boolean; requestId: string } };
+  assert.equal(body.error.code, "RATE_LIMITED");
+  assert.equal(body.error.retryable, true);
+  assert.equal(body.error.requestId, response.headers.get("x-request-id"));
+  assert.equal(seenKeys.length, 1);
+  assert.match(seenKeys[0], /^anonymous:[0-9a-f]{64}$/);
+  assert.equal(seenKeys[0].includes("203.0.113.8"), false);
+});
+
+test("fails closed if the configured limiter is unavailable", async () => {
+  const response = await request("/v1/health", undefined, {
+    limit: async () => { throw new Error("binding unavailable"); },
+  });
+  assert.equal(response.status, 503);
+  const body = await response.json() as { error: { code: string; retryable: boolean } };
+  assert.equal(body.error.code, "RATE_LIMIT_UNAVAILABLE");
+  assert.equal(body.error.retryable, true);
+});
+
+test("bypasses preflight but rate-limits rejected API writes", async () => {
+  let calls = 0;
+  const limiter = { limit: async () => { calls += 1; return { success: true }; } };
+  const preflight = await request("/v1/health", {
+    method: "OPTIONS",
+    headers: { origin: "https://confluence.example", "access-control-request-method": "GET" },
+  }, limiter);
+  const write = await request("/v1/health", { method: "POST" }, limiter);
+  assert.equal(preflight.status, 204);
+  assert.equal(write.status, 405);
+  assert.equal(calls, 1);
 });
