@@ -703,6 +703,7 @@ WS   /ws/stream                           → Training animation frames
 | `CORS_ORIGINS` | Backend | Yes | `http://localhost:3000` | Comma-separated allowed origins |
 | `REDIS_URL` | Backend | No | `redis://localhost:6379` | Redis URL (gracefully degrades) |
 | `LOG_LEVEL` | Backend | No | `INFO` | Logging level |
+| `MAX_REQUEST_BODY_BYTES` | Backend | No | `16777216` | Maximum complete ASGI request body (16 MiB), including multipart overhead |
 | `NEXT_PUBLIC_API_URL` | Frontend | Yes | `http://localhost:8000` | Backend API URL |
 | `NEXT_PUBLIC_WS_URL` | Frontend | No | `ws://localhost:8000` | WebSocket URL |
 

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from .routers import health, classification, regression, clustering, dim_reduction, streaming, datasets, explain, training, compare, tools, presence
 from .cache import close_redis
 from .datasets.loaders import register_all_datasets
+from .middleware.request_size import RequestBodyLimitMiddleware
 
 # Load .env file from backend/ directory
 load_dotenv(os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env"))
@@ -39,6 +40,9 @@ _RATE_LIMIT_STORE_MAX_KEYS = 4_096
 _rate_limit_store: OrderedDict[str, list[float]] = OrderedDict()
 _RATE_LIMIT_MAX = 60  # requests per window
 _RATE_LIMIT_WINDOW = 60  # seconds
+_MAX_REQUEST_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(16 * 1024 * 1024)))
+if _MAX_REQUEST_BODY_BYTES < 1:
+    raise RuntimeError("MAX_REQUEST_BODY_BYTES must be a positive integer")
 
 def _check_rate_limit(ip: str) -> bool:
     now = time.time()
@@ -137,3 +141,9 @@ app.include_router(presence.router)
 @app.get("/")
 async def root():
     return {"message": "Confluence API", "docs": "/docs"}
+
+
+# Wrap the completed FastAPI application so declared and streamed bodies are
+# capped before multipart/JSON parsing. This is application-level protection;
+# the deployment ingress should enforce its own total request limit as well.
+app = RequestBodyLimitMiddleware(app, max_bytes=_MAX_REQUEST_BODY_BYTES)
