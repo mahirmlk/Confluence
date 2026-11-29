@@ -1,0 +1,308 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
+import { AppNavbar } from "@/components/layout/AppNavbar";
+import { DatasetInfoPanel } from "@/components/controls/DatasetInfoPanel";
+import { getDatasetDetailV2, listDatasetsV2, type DatasetDetailV2Response, type DatasetMetaV2 } from "@/lib/api/client";
+import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
+
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const ACCEPTED_CSV_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain"]);
+const formatBytes = (size: number) => `${new Intl.NumberFormat().format(size)} bytes`;
+
+type LocalDataset = ParsedCsv & { fileName: string; fileSize: number; sha256: string };
+type Task = "unsupervised" | "classification" | "regression";
+type CsvWorkerMessage =
+  | { request_id: number; ok: true; file_size: number; sha256: string; parsed: ParsedCsv }
+  | { request_id: number; ok: false; error: string };
+
+function countTargetValues(dataset: LocalDataset, target: string) {
+  const columnIndex = dataset.columns.indexOf(target);
+  const counts = new Map<string, number>();
+  dataset.rows.forEach((row) => {
+    const label = row[columnIndex].trim() || "(blank)";
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  });
+  return [...counts.entries()].sort((left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
+}
+
+export function DatasetStudio() {
+  const [catalog, setCatalog] = useState<DatasetMetaV2[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [selectedDataset, setSelectedDataset] = useState<DatasetDetailV2Response | null>(null);
+  const [selectedDatasetName, setSelectedDatasetName] = useState("");
+  const [detailLoading, setDetailLoading] = useState(false);
+  const detailRequestRef = useRef(0);
+
+  const [consent, setConsent] = useState(false);
+  const [localDataset, setLocalDataset] = useState<LocalDataset | null>(null);
+  const [localError, setLocalError] = useState("");
+  const [task, setTask] = useState<Task>("unsupervised");
+  const [target, setTarget] = useState("");
+  const [publisher, setPublisher] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [licenseDeclaration, setLicenseDeclaration] = useState("");
+  const [licenseUrl, setLicenseUrl] = useState("");
+  const [attribution, setAttribution] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileRequestRef = useRef(0);
+  const fileWorkerRef = useRef<Worker | null>(null);
+  const [profiling, setProfiling] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    listDatasetsV2()
+      .then((response) => { if (active) setCatalog(response.datasets); })
+      .catch(() => { if (active) setCatalogError("Registered catalog metadata is unavailable. Local CSV profiling still works without the API."); })
+      .finally(() => { if (active) setCatalogLoading(false); });
+    return () => {
+      active = false;
+      fileRequestRef.current += 1;
+      fileWorkerRef.current?.terminate();
+      fileWorkerRef.current = null;
+    };
+  }, []);
+
+  const filteredCatalog = useMemo(() => {
+    const query = catalogQuery.trim().toLowerCase();
+    if (!query) return catalog;
+    return catalog.filter((dataset) => [dataset.name, dataset.display_name, dataset.description, ...dataset.tags].some((value) => value.toLowerCase().includes(query)));
+  }, [catalog, catalogQuery]);
+
+  const selectCatalogDataset = async (dataset: DatasetMetaV2) => {
+    setSelectedDatasetName(dataset.name);
+    setSelectedDataset(null);
+    setDetailLoading(true);
+    const requestId = ++detailRequestRef.current;
+    try {
+      const detail = await getDatasetDetailV2(dataset.name);
+      if (detailRequestRef.current === requestId) setSelectedDataset(detail);
+    } catch {
+      if (detailRequestRef.current === requestId) setCatalogError("Dataset detail could not be loaded from the registered catalog.");
+    } finally {
+      if (detailRequestRef.current === requestId) setDetailLoading(false);
+    }
+  };
+
+  const resetLocalDataset = () => {
+    fileRequestRef.current += 1;
+    fileWorkerRef.current?.terminate();
+    fileWorkerRef.current = null;
+    setProfiling(false);
+    setLocalDataset(null);
+    setLocalError("");
+    setTask("unsupervised");
+    setTarget("");
+    setPublisher("");
+    setSourceUrl("");
+    setLicenseDeclaration("");
+    setLicenseUrl("");
+    setAttribution("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    const requestId = ++fileRequestRef.current;
+    fileWorkerRef.current?.terminate();
+    fileWorkerRef.current = null;
+    setLocalDataset(null);
+    setLocalError("");
+    setTarget("");
+    setProfiling(Boolean(file));
+    if (!file) return;
+    try {
+      if (!consent) throw new Error("Confirm local-only processing before selecting a file.");
+      if (!file.name.toLowerCase().endsWith(".csv")) throw new Error("This local intake slice accepts CSV files only.");
+      if (!ACCEPTED_CSV_MIME.has(file.type.toLowerCase())) throw new Error("The browser-reported MIME type is not an accepted CSV/text type.");
+      if (file.size === 0) throw new Error("The selected CSV is empty.");
+      if (file.size > MAX_FILE_BYTES) throw new Error("CSV exceeds the 10 MiB file limit.");
+
+      const bytes = await file.arrayBuffer();
+      if (fileRequestRef.current !== requestId) return;
+      const worker = new Worker(new URL("./csv-profile.worker.ts", import.meta.url), { type: "module", name: "confluence-csv-profile" });
+      fileWorkerRef.current = worker;
+      worker.onmessage = (message: MessageEvent<CsvWorkerMessage>) => {
+        if (message.data.request_id !== requestId || fileRequestRef.current !== requestId) return;
+        worker.terminate();
+        if (fileWorkerRef.current === worker) fileWorkerRef.current = null;
+        setProfiling(false);
+        if (message.data.ok) {
+          setLocalDataset({ ...message.data.parsed, fileName: file.name, fileSize: message.data.file_size, sha256: message.data.sha256 });
+        } else {
+          setLocalError(message.data.error);
+        }
+      };
+      worker.onerror = () => {
+        worker.terminate();
+        if (fileWorkerRef.current === worker) fileWorkerRef.current = null;
+        if (fileRequestRef.current === requestId) {
+          setProfiling(false);
+          setLocalError("The local CSV worker failed before returning a complete profile.");
+        }
+      };
+      worker.postMessage({ request_id: requestId, bytes }, [bytes]);
+    } catch (cause) {
+      if (fileRequestRef.current === requestId) {
+        setProfiling(false);
+        setLocalError(cause instanceof Error ? cause.message : "The local CSV could not be parsed.");
+      }
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const targetIndex = localDataset && target ? localDataset.columns.indexOf(target) : -1;
+  const catalogSampleFeatureCount = selectedDataset?.sample.length
+    ? Math.max(...selectedDataset.sample.map((row) => row.length)) - 1
+    : 0;
+  const classBalance = useMemo(() => localDataset && task === "classification" && target
+    ? countTargetValues(localDataset, target)
+    : [], [localDataset, task, target]);
+
+  return (
+    <div className="min-h-dvh bg-background text-foreground">
+      <AppNavbar />
+      <main className="mx-auto w-full max-w-[1500px] px-4 py-6 md:px-8 md:py-9">
+        <header className="mb-7 border-b border-border pb-6">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Data / inspect before compute</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight md:text-4xl">Dataset Studio</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Review registered datasets and profile a bounded CSV in this browser tab. Registered license strings are declarations with explicit evidence status. Local file contents are never sent to the catalog API, saved to storage, or transferred to a model provider by this page.</p>
+          <p className="mt-2 text-xs text-muted-foreground">The existing synthetic generator and modeling workflow remain available in the <a href="/app" className="underline underline-offset-2">ML visualizer</a>.</p>
+        </header>
+
+        <section className="grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <section aria-labelledby="catalog-title" className="min-w-0">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div><h2 id="catalog-title" className="text-lg font-semibold">Registered catalog</h2><p className="mt-1 text-xs text-muted-foreground">Metadata only · {catalog.length ? `${catalog.length} registered entries` : "loading registry metadata"}</p></div>
+              <label className="text-xs">Search catalog
+                <input value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} placeholder="Name, description, tag" className="mt-1 block w-full min-w-52 rounded border border-border bg-card px-2.5 py-2 text-sm" />
+              </label>
+            </div>
+            {catalogLoading && <p role="status" className="mt-4 text-sm text-muted-foreground">Loading registered dataset metadata…</p>}
+            {catalogError && <p role="status" className="mt-4 rounded border border-border p-3 text-xs text-muted-foreground">{catalogError}</p>}
+            {!catalogLoading && !catalogError && filteredCatalog.length === 0 && <p className="mt-4 text-sm text-muted-foreground">No registered datasets match this search.</p>}
+            {filteredCatalog.length > 0 && <ul className="mt-4 max-h-[420px] divide-y divide-border overflow-y-auto rounded border border-border" aria-label="Registered datasets">
+              {filteredCatalog.map((dataset) => <li key={dataset.name}>
+                <button type="button" onClick={() => selectCatalogDataset(dataset)} aria-pressed={selectedDatasetName === dataset.name} className={`flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${selectedDatasetName === dataset.name ? "bg-accent" : ""}`}>
+                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{dataset.display_name}</span><span className="mt-0.5 block text-[11px] text-muted-foreground">{dataset.family} · {dataset.n_rows.toLocaleString()} rows · {dataset.n_features} features</span></span>
+                  <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">{dataset.provenance_status === "verified" ? "Reviewed" : dataset.provenance_status === "restricted" ? "Restricted" : dataset.provenance_status === "not-applicable" ? "N/A" : "Unverified"}</span>
+                </button>
+              </li>)}
+            </ul>}
+            {detailLoading && <p role="status" className="mt-3 text-xs text-muted-foreground">Loading exact sample preview…</p>}
+            {selectedDataset && <div className="mt-4 grid gap-4 rounded border border-border p-4 md:grid-cols-2">
+              <DatasetInfoPanel dataset={selectedDataset.metadata} />
+              <div className="min-w-0 overflow-x-auto">
+                <h3 className="text-xs font-semibold">Actual catalog sample</h3>
+                <p className="mt-1 text-[10px] text-muted-foreground">Five rows from the registered loader; no license status is inferred from sample values.</p>
+                <table className="mt-2 w-full border-collapse text-left text-[10px]">
+                  <thead><tr>{[...Array.from({ length: catalogSampleFeatureCount }, (_, index) => selectedDataset.metadata.feature_names[index] ?? `feature_${index + 1}`), selectedDataset.metadata.target_column ?? "label"].map((name) => <th key={name} className="border-b border-border px-1.5 py-1 font-medium">{name}</th>)}</tr></thead>
+                  <tbody>{selectedDataset.sample.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className="border-b border-border/60 px-1.5 py-1 font-mono">{value}</td>)}</tr>)}</tbody>
+                </table>
+              </div>
+            </div>}
+          </section>
+
+          <section aria-labelledby="local-title" className="min-w-0 rounded-lg border border-border p-4 md:p-5">
+            <h2 id="local-title" className="text-lg font-semibold">Private local CSV profile</h2>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">This vertical slice accepts one UTF-8 CSV (10 MiB maximum, 10,000 rows, 50 columns). CSV has no universal magic signature, so the browser MIME/extension, strict text decoding, quoting, header uniqueness, row shape and resource limits are checked. Parsing and descriptive summaries run in a dedicated same-origin worker within this browser page.</p>
+
+            <label className="mt-4 flex items-start gap-2 rounded border border-border p-3 text-xs leading-5">
+              <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5" />
+              <span><strong>Use the selected file locally in this tab.</strong> It is not uploaded, persisted, or sent to providers by this feature. Clearing the profile removes its in-page references.</span>
+            </label>
+            <label className="mt-3 block text-xs font-medium">Select a CSV file
+              <input ref={fileInputRef} type="file" accept=".csv,text/csv,application/csv,text/plain,application/vnd.ms-excel" disabled={!consent} onChange={handleFile} className="mt-1.5 block w-full rounded border border-border bg-card p-2 text-xs disabled:opacity-50" />
+            </label>
+            {profiling && <p role="status" aria-live="polite" className="mt-2 text-xs text-muted-foreground">Profiling locally in a dedicated worker…</p>}
+            {localError && <p role="alert" className="mt-3 rounded border border-destructive/40 p-3 text-xs text-destructive">{localError}</p>}
+
+            {localDataset && <div className="mt-5 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+                <div><h3 className="text-sm font-semibold">{localDataset.fileName}</h3><p className="mt-1 text-[11px] text-muted-foreground">{localDataset.rows.length.toLocaleString()} parsed rows · {localDataset.columns.length} columns · {formatBytes(localDataset.fileSize)}</p></div>
+                <button type="button" onClick={resetLocalDataset} className="rounded border border-border px-2.5 py-1.5 text-xs">Clear local profile</button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded bg-muted/30 p-3"><div className="text-[11px] text-muted-foreground">Exact file SHA-256</div><div className="mt-1 break-all font-mono text-[10px]">{localDataset.sha256}</div><p className="mt-1 text-[10px] text-muted-foreground">Hash of selected UTF-8 file bytes, including original row/column ordering; this is not a source checksum or a license proof.</p></div>
+                <div className="rounded bg-muted/30 p-3"><div className="text-[11px] text-muted-foreground">Task and roles</div><label className="mt-2 block text-xs">Task
+                  <select value={task} onChange={(event) => { const nextTask = event.target.value as Task; setTask(nextTask); if (nextTask === "unsupervised") setTarget(""); }} className="mt-1 block w-full rounded border border-border bg-card px-2 py-1.5"><option value="unsupervised">Unsupervised · no target</option><option value="classification">Classification</option><option value="regression">Regression</option></select>
+                </label>
+                  {task !== "unsupervised" && <label className="mt-2 block text-xs">Target column
+                    <select value={target} onChange={(event) => setTarget(event.target.value)} className="mt-1 block w-full rounded border border-border bg-card px-2 py-1.5"><option value="">Select a target column</option>{localDataset.columns.map((column) => <option key={column} value={column}>{column}</option>)}</select>
+                  </label>}
+                  {task === "regression" && target && localDataset.profile.columns[targetIndex]?.inferred_type !== "numeric" && <p className="mt-2 text-[10px] text-muted-foreground">The selected regression target is not inferred as numeric. No model is run here; review encoding and task compatibility before using it in a lab.</p>}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs">Publisher / author note
+                  <input value={publisher} onChange={(event) => setPublisher(event.target.value)} maxLength={200} className="mt-1 block w-full rounded border border-border bg-card px-2 py-1.5" placeholder="Optional · user supplied" />
+                </label>
+                <label className="block text-xs">Source URL note
+                  <input value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} maxLength={500} className="mt-1 block w-full rounded border border-border bg-card px-2 py-1.5" placeholder="Optional · not verified" />
+                </label>
+                <label className="block text-xs">Declared license
+                  <input value={licenseDeclaration} onChange={(event) => setLicenseDeclaration(event.target.value)} maxLength={120} className="mt-1 block w-full rounded border border-border bg-card px-2 py-1.5" placeholder="Optional · your declaration" />
+                </label>
+                <label className="block text-xs">License text URL note
+                  <input value={licenseUrl} onChange={(event) => setLicenseUrl(event.target.value)} maxLength={500} className="mt-1 block w-full rounded border border-border bg-card px-2 py-1.5" placeholder="Optional · not verified" />
+                </label>
+                <label className="block text-xs sm:col-span-2">Attribution / preprocessing note
+                  <textarea value={attribution} onChange={(event) => setAttribution(event.target.value)} maxLength={1000} rows={2} className="mt-1 block w-full resize-y rounded border border-border bg-card px-2 py-1.5" placeholder="Optional · user supplied notes" />
+                </label>
+              </div>
+              <p className="rounded border border-border p-2 text-[11px] leading-5 text-muted-foreground"><strong className="text-foreground">Provenance status: unverified.</strong> These optional fields are in-memory declarations. The page does not validate authorship, upstream version, legal permission, or redistribution rights.</p>
+
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Schema and roles</h3><span className="text-[10px] text-muted-foreground">Blank cells count as missing; values such as “NA” are kept as literal text.</span></div>
+                <div className="mt-2 overflow-x-auto rounded border border-border">
+                  <table className="w-full min-w-[500px] border-collapse text-left text-xs">
+                    <thead><tr className="bg-muted/30 text-muted-foreground"><th className="px-2 py-2">Column</th><th className="px-2 py-2">Inferred type</th><th className="px-2 py-2">Role</th><th className="px-2 py-2">Missing</th><th className="px-2 py-2">Unique</th></tr></thead>
+                    <tbody>{localDataset.profile.columns.map((column, index) => <tr key={column.name} className="border-t border-border/70"><th scope="row" className="px-2 py-2 font-mono font-medium">{column.name}</th><td className="px-2 py-2">{column.inferred_type}</td><td className="px-2 py-2">{targetIndex === index ? "Target" : "Feature"}</td><td className="px-2 py-2 font-mono">{column.missing_count} / {localDataset.rows.length}</td><td className="px-2 py-2 font-mono">{column.unique_count}</td></tr>)}</tbody>
+                  </table>
+                </div>
+                <p className="mt-2 text-[10px] text-muted-foreground">Type inference recognizes only finite decimal/scientific-notation numbers. Target assignment is your choice; the parser does not infer semantic roles.</p>
+              </div>
+
+              {task === "classification" && target && <section aria-label="Target class balance"><h3 className="text-sm font-semibold">Target class balance · {target}</h3><ul className="mt-2 flex flex-wrap gap-2">{classBalance.slice(0, 20).map(([value, count]) => <li key={value} className="rounded border border-border px-2 py-1 text-xs"><span className="font-mono">{value}</span><span className="ml-2 text-muted-foreground">{count} · {(count / localDataset.rows.length * 100).toFixed(1)}%</span></li>)}</ul>{classBalance.length > 20 && <p className="mt-1 text-[10px] text-muted-foreground">Showing the 20 most frequent values of {classBalance.length} observed classes.</p>}</section>}
+
+              <div>
+                <h3 className="text-sm font-semibold">Numeric feature distributions</h3>
+                <p className="mt-1 text-[10px] text-muted-foreground">Quartiles use linear interpolation at position (n−1)q over sorted non-missing finite values.</p>
+                <div className="mt-2 overflow-x-auto rounded border border-border"><table className="w-full min-w-[620px] border-collapse text-left text-xs"><thead><tr className="bg-muted/30 text-muted-foreground">{["Feature", "Min", "Q1", "Median", "Q3", "Max"].map((label) => <th key={label} className="px-2 py-2">{label}</th>)}</tr></thead><tbody>{localDataset.profile.columns.filter((column) => column.numeric).map((column) => <tr key={column.name} className="border-t border-border/70"><th scope="row" className="px-2 py-2 font-mono font-medium">{column.name}</th>{[column.numeric!.min, column.numeric!.q1, column.numeric!.median, column.numeric!.q3, column.numeric!.max].map((value, index) => <td key={index} className="px-2 py-2 font-mono">{Number(value).toPrecision(5)}</td>)}</tr>)}</tbody></table></div>
+                {localDataset.profile.columns.filter((column) => column.numeric).length === 0 && <p className="mt-2 text-xs text-muted-foreground">No non-empty numeric columns were detected.</p>}
+              </div>
+
+              {localDataset.profile.columns.some((column) => column.categories) && <div>
+                <h3 className="text-sm font-semibold">Categorical distributions · top five values</h3>
+                <div className="mt-2 overflow-x-auto rounded border border-border"><table className="w-full min-w-[440px] border-collapse text-left text-xs"><thead><tr className="bg-muted/30 text-muted-foreground"><th className="px-2 py-2">Column</th><th className="px-2 py-2">Observed value</th><th className="px-2 py-2">Count</th></tr></thead><tbody>{localDataset.profile.columns.filter((column) => column.categories).flatMap((column) => column.categories!.map((category) => <tr key={`${column.name}:${category.value}`} className="border-t border-border/70"><th scope="row" className="px-2 py-1.5 font-mono font-medium">{column.name}</th><td className="max-w-72 truncate px-2 py-1.5">{category.value}</td><td className="px-2 py-1.5 font-mono">{category.count}</td></tr>))}</tbody></table></div>
+              </div>}
+
+              <div>
+                <h3 className="text-sm font-semibold">Pairwise numeric correlations</h3>
+                <p className="mt-1 text-[10px] text-muted-foreground">Pearson r uses pairwise complete rows for at most the first 10 numeric columns, to bound work. It describes association and does not establish causation.</p>
+                {localDataset.profile.correlations.length > 0 ? <div className="mt-2 overflow-x-auto rounded border border-border"><table className="w-full min-w-[420px] border-collapse text-left text-xs"><thead><tr className="bg-muted/30 text-muted-foreground"><th className="px-2 py-2">Feature A</th><th className="px-2 py-2">Feature B</th><th className="px-2 py-2">Pearson r</th><th className="px-2 py-2">Complete pairs</th></tr></thead><tbody>{localDataset.profile.correlations.map((correlation) => <tr key={`${correlation.feature_a}:${correlation.feature_b}`} className="border-t border-border/70"><td className="px-2 py-1.5 font-mono">{correlation.feature_a}</td><td className="px-2 py-1.5 font-mono">{correlation.feature_b}</td><td className="px-2 py-1.5 font-mono">{correlation.pearson_r === null ? "undefined (constant / too few pairs)" : correlation.pearson_r.toFixed(5)}</td><td className="px-2 py-1.5 font-mono">{correlation.complete_pair_count}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-xs text-muted-foreground">Need at least two numeric columns for correlation summaries.</p>}
+              </div>
+
+              <div>
+                <h3 className="text-sm font-semibold">Sample browser · first 10 rows</h3>
+                <p className="mt-1 text-[10px] text-muted-foreground">Row IDs are derived from the exact file SHA-256 plus one-based row position, so they are stable for this file content and order.</p>
+                <div className="mt-2 max-h-64 overflow-auto rounded border border-border"><table className="w-full min-w-[560px] border-collapse text-left text-[10px]"><thead className="sticky top-0 bg-card"><tr><th className="px-2 py-1.5">Stable sample ID</th>{localDataset.columns.map((column) => <th key={column} className="px-2 py-1.5 font-medium">{column}</th>)}</tr></thead><tbody>{localDataset.rows.slice(0, 10).map((row, index) => <tr key={`${localDataset.sha256}:${index + 1}`} className="border-t border-border/60"><td title={`${localDataset.sha256}:${index + 1}`} className="px-2 py-1.5 font-mono">{localDataset.sha256.slice(0, 12)}:{index + 1}</td>{row.map((value, columnIndex) => <td key={columnIndex} className="max-w-48 truncate px-2 py-1.5">{value || <span className="text-muted-foreground">(blank)</span>}</td>)}</tr>)}</tbody></table></div>
+              </div>
+
+              <div className="rounded border border-amber-700/30 p-3 text-xs leading-5 text-muted-foreground">
+                <h3 className="font-semibold text-foreground">Split and leakage status</h3>
+                <p className="mt-1">No train/validation/test split has been created. This page performs descriptive profiling only. Leakage checks, duplicate detection, schema-to-domain validation, and target proxy review have not been run; do not treat this preview as a modeling-ready validation.</p>
+              </div>
+            </div>}
+          </section>
+        </section>
+      </main>
+    </div>
+  );
+}
