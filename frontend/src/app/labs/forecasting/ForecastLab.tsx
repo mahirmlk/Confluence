@@ -15,6 +15,14 @@ const DEFAULT_CONFIG: ForecastConfig = {
   noiseStd: 0.75,
 };
 
+const CONTRAST_CONFIG: ForecastConfig = {
+  ...DEFAULT_CONFIG,
+  seed: 7,
+  trendPerStep: 0.04,
+  seasonalAmplitude: 1.25,
+  noiseStd: 3.5,
+};
+
 const SERIES_COLORS = {
   train: "#475569",
   actual: "#0f766e",
@@ -182,6 +190,8 @@ export default function ForecastLab() {
   const [impulseMagnitude, setImpulseMagnitude] = useState(12);
   const [anomalyResult, setAnomalyResult] = useState<AnomalyResult | null>(null);
   const [anomalyError, setAnomalyError] = useState("");
+  const [challengeGuess, setChallengeGuess] = useState("");
+  const [challengeChecked, setChallengeChecked] = useState(false);
   const isStale = useMemo(() => JSON.stringify(draft) !== JSON.stringify(result.config), [draft, result.config]);
   const anomalyIsStale = anomalyResult !== null && (
     JSON.stringify(result.config) !== JSON.stringify(anomalyResult.config)
@@ -193,6 +203,19 @@ export default function ForecastLab() {
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
+  const resetForecast = () => {
+    const config = { ...DEFAULT_CONFIG };
+    setDraft(config);
+    setResult(runForecastExperiment(config));
+    setAnomalyResult(null);
+    setAnomalyError("");
+    setError("");
+    setAnomalyThreshold(4);
+    setImpulseMagnitude(12);
+    setChallengeGuess("");
+    setChallengeChecked(false);
+  };
+
   const run = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     try {
@@ -201,6 +224,8 @@ export default function ForecastLab() {
       setAnomalyResult(null);
       setError("");
       setAnomalyError("");
+      setChallengeGuess("");
+      setChallengeChecked(false);
     } catch (runError) {
       setError(runError instanceof Error ? runError.message : "Could not run this configuration.");
     }
@@ -234,6 +259,9 @@ export default function ForecastLab() {
     { key: "seasonalNaive" as const, name: "Seasonal naive", description: "Repeat the final observed seasonal cycle; no holdout values are used." },
     { key: "linearTrend" as const, name: "Linear trend", description: `Ordinary least-squares line fitted on ${result.splitIndex} training observations.` },
   ];
+  const bestMaeMethod = methods.reduce((best, method) => (
+    result.metrics[method.key].mae < result.metrics[best.key].mae ? method : best
+  ), methods[0]);
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -253,6 +281,15 @@ export default function ForecastLab() {
               <h2 id="controls-title" className="text-lg font-semibold">Series and split</h2>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">Changing controls marks the displayed run stale. Run again to recompute.</p>
             </div>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Starting point</legend>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setDraft({ ...DEFAULT_CONFIG })} className="rounded-md border border-border px-3 py-2 text-xs hover:bg-muted">Seasonal default</button>
+                <button type="button" onClick={() => setDraft({ ...CONTRAST_CONFIG })} className="rounded-md border border-border px-3 py-2 text-xs hover:bg-muted">Noisy, weak seasonality</button>
+                <button type="button" onClick={resetForecast} className="rounded-md border border-border px-3 py-2 text-xs hover:bg-muted">Reset and rerun default</button>
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">Presets update the draft; run the experiment to compute forecasts for the selected values.</p>
+            </fieldset>
             <label className="block text-sm" htmlFor="forecast-length">Number of time steps</label>
             <input id="forecast-length" type="number" min={48} max={240} step={12} value={draft.length} onChange={(event) => update("length", Number(event.target.value))} className="w-full rounded-md border border-border bg-background px-3 py-2" />
 
@@ -309,6 +346,23 @@ export default function ForecastLab() {
               </table>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">The seasonal-naive forecast repeats the final training cycle for the full holdout horizon. The linear trend fit uses training observations only. Lower error on this one synthetic split does not establish that a method is generally better.</p>
+            <aside className="rounded-lg border border-border bg-background p-4" aria-live="polite">
+              <h3 className="text-sm font-semibold">What to notice in this run</h3>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">{bestMaeMethod.name} has the lowest measured MAE ({result.metrics[bestMaeMethod.key].mae.toFixed(3)}) on this specific holdout. The ranking can change when the trend, seasonal strength, noise, seed, or split changes.</p>
+            </aside>
+            <fieldset className="rounded-lg border border-border p-4">
+              <legend className="px-1 text-sm font-semibold">Try it · predict the current result</legend>
+              <label htmlFor="forecast-challenge" className="block text-sm text-muted-foreground">Which baseline has the lowest MAE on the displayed run?</label>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <select id="forecast-challenge" value={challengeGuess} onChange={(event) => { setChallengeGuess(event.target.value); setChallengeChecked(false); }} className="min-w-48 rounded-md border border-border bg-background px-3 py-2 text-sm">
+                  <option value="">Choose a baseline</option>
+                  {methods.map((method) => <option key={method.key} value={method.key}>{method.name}</option>)}
+                </select>
+                <button type="button" onClick={() => setChallengeChecked(true)} disabled={!challengeGuess || isStale} className="rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50">Check prediction</button>
+                {challengeChecked && <span role="status" className="text-sm text-muted-foreground">{challengeGuess === bestMaeMethod.key ? `Correct: ${bestMaeMethod.name} has the lowest MAE in this run.` : `Not this run. ${bestMaeMethod.name} has the lowest measured MAE.`}</span>}
+              </div>
+              {isStale && <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">Rerun the changed experiment before answering against its metrics.</p>}
+            </fieldset>
           </div>
         </section>
 
@@ -369,6 +423,12 @@ export default function ForecastLab() {
           <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Chronology matters</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">The first {result.splitIndex} points train the baselines. Later points form the holdout. Training is never shuffled across time.</p></article>
           <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Simple baselines first</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">A seasonal naive forecast repeats a cycle already observed before the holdout. A least-squares line estimates slope and intercept from training values only.</p></article>
           <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Error scale matters</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">MAE and RMSE use the series units. sMAPE averages symmetric percentage error; an actual/prediction pair of zero contributes zero, with no denominator epsilon.</p></article>
+        </section>
+
+        <section className="rounded-xl border border-border bg-card p-5" aria-labelledby="forecast-math-title">
+          <h2 id="forecast-math-title" className="font-semibold">Forecast equations and units</h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">For zero-based horizon offset <code>h</code>, naive uses <code>ŷ(T+h) = y(T−1)</code>; seasonal naive uses <code>ŷ(T+h) = y(T−m+(h mod m))</code>. Linear trend fits <code>ŷ(t) = a + bt</code> by least squares over training indices only. MAE is the mean absolute error in series units; RMSE is the square root of mean squared error in squared units. sMAPE is <code>mean(200·|y−ŷ|/(|y|+|ŷ|))</code> percent, with a zero contribution for the zero/zero case.</p>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">Here, T is the first holdout index, m is the configured seasonal period, and a/b are intercept/slope estimated from the training window. This is one fixed-origin synthetic holdout, not a walk-forward estimate of future performance.</p>
         </section>
 
         <footer className="space-y-2 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">

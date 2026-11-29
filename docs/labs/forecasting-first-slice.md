@@ -2,7 +2,7 @@
 
 ## Scope
 
-This branch adds `/labs/forecasting`, a bounded local comparison of three transparent forecast baselines over a deterministic synthetic series. It is a partial ML-04 implementation. No external dataset, trained neural model, hosted service, or anomaly score is used.
+This branch adds `/labs/forecasting`, a bounded local comparison of three transparent forecast baselines and a separate seasonal-residual anomaly exercise over a deterministic synthetic series. It is a partial ML-04 implementation. No external dataset, trained neural model, or hosted service is used.
 
 The generated series is:
 
@@ -43,6 +43,8 @@ The experiment reports a score histogram and counts against the single injected 
 - Series length: 48–240; period: 2–24; training fraction: 0.60–0.85; integer seed: 0–2,147,483,647.
 - Level, trend, amplitude, and noise are finite and capped. Training must contain at least two full seasonal cycles.
 - Each run computes at most 240 synthetic values and three prediction arrays.
+- The route offers a seasonal default and a contrasting high-noise/weak-seasonality preset, reset-and-rerun control, and a prediction challenge graded from the displayed run's actual MAE values.
+- SVG charts have text alternatives, exact metric tables accompany the forecasts, and the derivation, units, one-run caveats, injected label, and zero-MAD semantics are stated beside their computed evidence.
 
 Walk-forward evaluation, prediction intervals, real-data import, holiday/known-future covariates, richer forecast models, and additional detector families remain open. Browser, screen-reader, mobile, and full Next production build review remain outstanding because this isolated worktree has no installed dependencies or reachable browser.
 
@@ -51,10 +53,10 @@ Walk-forward evaluation, prediction intervals, real-data import, holiday/known-f
 From `frontend/`:
 
 ```text
-node --test tests/forecast/baselines.test.mjs
-exit 0 — 11 passed, 0 failed (forecast baselines and synthetic anomaly detector)
+npm run test:forecast
+exit 0 — 14 passed, 0 failed (forecast/anomaly core and route/UI contracts)
 ```
 
-Fixtures verify hand-computed MAE/RMSE/sMAPE, the exact OLS line, each baseline's holdout predictions, future-data noninterference, deterministic generation, input caps, and zero/zero sMAPE handling. Anomaly fixtures verify a known injected point, training-only center/scale, zero-MAD behavior, future-observation noninterference, threshold-dependent detection counts, and input bounds.
+Fixtures verify hand-computed MAE/RMSE/sMAPE, the exact OLS line, each baseline's holdout predictions, future-data noninterference, deterministic generation, input caps, and zero/zero sMAPE handling. Anomaly fixtures verify a known injected point, training-only center/scale, zero-MAD behavior, future-observation noninterference, threshold-dependent detection counts, and input bounds. Route/UI contracts verify real route composition, rendered metric/source contracts, presets/reset/challenge, and explicit anomaly limitations. Full browser, screen-reader, keyboard and mobile checks remain unverified.
 
 Reference: [scikit-learn 1.6.1 `TimeSeriesSplit`](https://scikit-learn.org/1.6/modules/generated/sklearn.model_selection.TimeSeriesSplit.html). This first slice uses one chronological holdout rather than that class or repeated folds.
