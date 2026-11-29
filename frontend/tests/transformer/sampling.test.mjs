@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { outputVocabulary, runTinyTransformer } from "../../src/lib/transformer/tiny-transformer.ts";
-import { runSamplingExperiment } from "../../src/lib/transformer/sampling.mjs";
+import { createSamplingArtifact, runSamplingExperiment } from "../../src/lib/transformer/sampling.mjs";
 
 const options = { mode: "sample", seed: 42, maxNewTokens: 4, temperature: 0.8, topK: 3 };
 
@@ -87,4 +87,23 @@ test("rejects unsupported prompts and out-of-range sampling options", () => {
   assert.throws(() => runSamplingExperiment("the", { ...options, topP: 0 }), /top-p/i);
   assert.throws(() => runSamplingExperiment("the", { ...options, repetitionPenalty: 0 }), /repetition penalty/i);
   assert.throws(() => runSamplingExperiment("the", { ...options, maxNewTokens: 7 }), /budget/i);
+});
+
+test("export artifact preserves the measured run, seed, probability evidence, and fixture caveat", () => {
+  const run = runSamplingExperiment("the cat", {
+    mode: "sample", seed: 73, temperature: 0.7, topK: 3, topP: 0.8,
+    repetitionPenalty: 1.2, maxNewTokens: 3,
+  });
+  const artifact = createSamplingArtifact(run);
+
+  assert.equal(artifact.schemaVersion, 1);
+  assert.equal(artifact.kind, "confluence.tiny-transformer-sampling");
+  assert.equal(artifact.execution, "deterministic-local-computation");
+  assert.equal(artifact.configuration.seed, 73);
+  assert.equal(artifact.configuration.prompt, "the cat");
+  assert.equal(artifact.result.generatedText, run.generatedText);
+  assert.deepEqual(artifact.result.steps[0].probabilities, run.steps[0].probabilities);
+  assert.match(artifact.model.limitation, /not trained or pretrained/u);
+  artifact.result.steps[0].probabilities[0] = -1;
+  assert.notEqual(artifact.result.steps[0].probabilities[0], run.steps[0].probabilities[0]);
 });

@@ -48,6 +48,32 @@ export interface SamplingResult {
   steps: SamplingStep[];
 }
 
+export interface SamplingArtifact {
+  schemaVersion: 1;
+  kind: "confluence.tiny-transformer-sampling";
+  execution: "deterministic-local-computation";
+  model: { provenance: string; limitation: string };
+  configuration: {
+    prompt: string;
+    mode: SamplingMode;
+    seed: number;
+    temperature: number | null;
+    topK: number | null;
+    topP: number | null;
+    repetitionPenalty: number | null;
+    requestedTokens: number;
+  };
+  result: {
+    generatedText: string;
+    finalContext: string;
+    generatedTokens: number;
+    truncatedByContext: boolean;
+    stopReason: "context-limit" | "requested-token-limit";
+    vocabulary: string[];
+    steps: SamplingStep[];
+  };
+}
+
 export declare const SAMPLING_LIMITS: Readonly<{
   maxNewTokens: 6;
   maxTopK: 6;
@@ -58,3 +84,4 @@ export declare const SAMPLING_LIMITS: Readonly<{
 }>;
 export declare const SAMPLING_PROVENANCE: string;
 export declare function runSamplingExperiment(rawPrompt: unknown, options: SamplingOptions): SamplingResult;
+export declare function createSamplingArtifact(result: SamplingResult): SamplingArtifact;

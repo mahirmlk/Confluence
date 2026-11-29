@@ -148,3 +148,46 @@ export function runSamplingExperiment(rawPrompt, options) {
     steps,
   };
 }
+
+/** Create a portable artifact from a measured run without adding wall-clock or fabricated fields. */
+export function createSamplingArtifact(result) {
+  if (!result || typeof result !== "object" || !Array.isArray(result.steps) || !Array.isArray(result.vocabulary)) {
+    throw new TypeError("A completed sampling result is required for export.");
+  }
+  return {
+    schemaVersion: 1,
+    kind: "confluence.tiny-transformer-sampling",
+    execution: "deterministic-local-computation",
+    model: {
+      provenance: result.provenance,
+      limitation: "Fixed hand-authored teaching weights; not trained or pretrained; no language-quality claim.",
+    },
+    configuration: {
+      prompt: result.prompt,
+      mode: result.mode,
+      seed: result.seed,
+      temperature: result.temperature,
+      topK: result.topK,
+      topP: result.topP,
+      repetitionPenalty: result.repetitionPenalty,
+      requestedTokens: result.requestedTokens,
+    },
+    result: {
+      generatedText: result.generatedText,
+      finalContext: result.finalContext,
+      generatedTokens: result.generatedTokens,
+      truncatedByContext: result.truncatedByContext,
+      stopReason: result.stopReason,
+      vocabulary: [...result.vocabulary],
+      steps: result.steps.map((step) => ({
+        ...step,
+        contextTokens: step.contextTokens.map((token) => ({ ...token })),
+        logits: [...step.logits],
+        modelProbabilities: [...step.modelProbabilities],
+        distributionBeforeFiltering: [...step.distributionBeforeFiltering],
+        candidates: step.candidates.map((candidate) => ({ ...candidate })),
+        probabilities: [...step.probabilities],
+      })),
+    },
+  };
+}

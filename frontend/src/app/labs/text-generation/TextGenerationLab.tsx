@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { runSamplingExperiment } from "@/lib/transformer/sampling.mjs";
+import { createSamplingArtifact, runSamplingExperiment } from "@/lib/transformer/sampling.mjs";
 import type { SamplingMode, SamplingResult } from "@/lib/transformer/sampling.mjs";
 
 const MAX_NEW_TOKENS = 6;
@@ -33,6 +33,17 @@ export function TextGenerationLab() {
       setElapsedMs(null);
       setError(runError instanceof Error ? runError.message : "Sampling could not run.");
     }
+  };
+
+  const exportRun = () => {
+    if (!result) return;
+    const artifact = createSamplingArtifact(result);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(artifact, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `confluence-sampling-seed-${result.seed}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -124,7 +135,10 @@ export function TextGenerationLab() {
 
           <section className="space-y-4" aria-labelledby="sampling-output-heading">
             <div className="rounded-xl border border-border bg-card p-5 md:p-6">
-              <h2 id="sampling-output-heading" className="text-lg font-semibold">Decoded output</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 id="sampling-output-heading" className="text-lg font-semibold">Decoded output</h2>
+                {result && <button type="button" onClick={exportRun} className="rounded-md border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/40">Export JSON evidence</button>}
+              </div>
               {result ? <>
                 <p className="mt-3 rounded-lg bg-muted/40 p-4 font-mono text-base leading-7" aria-live="polite">{result.prompt}{result.generatedText && !result.generatedText.startsWith(".") ? " " : ""}<span className="text-primary">{result.generatedText || "(no token generated)"}</span></p>
                 <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
