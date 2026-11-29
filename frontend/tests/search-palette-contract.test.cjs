@@ -28,6 +28,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/learn": "../src/app/learn/page.tsx",
     "/labs/transformer": "../src/app/labs/transformer/page.tsx",
     "/labs/text-generation": "../src/app/labs/text-generation/page.tsx",
+    "/labs/forecasting": "../src/app/labs/forecasting/page.tsx",
   };
 
   assert.deepEqual(
@@ -49,6 +50,7 @@ test("palette pages point only to routes that exist in the current app", () => {
       ["Learn foundations", "/learn"],
       ["Transformer microscope", "/labs/transformer"],
       ["Next-token sampling lab", "/labs/text-generation"],
+      ["Forecasting and anomaly lab", "/labs/forecasting"],
     ],
   );
   for (const { href } of PALETTE_PAGES) {

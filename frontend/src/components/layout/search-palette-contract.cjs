@@ -17,6 +17,7 @@ const PALETTE_PAGES = Object.freeze([
   { label: "Learn foundations", href: "/learn", hint: "Page" },
   { label: "Transformer microscope", href: "/labs/transformer", hint: "Lab" },
   { label: "Next-token sampling lab", href: "/labs/text-generation", hint: "Lab" },
+  { label: "Forecasting and anomaly lab", href: "/labs/forecasting", hint: "Lab" },
 ]);
 
 const MAX_RESULTS = 7;
