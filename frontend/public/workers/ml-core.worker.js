@@ -1,8 +1,8 @@
 /* A narrow, fixed-command worker. It never accepts or evaluates user Python. */
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.5/confluence_ml_core-0.1.5-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3";
+const CORE_WHEEL_URL = "/ml-core/v0.1.6/confluence_ml_core-0.1.6-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "cd4af4b4638b51e54d3157df2264fc814556b2ca0d7a18670e8077380af43705";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;

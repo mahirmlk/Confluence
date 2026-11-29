@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.5/confluence_ml_core-0.1.5-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.6/confluence_ml_core-0.1.6-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
@@ -59,7 +59,7 @@ function createHarness() {
         };
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "cd4af4b4638b51e54d3157df2264fc814556b2ca0d7a18670e8077380af43705" },
       });
     },
   };
@@ -121,7 +121,7 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3");
+  assert.equal(result.provenance.ml_core_sha256, "cd4af4b4638b51e54d3157df2264fc814556b2ca0d7a18670e8077380af43705");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
@@ -306,7 +306,7 @@ test("GaussianNB preview uses the shared core and returns a bounded probability 
   assert.ok(result);
   assert.equal(result.result.algorithm, "gaussian-nb");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3");
+  assert.equal(result.provenance.ml_core_sha256, "cd4af4b4638b51e54d3157df2264fc814556b2ca0d7a18670e8077380af43705");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
