@@ -15,6 +15,7 @@ interface VizMetadata {
 interface ClusteringCanvasProps {
   labelGrid: number[][];
   points?: { X: number[][]; y: number[] };
+  sampleClusterLabels?: number[];
   gridBounds?: { x_min: number; x_max: number; y_min: number; y_max: number };
   width: number;
   height: number;
@@ -34,6 +35,7 @@ const PAD_RIGHT = 10;
 export function ClusteringCanvas({
   labelGrid,
   points,
+  sampleClusterLabels,
   gridBounds,
   width,
   height,
@@ -78,11 +80,9 @@ export function ClusteringCanvas({
   }, [vizMetadata, plotW, plotH, height]);
 
   const drawLegend = useCallback((ctx: CanvasRenderingContext2D) => {
-    if (!points) return;
-    const uniqueLabels = [...new Set(points.y)].sort((a, b) => a - b);
+    if (!sampleClusterLabels) return;
+    const uniqueLabels = [...new Set(sampleClusterLabels)].sort((a, b) => a - b);
     if (uniqueLabels.length === 0) return;
-
-    const classNamesList = vizMetadata?.class_names ?? [];
 
     ctx.save();
 
@@ -108,8 +108,8 @@ export function ClusteringCanvas({
 
     ctx.font = "10px sans-serif";
     uniqueLabels.forEach((label) => {
-      const color = CLUSTER_COLORS[label % CLUSTER_COLORS.length];
-      const name = classNamesList[label] ?? `Cluster ${label}`;
+      const color = label < 0 ? "#6b7280" : CLUSTER_COLORS[label % CLUSTER_COLORS.length];
+      const name = label < 0 ? "Noise" : `Cluster ${label}`;
 
       ctx.beginPath();
       ctx.arc(legendX + 6, legendY - 3, 4, 0, Math.PI * 2);
@@ -127,7 +127,7 @@ export function ClusteringCanvas({
     });
 
     ctx.restore();
-  }, [points, plotW, vizMetadata]);
+  }, [sampleClusterLabels, plotW]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -180,7 +180,7 @@ export function ClusteringCanvas({
 
     // Draw points
     if (points && gridBounds) {
-      const { X, y } = points;
+      const { X } = points;
       const { x_min, x_max, y_min, y_max } = gridBounds;
       const xRange = x_max - x_min;
       const yRange = y_max - y_min;
@@ -188,7 +188,12 @@ export function ClusteringCanvas({
       X.forEach((point, i) => {
         const px = PAD_LEFT + ((point[0] - x_min) / xRange) * plotW;
         const py = PAD_TOP + plotH - ((point[1] - y_min) / yRange) * plotH;
-        const color = CLUSTER_COLORS[y[i] % CLUSTER_COLORS.length] || "#888";
+        const cluster = sampleClusterLabels?.[i];
+        // Old saved responses without fitted labels stay neutral instead of
+        // implying that source ground-truth labels are predicted clusters.
+        const color = cluster === undefined || cluster < 0
+          ? "#6b7280"
+          : CLUSTER_COLORS[cluster % CLUSTER_COLORS.length] || "#888";
 
         // White outline
         ctx.beginPath();

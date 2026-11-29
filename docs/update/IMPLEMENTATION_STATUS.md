@@ -84,6 +84,8 @@
 
 ## Phase work ledger
 
+| Clustering point-label semantics | CORE-03, ML-02, QA-01 | in-progress | Cluster assignments from each fitted clustering estimator are now returned alongside existing metrics; the canvas colors sample points and legend from those fitted IDs, keeps legacy responses neutral, and labels DBSCAN noise explicitly. `pytest -q tests/test_clustering_router.py`: 3 passed. `node --test tests/clustering-label-contract.test.mjs`: 2/2 passed. | Source dataset `y` remains available for supervised comparison but is no longer represented as predicted cluster assignment. Browser rendering was not reviewed; other clustering validation limitations remain. |
+
 | Slice | Requirement IDs | Status | Test / evidence | Decision / remaining work |
 |---|---|---|---|---|
 | P0 repository and architecture inventory | P0, ARCH-01, MIG-01 | verified | File/route/dependency/registry/test/CI/Git audit; see `BASELINE.md`. | Browser screenshots and source deployment state unavailable; continue evidence collection. |
