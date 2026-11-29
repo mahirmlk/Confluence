@@ -84,6 +84,8 @@
 
 ## Phase work ledger
 
+| Dataset audit wording correction | P0, CORE-02, SEC-01 | in-progress | Self-review against `backend/app/datasets/metadata.py` and the audit's own opening findings confirmed `DatasetEntry` has nullable provenance fields; the final audit-command bullet incorrectly said they do not exist. Corrected the bullet to distinguish field availability from populated/verified evidence. Documentation-only; `git diff --check` is the relevant validation. | No asset is cleared for redistribution; all 25 registrations remain unverified per the existing audit. |
+
 | Slice | Requirement IDs | Status | Test / evidence | Decision / remaining work |
 |---|---|---|---|---|
 | P0 repository and architecture inventory | P0, ARCH-01, MIG-01 | verified | File/route/dependency/registry/test/CI/Git audit; see `BASELINE.md`. | Browser screenshots and source deployment state unavailable; continue evidence collection. |

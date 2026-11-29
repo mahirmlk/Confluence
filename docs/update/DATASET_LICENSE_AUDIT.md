@@ -32,7 +32,7 @@ The scikit-learn `load_*` dataset distribution path must be checked against the 
 
 - `register_all_datasets()` followed by inspection of `DatasetRegistry`: 25 entries returned; 12 scikit-learn declarations, 12 Kaggle CC0 declarations, and one Kaggle DbCL-1.0 declaration.
 - `rg -n "license=|source=" backend/app/datasets`: dataset metadata is distributed across classification, regression and clustering registries.
-- `backend/app/datasets/metadata.py`: `DatasetEntry` contains no source URL, version, attribution, license-file, or checksum fields.
+- `backend/app/datasets/metadata.py`: `DatasetEntry` defines nullable source URL, version, attribution, license-file URL, and checksum fields. The current registry entries leave provenance unverified and do not populate source/license URLs; field availability is not evidence that any asset's provenance or rights have been established.
 - No remote license page was treated as evidence in this static inventory.
 
 ## Status
