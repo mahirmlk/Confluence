@@ -10,6 +10,7 @@ const PALETTE_PAGES = Object.freeze([
   { label: "Logistic regression lab", href: "/labs/ml/logistic-regression", hint: "Lab" },
   { label: "Agent workflow lab", href: "/labs/agents", hint: "Lab" },
   { label: "Agent evaluation lab", href: "/labs/agent-evaluation", hint: "Lab" },
+  { label: "Computer vision lab", href: "/labs/vision", hint: "Lab" },
 ]);
 
 const MAX_RESULTS = 7;
