@@ -1,6 +1,7 @@
 import { MAX_PROMPT_CHARS, MAX_SEQUENCE_LENGTH, MODEL_PROVENANCE, outputVocabulary, runTinyTransformer } from "./tiny-transformer.ts";
+import { prepareSamplingDistribution, sampleFromDistribution } from "../llm/sampling-controls.mjs";
 
-export const SAMPLING_LIMITS = Object.freeze({ maxNewTokens: 6, maxTopK: 6, minTemperature: 0.1, maxTemperature: 2 });
+export const SAMPLING_LIMITS = Object.freeze({ maxNewTokens: 6, maxTopK: 6, minTemperature: 0.1, maxTemperature: 2, minTopP: 0.05, maxRepetitionPenalty: 4 });
 export const SAMPLING_PROVENANCE = `${MODEL_PROVENANCE} Sampling applies to the computed output logits only.`;
 
 function validateOptions(options) {
@@ -13,12 +14,22 @@ function validateOptions(options) {
     throw new RangeError(`Generated-token budget must be from 1 to ${SAMPLING_LIMITS.maxNewTokens}.`);
   }
   if (options.mode === "sample") {
+    const topP = options.topP ?? 1;
+    const repetitionPenalty = options.repetitionPenalty ?? 1;
     if (typeof options.temperature !== "number" || !Number.isFinite(options.temperature)
       || options.temperature < SAMPLING_LIMITS.minTemperature || options.temperature > SAMPLING_LIMITS.maxTemperature) {
       throw new RangeError(`Temperature must be ${SAMPLING_LIMITS.minTemperature}–${SAMPLING_LIMITS.maxTemperature}.`);
     }
-    if (!Number.isInteger(options.topK) || options.topK < 1 || options.topK > SAMPLING_LIMITS.maxTopK) {
+    if (options.topK !== null && (!Number.isInteger(options.topK) || options.topK < 1 || options.topK > SAMPLING_LIMITS.maxTopK)) {
       throw new RangeError(`top-k must be an integer from 1 to ${SAMPLING_LIMITS.maxTopK}.`);
+    }
+    if (typeof topP !== "number" || !Number.isFinite(topP)
+      || topP < SAMPLING_LIMITS.minTopP || topP > 1) {
+      throw new RangeError(`top-p must be ${SAMPLING_LIMITS.minTopP}–1.`);
+    }
+    if (typeof repetitionPenalty !== "number" || !Number.isFinite(repetitionPenalty)
+      || repetitionPenalty < 1 || repetitionPenalty > SAMPLING_LIMITS.maxRepetitionPenalty) {
+      throw new RangeError(`Repetition penalty must be 1–${SAMPLING_LIMITS.maxRepetitionPenalty}.`);
     }
   }
 }
@@ -34,39 +45,12 @@ function makeRandom(seed) {
   };
 }
 
-function softmax(logits) {
-  const maximum = Math.max(...logits);
-  const exponents = logits.map((value) => Number.isFinite(value) ? Math.exp(value - maximum) : 0);
-  const total = exponents.reduce((sum, value) => sum + value, 0);
-  if (!Number.isFinite(total) || total <= 0) throw new Error("The output distribution could not be normalized.");
-  return exponents.map((value) => value / total);
-}
-
 function argmax(values) {
   let best = 0;
   for (let index = 1; index < values.length; index += 1) {
     if (values[index] > values[best]) best = index;
   }
   return best;
-}
-
-function temperatureTopKDistribution(logits, temperature, topK) {
-  const selected = logits.map((value, tokenId) => ({ tokenId, value }))
-    .sort((left, right) => right.value - left.value || left.tokenId - right.tokenId)
-    .slice(0, topK);
-  const adjusted = Array(logits.length).fill(Number.NEGATIVE_INFINITY);
-  for (const item of selected) adjusted[item.tokenId] = item.value / temperature;
-  return softmax(adjusted);
-}
-
-function sampleIndex(probabilities, random) {
-  const draw = random();
-  let cumulative = 0;
-  for (let index = 0; index < probabilities.length; index += 1) {
-    cumulative += probabilities[index];
-    if (draw < cumulative) return index;
-  }
-  return probabilities.length - 1;
 }
 
 function appendToken(context, token) {
@@ -87,6 +71,8 @@ export function runSamplingExperiment(rawPrompt, options) {
   const tokenBudget = Math.min(options.maxNewTokens, availableTokens);
   const truncatedByContext = tokenBudget < options.maxNewTokens;
   const vocabulary = outputVocabulary();
+  const topP = options.topP ?? 1;
+  const repetitionPenalty = options.repetitionPenalty ?? 1;
   const random = makeRandom(options.seed);
   const steps = [];
   let context = firstForward.prompt;
@@ -95,20 +81,49 @@ export function runSamplingExperiment(rawPrompt, options) {
   for (let step = 0; step < tokenBudget; step += 1) {
     // The previous step may have added punctuation as an additional input token.
     const forward = step === 0 ? firstForward : runTinyTransformer(context);
-    const probabilities = options.mode === "greedy"
-      ? forward.probabilities
-      : temperatureTopKDistribution(forward.logits, options.temperature, options.topK);
-    const tokenId = options.mode === "greedy" ? argmax(probabilities) : sampleIndex(probabilities, random);
+    const history = forward.tokens.map(({ text }) => vocabulary.indexOf(text)).filter((tokenId) => tokenId >= 0);
+    const distribution = options.mode === "sample"
+      ? prepareSamplingDistribution({
+        logits: forward.logits,
+        previousTokenIds: history,
+        repetitionPenalty,
+        temperature: options.temperature,
+        topK: options.topK,
+        topP,
+      })
+      : null;
+    const probabilities = distribution
+      ? Array(vocabulary.length).fill(0).map((_, tokenId) => {
+        const retainedIndex = distribution.retainedTokenIds.indexOf(tokenId);
+        return retainedIndex < 0 ? 0 : distribution.probabilities[retainedIndex];
+      })
+      : [...forward.probabilities];
+    const selected = distribution
+      ? sampleFromDistribution(distribution.retainedTokenIds, distribution.probabilities, random())
+      : null;
+    const tokenId = selected?.tokenId ?? argmax(probabilities);
     const token = vocabulary[tokenId];
     steps.push({
       step: step + 1,
       context,
       contextTokens: forward.tokens.map(({ text, id }) => ({ text, id })),
       logits: [...forward.logits],
+      modelProbabilities: [...forward.probabilities],
+      distributionBeforeFiltering: distribution
+        ? distribution.distributionBeforeFiltering
+        : [...forward.probabilities],
+      candidates: distribution
+        ? distribution.candidates
+        : vocabulary.map((_, candidateId) => ({
+          tokenId: candidateId,
+          probabilityAfterTopK: forward.probabilities[candidateId],
+          probabilityAfterFiltering: forward.probabilities[candidateId],
+          retained: true,
+        })),
       probabilities: [...probabilities],
       selectedTokenId: tokenId,
       selectedToken: token,
-      selectedProbability: probabilities[tokenId],
+      selectedProbability: selected?.probability ?? probabilities[tokenId],
     });
     generatedText = appendToken(generatedText, token);
     context = appendToken(context, token);
@@ -121,6 +136,8 @@ export function runSamplingExperiment(rawPrompt, options) {
     mode: options.mode,
     temperature: options.mode === "sample" ? options.temperature : null,
     topK: options.mode === "sample" ? options.topK : null,
+    topP: options.mode === "sample" ? topP : null,
+    repetitionPenalty: options.mode === "sample" ? repetitionPenalty : null,
     seed: options.seed,
     requestedTokens: options.maxNewTokens,
     generatedTokens: steps.length,

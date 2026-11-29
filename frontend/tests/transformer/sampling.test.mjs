@@ -46,6 +46,30 @@ test("temperature changes the supported distribution while top-k one is determin
   }
 });
 
+test("top-p filtering exposes the pre-filter and final renormalized distributions", () => {
+  const result = runSamplingExperiment("the cat", {
+    ...options,
+    topK: null,
+    topP: 0.1,
+    repetitionPenalty: 1,
+    maxNewTokens: 1,
+  });
+  const step = result.steps[0];
+  assert.equal(step.candidates.filter(({ retained }) => retained).length, 1);
+  assert.equal(step.probabilities.filter((probability) => probability > 0).length, 1);
+  assert.ok(Math.abs(step.probabilities.reduce((sum, probability) => sum + probability, 0) - 1) < 1e-12);
+  assert.deepEqual(step.modelProbabilities, runTinyTransformer("the cat").probabilities);
+  assert.equal(result.topP, 0.1);
+});
+
+test("repetition penalty uses prior visible output tokens and keeps model evidence separate", () => {
+  const baseline = runSamplingExperiment("the cat cat", { ...options, topK: 6, topP: 1, repetitionPenalty: 1, maxNewTokens: 1 });
+  const penalized = runSamplingExperiment("the cat cat", { ...options, topK: 6, topP: 1, repetitionPenalty: 3, maxNewTokens: 1 });
+  assert.notDeepEqual(penalized.steps[0].distributionBeforeFiltering, baseline.steps[0].distributionBeforeFiltering);
+  assert.deepEqual(penalized.steps[0].modelProbabilities, baseline.steps[0].modelProbabilities);
+  assert.equal(penalized.repetitionPenalty, 3);
+});
+
 test("reports an explicit context limit when the prompt leaves one token position", () => {
   const result = runSamplingExperiment("the cat sat on mat .", { ...options, maxNewTokens: 6 });
   assert.equal(result.generatedTokens, 1);
@@ -60,5 +84,7 @@ test("rejects unsupported prompts and out-of-range sampling options", () => {
   assert.throws(() => runSamplingExperiment("the", { ...options, seed: -1 }), /seed/i);
   assert.throws(() => runSamplingExperiment("the", { ...options, temperature: 0 }), /temperature/i);
   assert.throws(() => runSamplingExperiment("the", { ...options, topK: 7 }), /top-k/i);
+  assert.throws(() => runSamplingExperiment("the", { ...options, topP: 0 }), /top-p/i);
+  assert.throws(() => runSamplingExperiment("the", { ...options, repetitionPenalty: 0 }), /repetition penalty/i);
   assert.throws(() => runSamplingExperiment("the", { ...options, maxNewTokens: 7 }), /budget/i);
 });
