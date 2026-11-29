@@ -220,6 +220,16 @@ export interface DatasetMetaV2 {
   recommended_algorithms: string[];
   tags: string[];
   license: string | null;
+  provenance_status: "unverified" | "verified" | "restricted" | "not-applicable";
+  source_url: string | null;
+  publisher: string | null;
+  source_version: string | null;
+  retrieved_at: string | null;
+  license_url: string | null;
+  attribution: string | null;
+  source_sha256: string | null;
+  derived_sha256: string | null;
+  preprocessing_notes: string | null;
 }
 
 export interface DatasetListV2Response {
