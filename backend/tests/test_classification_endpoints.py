@@ -64,6 +64,25 @@ def test_sensitivity_endpoint(client):
     assert "accuracy_grid" in data
 
 
+def test_sensitivity_endpoint_serializes_invalid_grid_cell_as_unavailable(client):
+    response = client.post("/api/classification/sensitivity", json={
+        "algorithm": "knn",
+        "dataset_name": "blobs",
+        "hyperparameters": {},
+        "param1": "n_neighbors",
+        "param1_range": [200],
+        "param2": "n_neighbors",
+        "param2_range": [200],
+        "noise": 0.5,
+        "n_samples": 50,
+    })
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["accuracy_grid"] == [[None]]
+    assert data["error_grid"][0][0].startswith("ValueError:")
+
+
 def test_decision_path_endpoint(client):
     response = client.post("/api/classification/decision-path", json={
         "algorithm": "decision-tree",

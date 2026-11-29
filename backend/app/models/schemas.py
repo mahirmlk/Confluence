@@ -243,7 +243,8 @@ class SensitivityRequest(BaseModel):
 class SensitivityResponse(BaseModel):
     param1_values: list[float]
     param2_values: list[float]
-    accuracy_grid: list[list[float]]
+    accuracy_grid: list[list[float | None]]
+    error_grid: list[list[str | None]] = Field(default_factory=list)
 
 
 class DecisionPathRequest(BaseModel):

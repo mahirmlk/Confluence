@@ -14,6 +14,7 @@ from app.algorithms.datasets import make_spirals, make_xor
 from app.algorithms.generators.core import generate_spiral, generate_xor
 from app.algorithms.explainers.prediction import PredictionExplainer
 from sklearn.tree import DecisionTreeClassifier
+from sklearn.model_selection import train_test_split
 
 
 def test_classification_metrics_support_multiclass_roc():
@@ -47,6 +48,56 @@ def test_regression_metrics_do_not_fall_back_to_training_scores(monkeypatch):
         compute_regression_metrics(
             "linear-regression", {}, "sine", n_samples=50
         )
+
+
+def test_sensitivity_scores_a_deterministic_stratified_holdout(monkeypatch):
+    features = np.arange(40, dtype=float).reshape(-1, 1)
+    targets = np.arange(40) % 2
+    monkeypatch.setattr(metrics, "generate_dataset", lambda *args, **kwargs: (features, targets))
+
+    class MemorizingClassifier:
+        def fit(self, X, y):
+            self.labels = {float(row[0]): int(label) for row, label in zip(X, y)}
+            return self
+
+        def predict(self, X):
+            # An overfitting model remembers every training point but predicts
+            # the majority class for unseen points.
+            return np.asarray([self.labels.get(float(row[0]), 0) for row in X])
+
+    monkeypatch.setitem(metrics.CLASSIFICATION_ALGORITHMS, "memorizer-probe", lambda params: MemorizingClassifier())
+    indices = np.arange(len(targets))
+    _, expected_test_idx = train_test_split(
+        indices, test_size=10, random_state=42, stratify=targets
+    )
+    expected = float(np.mean(targets[expected_test_idx] == 0))
+
+    result = metrics.compute_sensitivity(
+        "memorizer-probe", {}, "ordered-probe", "first", [1.0], "second", [2.0]
+    )
+
+    assert expected < 1.0
+    assert result["accuracy_grid"] == [[expected]]
+    assert result["error_grid"] == [[None]]
+
+
+def test_sensitivity_marks_failed_candidate_unavailable_not_zero(monkeypatch):
+    features = np.arange(20, dtype=float).reshape(-1, 1)
+    targets = np.arange(20) % 2
+    monkeypatch.setattr(metrics, "generate_dataset", lambda *args, **kwargs: (features, targets))
+
+    class InvalidClassifier:
+        def fit(self, X, y):
+            raise ValueError("invalid candidate")
+
+    monkeypatch.setitem(metrics.CLASSIFICATION_ALGORITHMS, "invalid-probe", lambda params: InvalidClassifier())
+
+    result = metrics.compute_sensitivity(
+        "invalid-probe", {}, "probe", "first", [1.0], "second", [2.0]
+    )
+
+    assert result["accuracy_grid"] == [[None]]
+    assert result["error_grid"] == [["ValueError: invalid candidate"]]
 
 
 def test_regression_metrics_basic():
