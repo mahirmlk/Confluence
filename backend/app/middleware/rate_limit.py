@@ -3,13 +3,15 @@ import hashlib
 import logging
 import os
 import time
+from collections import OrderedDict
 from typing import Optional
 from fastapi import Request, HTTPException
 
 logger = logging.getLogger(__name__)
 
 # In-memory fallback if Redis is unavailable
-_memory_store: dict[str, list[float]] = {}
+_MEMORY_STORE_MAX_USERS = 4_096
+_memory_store: OrderedDict[str, list[float]] = OrderedDict()
 
 # Config
 LLM_RATE_LIMIT = int(os.getenv("RATE_LIMIT_LLM_PER_MINUTE", "20"))
@@ -76,22 +78,22 @@ def _check_memory_rate_limit(user_id: str, limit: int, window: int) -> dict:
     now = time.time()
     cutoff = now - window
 
-    if user_id not in _memory_store:
-        _memory_store[user_id] = []
-
-    # Clean old entries
-    _memory_store[user_id] = [t for t in _memory_store[user_id] if t > cutoff]
-
-    current_count = len(_memory_store[user_id])
+    # Move an accessed bucket to the newest position and discard expired hits.
+    hits = [t for t in _memory_store.pop(user_id, []) if t > cutoff]
+    current_count = len(hits)
     remaining = max(0, limit - current_count)
 
     if current_count >= limit:
+        _memory_store[user_id] = hits
         raise HTTPException(
             status_code=429,
             detail=f"Rate limit exceeded. {limit} requests per {window}s. Try again later.",
         )
 
-    _memory_store[user_id].append(now)
+    if len(_memory_store) >= _MEMORY_STORE_MAX_USERS:
+        _memory_store.popitem(last=False)
+    hits.append(now)
+    _memory_store[user_id] = hits
     return {
         "X-RateLimit-Limit": str(limit),
         "X-RateLimit-Remaining": str(remaining),
