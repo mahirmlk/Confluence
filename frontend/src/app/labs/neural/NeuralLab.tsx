@@ -297,8 +297,8 @@ function RepresentationDebugger({
         <div>
           <h3 className="text-xs font-semibold">Activation distribution · h{activeUnit + 1} · epoch {epoch}</h3>
           <svg viewBox="0 0 460 210" role="img" aria-label={`Histogram of measured tanh activation values for hidden unit ${activeUnit + 1}`} className="mt-2 w-full rounded border border-border bg-card">
-            <title>Activation histogram computed from the run's samples</title>
-            <desc>Equal-width bins span tanh's possible output range from minus one to one. Counts are from the samples in this recorded run.</desc>
+            <title>Activation histogram computed from the run&apos;s samples</title>
+            <desc>Equal-width bins span tanh&apos;s possible output range from minus one to one. Counts are from the samples in this recorded run.</desc>
             {[0, 0.5, 1].map((fraction) => <line key={fraction} x1="38" x2="428" y1={173 - fraction * 145} y2={173 - fraction * 145} stroke="var(--border)" />)}
             {histogram.map((count, index) => {
               const barHeight = (count / maxBin) * 145;
@@ -312,7 +312,7 @@ function RepresentationDebugger({
             <div><dt className="text-muted-foreground">Low response |a| &lt; 0.05</dt><dd className="font-mono">{pretty(unit.low_response_rate * 100, 1)}%</dd></div>
             <div><dt className="text-muted-foreground">Class means · 0 / 1</dt><dd className="font-mono">{unit.class_mean.map((value) => value === null ? "—" : pretty(value, 3)).join(" / ")}</dd></div>
           </dl>
-          <p className="mt-2 text-[10px] leading-4 text-muted-foreground">Thresholds are inspection heuristics. This network uses tanh; low-response is not labeled a dead ReLU. Gradient RMS is computed per sample for this checkpoint, not the optimizer's batch gradient.</p>
+          <p className="mt-2 text-[10px] leading-4 text-muted-foreground">Thresholds are inspection heuristics. This network uses tanh; low-response is not labeled a dead ReLU. Gradient RMS is computed per sample for this checkpoint, not the optimizer&apos;s batch gradient.</p>
           <p className="mt-2 border-l-2 border-[#d97706] pl-2 text-[10px] leading-4 text-muted-foreground"><span className="font-semibold text-foreground">Reproducible next test: </span>{remediation}</p>
         </div>
       </div>

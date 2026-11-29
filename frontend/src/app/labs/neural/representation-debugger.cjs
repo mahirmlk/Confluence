@@ -1,5 +1,6 @@
 "use strict";
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- This CommonJS helper shares its analyzer with the paired CJS module and Node tests.
 const { inspectSample } = require("./neural-inspection.cjs");
 
 const MAX_SAMPLES = 512;
