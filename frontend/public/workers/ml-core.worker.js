@@ -6,11 +6,32 @@ const CORE_WHEEL_SHA256 = "362413e8678cde239748357809d06e40090f8ead9c3fe429424d4
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
+const PROTOCOL_VERSION = 1;
 let runtimePromise;
 const loadedPackages = new Set();
+const requestSequences = new Map();
+const terminalRequests = new Set();
+const canceledRequests = new Set();
+const TERMINAL_REQUEST_HISTORY = 256;
+
+function sendEvent(requestId, type, payload = {}) {
+  if (terminalRequests.has(requestId)) return;
+  const sequence = (requestSequences.get(requestId) ?? 0) + 1;
+  requestSequences.set(requestId, sequence);
+  self.postMessage({ protocol_version: PROTOCOL_VERSION, type, request_id: requestId, sequence, ...payload });
+  if (["result", "error", "canceled"].includes(type)) {
+    terminalRequests.add(requestId);
+    requestSequences.delete(requestId);
+    canceledRequests.delete(requestId);
+    if (terminalRequests.size > TERMINAL_REQUEST_HISTORY) {
+      const oldest = terminalRequests.values().next().value;
+      terminalRequests.delete(oldest);
+    }
+  }
+}
 
 function sendProgress(requestId, message) {
-  self.postMessage({ type: "progress", request_id: requestId, message });
+  if (!canceledRequests.has(requestId)) sendEvent(requestId, "progress", { message });
 }
 
 function validate(request) {
@@ -360,23 +381,34 @@ json.dumps({
 `);
   pyodide.globals.delete("confluence_request_json");
   const output = JSON.parse(resultJson);
-  self.postMessage({
-    type: "result",
-    request_id: requestId,
+  if (canceledRequests.has(requestId)) return;
+  sendEvent(requestId, "result", {
     result: output.result,
     provenance: output.provenance,
   });
 }
 
 self.onmessage = async (event) => {
-  const { type, request_id: requestId, request } = event.data || {};
-  if (type !== "run" || !Number.isInteger(requestId)) return;
+  const { protocol_version: protocolVersion, type, request_id: requestId, sequence, request } = event.data || {};
+  if (!Number.isInteger(requestId) || requestId < 1) return;
+  if (protocolVersion !== PROTOCOL_VERSION) {
+    sendEvent(requestId, "error", { message: `Unsupported local worker protocol version: ${String(protocolVersion)}.` });
+    return;
+  }
+  if (!Number.isInteger(sequence) || sequence !== 0) {
+    sendEvent(requestId, "error", { message: "The local worker request sequence must start at 0." });
+    return;
+  }
+  if (type === "cancel") {
+    canceledRequests.add(requestId);
+    sendEvent(requestId, "canceled");
+    return;
+  }
+  if (type !== "run" || terminalRequests.has(requestId) || requestSequences.has(requestId)) return;
   try {
     await run(requestId, request);
   } catch (error) {
-    self.postMessage({
-      type: "error",
-      request_id: requestId,
+    sendEvent(requestId, "error", {
       message: error instanceof Error ? error.message : String(error),
     });
   }
