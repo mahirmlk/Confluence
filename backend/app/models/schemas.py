@@ -1,6 +1,7 @@
 import numpy as np
 from pydantic import BaseModel, Field
 from typing import Optional
+from typing import Literal
 
 
 class DatasetSample(BaseModel):
@@ -339,6 +340,39 @@ class ExplainMetricRequest(BaseModel):
 class ExplainMetricResponse(BaseModel):
     metric: str
     explanation: dict
+
+
+class PermutationImportanceRequest(BaseModel):
+    algorithm: str = Field(min_length=1, max_length=50)
+    dataset_name: str = Field(min_length=1, max_length=50)
+    hyperparameters: dict = Field(default={}, max_length=20)
+    noise: float = Field(default=0.5, ge=0, le=5)
+    n_samples: int = Field(default=300, ge=12, le=1000)
+    scoring: Literal["accuracy", "balanced_accuracy", "f1_macro"] = "accuracy"
+    n_repeats: int = Field(default=5, ge=2, le=10)
+    random_state: int = Field(default=42, ge=0, le=2**32 - 1)
+
+
+class PermutationImportanceFeature(BaseModel):
+    feature: str
+    feature_index: int
+    importance_mean: float
+    importance_repeat_std: float
+    importance_repeats: list[float]
+
+
+class PermutationImportanceResponse(BaseModel):
+    scoring: str
+    baseline_score: float
+    n_repeats: int
+    random_state: int
+    test_fraction: float
+    split: str
+    n_train: int
+    n_test: int
+    features: list[PermutationImportanceFeature]
+    repeat_std_note: str
+    limitations: list[str]
 
 
 class LearningTipRequest(BaseModel):
