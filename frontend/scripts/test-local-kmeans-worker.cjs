@@ -1,0 +1,208 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { resolve } = require("node:path");
+const test = require("node:test");
+const { runInNewContext } = require("node:vm");
+const { webcrypto } = require("node:crypto");
+
+const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.5/confluence_ml_core-0.1.5-py3-none-any.whl");
+const source = readFileSync(workerPath, "utf8");
+
+function createHarness() {
+  const messages = [];
+  const pythonRuns = [];
+  const packageLoads = [];
+  let fetchCount = 0;
+  let importCount = 0;
+  let request = null;
+  const pyodide = {
+    FS: { writeFile() {} },
+    globals: {
+      set(name, value) { if (name === "confluence_request_json") request = JSON.parse(value); },
+      delete() {},
+    },
+    async loadPackage(packages) { packageLoads.push([...packages]); },
+    async runPythonAsync(code) {
+      pythonRuns.push(code);
+      if (code.includes("sys.path.insert")) return "";
+      const result = request.algorithm === "kmeans" ? {
+          label_grid: [[0, 1], [1, 0]],
+          points: { X: [[0, 0], [1, 1]], y: [0, 1] },
+          algorithm: "kmeans",
+          metrics: { grid_assignment: "estimator predict()", inertia: 1.25 },
+          cache_hit: false,
+          grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
+          viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
+        } : {
+          grid: [[0.1, 0.9], [0.2, 0.8]],
+          contour_lines: [[[0, 1], [1, 1]]],
+          points: { X: [[0, 0], [1, 1]], y: [0, 1] },
+          algorithm: request.algorithm,
+          cache_hit: false,
+          grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
+          viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
+        };
+      return JSON.stringify({
+        result,
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3" },
+      });
+    },
+  };
+  const self = {
+    crypto: webcrypto,
+    postMessage(message) { messages.push(message); },
+    loadPyodide: async () => pyodide,
+  };
+  const context = {
+    self,
+    console,
+    Uint8Array,
+    fetch: async () => {
+      fetchCount += 1;
+      const bytes = readFileSync(wheelPath);
+      return new Response(bytes, { status: 200, headers: { "content-length": String(bytes.length) } });
+    },
+    importScripts() { importCount += 1; },
+    Response,
+  };
+  runInNewContext(source, context, { filename: workerPath });
+  return {
+    self,
+    messages,
+    pythonRuns,
+    packageLoads,
+    dispatch(data) {
+      context.messageJson = JSON.stringify(data);
+      return runInNewContext("self.onmessage({ data: JSON.parse(messageJson) })", context);
+    },
+    get fetchCount() { return fetchCount; },
+    get importCount() { return importCount; },
+  };
+}
+
+test("K-Means request reaches the shared Python core and returns the clustering contract", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 1,
+    request: {
+      algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "kmeans");
+  assert.equal(result.result.label_grid.length, 2);
+  assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
+  assert.equal(result.provenance.ml_core_sha256, "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3");
+  assert.equal(harness.fetchCount, 1);
+  assert.equal(harness.importCount, 1);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_kmeans_visualization"));
+  assert.ok(computeCode, "worker dispatches to the reusable K-Means core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("existing logistic preview still lazily loads scikit-image for contours", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 3,
+    request: {
+      algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "logistic-regression");
+  assert.equal(result.result.contour_lines.length, 1);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  assert.ok(harness.pythonRuns.some((code) => code.includes("find_contours")));
+});
+
+test("GaussianNB preview uses the shared core and returns a bounded probability surface", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 4,
+    request: {
+      algorithm: "gaussian-nb", dataset_name: "blobs", hyperparameters: { var_smoothing: 1e-8 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "gaussian-nb");
+  assert.equal(result.result.grid.length, 2);
+  assert.equal(result.provenance.ml_core_sha256, "362413e8678cde239748357809d06e40090f8ead9c3fe429424d499f0bd061a3");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("decision-tree preview reuses the shared classifier core and lazy-loads contour support", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 5,
+    request: {
+      algorithm: "decision-tree", dataset_name: "blobs", hyperparameters: { max_depth: 4 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "decision-tree");
+  assert.equal(result.result.grid.length, 2);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_decision_tree_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable DecisionTreeClassifier core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+  assert.match(computeCode, /find_contours\(grid, level=0\.5\)/);
+});
+
+test("KNN preview validates bounds and calls the shared classifier with standardized features", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 6, request: {
+    algorithm: "knn", dataset_name: "blobs", hyperparameters: { n_neighbors: 7 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "knn");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_knn_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable KNeighborsClassifier core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("KNN budget is enforced before loading runtime assets", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 7, request: {
+    algorithm: "knn", dataset_name: "blobs", hyperparameters: { n_neighbors: 5 },
+    noise: 0.5, n_samples: 1000, resolution: 120,
+  } });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /distance-computation budget/);
+  assert.equal(harness.fetchCount, 0);
+});
+
+test("invalid K-Means bounds are rejected before runtime or asset loading", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 2,
+    request: {
+      algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 10 },
+      noise: 0.5, n_samples: 10, resolution: 24,
+    },
+  });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /lower than the sample count/);
+  assert.equal(harness.fetchCount, 0);
+  assert.equal(harness.importCount, 0);
+});

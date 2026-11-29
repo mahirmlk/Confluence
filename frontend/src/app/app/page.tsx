@@ -69,6 +69,8 @@ import {
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
+import type { GuestRunConfig, GuestRunSnapshot } from "@/lib/workspace/guest-runs";
 
 const queryClient = new QueryClient();
 
@@ -115,6 +117,7 @@ function ExploreView({ sidebarWidth }: { sidebarWidth: number }) {
     dataSource, uploadedDatasetId, customDatasetId,
   ]);
   const previousPreviewConfigKeyRef = useRef(previewConfigKey);
+  const replayAutoFetchKeyRef = useRef<string | null>(null);
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
   const [customPoints, setCustomPoints] = useState<CustomPoint[]>([]);
   const [showPointEditor, setShowPointEditor] = useState(false);
@@ -220,6 +223,158 @@ function ExploreView({ sidebarWidth }: { sidebarWidth: number }) {
     }
   }, [hyperparameters.C, noise, nSamples, resolution]);
 
+  const runLocalKMeansPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local K-Means worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "kmeans",
+        dataset_name: "blobs",
+        hyperparameters: { n_clusters: hyperparameters.n_clusters ?? 3 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setLocalProgress("Local K-Means preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.n_clusters, noise, nSamples, resolution]);
+
+  const runLocalGaussianNBPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local Gaussian Naive Bayes worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "gaussian-nb",
+        dataset_name: "blobs",
+        hyperparameters: { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setLocalProgress("Local Gaussian Naive Bayes preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.var_smoothing, noise, nSamples, resolution]);
+
+  const runLocalKNNPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local KNN worker...");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "knn",
+        dataset_name: "blobs",
+        hyperparameters: { n_neighbors: hyperparameters.n_neighbors ?? 5 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setLocalProgress("Local KNN preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.n_neighbors, noise, nSamples, resolution]);
+
+  const runLocalDecisionTreePreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local decision-tree worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "decision-tree",
+        dataset_name: "blobs",
+        hyperparameters: { max_depth: hyperparameters.max_depth ?? 5 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setLocalProgress("Local decision-tree preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.max_depth, noise, nSamples, resolution]);
+
   const cancelLocalPreview = useCallback(() => {
     if (localRequestRef.current !== null) {
       resultGenerationRef.current++;
@@ -233,6 +388,8 @@ function ExploreView({ sidebarWidth }: { sidebarWidth: number }) {
   useLayoutEffect(() => {
     if (previousPreviewConfigKeyRef.current === previewConfigKey) return;
     previousPreviewConfigKeyRef.current = previewConfigKey;
+    if (replayAutoFetchKeyRef.current === previewConfigKey) return;
+    replayAutoFetchKeyRef.current = null;
     resultGenerationRef.current++;
     setLocalProvenance(null);
     setLocalError("");
@@ -334,13 +491,68 @@ function ExploreView({ sidebarWidth }: { sidebarWidth: number }) {
   }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
 
   useEffect(() => {
+    if (replayAutoFetchKeyRef.current) {
+      if (replayAutoFetchKeyRef.current === previewConfigKey) {
+        replayAutoFetchKeyRef.current = null;
+        return;
+      }
+      replayAutoFetchKeyRef.current = null;
+    }
     const timer = setTimeout(() => { fetchPrediction(); }, 300);
     return () => clearTimeout(timer);
-  }, [fetchPrediction]);
+  }, [fetchPrediction, previewConfigKey]);
 
   const isClass = (r: unknown): r is PredictionResponse => r !== null && "contour_lines" in (r as Record<string, unknown>);
   const isReg = (r: unknown): r is RegressionResponse => r !== null && "uncertainty_grid" in (r as Record<string, unknown>);
   const isClust = (r: unknown): r is ClusteringResponse => r !== null && "label_grid" in (r as Record<string, unknown>);
+
+  const replayGuestRun = (run: GuestRunSnapshot) => {
+    const config = run.config;
+    const nextKey = JSON.stringify([
+      config.family, config.algorithm, config.hyperparameters, config.dataset_name,
+      config.noise, config.n_samples, config.resolution, "synthetic", null, null,
+    ]);
+    const changed = nextKey !== previewConfigKey;
+    replayAutoFetchKeyRef.current = changed ? nextKey : null;
+    resultGenerationRef.current++;
+    if (localRequestRef.current !== null) {
+      localWorkerRef.current?.cancel(localRequestRef.current);
+      localRequestRef.current = null;
+      setLocalLoading(false);
+    }
+    setDataSource("synthetic");
+    useAppStore.setState({
+      family: config.family,
+      algorithm: config.algorithm,
+      hyperparameters: config.hyperparameters,
+      datasetName: config.dataset_name,
+      noise: config.noise,
+      nSamples: config.n_samples,
+      resolution: config.resolution,
+      uploadedDatasetId: null,
+      customDatasetId: null,
+    });
+    setLoading(false);
+    setResult(run.result);
+    setLocalError("");
+    setLocalProvenance(run.provenance);
+    setLocalProgress("Replayed the saved local result. Metrics were not recomputed.");
+  };
+
+  const guestRunConfig: GuestRunConfig = {
+    family: "classification",
+    algorithm: algorithm === "gaussian-nb" ? "gaussian-nb" : algorithm === "decision-tree" ? "decision-tree" : algorithm === "knn" ? "knn" : "logistic-regression",
+    dataset_name: "blobs",
+    hyperparameters: algorithm === "gaussian-nb"
+      ? { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 }
+      : algorithm === "decision-tree" ? { max_depth: hyperparameters.max_depth ?? 5 }
+        : algorithm === "knn" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 }
+          : { C: hyperparameters.C ?? 1 },
+    noise,
+    n_samples: nSamples,
+    resolution,
+    seed: 42,
+  };
 
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
@@ -443,6 +655,40 @@ function ExploreView({ sidebarWidth }: { sidebarWidth: number }) {
             <span className="text-[10px] text-muted-foreground">First run downloads pinned Python runtime files from jsDelivr; uses generated blobs data.</span>
           </>
         )}
+        {family === "classification" && algorithm === "gaussian-nb" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalGaussianNBPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run Gaussian Naive Bayes locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Uses generated blobs; first run downloads pinned Pyodide assets from jsDelivr. GaussianNB estimates independent per-class feature distributions.</span>
+          </>
+        )}
+        {family === "classification" && algorithm === "knn" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalKNNPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run KNN locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">KNN votes among the selected nearest samples on standardized blobs; local work is bounded by a distance computation budget.</span>
+          </>
+        )}
+
+        {family === "classification" && algorithm === "decision-tree" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalDecisionTreePreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run decision tree locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Seeded depth-limited tree on generated blobs; first run downloads pinned Pyodide assets from jsDelivr.</span>
+          </>
+        )}
+
+        {family === "clustering" && algorithm === "kmeans" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalKMeansPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local K-Means preview" : "Run K-Means locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Local K-Means uses generated blobs; first run downloads pinned Python runtime files from jsDelivr.</span>
+          </>
+        )}
 
         {showMetricsBtn && (
           <button
@@ -511,11 +757,18 @@ function ExploreView({ sidebarWidth }: { sidebarWidth: number }) {
       {(localLoading || localProgress || localError || localProvenance) && (
         <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite" aria-busy={localLoading}>
           {localLoading && <p>{localProgress}</p>}
-          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
-          {localProvenance && <p>Local result · Pyodide {localProvenance.pyodide_version} · Python {localProvenance.python_version} · scikit-learn {localProvenance.scikit_learn_version} · scikit-image {localProvenance.scikit_image_version} · NumPy {localProvenance.numpy_version} · seed {localProvenance.seed} · core {localProvenance.ml_core_sha256.slice(0, 12)}. Preview supports logistic regression + synthetic blobs only.</p>}
+          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={algorithm === "kmeans" ? runLocalKMeansPreview : algorithm === "gaussian-nb" ? runLocalGaussianNBPreview : algorithm === "decision-tree" ? runLocalDecisionTreePreview : algorithm === "knn" ? runLocalKNNPreview : runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
+          {localProvenance && <p>Local result · Pyodide {localProvenance.pyodide_version} · Python {localProvenance.python_version} · scikit-learn {localProvenance.scikit_learn_version} · scikit-image {localProvenance.scikit_image_version ?? "not loaded"} · NumPy {localProvenance.numpy_version} · seed {localProvenance.seed} · core {localProvenance.ml_core_sha256.slice(0, 12)}. Local previews support logistic regression, Gaussian Naive Bayes, decision trees, KNN, or K-Means with synthetic blobs only.</p>}
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
         </div>
       )}
+
+      <GuestRunWorkspace
+        result={isClass(result) ? result : null}
+        config={guestRunConfig}
+        provenance={localProvenance}
+        onReplay={replayGuestRun}
+      />
 
       {/* Mobile-only overflow actions — same callbacks as desktop hidden buttons */}
       {showMore && (

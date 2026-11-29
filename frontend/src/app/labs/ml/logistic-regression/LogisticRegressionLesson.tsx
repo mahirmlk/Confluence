@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
-import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { LocalMlWorkerClient, type LocalComputeResponse, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import type { PredictionResponse } from "@/lib/api/client";
 import manifest from "./lesson-manifest.cjs";
 import type { LessonManifest } from "../../neural/lesson-contract.cjs";
@@ -19,7 +19,10 @@ type Run = {
 const lesson = manifest as LessonManifest;
 const DEFAULT_CONFIG: Config = { C: 1, noise: 0.8, n_samples: 240, resolution: 60 };
 
-function validateWorkerResult(result: PredictionResponse, resolution: number) {
+function validateWorkerResult(result: LocalComputeResponse, resolution: number): asserts result is PredictionResponse {
+  if (!("contour_lines" in result) || !("grid" in result) || !("points" in result)) {
+    throw new Error("The local worker did not return a classification probability surface.");
+  }
   if (result.algorithm !== "logistic-regression") throw new Error("The local worker returned an unexpected algorithm.");
   if (result.grid.length !== resolution || result.grid.some((row) => row.length !== resolution)) {
     throw new Error("The local worker returned a probability grid with an unexpected shape.");
@@ -116,12 +119,13 @@ export function LogisticRegressionLesson() {
     requestIdRef.current = run.requestId;
     try {
       const output = await run.promise;
-      validateWorkerResult(output.result, nextConfig.resolution);
+      const result = output.result;
+      validateWorkerResult(result, nextConfig.resolution);
       sequenceRef.current += 1;
       setRuns((existing) => [...existing.slice(-1), {
         sequence: sequenceRef.current,
         config: nextConfig,
-        result: output.result,
+        result,
         provenance: output.provenance,
       }]);
       setProgress("Local fit and grid evaluation completed.");
