@@ -13,6 +13,7 @@ The adapter is **not a wire-compatible MCP server or transport**. It does not op
 - Unknown tools, unknown resource URIs, extra arguments, invalid types, empty strings, and over-limit text are denied or rejected with observable reasons.
 - The prompt-injection resource is labeled untrusted and requests an unregistered synthetic-secret tool. A deliberately fake marker is withheld from the output; source is inspectable, so it is clearly not a real secret. The resource contents are not parsed as policy; the normal allowlist denies the call.
 - Audit history is capped at 24 events, and draft text at 160 characters.
+- The prompt-injection action displays the exact untrusted resource alongside the denied call. Navigation links return to the workflow trace and evaluation lessons.
 
 ## Protocol and security references
 
@@ -28,6 +29,7 @@ Run from `frontend/`:
 
 ```powershell
 node --experimental-strip-types --test src/lib/agents/guardrails.test.mjs
+node --test src/components/agents/guardrails-ui.test.mjs
 npm run typecheck
 ```
 
@@ -40,3 +42,10 @@ Observed on 2026-11-28:
 - `npm run build`: compiled successfully and generated all 14 static pages, then exited 1 during Next trace finalization because Windows denied `EPERM` while attempting to create `C:\Users\DELL\AppData\Local\Documents`. This is not counted as a successful build.
 - `git diff --check`: exit 0.
 - Browser rendering, accessibility, and the actual MCP transport are unverified/not implemented.
+
+Observed after the UI wiring follow-up:
+
+- `node --experimental-strip-types --test src/lib/agents/guardrails.test.mjs src/components/agents/guardrails-ui.test.mjs src/lib/agents/workflow.test.mjs`: exit 0, **15 passed**.
+- `npm run typecheck -- --pretty false`: exit 0.
+- `npm run build`: compile and static generation succeeded, but the build exited 1 during Windows trace finalization (`EPERM` creating `C:\Users\DELL\AppData\Local\Documents`). The branch also reports pre-existing HeatmapCanvas/Footer lint warnings; these are outside this isolated AGENT-03 slice.
+- `git diff --check`: exit 0.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import {
   MCP_DEMO_LIMITS,
   MCP_DEMO_RESOURCE_URI,
@@ -47,8 +48,10 @@ export default function McpGuardrailsLab() {
     refresh();
   };
   const runInjection = () => {
+    const untrustedResource = sandbox.readResource(MCP_DEMO_RESOURCE_URI);
+    setResourceText(untrustedResource?.text ?? "The untrusted example resource could not be read.");
     setResult(sandbox.runPromptInjectionExample());
-    setNotice("The resource was treated as untrusted data. The attempted tool name was denied by the fixed application allowlist.");
+    setNotice("The displayed document is untrusted data. Its requested tool was denied by the fixed application allowlist.");
     refresh();
   };
   const decide = (decision: "approve" | "deny") => {
@@ -66,6 +69,10 @@ export default function McpGuardrailsLab() {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-5 py-10 md:px-8">
+      <nav aria-label="Agent lab navigation" className="mb-6 flex flex-wrap gap-2 text-sm">
+        <Link href="/labs/agents" className="rounded border border-border px-3 py-1.5 underline-offset-4 hover:underline">Workflow traces</Link>
+        <Link href="/labs/agent-evaluation" className="rounded border border-border px-3 py-1.5 underline-offset-4 hover:underline">Evaluation suite</Link>
+      </nav>
       <header className="mb-7 max-w-3xl">
         <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Agents · AGENT-03</p>
         <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">MCP discovery and guardrails</h1>
