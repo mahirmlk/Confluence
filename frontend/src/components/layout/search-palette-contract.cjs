@@ -13,6 +13,8 @@ const PALETTE_PAGES = Object.freeze([
   { label: "Agent evaluation lab", href: "/labs/agent-evaluation", hint: "Lab" },
   { label: "Computer vision lab", href: "/labs/vision", hint: "Lab" },
   { label: "Analytic diffusion lab", href: "/labs/generative", hint: "Lab" },
+  { label: "Retrieval lab", href: "/labs/retrieval", hint: "Lab" },
+  { label: "Learn foundations", href: "/learn", hint: "Page" },
 ]);
 
 const MAX_RESULTS = 7;
