@@ -13,6 +13,7 @@ import numpy as np
 from confluence_ml.algorithms.classification import (
     fit_knn_probability_grid,
     fit_decision_tree_probability_grid,
+    fit_random_forest_probability_grid,
     fit_gaussian_nb_probability_grid,
     build_logistic_regression,
     fit_logistic_probability_grid,
@@ -102,6 +103,8 @@ def fit_and_predict_grid(
         return fit_decision_tree_probability_grid(params, X_train, y_train, xx, yy)
     if algorithm_name == "knn":
         return fit_knn_probability_grid(params, X_train, y_train, xx, yy)
+    if algorithm_name == "random-forest":
+        return fit_random_forest_probability_grid(params, X_train, y_train, xx, yy)
 
     model = CLASSIFICATION_ALGORITHMS[algorithm_name](params)
     model.fit(X_train, y_train)

@@ -10,9 +10,9 @@ const DB_VERSION = 1;
 
 export interface GuestRunConfig {
   family: "classification";
-  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn";
+  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
   dataset_name: "blobs";
-  hyperparameters: { C?: number; var_smoothing?: number; max_depth?: number; n_neighbors?: number };
+  hyperparameters: { C?: number; var_smoothing?: number; max_depth?: number; n_neighbors?: number; n_estimators?: number };
   noise: number;
   n_samples: number;
   resolution: number;
@@ -42,7 +42,7 @@ export interface GuestRunProvenance {
   pyodide_version: string;
   python_version: string;
   scikit_learn_version: string;
-  scikit_image_version: string;
+  scikit_image_version: string | null;
   numpy_version: string;
   seed: number;
   ml_core_sha256: string;
@@ -87,8 +87,8 @@ function estimateBytes(value: unknown): number {
 }
 
 export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnapshot {
-  if (!(["logistic-regression", "gaussian-nb", "decision-tree", "knn"] as const).includes(input.config.algorithm) || input.config.dataset_name !== "blobs") {
-    throw new Error("Only validated logistic-regression, Gaussian Naive Bayes, decision-tree, or KNN blobs previews can be saved in this workspace version.");
+  if (!(["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"] as const).includes(input.config.algorithm) || input.config.dataset_name !== "blobs") {
+    throw new Error("Only validated logistic-regression, Gaussian Naive Bayes, decision-tree, KNN, or Random Forest blobs previews can be saved in this workspace version.");
   }
   if (!isFiniteGrid(input.result?.grid)) {
     throw new Error("This result has an unsupported probability-grid shape.");
@@ -98,6 +98,7 @@ export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnap
     || (input.config.algorithm === "gaussian-nb" && (!Number.isFinite(input.config.hyperparameters.var_smoothing) || input.config.hyperparameters.var_smoothing! < 0 || input.config.hyperparameters.var_smoothing! > 1))
     || (input.config.algorithm === "decision-tree" && (!Number.isInteger(input.config.hyperparameters.max_depth) || input.config.hyperparameters.max_depth! < 1 || input.config.hyperparameters.max_depth! > 20))
     || (input.config.algorithm === "knn" && (!Number.isInteger(input.config.hyperparameters.n_neighbors) || input.config.hyperparameters.n_neighbors! < 1 || input.config.hyperparameters.n_neighbors! > 30 || input.config.hyperparameters.n_neighbors! >= input.config.n_samples))
+    || (input.config.algorithm === "random-forest" && (!Number.isInteger(input.config.hyperparameters.n_estimators) || input.config.hyperparameters.n_estimators! < 1 || input.config.hyperparameters.n_estimators! > 100))
     || !Number.isFinite(input.config.noise) || input.config.noise < 0 || input.config.noise > 5
     || input.config.seed !== 42
     || input.result.grid.some((row) => row.some((value) => value < 0 || value > 1))) {
@@ -231,7 +232,7 @@ export function compareGuestRuns(baseline: GuestRunSnapshot, candidate: GuestRun
       ? candidate.config[name] : undefined;
     return before === after ? [] : [{ name, baseline: before, candidate: after }];
   });
-  const parameterName = baseline.config.algorithm === "gaussian-nb" ? "var_smoothing" : baseline.config.algorithm === "decision-tree" ? "max_depth" : baseline.config.algorithm === "knn" ? "n_neighbors" : "C";
+  const parameterName = baseline.config.algorithm === "gaussian-nb" ? "var_smoothing" : baseline.config.algorithm === "decision-tree" ? "max_depth" : baseline.config.algorithm === "knn" ? "n_neighbors" : baseline.config.algorithm === "random-forest" ? "n_estimators" : "C";
   const baselineValue = baseline.config.hyperparameters[parameterName];
   const candidateValue = candidate.config.hyperparameters[parameterName];
   if (baselineValue !== candidateValue) {

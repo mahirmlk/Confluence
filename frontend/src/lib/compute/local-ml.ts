@@ -45,7 +45,16 @@ export interface LocalKNNRequest {
   resolution: number;
 }
 
-export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalKMeansRequest;
+export interface LocalRandomForestRequest {
+  algorithm: "random-forest";
+  dataset_name: "blobs";
+  hyperparameters: { n_estimators: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalKMeansRequest;
 export type LocalComputeResponse = PredictionResponse | ClusteringResponse;
 export const LOCAL_WORKER_PROTOCOL_VERSION = 1;
 

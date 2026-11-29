@@ -13,6 +13,7 @@ from confluence_ml.sanitize import sanitize_params
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from sklearn.ensemble import RandomForestClassifier
     from sklearn.naive_bayes import GaussianNB
     from sklearn.neighbors import KNeighborsClassifier
     from sklearn.tree import DecisionTreeClassifier
@@ -120,6 +121,49 @@ def fit_decision_tree_probability_grid(
         raise ValueError("Decision tree inputs must be finite.")
 
     model = DecisionTreeClassifier(max_depth=int(params.get("max_depth", 5)), random_state=42)
+    model.fit(X_train, y_train)
+    grid_points = np.column_stack([xx.ravel(), yy.ravel()])
+    probabilities = model.predict_proba(grid_points)
+    if probabilities.shape[1] == 2:
+        grid = probabilities[:, 1].reshape(xx.shape)
+    else:
+        grid = probabilities.argmax(axis=1).astype(float).reshape(xx.shape)
+    return grid, model
+
+
+def fit_random_forest_probability_grid(
+    params: dict | None,
+    X_train: np.ndarray,
+    y_train: np.ndarray,
+    xx: np.ndarray,
+    yy: np.ndarray,
+) -> tuple[np.ndarray, RandomForestClassifier]:
+    """Fit the existing seeded random-forest estimator and return its grid.
+
+    This mirrors the backend registry defaults (bootstrap trees with sqrt
+    feature sampling and random_state=42). Input limits belong to the worker
+    boundary; this reusable numerical kernel validates shapes and finite data.
+    """
+    from sklearn.ensemble import RandomForestClassifier
+
+    params = sanitize_params(params if isinstance(params, dict) else {})
+    X_train = np.asarray(X_train, dtype=float)
+    y_train = np.asarray(y_train)
+    xx = np.asarray(xx, dtype=float)
+    yy = np.asarray(yy, dtype=float)
+    if X_train.ndim != 2 or X_train.shape[1] != 2 or len(X_train) < 2:
+        raise ValueError("Random-forest visualization requires at least two 2D samples.")
+    if y_train.ndim != 1 or len(y_train) != len(X_train):
+        raise ValueError("Random-forest labels must match the sample rows.")
+    if xx.ndim != 2 or yy.shape != xx.shape or xx.size == 0:
+        raise ValueError("Random-forest grids must be non-empty matching matrices.")
+    if not np.isfinite(X_train).all() or not np.isfinite(xx).all() or not np.isfinite(yy).all():
+        raise ValueError("Random-forest inputs must be finite.")
+
+    n_estimators = int(params.get("n_estimators", 100))
+    if not 1 <= n_estimators <= 100:
+        raise ValueError("Random-forest tree count must be between 1 and 100.")
+    model = RandomForestClassifier(n_estimators=n_estimators, random_state=42)
     model.fit(X_train, y_train)
     grid_points = np.column_stack([xx.ravel(), yy.ravel()])
     probabilities = model.predict_proba(grid_points)
