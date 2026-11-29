@@ -1,7 +1,7 @@
 import logging
 import os
 import time
-from collections import defaultdict
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
@@ -35,17 +35,26 @@ logger.info("Allowed CORS origins: %s", ALLOWED_ORIGINS)
 
 
 # --- Rate Limiting (fixed-window, per-IP) ---
-_rate_limit_store: dict[str, list[float]] = defaultdict(list)
+_RATE_LIMIT_STORE_MAX_KEYS = 4_096
+_rate_limit_store: OrderedDict[str, list[float]] = OrderedDict()
 _RATE_LIMIT_MAX = 60  # requests per window
 _RATE_LIMIT_WINDOW = 60  # seconds
 
 def _check_rate_limit(ip: str) -> bool:
     now = time.time()
     cutoff = now - _RATE_LIMIT_WINDOW
-    _rate_limit_store[ip] = [t for t in _rate_limit_store[ip] if t > cutoff]
-    if len(_rate_limit_store[ip]) >= _RATE_LIMIT_MAX:
+    recent = [t for t in _rate_limit_store.pop(ip, []) if t > cutoff]
+    if len(recent) >= _RATE_LIMIT_MAX:
+        _rate_limit_store[ip] = recent
         return False
-    _rate_limit_store[ip].append(now)
+
+    # Bound state by active identities. Under address churn, evict the least
+    # recently used bucket rather than allowing one key per historical client.
+    if len(_rate_limit_store) >= _RATE_LIMIT_STORE_MAX_KEYS:
+        _rate_limit_store.popitem(last=False)
+
+    recent.append(now)
+    _rate_limit_store[ip] = recent
     return True
 
 
