@@ -7,6 +7,7 @@ import {
   SIGMOID_CHALLENGE,
   classifyAtThreshold,
   clearLessonProgress,
+  createSigmoidArtifact,
   emptyLessonProgress,
   gradeSigmoidAnswer,
   makeSigmoidCurve,
@@ -92,6 +93,7 @@ export default function LearnPage() {
   const [threshold, setThreshold] = useState(0.5);
   const [answer, setAnswer] = useState("");
   const [grade, setGrade] = useState<Grade | null>(null);
+  const [showHint, setShowHint] = useState(false);
   const [progress, setProgress] = useState<LessonProgress>(emptyLessonProgress);
   const [storageStatus, setStorageStatus] = useState("loading");
 
@@ -137,6 +139,21 @@ export default function LearnPage() {
     }
   };
 
+  const selectPreset = (nextScore: number, nextThreshold = threshold) => {
+    setScore(nextScore);
+    setThreshold(nextThreshold);
+  };
+
+  const exportExperiment = () => {
+    const artifact = createSigmoidArtifact(score, threshold);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(artifact, null, 2)], { type: "application/json" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "confluence-sigmoid-lesson.json";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <main className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 md:px-8 md:py-12">
@@ -172,8 +189,9 @@ export default function LearnPage() {
         <section id="step-01" className="grid gap-5 scroll-mt-6 md:grid-cols-[180px_minmax(0,1fr)]">
           <div><p className="font-mono text-xs text-muted-foreground">01 / INTUITION</p><h2 className="mt-2 text-xl font-semibold">Start with a score</h2></div>
           <div className="space-y-3 text-sm leading-6">
-            <p>A binary logistic model first combines input features into a real-valued score, often written <span className="font-mono">z = wᵀx + b</span>. The score can be any real number. It is not itself a probability.</p>
+            <p>Imagine a message-review system that combines a few signals into one score. A binary logistic model first combines input features into a real-valued score, often written <span className="font-mono">z = wᵀx + b</span>. The score can be any real number. It is not itself a probability.</p>
             <p>Move the score slider below. Positive scores map above 0.5, negative scores below 0.5, and zero maps to exactly 0.5 under the logistic function.</p>
+            <p className="text-xs text-muted-foreground">The review example is only an intuition aid: this lesson has no message data, fitted weights, or trained classifier.</p>
           </div>
         </section>
 
@@ -190,6 +208,11 @@ export default function LearnPage() {
               <label htmlFor="score-slider" className="block text-sm font-medium">Linear score z <span className="font-mono text-muted-foreground">{score.toFixed(1)}</span></label>
               <input id="score-slider" type="range" min="-8" max="8" step="0.1" value={score} onChange={(event) => setScore(Number(event.target.value))} className="w-full accent-blue-600" aria-describedby="score-help" />
               <p id="score-help" className="-mt-4 text-xs text-muted-foreground">Keyboard: focus the slider, then use the arrow keys. Bounds are −8 to 8.</p>
+              <div className="flex flex-wrap gap-2" aria-label="Score presets">
+                <span className="self-center text-xs text-muted-foreground">Try a score:</span>
+                {[-2, 0, 2].map((preset) => <button key={preset} type="button" onClick={() => selectPreset(preset)} aria-pressed={score === preset} className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-muted aria-pressed:border-primary">{preset > 0 ? "+" : ""}{preset}</button>)}
+                <button type="button" onClick={() => selectPreset(0, 0.5)} className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-muted">Reset</button>
+              </div>
               <label htmlFor="threshold-slider" className="block text-sm font-medium">Decision threshold <span className="font-mono text-muted-foreground">{threshold.toFixed(2)}</span></label>
               <input id="threshold-slider" type="range" min="0.05" max="0.95" step="0.01" value={threshold} onChange={(event) => setThreshold(Number(event.target.value))} className="w-full accent-amber-600" aria-describedby="threshold-help" />
               <p id="threshold-help" className="-mt-4 text-xs text-muted-foreground">If p ≥ threshold, predict class 1; otherwise predict class 0. Changing this threshold does not change p.</p>
@@ -197,6 +220,11 @@ export default function LearnPage() {
                 <div><dt className="text-xs text-muted-foreground">Computed probability</dt><dd className="mt-1 font-mono font-semibold">{selected.probability.toFixed(6)}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Rule outcome</dt><dd className="mt-1 font-semibold">Class {selected.predictedClass}</dd></div>
               </dl>
+              <div className="rounded-md border border-border p-3 text-xs leading-5" aria-label="What to notice">
+                <p className="font-semibold">What to notice in this run</p>
+                <p className="mt-1">The output is {selected.probability.toFixed(6)} for score {score.toFixed(1)}. The threshold is {threshold.toFixed(2)}, so the rule returns class {selected.predictedClass}. Moving the threshold leaves that output unchanged; it only changes the decision rule.</p>
+              </div>
+              <button type="button" onClick={exportExperiment} className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted">Export this calculation (JSON)</button>
             </div>
           </div>
         </section>
@@ -221,6 +249,8 @@ export default function LearnPage() {
               </div>
               <button type="submit" disabled={!answer.trim()} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Check answer</button>
             </form>
+            <button type="button" onClick={() => setShowHint((value) => !value)} aria-expanded={showHint} className="mt-3 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">{showHint ? "Hide hint" : "Show a hint"}</button>
+            {showHint && <p className="mt-2 rounded-md bg-muted/40 p-3 text-sm">First estimate e<sup>−1</sup> (about 0.3679), then compute 1 divided by 1 plus that value. You can use the curve to check your result after submitting.</p>}
             {grade && <div className={`mt-5 rounded-lg border p-4 text-sm leading-6 ${grade.valid && grade.correct ? "border-emerald-700/30 bg-emerald-500/10" : "border-amber-700/30 bg-amber-500/10"}`} role="status" aria-live="polite">
               {!grade.valid ? <p>Please enter a finite probability between 0 and 1.</p> : grade.correct ? <p><strong>Correct.</strong> σ(1) = 1 / (1 + e⁻¹) ≈ {grade.expected.toFixed(6)}. The sigmoid compresses the score onto the probability scale.</p> : <p><strong>Not quite.</strong> σ(1) = 1 / (1 + e⁻¹) ≈ {grade.expected.toFixed(6)}. First compute e⁻¹, then divide 1 by 1 + that value.</p>}
               {grade.valid && <p className="mt-1 text-xs text-muted-foreground">Absolute difference: {grade.difference?.toFixed(6)}. The stored completion records only whether this answer fell within tolerance.</p>}
@@ -241,6 +271,10 @@ export default function LearnPage() {
             <li><a className="underline underline-offset-4 hover:text-foreground" href="https://scikit-learn.org/1.6/modules/generated/sklearn.linear_model.LogisticRegression.html" target="_blank" rel="noreferrer">scikit-learn 1.6.1 LogisticRegression API</a> — classifier probability methods and implementation context.</li>
           </ul>
           <p>This lesson computes the mathematical sigmoid and a threshold rule. It is not a fitted estimator, and the output is not evidence of calibrated confidence or predictive performance.</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3">
+            <span>Content v1.0.0 · reviewed 29 Nov 2026</span>
+            <Link href="/algorithms" className="underline underline-offset-4 hover:text-foreground">Next: explore fitted classifiers in the algorithm reference →</Link>
+          </div>
         </footer>
       </div>
     </main>
