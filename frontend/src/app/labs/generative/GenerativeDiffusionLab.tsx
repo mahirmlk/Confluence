@@ -9,6 +9,13 @@ import {
   theoreticalMarginal,
   type DiffusionResult,
 } from "./diffusion-core.mjs";
+import {
+  assessSignalRetentionChallenge,
+  createDiffusionRunArtifact,
+  DEFAULT_DIFFUSION_PRESET,
+  SIGNAL_PRESERVATION_PRESET,
+  type DiffusionPreset,
+} from "./diffusion-ui.mjs";
 
 type WorkerResponse =
   | { type: "result"; requestId: number; result: DiffusionResult }
@@ -64,6 +71,7 @@ function HistogramChart({ result, timestep }: { result: DiffusionResult; timeste
           return <g key={value}><line x1={x} x2={x} y1={chart.top + chart.height} y2={chart.top + chart.height + 5} stroke="currentColor" /><text x={x} y={chart.top + chart.height + 20} textAnchor="middle" fontSize="11" fill="currentColor">{value}</text></g>;
         })}
         <text x={chart.left + chart.width / 2} y="270" textAnchor="middle" fontSize="12" fill="currentColor">sample value</text>
+        <text x="12" y={chart.top + chart.height / 2} transform={`rotate(-90 12 ${chart.top + chart.height / 2})`} textAnchor="middle" fontSize="11" fill="currentColor">fraction of samples</text>
       </svg>
       <figcaption className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
         {series.map((item) => <span key={item.label} className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: item.color }} />{item.label}</span>)}
@@ -142,14 +150,20 @@ function format(value: number) {
 }
 
 export default function GenerativeDiffusionLab() {
-  const [steps, setSteps] = useState(64);
-  const [betaEnd, setBetaEnd] = useState(0.2);
-  const [sampleCount, setSampleCount] = useState(256);
-  const [seed, setSeed] = useState(42);
+  const [steps, setSteps] = useState(DEFAULT_DIFFUSION_PRESET.steps);
+  const [betaEnd, setBetaEnd] = useState(DEFAULT_DIFFUSION_PRESET.betaEnd);
+  const [sampleCount, setSampleCount] = useState(DEFAULT_DIFFUSION_PRESET.sampleCount);
+  const [seed, setSeed] = useState(DEFAULT_DIFFUSION_PRESET.seed);
   const [timestep, setTimestep] = useState(0);
+  const [challengeAnswer, setChallengeAnswer] = useState<boolean | null>(null);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [result, setResult] = useState<DiffusionResult | null>(null);
+  const [runId, setRunId] = useState<string | null>(null);
+  const [completedAt, setCompletedAt] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [wasCancelled, setWasCancelled] = useState(false);
   const [error, setError] = useState("");
   const workerRef = useRef<Worker | null>(null);
   const requestRef = useRef(0);
@@ -173,15 +187,59 @@ export default function GenerativeDiffusionLab() {
     || Math.abs(result.schedule.beta[result.schedule.steps] - betaEnd) > 1e-10
   ));
 
-  const cancelRun = () => {
+  const challengeResult = result && !isStale && challengeAnswer !== null
+    ? assessSignalRetentionChallenge(challengeAnswer, result.schedule.alphaBar[result.schedule.steps])
+    : null;
+
+  const applyPreset = (preset: DiffusionPreset) => {
+    setSteps(preset.steps);
+    setBetaEnd(preset.betaEnd);
+    setSampleCount(preset.sampleCount);
+    setSeed(preset.seed);
+    setIsPlaying(false);
+    setChallengeAnswer(null);
+  };
+
+  const resetExperiment = () => {
+    cancelRun(false);
+    applyPreset(DEFAULT_DIFFUSION_PRESET);
+    setResult(null);
+    setRunId(null);
+    setCompletedAt(null);
+    setTimestep(0);
+    setPlaybackSpeed(1);
+    setWasCancelled(false);
+    setError("");
+  };
+
+  const exportRun = () => {
+    if (!result) return;
+    const artifact = createDiffusionRunArtifact(result, new Date().toISOString(), {
+      runId: runId ?? undefined,
+      completedAt: completedAt ?? undefined,
+    });
+    const url = URL.createObjectURL(new Blob([JSON.stringify(artifact, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `confluence-gen01-diffusion-seed-${result.seed}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
+  const cancelRun = (markCancelled = true) => {
+    const hadActiveRun = workerRef.current !== null;
     workerRef.current?.terminate();
     workerRef.current = null;
     setIsRunning(false);
+    if (markCancelled && hadActiveRun) setWasCancelled(true);
   };
 
   const run = () => {
-    cancelRun();
+    cancelRun(false);
     setError("");
+    setWasCancelled(false);
     setIsPlaying(false);
     setIsRunning(true);
     const requestId = ++requestRef.current;
@@ -198,6 +256,9 @@ export default function GenerativeDiffusionLab() {
           return;
         }
         setResult(event.data.result);
+        setRunId("local-" + requestId);
+        setCompletedAt(new Date().toISOString());
+        setWasCancelled(false);
         setTimestep(0);
       };
       worker.onerror = () => {
@@ -217,15 +278,34 @@ export default function GenerativeDiffusionLab() {
 
   useEffect(() => {
     if (!isPlaying || !result) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const delay = reducedMotion ? 1200 : 450;
+    if (prefersReducedMotion) {
+      setIsPlaying(false);
+      return;
+    }
     if (timestep >= result.schedule.steps) {
       setIsPlaying(false);
       return;
     }
-    const timer = window.setTimeout(() => setTimestep(timestep + 1), delay);
+    const timer = window.setTimeout(() => setTimestep(timestep + 1), 450 / playbackSpeed);
     return () => window.clearTimeout(timer);
-  }, [isPlaying, result, timestep]);
+  }, [isPlaying, playbackSpeed, prefersReducedMotion, result, timestep]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setPrefersReducedMotion(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!isPlaying) return;
+    const stopWhenHidden = () => {
+      if (document.hidden) setIsPlaying(false);
+    };
+    document.addEventListener("visibilitychange", stopWhenHidden);
+    return () => document.removeEventListener("visibilitychange", stopWhenHidden);
+  }, [isPlaying]);
 
   useEffect(() => () => workerRef.current?.terminate(), []);
 
@@ -249,7 +329,7 @@ export default function GenerativeDiffusionLab() {
         <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
           <aside className="space-y-5">
             <section aria-labelledby="controls-heading" className="rounded-lg border border-border bg-card p-5">
-              <h2 id="controls-heading" className="text-lg font-semibold">Experiment controls</h2>
+              <div className="flex items-start justify-between gap-3"><h2 id="controls-heading" className="text-lg font-semibold">Experiment controls</h2><button type="button" onClick={resetExperiment} className="rounded border border-border px-2.5 py-1 text-xs">Reset</button></div>
               <p className="mt-1 text-sm text-muted-foreground">Synthetic target: three Gaussian components.</p>
               <dl className="mt-4 grid grid-cols-2 gap-y-2 text-xs">
                 <dt className="text-muted-foreground">Component means</dt><dd className="text-right font-mono">−3, 0, +3</dd>
@@ -257,6 +337,15 @@ export default function GenerativeDiffusionLab() {
                 <dt className="text-muted-foreground">Component σ</dt><dd className="text-right font-mono">0.45</dd>
                 <dt className="text-muted-foreground">β start</dt><dd className="text-right font-mono">0.020 (fixed)</dd>
               </dl>
+
+              <fieldset className="mt-4">
+                <legend className="mb-2 text-xs font-medium">Contrasting presets</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => applyPreset(DEFAULT_DIFFUSION_PRESET)} className="min-h-9 rounded border border-border px-2 py-1 text-left text-xs">Default · 64 steps</button>
+                  <button type="button" onClick={() => applyPreset(SIGNAL_PRESERVATION_PRESET)} className="min-h-9 rounded border border-border px-2 py-1 text-left text-xs">Retain more signal · 12 steps</button>
+                </div>
+                <p className="mt-1 text-[11px] leading-4 text-muted-foreground">Presets change controls only; run again to compute them. The current run stays visible and is marked stale until then.</p>
+              </fieldset>
 
               <div className="mt-5 space-y-4">
                 <label className="block text-sm" htmlFor="steps-control">
@@ -280,10 +369,11 @@ export default function GenerativeDiffusionLab() {
                 <button type="button" onClick={run} disabled={isRunning} className="min-h-10 flex-1 rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
                   {isRunning ? "Computing…" : result ? "Run again" : "Run experiment"}
                 </button>
-                {isRunning && <button type="button" onClick={cancelRun} className="min-h-10 rounded border border-border px-3 py-2 text-sm">Cancel</button>}
+                {isRunning && <button type="button" onClick={() => cancelRun()} className="min-h-10 rounded border border-border px-3 py-2 text-sm">Cancel</button>}
               </div>
+              {result && <button type="button" onClick={exportRun} className="mt-2 min-h-9 w-full rounded border border-border px-3 py-2 text-xs">{isStale ? "Export previous run JSON" : "Export run JSON"}</button>}
               <p role="status" aria-live="polite" className="mt-3 min-h-5 text-xs text-muted-foreground">
-                {isRunning ? "Running bounded local sampling in a dedicated Web Worker." : result ? (isStale ? "Controls changed. Charts still show the previous completed run." : "Computed locally · seed " + result.seed + " · " + result.sampleCount + " samples · " + result.schedule.steps + " steps.") : "No run yet. Starting a run does not upload data or use a model service."}
+                {isRunning ? "Running bounded local sampling in a dedicated Web Worker." : wasCancelled ? (result ? "Run cancelled. The previous completed run remains visible with its original configuration." : "Run cancelled. No result was committed.") : result ? (isStale ? "Controls changed. Charts still show the previous completed run." : "Computed locally · " + (runId ?? "local run") + " · " + (completedAt ?? "completion time unavailable") + " · seed " + result.seed + " · " + result.sampleCount + " samples · " + result.schedule.steps + " steps.") : "No run yet. Starting a run does not upload data or use a model service."}
               </p>
               {error && <p role="alert" className="mt-2 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
             </section>
@@ -305,12 +395,24 @@ export default function GenerativeDiffusionLab() {
           </aside>
 
           <div className="min-w-0 space-y-5">
-            {isStale && <p role="status" className="rounded-lg border border-amber-500/60 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 dark:bg-amber-950/20 dark:text-amber-100">The charts show the previous completed run (seed {result?.seed}, {result?.sampleCount} samples, {result?.schedule.steps} steps). Run again to compute the current controls.</p>}
+            {isStale && <p role="status" className="rounded-lg border border-amber-500/60 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 dark:bg-amber-950/20 dark:text-amber-100">The charts show the previous completed run ({runId ?? "local run"}, completed {completedAt ?? "time unavailable"}, seed {result?.seed}, {result?.sampleCount} samples, {result?.schedule.steps} steps). Run again to compute the current controls.</p>}
             {!result && (
               <section className="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-border bg-card p-8 text-center">
                 <div className="max-w-md"><p className="text-lg font-medium">A computed experiment will appear here</p><p className="mt-2 text-sm leading-6 text-muted-foreground">Adjust the schedule and sample budget, then run. You can inspect every forward step and compare finite samples with analytic moments.</p></div>
               </section>
             )}
+            <section aria-labelledby="challenge-heading" className="rounded-lg border border-border bg-card p-5">
+              <h2 id="challenge-heading" className="text-lg font-semibold">Try it: predict signal retention</h2>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">At the final step, is ᾱ<sub>T</sub> above 0.5? Here ᾱ is the fraction multiplying the original signal variance in the marginal variance formula. Make a prediction before running the current controls.</p>
+              <div role="group" aria-label="Choose whether final signal retention is above one half" className="mt-3 flex flex-wrap gap-2">
+                <button type="button" aria-pressed={challengeAnswer === true} onClick={() => setChallengeAnswer(true)} className="min-h-9 rounded border border-border px-3 text-sm">Yes, above 0.5</button>
+                <button type="button" aria-pressed={challengeAnswer === false} onClick={() => setChallengeAnswer(false)} className="min-h-9 rounded border border-border px-3 text-sm">No, at or below 0.5</button>
+              </div>
+              <p role="status" aria-live="polite" className="mt-3 text-sm">
+                {isStale ? "Run the current controls to check your prediction." : !result ? "Run the experiment to reveal the computed ᾱT and check your prediction." : challengeAnswer === null ? "Choose an answer, then compare it with the computed terminal signal retention." : challengeResult?.correct ? `Correct. ᾱT = ${result.schedule.alphaBar[result.schedule.steps].toFixed(4)}.` : `Not quite. ᾱT = ${result.schedule.alphaBar[result.schedule.steps].toFixed(4)}, so the answer is ${challengeResult?.expected ? "above" : "at or below"} 0.5.`}
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">Next concept: inspect how learned parameters change a model in the <a className="underline underline-offset-4" href="/labs/neural">neural-network lab</a>. That lab trains a small model; this analytic diffusion toy does not.</p>
+            </section>
             {result && (
               <>
                 <section aria-labelledby="distribution-heading" className="rounded-lg border border-border bg-card p-5">
@@ -318,9 +420,16 @@ export default function GenerativeDiffusionLab() {
                     <div><h2 id="distribution-heading" className="text-lg font-semibold">Distribution at the selected step</h2><p className="mt-1 text-sm text-muted-foreground">Sample histograms at equal sample counts; lines are not fitted curves.</p></div>
                     <div className="flex items-center gap-2">
                       <button type="button" disabled={isPlaying} onClick={() => setTimestep((current) => Math.max(0, current - 1))} aria-label="Previous diffusion step" className="min-h-9 rounded border border-border px-3 text-sm disabled:opacity-50">← Step</button>
-                      <button type="button" onClick={() => setIsPlaying((current) => !current)} aria-pressed={isPlaying} className="min-h-9 rounded border border-border px-3 text-sm">{isPlaying ? "Pause" : "Play steps"}</button>
+                      <button type="button" disabled={prefersReducedMotion} onClick={() => setIsPlaying((current) => !current)} aria-pressed={isPlaying} className="min-h-9 rounded border border-border px-3 text-sm disabled:opacity-50">{prefersReducedMotion ? "Step controls" : isPlaying ? "Pause" : "Play steps"}</button>
                       <button type="button" disabled={isPlaying} onClick={() => setTimestep((current) => Math.min(result.schedule.steps, current + 1))} aria-label="Next diffusion step" className="min-h-9 rounded border border-border px-3 text-sm disabled:opacity-50">Step →</button>
                     </div>
+                  </div>
+                  <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                    <label htmlFor="playback-speed">Playback speed</label>
+                    <select id="playback-speed" value={playbackSpeed} disabled={prefersReducedMotion} onChange={(event) => setPlaybackSpeed(Number(event.target.value))} className="rounded border border-border bg-background px-2 py-1 disabled:opacity-50">
+                      <option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option>
+                    </select>
+                    {prefersReducedMotion && <span className="text-muted-foreground">Reduced motion is active; use previous/next or the timestep slider.</span>}
                   </div>
                   <label htmlFor="timestep-control" className="mb-2 flex justify-between text-sm"><span>Inspect timestep</span><span className="font-mono">t = {timestep} / {result.schedule.steps}</span></label>
                   <input id="timestep-control" type="range" min="0" max={result.schedule.steps} step="1" value={timestep} onChange={(event) => { setIsPlaying(false); setTimestep(Number(event.target.value)); }} className="mb-4 w-full accent-foreground" />
@@ -343,6 +452,7 @@ export default function GenerativeDiffusionLab() {
                 <section aria-labelledby="moments-heading" className="rounded-lg border border-border bg-card p-5">
                   <h2 id="moments-heading" className="text-lg font-semibold">Numerical check: analytic moments vs samples</h2>
                   <p className="mt-1 text-sm text-muted-foreground">Analytic values come from the declared mixture and schedule; observed values come from this seeded finite run. Differences are descriptive Monte Carlo variation, not a model quality score.</p>
+                  <p className="mt-3 rounded bg-surface p-3 text-sm leading-6"><strong>What to notice at t={timestep}:</strong> ᾱₜ retains {(result.schedule.alphaBar[timestep] * 100).toFixed(1)}% of the initial signal variance. The computed sample mean differs from its analytic expectation by {(selectedNoisySummary!.mean - selectedTheory!.mean).toFixed(3)}; finite samples fluctuate around the theoretical moments.</p>
                   <div className="mt-4 overflow-x-auto">
                     <table className="w-full min-w-[560px] border-collapse text-left text-sm">
                       <caption className="sr-only">Mean and population variance for the target, selected forward marginal, analytic prediction, and reverse-generated samples.</caption>
@@ -363,10 +473,17 @@ export default function GenerativeDiffusionLab() {
                   <div className="mt-3 space-y-2 text-sm leading-6 text-muted-foreground">
                     <p>Mixture: weights (0.25, 0.50, 0.25), means (−3, 0, +3), and within-component standard deviation 0.45. Sampling uses a seeded local pseudorandom generator and Box–Muller standard-normal draws.</p>
                     <p>Schedule: βₜ is linearly interpolated from 0.02 to the selected final β; αₜ = 1−βₜ and ᾱₜ = ∏ᵢ₌₁ᵗ αᵢ. Forward Markov transitions use independent Gaussian noise per step.</p>
-                    <p>At each reverse step, p(k|xₜ) is evaluated from each component's forward marginal. Given component k, a scalar Gaussian conditioning formula provides p(xₜ₋₁|xₜ,k); both the component and conditional value are sampled. The reverse run starts from the exact known p(xT), not N(0,1).</p>
+                    <p>At each reverse step, p(k|xₜ) is evaluated from each component&apos;s forward marginal. Given component k, a scalar Gaussian conditioning formula provides p(xₜ₋₁|xₜ,k); both the component and conditional value are sampled. The reverse run starts from the exact known p(xT), not N(0,1).</p>
                     <p>All outputs are deterministic for the chosen seed and fixed implementation. This experiment does not train or call a neural network, load model weights, or estimate a learned score.</p>
                   </div>
                 </details>
+                <section aria-labelledby="references-heading" className="rounded-lg border border-border bg-card p-5">
+                  <h2 id="references-heading" className="font-semibold">Primary references</h2>
+                  <ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-6 text-muted-foreground">
+                    <li><a className="underline underline-offset-4" href="https://arxiv.org/abs/1503.03585" target="_blank" rel="noreferrer">Sohl-Dickstein et al. (2015), Deep Unsupervised Learning using Nonequilibrium Thermodynamics</a> introduces the iterative forward-noising and learned reverse-process framing.</li>
+                    <li><a className="underline underline-offset-4" href="https://arxiv.org/abs/2006.11239" target="_blank" rel="noreferrer">Ho, Jain, and Abbeel (2020), Denoising Diffusion Probabilistic Models</a> describes a learned reverse model. This lab instead uses exact Gaussian-mixture posterior conditionals.</li>
+                  </ul>
+                </section>
               </>
             )}
           </div>

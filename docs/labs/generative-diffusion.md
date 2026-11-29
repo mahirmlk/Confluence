@@ -4,7 +4,7 @@
 
 This branch adds a bounded one-dimensional Gaussian-mixture diffusion teaching experiment for GEN-01 and the probability/distribution portion of MATH-01. It is a deterministic local analytic simulation, not a trained neural diffusion model, an image generator, or an approximation of production image quality.
 
-The page is available at /labs/generative. A dedicated browser worker runs the bounded experiment. The visible histograms, schedules, trajectories, and moments come from the returned values. The schedule, seed, sample count, and analytic-vs-finite-sample distinction are shown.
+The page is available at `/labs/generative` and in the command palette. A dedicated browser worker runs the bounded experiment. The visible histograms, schedules, trajectories, and moments come from returned values. The schedule, seed, sample count, and analytic-vs-finite-sample distinction are shown. Users can reset, apply a contrasting signal-preserving preset, answer a computed challenge, and export the complete run as JSON.
 
 ## Declared source distribution
 
@@ -63,18 +63,28 @@ The reverse step samples k from p(k | x_t), then samples x_(t-1) from Normal(mu_
 - Integer seed from 0 through 2,147,483,647.
 - Runs are computed in a module Web Worker; cancellation terminates that worker.
 - The UI marks completed results stale when controls no longer match the run configuration.
-- Playback is user-started and has a slower interval when reduced motion is requested; previous/next step controls remain available.
+- Playback is user-started, speed-adjustable, and disabled when reduced motion is requested; previous/next and scrubbing remain available as a nonanimated alternative.
+- The “retain more signal” preset is a 12-step, β-end 0.08 schedule; the default is 64 steps and β-end 0.20. Both stay within the core's bounded limits and change controls without replacing the previous run.
+- The challenge compares the user's prediction against the computed ᾱT value of the completed current run; changed controls require a rerun before scoring.
+- Exported JSON contains the run configuration, target mixture, all computed sample/trajectory outputs, local request ID, client-observed completion time, execution-mode label, and export timestamp. It contains synthetic data only.
 - Histogram range is [-5, 5]; out-of-range values are grouped into edge bins and this is disclosed.
 
 ## Validation
 
-From frontend, run:
+From `frontend/`, run:
 
     npm run test:diffusion
+    npm run test:diffusion-ui
+    node --test tests/search-palette-contract.test.cjs
 
-The seven tests check schedule endpoints/products, hand-derived mixture moments, Monte Carlo forward moments against the analytic marginal, normalized/symmetric component responsibilities, Gaussian posterior conditional moments, reverse-chain mixture proportions/moments, deterministic output, and caps.
+The seven scientific tests check schedule endpoints/products, hand-derived mixture moments, Monte Carlo forward moments against the analytic marginal, normalized/symmetric component responsibilities, Gaussian posterior conditional moments, reverse-chain mixture proportions/moments, deterministic output, and caps. Three UI-contract tests verify bounded contrasting presets, prediction scoring against computed ᾱT, and honest reproducible run-export metadata. The command-palette contract test checks that the route exists and is discoverable. `npm run typecheck -- --pretty false` passes. `npm run build` exits 0 and prerenders `/labs/generative`; the isolated Windows worktree uses a junction to share `node_modules`, so Next reports an `EPERM` standalone trace-symlink warning after compilation. The integrated root build should be rerun with its ordinary dependency directory.
 
-Production typecheck/build, bundle inspection, browser execution, screen-reader review, and cross-browser cancellation were not available in the isolated worktree and remain unverified. The native Node numerical suite does not establish those browser behaviors.
+Primary references:
+
+- Sohl-Dickstein et al. (2015), [Deep Unsupervised Learning using Nonequilibrium Thermodynamics](https://arxiv.org/abs/1503.03585).
+- Ho, Jain, and Abbeel (2020), [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239). This lab does not train the learned reverse model described in that work.
+
+Bundle inspection, browser execution, screen-reader review, and cross-browser cancellation remain required; the native Node numerical suite does not establish those browser behaviors.
 
 ## Remaining GEN-01 work
 

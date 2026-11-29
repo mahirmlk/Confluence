@@ -5,6 +5,7 @@ const PALETTE_PAGES = Object.freeze([
   { label: "Launch ML visualizer", href: "/app", hint: "Tool" },
   { label: "Algorithm encyclopedia", href: "/algorithms", hint: "Page" },
   { label: "Learning resources", href: "/resources", hint: "Page" },
+  { label: "Analytic diffusion lab", href: "/labs/generative", hint: "Lab" },
 ]);
 
 const MAX_RESULTS = 7;

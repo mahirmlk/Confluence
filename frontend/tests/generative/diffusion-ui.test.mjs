@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildSchedule, runDiffusionExperiment } from "../../src/app/labs/generative/diffusion-core.mjs";
+import {
+  assessSignalRetentionChallenge,
+  createDiffusionRunArtifact,
+  DEFAULT_DIFFUSION_PRESET,
+  SIGNAL_PRESERVATION_PRESET,
+} from "../../src/app/labs/generative/diffusion-ui.mjs";
+
+test("contrasting presets use bounded parameters and produce different terminal signal retention", () => {
+  const defaultSchedule = buildSchedule(DEFAULT_DIFFUSION_PRESET.steps, 0.02, DEFAULT_DIFFUSION_PRESET.betaEnd);
+  const retainedSchedule = buildSchedule(SIGNAL_PRESERVATION_PRESET.steps, 0.02, SIGNAL_PRESERVATION_PRESET.betaEnd);
+
+  assert.ok(DEFAULT_DIFFUSION_PRESET.steps >= 8 && DEFAULT_DIFFUSION_PRESET.steps <= 100);
+  assert.ok(SIGNAL_PRESERVATION_PRESET.steps >= 8 && SIGNAL_PRESERVATION_PRESET.steps <= 100);
+  assert.ok(SIGNAL_PRESERVATION_PRESET.sampleCount >= 64 && SIGNAL_PRESERVATION_PRESET.sampleCount <= 512);
+  assert.ok(retainedSchedule.alphaBar.at(-1) > defaultSchedule.alphaBar.at(-1));
+  assert.ok(retainedSchedule.alphaBar.at(-1) > 0.5);
+});
+
+test("signal-retention challenge is checked against the computed terminal alpha-bar", () => {
+  assert.equal(assessSignalRetentionChallenge(null, 0.4), null);
+  assert.deepEqual(assessSignalRetentionChallenge(true, 0.6), {
+    correct: true,
+    expected: true,
+    terminalAlphaBar: 0.6,
+  });
+  assert.equal(assessSignalRetentionChallenge(false, 0.6).correct, false);
+  assert.equal(assessSignalRetentionChallenge(false, 0.5).correct, true);
+  assert.throws(() => assessSignalRetentionChallenge(true, Number.NaN), /finite/);
+  assert.throws(() => assessSignalRetentionChallenge("yes", 0.5), /answer/);
+});
+
+test("run artifact records reproducible parameters, computed outputs and honest execution mode", () => {
+  const result = runDiffusionExperiment({ steps: 8, sampleCount: 64, seed: 17 });
+  const artifact = createDiffusionRunArtifact(result, "2026-11-29T00:00:00.000Z", {
+    runId: "local-1",
+    completedAt: "2026-11-28T23:59:59.000Z",
+  });
+
+  assert.equal(artifact.schemaVersion, 1);
+  assert.equal(artifact.executionMode, "deterministic simulation");
+  assert.match(artifact.modelType, /not a trained neural model/);
+  assert.equal(artifact.createdAt, "2026-11-29T00:00:00.000Z");
+  assert.deepEqual(artifact.run, { runId: "local-1", completedAt: "2026-11-28T23:59:59.000Z" });
+  assert.deepEqual(artifact.configuration, {
+    seed: 17,
+    sampleCount: 64,
+    steps: 8,
+    betaStart: result.schedule.beta[1],
+    betaEnd: result.schedule.beta[8],
+    targetMixture: { means: [-3, 0, 3], weights: [0.25, 0.5, 0.25], componentStdDev: 0.45 },
+  });
+  assert.deepEqual(artifact.result, result);
+  assert.throws(() => createDiffusionRunArtifact(result, "not-a-date"), /timestamp/);
+});

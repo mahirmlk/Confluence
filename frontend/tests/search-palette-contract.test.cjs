@@ -16,6 +16,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/app": "../src/app/app/page.tsx",
     "/algorithms": "../src/app/algorithms/page.tsx",
     "/resources": "../src/app/resources/page.tsx",
+    "/labs/generative": "../src/app/labs/generative/page.tsx",
   };
 
   assert.deepEqual(
@@ -25,6 +26,7 @@ test("palette pages point only to routes that exist in the current app", () => {
       ["Launch ML visualizer", "/app"],
       ["Algorithm encyclopedia", "/algorithms"],
       ["Learning resources", "/resources"],
+      ["Analytic diffusion lab", "/labs/generative"],
     ],
   );
   for (const { href } of PALETTE_PAGES) {
