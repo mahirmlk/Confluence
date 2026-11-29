@@ -86,21 +86,21 @@ export function Footer() {
 
   return (
     <footer className="border-t border-border bg-background">
-      <div className="page-shell pt-16 md:pt-20">
+      <div className="page-shell pt-16 max-md:pt-12 md:pt-20">
         <div className="grid gap-12 lg:grid-cols-[1.3fr_2fr]">
           {/* Brand + status */}
           <div>
             <p className="font-display text-[15px] font-extrabold tracking-[-0.01em] text-foreground">
               CONFLUENCE
             </p>
-            <p className="font-ui mt-4 max-w-xs text-[0.9rem] leading-relaxed text-muted-foreground">
+            <p className="font-ui mt-4 max-w-xs text-[0.9rem] max-md:text-base leading-relaxed text-muted-foreground">
               An interactive visualization platform powered by real
               scikit-learn computation. Explore decision boundaries, compare
               algorithms, and watch models train step by step.
             </p>
-            <p className="font-mono mt-6 inline-flex items-center gap-2.5 border border-border bg-surface px-3.5 py-2 text-[11px] tracking-[0.12em] text-muted-foreground uppercase" style={{ borderRadius: 999 }}>
-              <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[#16a34a]" />
-              All systems operational
+            <p className="font-mono mt-6 inline-flex items-center gap-2.5 border border-border bg-surface px-3.5 py-2 text-[11px] tracking-[0.12em] text-muted-foreground uppercase" style={{ borderRadius: 999 }} role="status" aria-live="polite">
+              <span className={`inline-block h-1.5 w-1.5 rounded-full ${systemOk === null ? "animate-pulse bg-amber-500" : systemOk ? "bg-[#16a34a]" : "bg-red-500"}`} />
+              {systemOk === null ? "Checking API health" : systemOk ? "API reachable" : "API unavailable · local labs available"}
             </p>
             <div className="mt-6 flex items-center gap-2.5">
               {SOCIAL_LINKS.map((s) => (
@@ -110,7 +110,7 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={s.label}
-                  className="flex h-9 w-9 items-center justify-center border border-border text-muted-foreground transition-colors duration-150 hover:border-[#1b1b1b] hover:text-foreground"
+                  className="flex h-9 w-9 max-md:h-11 max-md:w-11 items-center justify-center border border-border text-muted-foreground transition-colors duration-150 hover:border-[#1b1b1b] hover:text-foreground"
                   style={{ borderRadius: 4 }}
                 >
                   {s.icon}
@@ -120,7 +120,7 @@ export function Footer() {
           </div>
 
           {/* Link columns */}
-          <nav aria-label="Footer" className="grid grid-cols-2 gap-8 sm:grid-cols-3">
+          <nav aria-label="Footer" className="grid grid-cols-2 gap-8 max-sm:grid-cols-1 max-sm:gap-6 sm:grid-cols-3">
             {FOOTER_COLUMNS.map((col) => (
               <div key={col.heading}>
                 <h2 className="mono-label">{col.heading}</h2>
@@ -129,7 +129,7 @@ export function Footer() {
                     <li key={link.label}>
                       <Link
                         href={link.href}
-                        className="font-ui text-[0.9rem] text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                        className="font-ui text-[0.9rem] max-md:text-base text-muted-foreground transition-colors duration-150 hover:text-foreground"
                       >
                         {link.label}
                       </Link>

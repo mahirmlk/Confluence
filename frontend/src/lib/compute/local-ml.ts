@@ -1,0 +1,211 @@
+import type { ClusteringResponse, PredictionResponse } from "@/lib/api/client";
+
+export interface LocalLogisticRequest {
+  algorithm: "logistic-regression";
+  dataset_name: "blobs";
+  hyperparameters: { C?: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export interface LocalKMeansRequest {
+  algorithm: "kmeans";
+  dataset_name: "blobs";
+  hyperparameters: { n_clusters: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export interface LocalGaussianNBRequest {
+  algorithm: "gaussian-nb";
+  dataset_name: "blobs";
+  hyperparameters: { var_smoothing?: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export interface LocalDecisionTreeRequest {
+  algorithm: "decision-tree";
+  dataset_name: "blobs";
+  hyperparameters: { max_depth: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export interface LocalKNNRequest {
+  algorithm: "knn";
+  dataset_name: "blobs";
+  hyperparameters: { n_neighbors: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export interface LocalRandomForestRequest {
+  algorithm: "random-forest";
+  dataset_name: "blobs";
+  hyperparameters: { n_estimators: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalKMeansRequest;
+export type LocalComputeResponse = PredictionResponse | ClusteringResponse;
+export const LOCAL_WORKER_PROTOCOL_VERSION = 1;
+
+export interface LocalRuntimeProvenance {
+  engine: "Pyodide Web Worker";
+  pyodide_version: string;
+  python_version: string;
+  scikit_learn_version: string;
+  scikit_image_version: string | null;
+  numpy_version: string;
+  seed: number;
+  ml_core_sha256: string;
+}
+
+type WorkerMessage =
+  | { protocol_version: number; sequence: number; type: "progress"; request_id: number; message: string }
+  | {
+      protocol_version: number;
+      sequence: number;
+      type: "result";
+      request_id: number;
+      result: LocalComputeResponse;
+      provenance: LocalRuntimeProvenance;
+    }
+  | { protocol_version: number; sequence: number; type: "error"; request_id: number; message: string }
+  | { protocol_version: number; sequence: number; type: "canceled"; request_id: number };
+
+interface PendingRun {
+  resolve: (result: { result: LocalComputeResponse; provenance: LocalRuntimeProvenance }) => void;
+  reject: (error: Error) => void;
+  onProgress: (message: string) => void;
+  lastSequence: number;
+}
+
+/** Reuses one lazily-created Pyodide worker for the lifetime of the page. */
+export class LocalMlWorkerClient {
+  private worker: Worker | null = null;
+  private nextRequestId = 1;
+  private pending = new Map<number, PendingRun>();
+
+  run(
+    request: LocalComputeRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: LocalComputeResponse; provenance: LocalRuntimeProvenance }> } {
+    const requestId = this.nextRequestId++;
+    let rejectRun!: (error: Error) => void;
+    const promise = new Promise<{
+      result: LocalComputeResponse;
+      provenance: LocalRuntimeProvenance;
+    }>((resolve, reject) => {
+      rejectRun = reject;
+      this.pending.set(requestId, { resolve, reject, onProgress, lastSequence: 0 });
+    });
+
+    try {
+      this.getWorker().postMessage({
+        protocol_version: LOCAL_WORKER_PROTOCOL_VERSION,
+        type: "run",
+        request_id: requestId,
+        sequence: 0,
+        request,
+      });
+    } catch (error) {
+      this.pending.delete(requestId);
+      rejectRun(error instanceof Error ? error : new Error(String(error)));
+    }
+    return { requestId, promise };
+  }
+
+  cancel(requestId: number): void {
+    const pending = this.pending.get(requestId);
+    if (!pending) return;
+
+    // A synchronous sklearn fit cannot process a cancel message mid-call.
+    // Terminating the worker is the supported hard-cancel boundary.
+    this.worker?.postMessage({
+      protocol_version: LOCAL_WORKER_PROTOCOL_VERSION,
+      type: "cancel",
+      request_id: requestId,
+      sequence: 0,
+    });
+    this.worker?.terminate();
+    this.worker = null;
+    this.pending.delete(requestId);
+    pending.reject(new DOMException("Local computation canceled", "AbortError"));
+    for (const [otherId, other] of this.pending) {
+      this.pending.delete(otherId);
+      other.reject(new DOMException("Local worker stopped", "AbortError"));
+    }
+  }
+
+  dispose(): void {
+    this.worker?.terminate();
+    this.worker = null;
+    for (const pending of this.pending.values()) {
+      pending.reject(new DOMException("Local worker disposed", "AbortError"));
+    }
+    this.pending.clear();
+  }
+
+  private getWorker(): Worker {
+    if (!this.worker) {
+      const worker = new Worker("/workers/ml-core.worker.js", { name: "confluence-ml-core" });
+      worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+        const message = event.data;
+        if (!message || !Number.isInteger(message.request_id)) return;
+        const pending = this.pending.get(message.request_id);
+        if (!pending) return;
+
+        if (message.protocol_version !== LOCAL_WORKER_PROTOCOL_VERSION) {
+          this.failProtocol(new Error(`Unsupported local worker protocol version: ${String(message.protocol_version)}.`));
+          return;
+        }
+        if (!Number.isInteger(message.sequence) || message.sequence <= pending.lastSequence) return;
+        if (message.sequence !== pending.lastSequence + 1) {
+          this.failProtocol(new Error("The local worker event sequence contains a gap."));
+          return;
+        }
+        pending.lastSequence = message.sequence;
+
+        if (message.type === "progress") {
+          pending.onProgress(message.message);
+        } else if (message.type === "result") {
+          this.pending.delete(message.request_id);
+          pending.resolve({ result: message.result, provenance: message.provenance });
+        } else if (message.type === "error") {
+          this.pending.delete(message.request_id);
+          pending.reject(new Error(message.message));
+        } else if (message.type === "canceled") {
+          this.pending.delete(message.request_id);
+          pending.reject(new DOMException("Local computation canceled", "AbortError"));
+        } else {
+          this.failProtocol(new Error("The local worker sent an unknown event type."));
+        }
+      };
+      worker.onerror = (event) => {
+        const error = new Error(event.message || "The local compute worker failed.");
+        for (const pending of this.pending.values()) pending.reject(error);
+        this.pending.clear();
+        worker.terminate();
+        this.worker = null;
+      };
+      this.worker = worker;
+    }
+    return this.worker;
+  }
+
+  private failProtocol(error: Error): void {
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+    this.worker?.terminate();
+    this.worker = null;
+  }
+}

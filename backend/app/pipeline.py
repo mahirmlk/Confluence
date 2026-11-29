@@ -13,6 +13,7 @@ import logging
 import numpy as np
 from sklearn.preprocessing import StandardScaler
 from sklearn.decomposition import PCA
+from confluence_ml.algorithms.classification import prepare_logistic_visualization_features
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +105,10 @@ class VisualizationPipeline:
         # Step 1: Always scale before PCA (prevents large-range features dominating)
         self.pca_scaler = StandardScaler()
         X_scaled = self.pca_scaler.fit_transform(X)
+        # `scaled` describes all StandardScaler preprocessing visible to the
+        # learner, including this always-on step (not only the optional second
+        # scale-sensitive-algorithm transform below).
+        metadata["scaled"] = True
 
         # Step 2: PCA projection if >2 features
         if X.shape[1] > 2:
@@ -132,8 +137,11 @@ class VisualizationPipeline:
         if self.needs_scaling and not metadata["pca_applied"]:
             # Only apply additional scaling if PCA wasn't applied
             # (PCA output is already standardized)
-            self.scaler = StandardScaler()
-            X_2d = self.scaler.fit_transform(X_2d)
+            if algorithm == "logistic-regression" and X.shape[1] == 2:
+                X_2d = prepare_logistic_visualization_features(X)
+            else:
+                self.scaler = StandardScaler()
+                X_2d = self.scaler.fit_transform(X_2d)
             metadata["scaled"] = True
             logger.debug("Applied StandardScaler (algorithm=%s)", algorithm)
 

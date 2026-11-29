@@ -1,0 +1,441 @@
+"use client";
+
+import Link from "next/link";
+import { FormEvent, useMemo, useState } from "react";
+import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "@/lib/forecast/baselines.mjs";
+
+const DEFAULT_CONFIG: ForecastConfig = {
+  length: 96,
+  period: 12,
+  trainingFraction: 0.75,
+  seed: 42,
+  level: 18,
+  trendPerStep: 0.11,
+  seasonalAmplitude: 3.5,
+  noiseStd: 0.75,
+};
+
+const CONTRAST_CONFIG: ForecastConfig = {
+  ...DEFAULT_CONFIG,
+  seed: 7,
+  trendPerStep: 0.04,
+  seasonalAmplitude: 1.25,
+  noiseStd: 3.5,
+};
+
+const SERIES_COLORS = {
+  train: "#475569",
+  actual: "#0f766e",
+  naive: "#dc2626",
+  seasonalNaive: "#7c3aed",
+  linearTrend: "#2563eb",
+};
+
+function pathFor(values: number[], xIndices: number[], x: (index: number) => number, y: (value: number) => number): string {
+  return values.map((value, index) => `${index === 0 ? "M" : "L"}${x(xIndices[index]).toFixed(2)},${y(value).toFixed(2)}`).join(" ");
+}
+
+function ForecastChart({ result }: { result: ForecastResult }) {
+  const width = 760;
+  const height = 300;
+  const left = 48;
+  const right = 18;
+  const top = 18;
+  const bottom = 34;
+  const all = [
+    ...result.series,
+    ...result.predictions.naive,
+    ...result.predictions.seasonalNaive,
+    ...result.predictions.linearTrend,
+  ];
+  const low = Math.min(...all);
+  const high = Math.max(...all);
+  const span = high - low || 1;
+  const x = (index: number) => left + (index / (result.series.length - 1)) * (width - left - right);
+  const y = (value: number) => top + ((high - value) / span) * (height - top - bottom);
+  const trainIndices = Array.from({ length: result.splitIndex }, (_, index) => index);
+  const testIndices = Array.from({ length: result.actual.length }, (_, offset) => result.splitIndex + offset);
+  const splitX = x(result.splitIndex - 0.5);
+
+  return (
+    <figure className="space-y-3" aria-labelledby="forecast-chart-caption">
+      <div className="overflow-x-auto rounded-lg border border-border bg-background p-2">
+        <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[620px] w-full" role="img" aria-labelledby="forecast-chart-title forecast-chart-desc">
+          <title id="forecast-chart-title">Training series and chronological holdout forecasts</title>
+          <desc id="forecast-chart-desc">The solid teal line shows observed holdout values. Red, purple, and blue lines show naive, seasonal naive, and least-squares linear trend predictions. The dashed vertical line marks the first holdout time step.</desc>
+          {[0, 0.25, 0.5, 0.75, 1].map((fraction) => {
+            const yy = top + fraction * (height - top - bottom);
+            const value = high - fraction * span;
+            return <g key={fraction}>
+              <line x1={left} x2={width - right} y1={yy} y2={yy} stroke="currentColor" opacity="0.12" />
+              <text x={left - 7} y={yy + 4} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">{value.toFixed(1)}</text>
+            </g>;
+          })}
+          <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="#64748b" strokeDasharray="5 5" />
+          <text x={splitX + 5} y={top + 12} fontSize="10" fill="currentColor">train → holdout</text>
+          <path d={pathFor(result.training, trainIndices, x, y)} fill="none" stroke={SERIES_COLORS.train} strokeWidth="1.8" />
+          <path d={pathFor(result.actual, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.actual} strokeWidth="2.7" />
+          <path d={pathFor(result.predictions.naive, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.naive} strokeWidth="1.8" strokeDasharray="5 3" />
+          <path d={pathFor(result.predictions.seasonalNaive, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.seasonalNaive} strokeWidth="1.8" strokeDasharray="5 3" />
+          <path d={pathFor(result.predictions.linearTrend, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.linearTrend} strokeWidth="1.8" strokeDasharray="5 3" />
+          <text x={left} y={height - 9} fontSize="10" fill="currentColor" opacity="0.7">time step 0</text>
+          <text x={width - right} y={height - 9} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">{result.series.length - 1}</text>
+        </svg>
+      </div>
+      <figcaption id="forecast-chart-caption" className="text-xs leading-5 text-muted-foreground">
+        Solid gray: training observations. Solid teal: held-out observations. Dashed lines: forecasts generated from training data only. The boundary is chronological.
+      </figcaption>
+      <ul className="flex flex-wrap gap-x-4 gap-y-2 text-xs" aria-label="Chart legend">
+        {([
+          ["Training observations", SERIES_COLORS.train],
+          ["Holdout observations", SERIES_COLORS.actual],
+          ["Naive", SERIES_COLORS.naive],
+          ["Seasonal naive", SERIES_COLORS.seasonalNaive],
+          ["Linear trend", SERIES_COLORS.linearTrend],
+        ] as const).map(([label, color]) => <li key={label} className="flex items-center gap-2"><span className="inline-block h-0.5 w-5" style={{ backgroundColor: color }} />{label}</li>)}
+      </ul>
+    </figure>
+  );
+}
+
+function AnomalyTimeline({ result }: { result: AnomalyResult }) {
+  const width = 760;
+  const height = 235;
+  const left = 48;
+  const right = 18;
+  const top = 18;
+  const bottom = 30;
+  const low = Math.min(...result.series);
+  const high = Math.max(...result.series);
+  const span = high - low || 1;
+  const x = (index: number) => left + (index / (result.series.length - 1)) * (width - left - right);
+  const y = (value: number) => top + ((high - value) / span) * (height - top - bottom);
+  const line = pathFor(result.series, result.series.map((_, index) => index), x, y);
+  const splitX = x(result.splitIndex - 0.5);
+  const detections = result.scores.filter((point) => point.detected);
+  const injected = result.scores.find((point) => point.injected);
+  return (
+    <figure className="space-y-2" aria-labelledby="anomaly-timeline-caption">
+      <div className="overflow-x-auto rounded-lg border border-border bg-background p-2">
+        <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[620px] w-full" role="img" aria-labelledby="anomaly-timeline-title anomaly-timeline-desc">
+          <title id="anomaly-timeline-title">Observed series with injected and detected anomaly points</title>
+          <desc id="anomaly-timeline-desc">A seeded synthetic time series with a known positive impulse at holdout index {result.injectedIndex}. Red circles mark every point that the selected threshold detects. The dashed line separates training and holdout.</desc>
+          <line x1={left} x2={width - right} y1={height / 2} y2={height / 2} stroke="currentColor" opacity="0.12" />
+          <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="#64748b" strokeDasharray="5 5" />
+          <path d={line} fill="none" stroke="#0f766e" strokeWidth="2" />
+          {injected && <line x1={x(injected.index)} x2={x(injected.index)} y1={top} y2={height - bottom} stroke="#d97706" strokeDasharray="3 3" opacity="0.65" />}
+          {detections.map((point) => <circle key={point.index} cx={x(point.index)} cy={y(point.observed)} r={point.injected ? 6 : 4.5} fill={point.injected ? "#d97706" : "#dc2626"} stroke="var(--background)" strokeWidth="1.5"><title>{`Index ${point.index}: ${point.injected ? "injected anomaly" : "detected point"}, score ${Number.isFinite(point.score) ? point.score.toFixed(2) : "infinite (zero MAD)"}`}</title></circle>)}
+          {injected && !injected.detected && <circle cx={x(injected.index)} cy={y(injected.observed)} r="6" fill="none" stroke="#d97706" strokeWidth="2"><title>{`Injected anomaly at index ${injected.index} was not detected`}</title></circle>}
+          <text x={left} y={height - 8} fontSize="10" fill="currentColor" opacity="0.7">index 0</text>
+          <text x={width - right} y={height - 8} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">index {result.series.length - 1}</text>
+          <text x={splitX + 4} y={top + 11} fontSize="10" fill="currentColor">train → holdout</text>
+        </svg>
+      </div>
+      <figcaption id="anomaly-timeline-caption" className="text-xs leading-5 text-muted-foreground">The amber marker is the injected positive impulse. Red markers are detector outputs; other holdout flags are false positives against this single synthetic truth label.</figcaption>
+    </figure>
+  );
+}
+
+function AnomalyScoreHistogram({ result }: { result: AnomalyResult }) {
+  const bins = 10;
+  const finiteScores = result.scores.map((point) => point.score).filter(Number.isFinite);
+  const largestFinite = finiteScores.length ? Math.max(...finiteScores) : result.threshold;
+  const axisMax = Math.max(result.threshold * 1.25, Math.min(20, largestFinite));
+  const counts = Array.from({ length: bins }, () => 0);
+  let overflow = 0;
+  for (const point of result.scores) {
+    if (!Number.isFinite(point.score) || point.score >= axisMax) overflow += 1;
+    else counts[Math.min(bins - 1, Math.floor((point.score / axisMax) * bins))] += 1;
+  }
+  counts[bins - 1] += overflow;
+  const maxCount = Math.max(1, ...counts);
+  const width = 500;
+  const height = 200;
+  const left = 42;
+  const top = 16;
+  const chartWidth = 430;
+  const chartHeight = 140;
+  const barWidth = chartWidth / bins;
+  const thresholdX = left + (result.threshold / axisMax) * chartWidth;
+  return (
+    <figure className="space-y-2" aria-labelledby="anomaly-histogram-caption">
+      <div className="overflow-x-auto rounded-lg border border-border bg-background p-2">
+        <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[430px] w-full" role="img" aria-labelledby="anomaly-histogram-title anomaly-histogram-desc">
+          <title id="anomaly-histogram-title">Holdout robust anomaly score distribution</title>
+          <desc id="anomaly-histogram-desc">Histogram of {result.scores.length} holdout scores. The vertical red line is threshold {result.threshold}; the final bin also includes scores beyond the displayed axis and infinite scores from a zero-MAD training residual distribution.</desc>
+          {[0, 0.5, 1].map((fraction) => {
+            const yy = top + (1 - fraction) * chartHeight;
+            return <g key={fraction}><line x1={left} x2={left + chartWidth} y1={yy} y2={yy} stroke="currentColor" opacity="0.12" /><text x={left - 6} y={yy + 3} textAnchor="end" fontSize="9" fill="currentColor">{Math.round(maxCount * fraction)}</text></g>;
+          })}
+          {counts.map((count, index) => {
+            const barHeight = (count / maxCount) * chartHeight;
+            return <rect key={index} x={left + index * barWidth + 1} y={top + chartHeight - barHeight} width={Math.max(1, barWidth - 2)} height={barHeight} fill={index === bins - 1 ? "#d97706" : "#0f766e"} opacity="0.82"><title>{`${count} holdout score(s) in bin ${index + 1}${index === bins - 1 ? " including overflow" : ""}`}</title></rect>;
+          })}
+          <line x1={thresholdX} x2={thresholdX} y1={top} y2={top + chartHeight} stroke="#dc2626" strokeWidth="2" />
+          <text x={Math.min(left + chartWidth - 45, thresholdX + 4)} y={top + 10} fontSize="9" fill="#dc2626">threshold</text>
+          <text x={left} y={height - 12} fontSize="9" fill="currentColor">score 0</text>
+          <text x={left + chartWidth} y={height - 12} textAnchor="end" fontSize="9" fill="currentColor">score ≥ {axisMax.toFixed(1)} (overflow)</text>
+        </svg>
+      </div>
+      <figcaption id="anomaly-histogram-caption" className="text-xs leading-5 text-muted-foreground">Histogram of the measured absolute robust residual scores. The final bin includes overflow so infinite scores remain visible when the training MAD is zero.</figcaption>
+    </figure>
+  );
+}
+
+export default function ForecastLab() {
+  const [draft, setDraft] = useState<ForecastConfig>(DEFAULT_CONFIG);
+  const [result, setResult] = useState<ForecastResult>(() => runForecastExperiment(DEFAULT_CONFIG));
+  const [error, setError] = useState("");
+  const [anomalyThreshold, setAnomalyThreshold] = useState(4);
+  const [impulseMagnitude, setImpulseMagnitude] = useState(12);
+  const [anomalyResult, setAnomalyResult] = useState<AnomalyResult | null>(null);
+  const [anomalyError, setAnomalyError] = useState("");
+  const [challengeGuess, setChallengeGuess] = useState("");
+  const [challengeChecked, setChallengeChecked] = useState(false);
+  const isStale = useMemo(() => JSON.stringify(draft) !== JSON.stringify(result.config), [draft, result.config]);
+  const anomalyIsStale = anomalyResult !== null && (
+    JSON.stringify(result.config) !== JSON.stringify(anomalyResult.config)
+    || anomalyResult.threshold !== anomalyThreshold
+    || anomalyResult.impulseMagnitude !== impulseMagnitude
+  );
+
+  const update = (key: keyof ForecastConfig, value: number) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+  };
+
+  const resetForecast = () => {
+    const config = { ...DEFAULT_CONFIG };
+    setDraft(config);
+    setResult(runForecastExperiment(config));
+    setAnomalyResult(null);
+    setAnomalyError("");
+    setError("");
+    setAnomalyThreshold(4);
+    setImpulseMagnitude(12);
+    setChallengeGuess("");
+    setChallengeChecked(false);
+  };
+
+  const run = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    try {
+      const next = runForecastExperiment(draft);
+      setResult(next);
+      setAnomalyResult(null);
+      setError("");
+      setAnomalyError("");
+      setChallengeGuess("");
+      setChallengeChecked(false);
+    } catch (runError) {
+      setError(runError instanceof Error ? runError.message : "Could not run this configuration.");
+    }
+  };
+
+  const runAnomalyDetection = () => {
+    try {
+      setAnomalyResult(runAnomalyExperiment(result.series, result.config, { threshold: anomalyThreshold, impulseMagnitude }));
+      setAnomalyError("");
+    } catch (runError) {
+      setAnomalyError(runError instanceof Error ? runError.message : "Could not score this anomaly experiment.");
+    }
+  };
+
+  const resetAnomalyDetection = () => {
+    const threshold = 4;
+    const magnitude = 12;
+    setAnomalyThreshold(threshold);
+    setImpulseMagnitude(magnitude);
+    try {
+      setAnomalyResult(runAnomalyExperiment(result.series, result.config, { threshold, impulseMagnitude: magnitude }));
+      setAnomalyError("");
+    } catch (runError) {
+      setAnomalyResult(null);
+      setAnomalyError(runError instanceof Error ? runError.message : "Could not reset this anomaly experiment.");
+    }
+  };
+
+  const methods = [
+    { key: "naive" as const, name: "Naive", description: "Repeat the final training observation across the holdout." },
+    { key: "seasonalNaive" as const, name: "Seasonal naive", description: "Repeat the final observed seasonal cycle; no holdout values are used." },
+    { key: "linearTrend" as const, name: "Linear trend", description: `Ordinary least-squares line fitted on ${result.splitIndex} training observations.` },
+  ];
+  const bestMaeMethod = methods.reduce((best, method) => (
+    result.metrics[method.key].mae < result.metrics[best.key].mae ? method : best
+  ), methods[0]);
+
+  return (
+    <main className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-6xl space-y-7 px-4 py-8 md:px-8 md:py-12">
+        <header className="space-y-3">
+          <Link href="/app" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">← Back to the ML workspace</Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-3xl font-semibold tracking-tight">Forecasting baselines</h1>
+            <span className="rounded-full border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium">Local · synthetic data</span>
+          </div>
+          <p className="max-w-3xl text-sm leading-6 text-muted-foreground">Start with simple forecasts and test them on later time steps. This experiment uses a seeded synthetic trend, sinusoid, and Gaussian noise; it does not use a public dataset or a remote model.</p>
+        </header>
+
+        <section className="grid gap-5 lg:grid-cols-[minmax(260px,0.72fr)_minmax(0,1.6fr)]">
+          <form onSubmit={run} className="h-fit space-y-4 rounded-xl border border-border bg-card p-5" aria-labelledby="controls-title">
+            <div>
+              <h2 id="controls-title" className="text-lg font-semibold">Series and split</h2>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">Changing controls marks the displayed run stale. Run again to recompute.</p>
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Starting point</legend>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setDraft({ ...DEFAULT_CONFIG })} className="rounded-md border border-border px-3 py-2 text-xs hover:bg-muted">Seasonal default</button>
+                <button type="button" onClick={() => setDraft({ ...CONTRAST_CONFIG })} className="rounded-md border border-border px-3 py-2 text-xs hover:bg-muted">Noisy, weak seasonality</button>
+                <button type="button" onClick={resetForecast} className="rounded-md border border-border px-3 py-2 text-xs hover:bg-muted">Reset and rerun default</button>
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">Presets update the draft; run the experiment to compute forecasts for the selected values.</p>
+            </fieldset>
+            <label className="block text-sm" htmlFor="forecast-length">Number of time steps</label>
+            <input id="forecast-length" type="number" min={48} max={240} step={12} value={draft.length} onChange={(event) => update("length", Number(event.target.value))} className="w-full rounded-md border border-border bg-background px-3 py-2" />
+
+            <label className="block text-sm" htmlFor="forecast-period">Seasonal period</label>
+            <input id="forecast-period" type="number" min={2} max={24} value={draft.period} onChange={(event) => update("period", Number(event.target.value))} className="w-full rounded-md border border-border bg-background px-3 py-2" aria-describedby="forecast-period-help" />
+            <p id="forecast-period-help" className="-mt-3 text-xs text-muted-foreground">Training needs at least two complete cycles.</p>
+
+            <label className="block text-sm" htmlFor="forecast-training">Training fraction: {(draft.trainingFraction * 100).toFixed(0)}%</label>
+            <input id="forecast-training" type="range" min={60} max={85} step={5} value={draft.trainingFraction * 100} onChange={(event) => update("trainingFraction", Number(event.target.value) / 100)} className="w-full accent-primary" />
+
+            <label className="block text-sm" htmlFor="forecast-seed">Seed</label>
+            <input id="forecast-seed" type="number" min={0} max={2147483647} value={draft.seed} onChange={(event) => update("seed", Number(event.target.value))} className="w-full rounded-md border border-border bg-background px-3 py-2" />
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-sm">Level
+                <input type="number" step="0.5" min={-1000} max={1000} value={draft.level} onChange={(event) => update("level", Number(event.target.value))} className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
+              </label>
+              <label className="text-sm">Trend / step
+                <input type="number" step="0.05" min={-20} max={20} value={draft.trendPerStep} onChange={(event) => update("trendPerStep", Number(event.target.value))} className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
+              </label>
+              <label className="text-sm">Seasonal amplitude
+                <input type="number" step="0.5" min={0} max={100} value={draft.seasonalAmplitude} onChange={(event) => update("seasonalAmplitude", Number(event.target.value))} className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
+              </label>
+              <label className="text-sm">Noise standard deviation
+                <input type="number" step="0.1" min={0} max={50} value={draft.noiseStd} onChange={(event) => update("noiseStd", Number(event.target.value))} className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" />
+              </label>
+            </div>
+            {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">{error}</p>}
+            <button type="submit" className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground">Run local forecast</button>
+          </form>
+
+          <div className="space-y-5 rounded-xl border border-border bg-card p-5 md:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-semibold">Observed series and holdout</h2>
+                <p className="text-xs text-muted-foreground">{result.config.length} points · {result.splitIndex} train · {result.actual.length} test · seed {result.config.seed}</p>
+              </div>
+              {isStale && <span role="status" className="rounded-full border border-amber-700/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-900 dark:text-amber-200">Displayed result is stale</span>}
+            </div>
+            <ForecastChart result={result} />
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[540px] border-collapse text-left text-sm">
+                <caption className="mb-2 text-left text-sm font-semibold">Held-out errors, computed on the same chronological test window</caption>
+                <thead><tr className="border-b border-border text-xs text-muted-foreground"><th scope="col" className="py-2 pr-3">Baseline</th><th scope="col" className="px-3 py-2">MAE ↓</th><th scope="col" className="px-3 py-2">RMSE ↓</th><th scope="col" className="px-3 py-2">sMAPE (%) ↓</th></tr></thead>
+                <tbody>{methods.map((method) => {
+                  const metric = result.metrics[method.key];
+                  return <tr key={method.key} className="border-b border-border/70">
+                    <th scope="row" className="py-3 pr-3 align-top font-medium"><span className="block">{method.name}</span><span className="mt-1 block max-w-xs text-xs font-normal leading-5 text-muted-foreground">{method.description}</span></th>
+                    <td className="px-3 py-3 font-mono tabular-nums">{metric.mae.toFixed(3)}</td>
+                    <td className="px-3 py-3 font-mono tabular-nums">{metric.rmse.toFixed(3)}</td>
+                    <td className="px-3 py-3 font-mono tabular-nums">{metric.smapePercent.toFixed(2)}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">The seasonal-naive forecast repeats the final training cycle for the full holdout horizon. The linear trend fit uses training observations only. Lower error on this one synthetic split does not establish that a method is generally better.</p>
+            <aside className="rounded-lg border border-border bg-background p-4" aria-live="polite">
+              <h3 className="text-sm font-semibold">What to notice in this run</h3>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">{bestMaeMethod.name} has the lowest measured MAE ({result.metrics[bestMaeMethod.key].mae.toFixed(3)}) on this specific holdout. The ranking can change when the trend, seasonal strength, noise, seed, or split changes.</p>
+            </aside>
+            <fieldset className="rounded-lg border border-border p-4">
+              <legend className="px-1 text-sm font-semibold">Try it · predict the current result</legend>
+              <label htmlFor="forecast-challenge" className="block text-sm text-muted-foreground">Which baseline has the lowest MAE on the displayed run?</label>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <select id="forecast-challenge" value={challengeGuess} onChange={(event) => { setChallengeGuess(event.target.value); setChallengeChecked(false); }} className="min-w-48 rounded-md border border-border bg-background px-3 py-2 text-sm">
+                  <option value="">Choose a baseline</option>
+                  {methods.map((method) => <option key={method.key} value={method.key}>{method.name}</option>)}
+                </select>
+                <button type="button" onClick={() => setChallengeChecked(true)} disabled={!challengeGuess || isStale} className="rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50">Check prediction</button>
+                {challengeChecked && <span role="status" className="text-sm text-muted-foreground">{challengeGuess === bestMaeMethod.key ? `Correct: ${bestMaeMethod.name} has the lowest MAE in this run.` : `Not this run. ${bestMaeMethod.name} has the lowest measured MAE.`}</span>}
+              </div>
+              {isStale && <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">Rerun the changed experiment before answering against its metrics.</p>}
+            </fieldset>
+          </div>
+        </section>
+
+        <section className="space-y-5 rounded-xl border border-border bg-card p-5 md:p-6" aria-labelledby="anomaly-title">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id="anomaly-title" className="text-lg font-semibold">Seasonal residual anomaly detection</h2>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">A fixed-origin seasonal-naive forecast repeats the final training cycle. The detector calibrates a robust center and scale from training residuals only, then scores later residuals using median absolute deviation (MAD). It never refits from holdout values.</p>
+            </div>
+            {anomalyIsStale && <span role="status" className="rounded-full border border-amber-700/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-900 dark:text-amber-200">Anomaly result is stale</span>}
+          </div>
+          <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+            <label className="block text-sm" htmlFor="anomaly-threshold">Threshold: {anomalyThreshold.toFixed(1)} robust standard deviations
+              <input id="anomaly-threshold" type="range" min={1} max={10} step={0.5} value={anomalyThreshold} onChange={(event) => setAnomalyThreshold(Number(event.target.value))} className="mt-2 w-full accent-primary" aria-describedby="anomaly-threshold-help" />
+              <span id="anomaly-threshold-help" className="block text-xs leading-5 text-muted-foreground">A point is flagged when its absolute robust residual score meets or exceeds this value.</span>
+            </label>
+            <label className="block text-sm" htmlFor="anomaly-injection">Injected holdout impulse (series units)
+              <input id="anomaly-injection" type="number" min={1} max={1000} step={1} value={impulseMagnitude} onChange={(event) => setImpulseMagnitude(Number(event.target.value))} className="mt-2 w-full rounded-md border border-border bg-background px-3 py-2" />
+              <span className="block text-xs leading-5 text-muted-foreground">One known positive anomaly is added at the midpoint of the holdout for measured detection/error counts.</span>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={runAnomalyDetection} disabled={isStale} className="rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50">Run anomaly detector</button>
+              <button type="button" onClick={resetAnomalyDetection} disabled={isStale} className="rounded-md border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50">Reset</button>
+            </div>
+          </div>
+          {isStale && <p role="status" className="text-xs text-amber-800 dark:text-amber-200">Run the forecast again before scoring changes to the underlying series configuration.</p>}
+          {anomalyError && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">{anomalyError}</p>}
+          {anomalyResult ? <>
+            <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
+              <AnomalyTimeline result={anomalyResult} />
+              <AnomalyScoreHistogram result={anomalyResult} />
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-lg border border-border p-4">
+                <h3 className="text-sm font-semibold">Measured holdout detection</h3>
+                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                  <dt className="text-muted-foreground">True positives</dt><dd className="font-mono tabular-nums">{anomalyResult.metrics.truePositive}</dd>
+                  <dt className="text-muted-foreground">False positives</dt><dd className="font-mono tabular-nums">{anomalyResult.metrics.falsePositive}</dd>
+                  <dt className="text-muted-foreground">False negatives</dt><dd className="font-mono tabular-nums">{anomalyResult.metrics.falseNegative}</dd>
+                  <dt className="text-muted-foreground">Precision / recall</dt><dd className="font-mono tabular-nums">{anomalyResult.metrics.precision === null ? "undefined" : anomalyResult.metrics.precision.toFixed(2)} / {anomalyResult.metrics.recall === null ? "undefined" : anomalyResult.metrics.recall.toFixed(2)}</dd>
+                  <dt className="text-muted-foreground">Injected holdout index</dt><dd className="font-mono tabular-nums">{anomalyResult.injectedIndex}</dd>
+                  <dt className="text-muted-foreground">Training residual count</dt><dd className="font-mono tabular-nums">{anomalyResult.training.count}</dd>
+                </dl>
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">Precision and recall are measured only against the one synthetic impulse label in this run. They are not estimates of real-world anomaly performance.</p>
+              </div>
+              <div className="rounded-lg border border-border p-4">
+                <h3 className="text-sm font-semibold">What the score means</h3>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">Score = {anomalyResult.scoreDefinition}. The seasonal-naive baseline, residual median, and MAD are computed from the {anomalyResult.splitIndex} training points; all {anomalyResult.scores.length} later scores use the same fixed baseline and scale. The injected observation is excluded from fitting.</p>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">This teaching detector may flag genuine but previously unseen changes in level or seasonality. A high score signals an unusual residual under this baseline; it does not explain cause or establish that an event is erroneous.</p>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">Training residual median: {anomalyResult.training.median.toFixed(3)} · MAD: {anomalyResult.training.mad.toFixed(3)} · robust scale: {anomalyResult.training.robustScale.toFixed(3)}</p>
+              </div>
+            </div>
+            {anomalyIsStale && <p className="text-xs text-amber-800 dark:text-amber-200">Controls changed after this run. Run the detector again to refresh its score distribution and counts.</p>}
+          </> : <p className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">Run the detector to generate a holdout anomaly, score the fixed chronological series, and inspect the measured score distribution.</p>}
+        </section>
+
+        <section className="grid gap-4 md:grid-cols-3" aria-label="Forecasting concepts">
+          <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Chronology matters</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">The first {result.splitIndex} points train the baselines. Later points form the holdout. Training is never shuffled across time.</p></article>
+          <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Simple baselines first</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">A seasonal naive forecast repeats a cycle already observed before the holdout. A least-squares line estimates slope and intercept from training values only.</p></article>
+          <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Error scale matters</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">MAE and RMSE use the series units. sMAPE averages symmetric percentage error; an actual/prediction pair of zero contributes zero, with no denominator epsilon.</p></article>
+        </section>
+
+        <section className="rounded-xl border border-border bg-card p-5" aria-labelledby="forecast-math-title">
+          <h2 id="forecast-math-title" className="font-semibold">Forecast equations and units</h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">For zero-based horizon offset <code>h</code>, naive uses <code>ŷ(T+h) = y(T−1)</code>; seasonal naive uses <code>ŷ(T+h) = y(T−m+(h mod m))</code>. Linear trend fits <code>ŷ(t) = a + bt</code> by least squares over training indices only. MAE is the mean absolute error in series units; RMSE is the square root of mean squared error in squared units. sMAPE is <code>mean(200·|y−ŷ|/(|y|+|ŷ|))</code> percent, with a zero contribution for the zero/zero case.</p>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">Here, T is the first holdout index, m is the configured seasonal period, and a/b are intercept/slope estimated from the training window. This is one fixed-origin synthetic holdout, not a walk-forward estimate of future performance.</p>
+        </section>
+
+        <footer className="space-y-2 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
+          <p>{result.provenance} The forecasting comparison itself uses the unmodified series. The separate detector adds one explicitly labeled positive holdout impulse; no claim is made about real-world anomaly performance. Walk-forward folds, prediction intervals, and imported datasets remain out of scope.</p>
+          <p>Reference: <a className="underline underline-offset-4 hover:text-foreground" href="https://scikit-learn.org/1.6/modules/generated/sklearn.model_selection.TimeSeriesSplit.html" target="_blank" rel="noreferrer">scikit-learn 1.6.1 TimeSeriesSplit documentation</a>.</p>
+        </footer>
+      </div>
+    </main>
+  );
+}

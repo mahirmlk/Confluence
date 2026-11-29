@@ -1,6 +1,12 @@
 @import "tailwindcss";
 
 :root {
+  /* Use platform fonts so builds and first paint never depend on Google Fonts. */
+  --font-geist-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-geist-mono: ui-monospace, "Cascadia Code", "Segoe UI Mono", monospace;
+  --font-inter: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-inter-tight: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
   /* ── Light (default): neutral editorial system (design.md §4) ── */
   --background:         #ffffff;   /* Pure white page */
   --surface:            #fafafa;   /* Soft grey surface */

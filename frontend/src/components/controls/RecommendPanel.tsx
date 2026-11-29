@@ -11,14 +11,14 @@ interface RecommendPanelProps {
 interface Recommendation {
   name: string;
   label: string;
-  confidence: number;
+  confidence?: number | null;
   reason: string;
 }
 
 const DEFAULT_RECOMMENDATIONS: Recommendation[] = [
-  { name: "random-forest", label: "Random Forest", confidence: 0.9, reason: "Strong general-purpose algorithm for most datasets" },
-  { name: "gradient-boosting", label: "Gradient Boosting", confidence: 0.85, reason: "Excellent on structured/tabular data" },
-  { name: "logistic-regression", label: "Logistic Regression", confidence: 0.8, reason: "Fast, interpretable baseline" },
+  { name: "random-forest", label: "Random Forest", reason: "A useful nonlinear baseline to compare" },
+  { name: "gradient-boosting", label: "Gradient Boosting", reason: "Compare a sequential tree ensemble on this data" },
+  { name: "logistic-regression", label: "Logistic Regression", reason: "A fast, interpretable baseline" },
 ];
 
 export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
@@ -63,7 +63,7 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-medium text-foreground">{rec.label}</span>
-              <span className="text-[10px] font-mono text-primary">{(rec.confidence * 100).toFixed(0)}%</span>
+              <span className="text-[10px] text-muted-foreground">Rule of thumb</span>
             </div>
             <p className="text-[10px] text-muted-foreground leading-relaxed">{rec.reason}</p>
           </button>

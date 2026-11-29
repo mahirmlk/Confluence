@@ -1,0 +1,187 @@
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { ApiErrorSchema, CapabilitiesSchema, HealthSchema, OPENAPI_DOCUMENT, RequestIdSchema } from "./contracts.js";
+
+export type Bindings = {
+  /** Comma-separated exact origins. Wildcards are deliberately unsupported. */
+  ALLOWED_ORIGINS: string;
+  /** Cloudflare's approximate per-location request limiter; absent only in unconfigured tests/dev. */
+  RATE_LIMITER?: { limit(input: { key: string }): Promise<{ success: boolean }> };
+};
+type Variables = { requestId: string };
+
+const MAX_URL_LENGTH = 2_048;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ALLOWED_METHODS = "GET, HEAD, OPTIONS";
+const ALLOWED_HEADERS = "content-type, x-request-id";
+const ALLOWED_METHOD_SET = new Set(ALLOWED_METHODS.split(", "));
+const ALLOWED_HEADER_SET = new Set(ALLOWED_HEADERS.split(", "));
+
+function parseOrigins(raw: string | undefined): Set<string> {
+  return new Set((raw ?? "").split(",").map((value) => value.trim()).filter((value) => {
+    if (!value || value.includes("*") || value === "null") return false;
+    try {
+      const url = new URL(value);
+      return (url.protocol === "https:" || url.hostname === "localhost" || url.hostname === "127.0.0.1") &&
+        url.origin === value && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }));
+}
+
+function safeRequestId(input: string | null): string {
+  if (input && UUID_PATTERN.test(input) && RequestIdSchema.safeParse(input).success) return input;
+  return crypto.randomUUID();
+}
+
+function applySecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+  headers.set("Cache-Control", "no-store");
+  headers.set("Strict-Transport-Security", "max-age=31536000");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function errorResponse(requestId: string, code: string, message: string, status: number, retryable = false, origin?: string): Response {
+  const body = ApiErrorSchema.parse({ error: { code, message, requestId, retryable } });
+  const headers = new Headers({ "X-Request-ID": requestId, Vary: "Origin" });
+  if (origin) headers.set("Access-Control-Allow-Origin", origin);
+  return applySecurityHeaders(Response.json(body, { status, headers }));
+}
+
+export const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+app.use("*", async (c, next) => {
+  const requestId = safeRequestId(c.req.header("x-request-id") ?? null);
+  c.set("requestId", requestId);
+  c.header("X-Request-ID", requestId);
+  c.header("Vary", "Origin");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  c.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+  c.header("Cache-Control", "no-store");
+  c.header("Strict-Transport-Security", "max-age=31536000");
+
+  if (c.req.url.length > MAX_URL_LENGTH) {
+    return applySecurityHeaders(errorResponse(requestId, "REQUEST_TOO_LARGE", "Request URL exceeds the allowed length.", 414));
+  }
+
+  const origin = c.req.header("origin");
+  const origins = parseOrigins(c.env.ALLOWED_ORIGINS);
+  if (origin && !origins.has(origin)) {
+    return applySecurityHeaders(errorResponse(requestId, "ORIGIN_NOT_ALLOWED", "This origin is not allowed.", 403));
+  }
+
+  if (c.req.method === "OPTIONS") {
+    if (!origin) return applySecurityHeaders(errorResponse(requestId, "ORIGIN_REQUIRED", "CORS preflight requires an allowed origin.", 400));
+    const requestedMethod = c.req.header("access-control-request-method")?.toUpperCase();
+    const requestedHeaders = (c.req.header("access-control-request-headers") ?? "")
+      .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
+    if (!requestedMethod || !ALLOWED_METHOD_SET.has(requestedMethod) || requestedHeaders.some((header) => !ALLOWED_HEADER_SET.has(header))) {
+      return applySecurityHeaders(errorResponse(requestId, "PREFLIGHT_NOT_ALLOWED", "The requested cross-origin operation is not allowed.", 403));
+    }
+    const headers = new Headers({
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": ALLOWED_METHODS,
+      "Access-Control-Allow-Headers": ALLOWED_HEADERS,
+      "Access-Control-Max-Age": "600",
+      Vary: "Origin",
+      "X-Request-ID": requestId,
+    });
+    return applySecurityHeaders(new Response(null, { status: 204, headers }));
+  }
+
+  if (origin) c.header("Access-Control-Allow-Origin", origin);
+  await next();
+});
+
+app.use("*", async (c, next) => {
+  const limiter = c.env.RATE_LIMITER;
+  if (!limiter || c.req.method === "OPTIONS") return next();
+
+  try {
+    // Cloudflare overwrites CF-Connecting-IP at its edge. Hash the value before
+    // using it as a rate-limit key so the limiter does not retain the raw IP.
+    // An absent address gets one shared fallback bucket rather than bypassing
+    // the control entirely.
+    const suppliedIp = c.req.header("cf-connecting-ip")?.trim() ?? "";
+    const address = suppliedIp.length > 0 && suppliedIp.length <= 64 ? suppliedIp : "unknown";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(address));
+    const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const { success } = await limiter.limit({ key: `anonymous:${hash}` });
+    if (!success) {
+      return errorResponse(
+        c.get("requestId"),
+        "RATE_LIMITED",
+        "Request limit exceeded. Try again shortly.",
+        429,
+        true,
+        c.req.header("origin"),
+      );
+    }
+  } catch {
+    // Fail closed while the binding is configured: silently bypassing a broken
+    // control would turn a configuration/runtime fault into unlimited traffic.
+    return errorResponse(
+      c.get("requestId"),
+      "RATE_LIMIT_UNAVAILABLE",
+      "The request could not be processed right now.",
+      503,
+      true,
+      c.req.header("origin"),
+    );
+  }
+  await next();
+});
+
+app.use("*", async (c, next) => {
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.method !== "OPTIONS") {
+    return errorResponse(c.get("requestId"), "METHOD_NOT_ALLOWED", "This API foundation accepts read-only requests only.", 405, false, c.req.header("origin"));
+  }
+  const contentLength = c.req.header("content-length");
+  const hasBody = c.req.raw.body !== null || (contentLength !== undefined && contentLength !== "0") || c.req.header("transfer-encoding") !== undefined;
+  if (hasBody) {
+    return errorResponse(c.get("requestId"), "BODY_NOT_ALLOWED", "This read-only API does not accept request bodies.", 400, false, c.req.header("origin"));
+  }
+  if ([...new URL(c.req.url).searchParams.keys()].length > 0) {
+    return errorResponse(c.get("requestId"), "UNSUPPORTED_QUERY", "This endpoint does not accept query parameters.", 400, false, c.req.header("origin"));
+  }
+  await next();
+});
+
+app.get("/v1/health", (c) => c.json(HealthSchema.parse({ status: "ok", requestId: c.get("requestId") })));
+
+app.get("/v1/capabilities", (c) => {
+  const capabilities = CapabilitiesSchema.parse({
+    apiVersion: "v1",
+    mode: "foundation",
+    scientificCompute: "browser-only",
+    identity: "not-configured",
+    persistence: "not-configured",
+    hostedAI: "disabled",
+    rateLimiting: c.env.RATE_LIMITER ? "configured-approximate" : "not-configured",
+    availableOperations: ["health", "capabilities", "openapi"],
+  });
+  return c.json(capabilities);
+});
+
+app.get("/v1/openapi.json", (c) => c.json(OPENAPI_DOCUMENT));
+
+app.notFound((c) => errorResponse(c.get("requestId"), "NOT_FOUND", "The requested API route does not exist.", 404, false, c.req.header("origin")));
+
+app.onError((error, c) => {
+  const requestId = c.get("requestId") ?? crypto.randomUUID();
+  if (error instanceof HTTPException) {
+    return errorResponse(requestId, "REQUEST_REJECTED", "The request could not be processed.", error.status, false, c.req.header("origin"));
+  }
+  return errorResponse(requestId, "INTERNAL_ERROR", "An unexpected error occurred.", 500, true, c.req.header("origin"));
+});
+
+export default app;

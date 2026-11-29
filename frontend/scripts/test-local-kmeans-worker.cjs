@@ -1,0 +1,406 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { resolve } = require("node:path");
+const test = require("node:test");
+const { runInNewContext } = require("node:vm");
+const { webcrypto } = require("node:crypto");
+
+const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.7/confluence_ml_core-0.1.7-py3-none-any.whl");
+const source = readFileSync(workerPath, "utf8");
+
+async function waitForComputationCount(harness, expected) {
+  const deadline = Date.now() + 1_000;
+  while (harness.computationCount < expected && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  assert.equal(harness.computationCount, expected);
+}
+
+function createHarness() {
+  const messages = [];
+  const pythonRuns = [];
+  const packageLoads = [];
+  let blockComputations = false;
+  let releaseBlockedComputations = [];
+  let computationCount = 0;
+  let fetchCount = 0;
+  let importCount = 0;
+  let request = null;
+  const pyodide = {
+    FS: { writeFile() {} },
+    globals: {
+      set(name, value) { if (name === "confluence_request_json") request = JSON.parse(value); },
+      delete() {},
+    },
+    async loadPackage(packages) { packageLoads.push([...packages]); },
+    async runPythonAsync(code) {
+      pythonRuns.push(code);
+      if (code.includes("sys.path.insert")) return "";
+      computationCount += 1;
+      if (blockComputations) {
+        await new Promise((resolve) => releaseBlockedComputations.push(resolve));
+      }
+      const result = request.algorithm === "kmeans" ? {
+          label_grid: [[0, 1], [1, 0]],
+          points: { X: [[0, 0], [1, 1]], y: [0, 1] },
+          algorithm: "kmeans",
+          metrics: { grid_assignment: "estimator predict()", inertia: 1.25 },
+          cache_hit: false,
+          grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
+          viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
+        } : {
+          grid: [[0.1, 0.9], [0.2, 0.8]],
+          contour_lines: [[[0, 1], [1, 1]]],
+          points: { X: [[0, 0], [1, 1]], y: [0, 1] },
+          algorithm: request.algorithm,
+          cache_hit: false,
+          grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
+          viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
+        };
+      return JSON.stringify({
+        result,
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "b5706eec87a27efb016fe9e00a0b2f2a91e3f72c04e459be18bfea2539012c23" },
+      });
+    },
+  };
+  const self = {
+    crypto: webcrypto,
+    postMessage(message) { messages.push(message); },
+    loadPyodide: async () => pyodide,
+  };
+  const context = {
+    self,
+    console,
+    Uint8Array,
+    fetch: async () => {
+      fetchCount += 1;
+      const bytes = readFileSync(wheelPath);
+      return new Response(bytes, { status: 200, headers: { "content-length": String(bytes.length) } });
+    },
+    importScripts() { importCount += 1; },
+    Response,
+  };
+  runInNewContext(source, context, { filename: workerPath });
+  return {
+    self,
+    messages,
+    pythonRuns,
+    packageLoads,
+    dispatch(data) {
+      if (data.protocol_version === undefined) data.protocol_version = 1;
+      if (data.sequence === undefined) data.sequence = 0;
+      context.messageJson = JSON.stringify(data);
+      return runInNewContext("self.onmessage({ data: JSON.parse(messageJson) })", context);
+    },
+    get fetchCount() { return fetchCount; },
+    get importCount() { return importCount; },
+    get computationCount() { return computationCount; },
+    blockComputations() { blockComputations = true; },
+    releaseComputations() {
+      blockComputations = false;
+      for (const resolve of releaseBlockedComputations.splice(0)) resolve();
+    },
+  };
+}
+
+test("K-Means request reaches the shared Python core and returns the clustering contract", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 1,
+    request: {
+      algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.protocol_version, 1);
+  assert.equal(result.request_id, 1);
+  assert.ok(Number.isInteger(result.sequence) && result.sequence > 0);
+  assert.equal(result.result.algorithm, "kmeans");
+  assert.equal(result.result.label_grid.length, 2);
+  assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
+  assert.equal(result.provenance.ml_core_sha256, "b5706eec87a27efb016fe9e00a0b2f2a91e3f72c04e459be18bfea2539012c23");
+  assert.equal(harness.fetchCount, 1);
+  assert.equal(harness.importCount, 1);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_kmeans_visualization"));
+  assert.ok(computeCode, "worker dispatches to the reusable K-Means core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("worker events use correlated strictly increasing sequences and one terminal result", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 21, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  const events = harness.messages.filter((message) => message.request_id === 21);
+  assert.ok(events.length >= 2);
+  assert.ok(events.every((message) => message.protocol_version === 1));
+  assert.deepEqual(events.map((message) => message.sequence), events.map((_, index) => index + 1));
+  assert.ok(events.slice(0, -1).every((message) => message.type === "progress"));
+  assert.equal(events.at(-1).type, "result");
+  assert.equal(harness.messages.some((message) => message.request_id !== 21), false);
+});
+
+test("unsupported protocol versions fail with a versioned correlated error", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ protocol_version: 99, type: "run", request_id: 22, sequence: 0, request: {} });
+  assert.equal(harness.messages.length, 1);
+  assert.equal(harness.messages[0].protocol_version, 1);
+  assert.equal(harness.messages[0].type, "error");
+  assert.equal(harness.messages[0].request_id, 22);
+  assert.equal(harness.messages[0].sequence, 1);
+  assert.match(harness.messages[0].message, /Unsupported local worker protocol version: 99/);
+  assert.equal(harness.fetchCount, 0);
+});
+
+test("worker rejects a stale request sequence before computation", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ protocol_version: 1, type: "run", request_id: 23, sequence: 3, request: {} });
+  assert.equal(harness.messages[0].type, "error");
+  assert.equal(harness.messages[0].request_id, 23);
+  assert.equal(harness.messages[0].sequence, 1);
+  assert.match(harness.messages[0].message, /sequence must start at 0/);
+  assert.equal(harness.fetchCount, 0);
+});
+
+test("worker failures are terminal, correlated protocol events", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 24, request: {
+    algorithm: "knn", dataset_name: "blobs", hyperparameters: { n_neighbors: 10 },
+    noise: 0.5, n_samples: 10, resolution: 24,
+  } });
+  const error = harness.messages.at(-1);
+  assert.equal(error.type, "error");
+  assert.equal(error.protocol_version, 1);
+  assert.equal(error.request_id, 24);
+  assert.equal(error.sequence, 1);
+  assert.match(error.message, /lower than the sample count/);
+});
+
+test("cancel command has a correlated terminal acknowledgment and prevents execution", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ protocol_version: 1, type: "cancel", request_id: 25, sequence: 0 });
+  assert.equal(harness.messages.length, 1);
+  assert.equal(harness.messages[0].protocol_version, 1);
+  assert.equal(harness.messages[0].type, "canceled");
+  assert.equal(harness.messages[0].request_id, 25);
+  assert.equal(harness.messages[0].sequence, 1);
+  assert.equal(harness.fetchCount, 0);
+  await harness.dispatch({ type: "run", request_id: 25, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  assert.equal(harness.messages.length, 1);
+});
+
+test("same-worker runs serialize access to the shared Pyodide namespace", async () => {
+  const harness = createHarness();
+  harness.blockComputations();
+  const first = harness.dispatch({ type: "run", request_id: 26, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await waitForComputationCount(harness, 1);
+
+  const second = harness.dispatch({ type: "run", request_id: 27, request: {
+    algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.computationCount, 1, "second request waits instead of overwriting Python globals");
+
+  harness.releaseComputations();
+  await Promise.all([first, second]);
+  const results = harness.messages.filter((message) => message.type === "result");
+  assert.deepEqual(results.map((message) => [message.request_id, message.result.algorithm]), [
+    [26, "kmeans"],
+    [27, "logistic-regression"],
+  ]);
+});
+
+test("canceling a queued run acknowledges it without executing it", async () => {
+  const harness = createHarness();
+  harness.blockComputations();
+  const first = harness.dispatch({ type: "run", request_id: 28, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await waitForComputationCount(harness, 1);
+  const second = harness.dispatch({ type: "run", request_id: 29, request: {
+    algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await new Promise((resolve) => setImmediate(resolve));
+  const cancel = harness.dispatch({ type: "cancel", request_id: 29, sequence: 0 });
+  const acknowledgment = harness.messages.find((message) => message.request_id === 29);
+  assert.equal(acknowledgment.type, "canceled");
+
+  harness.releaseComputations();
+  await Promise.all([first, second, cancel]);
+  assert.deepEqual(harness.messages.filter((message) => message.type === "result").map((message) => message.request_id), [28]);
+  assert.equal(harness.computationCount, 1);
+});
+
+test("worker bounds active plus queued runs", async () => {
+  const harness = createHarness();
+  harness.blockComputations();
+  const first = harness.dispatch({ type: "run", request_id: 30, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await waitForComputationCount(harness, 1);
+  const second = harness.dispatch({ type: "run", request_id: 31, request: {
+    algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  await new Promise((resolve) => setImmediate(resolve));
+  await harness.dispatch({ type: "run", request_id: 32, request: {
+    algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 3 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+
+  const rejected = harness.messages.find((message) => message.request_id === 32);
+  assert.equal(rejected.type, "error");
+  assert.equal(rejected.sequence, 1);
+  assert.match(rejected.message, /bounded in-flight request limit/);
+  assert.equal(harness.computationCount, 1);
+
+  harness.releaseComputations();
+  await Promise.all([first, second]);
+  assert.equal(harness.computationCount, 2);
+});
+
+test("existing logistic preview still lazily loads scikit-image for contours", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 3,
+    request: {
+      algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "logistic-regression");
+  assert.equal(result.result.contour_lines.length, 1);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  assert.ok(harness.pythonRuns.some((code) => code.includes("find_contours")));
+});
+
+test("GaussianNB preview uses the shared core and returns a bounded probability surface", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 4,
+    request: {
+      algorithm: "gaussian-nb", dataset_name: "blobs", hyperparameters: { var_smoothing: 1e-8 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "gaussian-nb");
+  assert.equal(result.result.grid.length, 2);
+  assert.equal(result.provenance.ml_core_sha256, "b5706eec87a27efb016fe9e00a0b2f2a91e3f72c04e459be18bfea2539012c23");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("decision-tree preview reuses the shared classifier core and lazy-loads contour support", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 5,
+    request: {
+      algorithm: "decision-tree", dataset_name: "blobs", hyperparameters: { max_depth: 4 },
+      noise: 0.5, n_samples: 100, resolution: 24,
+    },
+  });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "decision-tree");
+  assert.equal(result.result.grid.length, 2);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_decision_tree_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable DecisionTreeClassifier core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+  assert.match(computeCode, /find_contours\(grid, level=0\.5\)/);
+});
+
+test("KNN preview validates bounds and calls the shared classifier with standardized features", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 6, request: {
+    algorithm: "knn", dataset_name: "blobs", hyperparameters: { n_neighbors: 7 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "knn");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_knn_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable KNeighborsClassifier core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("Random Forest preview reaches the extracted sklearn core with a bounded tree count", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 33, request: {
+    algorithm: "random-forest", dataset_name: "blobs", hyperparameters: { n_estimators: 24 },
+    noise: 0.5, n_samples: 120, resolution: 30,
+  } });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "random-forest");
+  assert.equal(result.result.grid.length, 2);
+  assert.equal(result.provenance.ml_core_sha256, "b5706eec87a27efb016fe9e00a0b2f2a91e3f72c04e459be18bfea2539012c23");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_random_forest_probability_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable RandomForestClassifier core");
+  assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("Random Forest bounds are rejected before loading assets", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 34, request: {
+    algorithm: "random-forest", dataset_name: "blobs", hyperparameters: { n_estimators: 101 },
+    noise: 0.5, n_samples: 100, resolution: 24,
+  } });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /tree count must be an integer between 1 and 100/);
+  assert.equal(harness.fetchCount, 0);
+});
+
+test("KNN budget is enforced before loading runtime assets", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 7, request: {
+    algorithm: "knn", dataset_name: "blobs", hyperparameters: { n_neighbors: 5 },
+    noise: 0.5, n_samples: 1000, resolution: 120,
+  } });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /distance-computation budget/);
+  assert.equal(harness.fetchCount, 0);
+});
+
+test("invalid K-Means bounds are rejected before runtime or asset loading", async () => {
+  const harness = createHarness();
+  await harness.dispatch({
+    type: "run",
+    request_id: 2,
+    request: {
+      algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: 10 },
+      noise: 0.5, n_samples: 10, resolution: 24,
+    },
+  });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /lower than the sample count/);
+  assert.equal(harness.fetchCount, 0);
+  assert.equal(harness.importCount, 0);
+});

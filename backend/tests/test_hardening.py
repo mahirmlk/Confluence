@@ -1,4 +1,5 @@
 from app.algorithms.sanitize import sanitize_params
+from app.routers import tools as tools_router
 
 
 def test_sanitize_clamps_explosive_values():
@@ -51,3 +52,37 @@ def test_sensitivity_rejects_huge_grid(client):
         },
     )
     assert response.status_code == 422
+
+
+def test_assistant_does_not_send_to_provider_without_request_consent(client, monkeypatch):
+    called = False
+
+    async def fake_call_llm(*args, **kwargs):
+        nonlocal called
+        called = True
+        return "provider response"
+
+    monkeypatch.setattr(tools_router, "_call_llm", fake_call_llm)
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    response = client.post("/api/tools/assistant", json={"message": "Explain this"})
+
+    assert response.status_code == 200
+    assert response.json()["source"] == "local"
+    assert called is False
+
+
+def test_assistant_sends_to_provider_only_after_request_consent(client, monkeypatch):
+    async def fake_call_llm(*args, **kwargs):
+        return "provider response"
+
+    monkeypatch.setattr(tools_router, "_call_llm", fake_call_llm)
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    response = client.post(
+        "/api/tools/assistant",
+        json={"message": "Explain this", "allow_provider": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["source"] == "llm"

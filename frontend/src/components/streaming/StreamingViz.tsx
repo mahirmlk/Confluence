@@ -7,6 +7,7 @@ interface ScrubberTimelineProps {
   currentStep: number;
   totalSteps: number;
   isPlaying: boolean;
+  reducedMotion: boolean;
   onStepChange: (step: number) => void;
   onPlayPause: () => void;
 }
@@ -15,6 +16,7 @@ export function ScrubberTimeline({
   currentStep,
   totalSteps,
   isPlaying,
+  reducedMotion,
   onStepChange,
   onPlayPause,
 }: ScrubberTimelineProps) {
@@ -22,23 +24,28 @@ export function ScrubberTimeline({
     <div className="flex items-center gap-3 w-full">
       <button
         onClick={onPlayPause}
-        className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs hover:bg-primary/90 transition-colors"
+        disabled={reducedMotion && currentStep >= totalSteps}
+        aria-label={reducedMotion ? "Advance one training frame" : isPlaying ? "Pause training playback" : "Play training playback"}
+        title={reducedMotion ? "Advance one frame at a time because reduced motion is enabled" : undefined}
+        className="w-8 h-8 max-md:w-11 max-md:h-11 max-md:min-w-[44px] max-md:min-h-[44px] rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs hover:bg-primary/90 transition-colors"
       >
-        {isPlaying ? "||" : ">"}
+        {!reducedMotion && isPlaying ? "||" : ">"}
       </button>
-      <div className="flex-1">
+      <div className="flex-1 flex items-center">
         <input
           type="range"
           min={1}
           max={totalSteps}
           value={currentStep}
+          aria-label="Training frame"
+          aria-valuetext={`Frame ${currentStep} of ${totalSteps}`}
           onChange={(e) => onStepChange(parseInt(e.target.value))}
-          className="w-full h-1.5 bg-secondary rounded-full appearance-none cursor-pointer accent-primary"
+          className="w-full h-1.5 max-md:h-10 bg-secondary rounded-full appearance-none cursor-pointer accent-primary"
         />
       </div>
-      <span className="text-xs font-mono text-muted-foreground w-16 text-right">
+      <output className="text-xs font-mono text-muted-foreground w-16 text-right" aria-label="Current training frame">
         {currentStep}/{totalSteps}
-      </span>
+      </output>
     </div>
   );
 }
@@ -70,9 +77,23 @@ export function StreamingViz({
   const [totalSteps, setTotalSteps] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const animFrameRef = useRef<number | null>(null);
+  const playbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reducedMotionRef = useRef(false);
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updatePreference = () => {
+      reducedMotionRef.current = query.matches;
+      setReducedMotion(query.matches);
+    };
+    updatePreference();
+    query.addEventListener("change", updatePreference);
+    return () => query.removeEventListener("change", updatePreference);
+  }, []);
 
   const drawGrid = useCallback((grid: number[][]) => {
     const canvas = canvasRef.current;
@@ -133,8 +154,13 @@ export function StreamingViz({
         framesRef.current.push(msg.grid);
         setTotalSteps(msg.total_steps);
         setCurrentStep(msg.step);
-        drawGrid(msg.grid);
+        // A reduced-motion user can inspect frames after the stream completes
+        // and step through them manually without a rapidly changing canvas.
+        if (!reducedMotionRef.current) drawGrid(msg.grid);
       } else if (msg.type === "done") {
+        if (reducedMotionRef.current && framesRef.current.length > 0) {
+          drawGrid(framesRef.current[framesRef.current.length - 1]);
+        }
         setConnected(false);
         setIsPlaying(false);
       } else if (msg.type === "error") {
@@ -147,6 +173,11 @@ export function StreamingViz({
   }, [algorithm, hyperparameters, datasetName, resolution, noise, nSamples, drawGrid]);
 
   useEffect(() => {
+    if (reducedMotion && isPlaying) {
+      // If the OS preference changes during playback, stop the timed sequence.
+      setIsPlaying(false);
+      return;
+    }
     if (isPlaying && framesRef.current.length > 0) {
       let frameIdx = 0;
       const play = () => {
@@ -154,7 +185,9 @@ export function StreamingViz({
           drawGrid(framesRef.current[frameIdx]);
           setCurrentStep(frameIdx + 1);
           frameIdx++;
-          animFrameRef.current = requestAnimationFrame(() => setTimeout(play, 80));
+          animFrameRef.current = requestAnimationFrame(() => {
+            playbackTimerRef.current = setTimeout(play, 80);
+          });
         } else {
           setIsPlaying(false);
         }
@@ -163,8 +196,9 @@ export function StreamingViz({
     }
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      if (playbackTimerRef.current) clearTimeout(playbackTimerRef.current);
     };
-  }, [isPlaying, drawGrid]);
+  }, [isPlaying, reducedMotion, drawGrid]);
 
   useEffect(() => {
     return () => { wsRef.current?.close(); };
@@ -178,17 +212,17 @@ export function StreamingViz({
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
+    <div className="space-y-3 max-md:space-y-4">
+      <div className="flex items-center gap-2 flex-wrap">
         <button
           onClick={startStream}
           disabled={connected}
-          className="px-3 py-1.5 rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
+          className="px-3 py-1.5 max-md:px-4 max-md:py-2.5 max-md:min-h-[44px] rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
         >
           {connected ? "Streaming..." : "Start Training Animation"}
         </button>
         <span className="text-xs text-muted-foreground">
-          {connected ? `Frame ${currentStep}/${totalSteps}` : "Ready"}
+          {connected ? reducedMotion ? "Training; final frame appears when complete" : `Frame ${currentStep}/${totalSteps}` : "Ready"}
         </span>
       </div>
       {streamError && (
@@ -199,14 +233,30 @@ export function StreamingViz({
       <div className="text-[10px] text-muted-foreground">
         Supported: AdaBoost, Gradient Boosting, Random Forest, SGD, Decision Tree, MLP
       </div>
-      <canvas ref={canvasRef} width={width} height={height} className="rounded-lg border border-border max-w-full h-auto" />
+      <canvas
+        ref={canvasRef}
+        width={width}
+        height={height}
+        role="img"
+        aria-label={`Training decision surface, frame ${currentStep} of ${totalSteps || "not yet available"}`}
+        className="rounded-lg border border-border max-w-full h-auto"
+      >
+        Training decision surface. Use the frame slider or playback control to inspect recorded frames.
+      </canvas>
       {totalSteps > 0 && (
         <ScrubberTimeline
           currentStep={currentStep}
           totalSteps={totalSteps}
           isPlaying={isPlaying}
+          reducedMotion={reducedMotion}
           onStepChange={handleStepChange}
-          onPlayPause={() => setIsPlaying(!isPlaying)}
+          onPlayPause={() => {
+            if (reducedMotion) {
+              handleStepChange(Math.min(currentStep + 1, totalSteps));
+              return;
+            }
+            setIsPlaying(!isPlaying);
+          }}
         />
       )}
     </div>

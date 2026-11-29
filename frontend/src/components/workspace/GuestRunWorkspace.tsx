@@ -1,0 +1,187 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { PredictionResponse } from "@/lib/api/client";
+import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import {
+  clearGuestRuns,
+  compareGuestRuns,
+  listGuestRuns,
+  saveGuestRun,
+  type GuestRunConfig,
+  type GuestRunSnapshot,
+} from "@/lib/workspace/guest-runs";
+
+interface GuestRunWorkspaceProps {
+  result: PredictionResponse | null;
+  config: GuestRunConfig;
+  provenance: LocalRuntimeProvenance | null;
+  onReplay: (run: GuestRunSnapshot) => void;
+}
+
+function downloadJson(run: GuestRunSnapshot): void {
+  const blob = new Blob([JSON.stringify(run, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `confluence-run-${run.created_at.slice(0, 10)}-${run.id.slice(0, 8)}.json`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function GuestRunWorkspace({ result, config, provenance, onReplay }: GuestRunWorkspaceProps) {
+  const [runs, setRuns] = useState<GuestRunSnapshot[]>([]);
+  const [baselineId, setBaselineId] = useState("");
+  const [candidateId, setCandidateId] = useState("");
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [opened, setOpened] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const saved = await listGuestRuns();
+      setRuns(saved);
+      setError("");
+      setBaselineId((current) => saved.some((run) => run.id === current) ? current : saved[0]?.id ?? "");
+      setCandidateId((current) => saved.some((run) => run.id === current) ? current : saved[1]?.id ?? saved[0]?.id ?? "");
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : String(loadError));
+    }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const selectedBaseline = runs.find((run) => run.id === baselineId) ?? null;
+  const selectedCandidate = runs.find((run) => run.id === candidateId) ?? null;
+  const comparison = useMemo(
+    () => selectedBaseline && selectedCandidate && selectedBaseline.id !== selectedCandidate.id
+      ? compareGuestRuns(selectedBaseline, selectedCandidate)
+      : null,
+    [selectedBaseline, selectedCandidate],
+  );
+
+  const saveCurrent = async () => {
+    const imagePackageVersion = provenance?.scikit_image_version;
+    if (!result || !provenance || !imagePackageVersion) return;
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await saveGuestRun({
+        title,
+        config,
+        result,
+        provenance: { ...provenance, scikit_image_version: imagePackageVersion },
+      });
+      setTitle("");
+      await refresh();
+      setOpened(true);
+      setCandidateId(saved.id);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : String(saveError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearHistory = async () => {
+    if (!window.confirm("Clear all locally saved Confluence guest runs from this browser? Exported files will not be affected.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await clearGuestRuns();
+      setRuns([]);
+      setBaselineId("");
+      setCandidateId("");
+    } catch (clearError) {
+      setError(clearError instanceof Error ? clearError.message : String(clearError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="border-b border-border bg-card/40 px-3 py-2" aria-label="Guest run workspace">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setOpened((value) => !value)}
+          aria-expanded={opened}
+          className="rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-accent"
+        >
+          Guest workspace · {runs.length} saved
+        </button>
+        {result && provenance && (
+          <>
+            <label className="sr-only" htmlFor="guest-run-title">Saved run title</label>
+            <input
+              id="guest-run-title"
+              value={title}
+              maxLength={80}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Optional run title"
+              className="w-40 rounded-md border border-border bg-background px-2 py-1.5 text-xs"
+            />
+            <button type="button" onClick={saveCurrent} disabled={busy} className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50">
+              {busy ? "Saving…" : "Save local run"}
+            </button>
+          </>
+        )}
+        <p className="text-[10px] text-muted-foreground">Saved runs stay in this browser. They are not synced or backed up; export a JSON copy to keep one.</p>
+      </div>
+
+      {opened && (
+        <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-2">
+            <h2 className="text-sm font-semibold">Immutable local snapshots</h2>
+            {runs.length === 0 ? <p className="text-xs text-muted-foreground">No guest runs saved yet. Run the supported local preview, then save it here.</p> : (
+              <ul className="max-h-52 space-y-1 overflow-auto" aria-label="Saved guest runs">
+                {runs.map((run) => (
+                  <li key={run.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{run.title}</p>
+                      <p className="text-muted-foreground">{new Date(run.created_at).toLocaleString()} · {run.config.algorithm === "gaussian-nb" ? `var_smoothing=${run.config.hyperparameters.var_smoothing}` : run.config.algorithm === "decision-tree" ? `max_depth=${run.config.hyperparameters.max_depth}` : `C=${run.config.hyperparameters.C}`} · noise={run.config.noise} · {Math.ceil(run.byte_length / 1024)} KB</p>
+                    </div>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => onReplay(run)} className="rounded border border-border px-2 py-1 hover:bg-accent">Replay</button>
+                      <button type="button" onClick={() => downloadJson(run)} className="rounded border border-border px-2 py-1 hover:bg-accent">Export JSON</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" onClick={clearHistory} disabled={busy || runs.length === 0} className="rounded border border-border px-2 py-1 text-xs text-destructive disabled:opacity-50">Clear local history</button>
+          </div>
+
+          <div className="min-w-0 space-y-2">
+            <h2 className="text-sm font-semibold">Compare saved runs</h2>
+            {runs.length < 2 ? <p className="text-xs text-muted-foreground">Save a second local run to compare parameter changes and probability surfaces.</p> : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="text-xs">Baseline
+                  <select value={baselineId} onChange={(event) => setBaselineId(event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-1.5">
+                    {runs.map((run) => <option key={run.id} value={run.id}>{run.title}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs">Candidate
+                  <select value={candidateId} onChange={(event) => setCandidateId(event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-1.5">
+                    {runs.map((run) => <option key={run.id} value={run.id}>{run.title}</option>)}
+                  </select>
+                </label>
+                {comparison && <div className="sm:col-span-2 rounded border border-border p-2 text-xs">
+                  {comparison.compatible ? <>
+                    <p>Mean absolute probability-grid change: <strong>{comparison.mean_absolute_probability_grid_change?.toFixed(5) ?? "unavailable"}</strong>. This describes surface difference; it is not a quality or accuracy score.</p>
+                    <p className="mt-1">Changed parameters: {comparison.changed_parameters.length ? comparison.changed_parameters.map((change) => `${change.name}: ${String(change.baseline)} → ${String(change.candidate)}`).join("; ") : "none"}</p>
+                  </> : <p>{comparison.reason} Changed parameters: {comparison.changed_parameters.map((change) => change.name).join(", ") || "none"}.</p>}
+                </div>}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {error && <p role="alert" className="mt-2 text-xs text-destructive">Guest workspace: {error}</p>}
+    </section>
+  );
+}

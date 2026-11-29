@@ -1,0 +1,177 @@
+/* ── Confluence mobile composition (max-width: 767px) ── */
+/* Same product, art-directed for phones. Everything in this file lives
+   inside the media query below, so desktop (web app) rendering cannot
+   change. No overflow-hiding hacks: content itself must fit. */
+
+@media (max-width: 767px) {
+  /* Prevent iOS auto-zoom on focus: all text inputs >= 16px on mobile */
+  input[type="text"],
+  input[type="search"],
+  input[type="number"],
+  input[type="email"],
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Media always fits its container, never the viewport */
+  img,
+  svg,
+  canvas {
+    max-width: 100%;
+  }
+  img,
+  svg {
+    height: auto;
+  }
+  pre {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  table {
+    max-width: 100%;
+  }
+  code {
+    overflow-wrap: anywhere;
+  }
+
+  /* ── 1. Container: consistent 24px gutters via base .page-shell ── */
+  /* (base .page-shell is already min(100% - 3rem); nothing to override) */
+
+  /* ── 2. Type system: compact editorial scale for phones ──
+     Research-backed mobile scale: H1 36–44px display, H2 ≈28px,
+     H3 ≈20px, body 16px/1.6, relaxed tracking for small sizes. */
+  .hero-title {
+    font-size: clamp(2.25rem, 10vw, 3rem);
+    line-height: 0.95;
+    letter-spacing: -0.04em;
+  }
+  .hero-copy {
+    font-size: 1rem;
+    line-height: 1.6;
+    letter-spacing: -0.01em;
+    color: #666666;
+    max-width: 100%;
+  }
+  .section-title {
+    font-size: 1.75rem;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+  }
+  .mono-label {
+    font-size: 0.7rem;
+    letter-spacing: 0.16em;
+    white-space: normal;
+  }
+  .eyebrow {
+    white-space: normal;
+  }
+
+  /* ── 3. Landing rhythm: stacked single-column reading order ── */
+  .page-shell.grid {
+    gap: 2rem;
+  }
+
+  /* Features: compact editorial rows, never cards */
+  #features div.group {
+    padding-block: 1.5rem;
+  }
+  #features h3 {
+    font-size: 1.25rem;
+    letter-spacing: -0.02em;
+  }
+  #features h3 + p {
+    font-size: 1rem;
+    line-height: 1.6;
+  }
+
+  /* Landing algorithm / roadmap rows: roomy tap rows, no squeeze */
+  .mobile-row-tight {
+    grid-template-columns: 32px minmax(0, 1fr) 24px !important;
+    gap: 0.6rem !important;
+  }
+
+  /* Datasets: name, task, then meta lines stack naturally */
+  #datasets li > div {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+  #datasets li h3 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Architecture timeline: slimmer rail gutter, full-width cards */
+  #architecture li {
+    grid-template-columns: 40px minmax(0, 1fr) !important;
+    gap: 0.65rem !important;
+    padding-left: 1.25rem !important;
+  }
+
+  /* Product preview run-summary values wrap instead of overflowing */
+  #main dl dd {
+    overflow-wrap: anywhere;
+    text-align: right;
+    min-width: 0;
+  }
+
+  /* Final CTA: strong but phone-proportioned closer */
+  #final-cta-heading {
+    font-size: 2rem !important;
+    line-height: 1.05 !important;
+    letter-spacing: -0.03em !important;
+  }
+
+  /* Footer wordmark: quiet brand echo, not a shout */
+  footer div[aria-hidden="true"] p {
+    font-size: 9vw !important;
+    letter-spacing: -0.03em !important;
+  }
+
+  /* Calmer scroll-reveal on phones */
+  .reveal {
+    transform: translateY(8px);
+  }
+
+  /* ── 4. Horizontal snap rails (filter pills, tab bars) ── */
+  .mobile-snap-x {
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .mobile-snap-x::-webkit-scrollbar {
+    display: none;
+  }
+  .mobile-snap-x > * {
+    scroll-snap-align: start;
+  }
+
+  /* ── 5. Visualizer bottom-sheet analysis panel ── */
+  .mobile-sheet {
+    top: auto !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    max-height: 72dvh !important;
+    border-radius: 16px 16px 0 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+  }
+
+  /* Larger touch targets for sliders on mobile */
+  .mobile-slider [data-orientation="horizontal"] {
+    height: 2.5rem;
+  }
+
+  /* Canvas: allow vertical page scroll, keep horizontal gestures for viz */
+  .mobile-canvas-wrap {
+    touch-action: pan-y;
+  }
+
+  /* Safe-area padding for fixed mobile chrome */
+  .mobile-safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}

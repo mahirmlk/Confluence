@@ -22,6 +22,7 @@
 | `CORS_ORIGINS` | Backend | Yes | `http://localhost:3000` | Comma-separated allowed CORS origins |
 | `REDIS_URL` | Backend | No | `redis://localhost:6379` | Redis connection URL (optional, gracefully degrades) |
 | `LOG_LEVEL` | Backend | No | `INFO` | Logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
+| `MAX_REQUEST_BODY_BYTES` | Backend | No | `16777216` | Maximum complete ASGI request body (16 MiB), including multipart overhead; set a matching or lower cap at the deployment ingress |
 | `NEXT_PUBLIC_API_URL` | Frontend | Yes | `http://localhost:8000` | Backend API URL |
 
 ---

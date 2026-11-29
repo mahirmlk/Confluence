@@ -4,32 +4,30 @@ from sklearn.datasets import make_blobs, make_moons, make_circles
 
 def generate_spiral(n_samples: int = 300, noise: float = 0.5, n_classes: int = 2, **kwargs) -> tuple[np.ndarray, np.ndarray]:
     rng = np.random.RandomState(42)
-    n_per_class = n_samples // n_classes
-    total = n_per_class * n_classes
-    X = np.zeros((total, 2))
-    y = np.zeros(total, dtype=int)
+    counts = [n_samples // n_classes + (c < n_samples % n_classes) for c in range(n_classes)]
+    X = np.zeros((n_samples, 2))
+    y = np.zeros(n_samples, dtype=int)
+    start = 0
     for c in range(n_classes):
-        idx = range(n_per_class * c, n_per_class * (c + 1))
+        n_per_class = counts[c]
+        idx = range(start, start + n_per_class)
         r = np.linspace(0.0, 1, n_per_class)
         t = np.linspace(c * 4, (c + 1) * 4, n_per_class) + rng.randn(n_per_class) * noise * 0.3
         X[idx] = np.column_stack([r * np.sin(t * 2.5), r * np.cos(t * 2.5)])
         y[idx] = c
+        start += n_per_class
     return X, y
 
 
 def generate_xor(n_samples: int = 300, noise: float = 0.15, **kwargs) -> tuple[np.ndarray, np.ndarray]:
-    n = n_samples // 4
+    counts = [n_samples // 4 + (i < n_samples % 4) for i in range(4)]
     rng = np.random.RandomState(42)
-    X = np.zeros((n_samples, 2))
-    y = np.zeros(n_samples, dtype=int)
-    X[:n] = rng.multivariate_normal([1, 1], [[noise, 0], [0, noise]], n)
-    X[n:2*n] = rng.multivariate_normal([-1, -1], [[noise, 0], [0, noise]], n)
-    X[2*n:3*n] = rng.multivariate_normal([1, -1], [[noise, 0], [0, noise]], n)
-    X[3*n:4*n] = rng.multivariate_normal([-1, 1], [[noise, 0], [0, noise]], n)
-    y[:n] = 0
-    y[n:2*n] = 0
-    y[2*n:3*n] = 1
-    y[3*n:4*n] = 1
+    centers = ([1, 1], [-1, -1], [1, -1], [-1, 1])
+    X = np.concatenate([
+        rng.multivariate_normal(center, [[noise, 0], [0, noise]], count)
+        for center, count in zip(centers, counts)
+    ])
+    y = np.concatenate([np.full(count, i // 2, dtype=int) for i, count in enumerate(counts)])
     return X, y
 
 

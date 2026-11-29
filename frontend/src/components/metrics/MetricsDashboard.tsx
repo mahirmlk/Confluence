@@ -31,7 +31,7 @@ interface MetricsDashboardProps {
     f1: number;
     log_loss: number;
     confusion_matrix: number[][];
-    roc_curve: { fpr: number[]; tpr: number[] };
+    roc_curve: { fpr: number[]; tpr: number[]; average?: "binary" | "micro" };
   };
 }
 
@@ -94,7 +94,7 @@ export function MetricsDashboard({ metrics }: MetricsDashboardProps) {
       {roc_curve.fpr && roc_curve.tpr && (
         <div className="border border-border rounded-lg p-3">
           <h3 className="text-xs font-medium text-foreground mb-2">
-            ROC Curve {auc !== undefined && `(AUC = ${auc.toFixed(3)})`}
+            ROC Curve{roc_curve.average === "micro" ? " (micro-average)" : ""} {auc !== undefined && `(AUC = ${auc.toFixed(3)})`}
           </h3>
           <svg viewBox="0 0 200 200" className="w-full max-w-[200px] mx-auto">
             <line x1="20" y1="180" x2="180" y2="180" stroke="var(--border)" strokeWidth="0.5" />

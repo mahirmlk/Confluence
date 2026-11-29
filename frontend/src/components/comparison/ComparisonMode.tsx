@@ -135,9 +135,9 @@ export function ComparisonMode() {
       </div>
 
       {showOverlay && (
-        <div className="flex justify-center">
-          <div className="space-y-2">
-            <div className="text-xs text-center text-muted-foreground">
+        <div className="flex justify-center overflow-x-auto">
+          <div className="space-y-2 max-w-full">
+            <div className="text-xs text-center text-muted-foreground px-2">
               Blue = {ALGORITHMS.find(a => a.name === slots[0].algorithm)?.label ?? slots[0].algorithm} &nbsp;|&nbsp;
               Red = {ALGORITHMS.find(a => a.name === slots[1].algorithm)?.label ?? slots[1].algorithm}
             </div>
@@ -235,11 +235,11 @@ export function ComparisonMode() {
                     x
                   </button>
                 </div>
-                <div className="flex gap-1">
+                <div className="flex gap-1 max-md:flex-wrap">
                   <select
                     value={slot.family}
                     onChange={(e) => updateSlot(index, { family: e.target.value, algorithm: "" })}
-                    className="flex-1 rounded border border-border bg-background px-1 py-0.5 text-[10px] text-foreground"
+                    className="flex-1 rounded border border-border bg-background px-1 py-0.5 max-md:min-h-[44px] max-md:text-[16px] text-[10px] text-foreground"
                   >
                     {families.map((f) => (
                       <option key={f.value} value={f.value}>{f.label}</option>
@@ -248,7 +248,7 @@ export function ComparisonMode() {
                   <select
                     value={slot.algorithm}
                     onChange={(e) => updateSlot(index, { algorithm: e.target.value })}
-                    className="flex-1 rounded border border-border bg-background px-1 py-0.5 text-[10px] text-foreground"
+                    className="flex-1 rounded border border-border bg-background px-1 py-0.5 max-md:min-h-[44px] max-md:text-[16px] text-[10px] text-foreground"
                   >
                     {filteredAlgos.map((a) => (
                       <option key={a.name} value={a.name}>{a.label}</option>
@@ -257,15 +257,17 @@ export function ComparisonMode() {
                   <button
                     onClick={() => fetchSlot(index)}
                     disabled={slot.loading}
-                    className="px-2 py-0.5 rounded bg-primary text-primary-foreground text-[10px] disabled:opacity-50"
+                    className="px-2 py-0.5 max-md:px-3 max-md:py-2 max-md:min-h-[44px] max-md:flex-1 rounded bg-primary text-primary-foreground text-[10px] max-md:text-[12px] disabled:opacity-50"
                   >
                     {slot.loading ? "..." : "Run"}
                   </button>
                 </div>
                 {syncZoom ? (
-                  <InteractiveCanvas width={300} height={300} transform={transform} onTransformChange={setTransform}>
-                    {() => canvasContent}
-                  </InteractiveCanvas>
+                  <div className="max-w-full overflow-x-auto flex justify-center">
+                    <InteractiveCanvas width={300} height={300} transform={transform} onTransformChange={setTransform}>
+                      {() => canvasContent}
+                    </InteractiveCanvas>
+                  </div>
                 ) : canvasContent}
               </div>
             );
