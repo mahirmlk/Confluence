@@ -5,7 +5,9 @@ export interface SamplingOptions {
   seed: number;
   maxNewTokens: number;
   temperature?: number;
-  topK?: number;
+  topK?: number | null;
+  topP?: number;
+  repetitionPenalty?: number;
 }
 
 export interface SamplingStep {
@@ -13,6 +15,14 @@ export interface SamplingStep {
   context: string;
   contextTokens: Array<{ text: string; id: number }>;
   logits: number[];
+  modelProbabilities: number[];
+  distributionBeforeFiltering: number[];
+  candidates: Array<{
+    tokenId: number;
+    probabilityAfterTopK: number;
+    probabilityAfterFiltering: number;
+    retained: boolean;
+  }>;
   probabilities: number[];
   selectedTokenId: number;
   selectedToken: string;
@@ -26,6 +36,8 @@ export interface SamplingResult {
   mode: SamplingMode;
   temperature: number | null;
   topK: number | null;
+  topP: number | null;
+  repetitionPenalty: number | null;
   seed: number;
   requestedTokens: number;
   generatedTokens: number;
@@ -41,6 +53,8 @@ export declare const SAMPLING_LIMITS: Readonly<{
   maxTopK: 6;
   minTemperature: 0.1;
   maxTemperature: 2;
+  minTopP: 0.05;
+  maxRepetitionPenalty: 4;
 }>;
 export declare const SAMPLING_PROVENANCE: string;
 export declare function runSamplingExperiment(rawPrompt: unknown, options: SamplingOptions): SamplingResult;
