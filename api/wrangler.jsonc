@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "confluence-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-28",
+  "vars": {
+    "ALLOWED_ORIGINS": "http://localhost:3000"
+  },
+  "ratelimits": [
+    {
+      "name": "RATE_LIMITER",
+      "namespace_id": "88001",
+      "simple": { "limit": 120, "period": 60 }
+    }
+  ],
+  "env": {
+    "preview": {
+      "name": "confluence-api-preview",
+      "vars": {
+        "ALLOWED_ORIGINS": "https://preview.confluence.example"
+      },
+      "ratelimits": [
+        {
+          "name": "RATE_LIMITER",
+          "namespace_id": "88002",
+          "simple": { "limit": 120, "period": 60 }
+        }
+      ]
+    },
+    "production": {
+      "name": "confluence-api-production",
+      "vars": {
+        "ALLOWED_ORIGINS": "https://confluence.example"
+      },
+      "ratelimits": [
+        {
+          "name": "RATE_LIMITER",
+          "namespace_id": "88003",
+          "simple": { "limit": 120, "period": 60 }
+        }
+      ]
+    }
+  }
+}
