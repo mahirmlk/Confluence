@@ -5,6 +5,7 @@ const {
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
   clampSidebarWidth,
+  chooseCanvasDimension,
   readSidebarWidth,
   resizeSidebarWidth,
 } = require("../src/components/layout/workspace-layout-contract.cjs");
@@ -29,4 +30,10 @@ test("separator keyboard controls resize and expose Home/End bounds", () => {
   assert.equal(resizeSidebarWidth(320, "Home"), MIN_SIDEBAR_WIDTH);
   assert.equal(resizeSidebarWidth(320, "End"), MAX_SIDEBAR_WIDTH);
   assert.equal(resizeSidebarWidth(320, "Enter"), null);
+});
+
+test("canvas sizing uses measured content space after responsive context panels render", () => {
+  assert.equal(chooseCanvasDimension(417.4, 700), 417);
+  assert.equal(chooseCanvasDimension(0, 520), 520);
+  assert.equal(chooseCanvasDimension(Number.NaN, 150), 200);
 });

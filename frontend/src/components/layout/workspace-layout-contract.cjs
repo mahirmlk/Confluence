@@ -25,6 +25,12 @@ function resizeSidebarWidth(currentWidth, key) {
   return null;
 }
 
+function chooseCanvasDimension(measured, fallback, minimum = 200) {
+  const candidate = Number.isFinite(measured) && measured > 0 ? measured : fallback;
+  if (!Number.isFinite(candidate)) return minimum;
+  return Math.max(minimum, Math.round(candidate));
+}
+
 module.exports = {
   COLLAPSED_SIDEBAR_WIDTH,
   DEFAULT_SIDEBAR_WIDTH,
@@ -32,6 +38,7 @@ module.exports = {
   MIN_SIDEBAR_WIDTH,
   SIDEBAR_RESIZER_WIDTH,
   clampSidebarWidth,
+  chooseCanvasDimension,
   readSidebarWidth,
   resizeSidebarWidth,
 };
