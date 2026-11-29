@@ -40,8 +40,9 @@ DATASET_CLASS_NAMES: dict[str, list[str]] = {
     "iris-full": ["Setosa", "Versicolor", "Virginica"],
     "wine": ["Class 0", "Class 1", "Class 2"],
     "wine-full": ["Class 0", "Class 1", "Class 2"],
-    "breast-cancer": ["Benign", "Malignant"],
-    "breast-cancer-full": ["Benign", "Malignant"],
+    # sklearn's unchanged target encoding is 0=malignant, 1=benign.
+    "breast-cancer": ["Malignant", "Benign"],
+    "breast-cancer-full": ["Malignant", "Benign"],
     "digits-2d": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
     "digits-full": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
     "titanic": ["Did Not Survive", "Survived"],

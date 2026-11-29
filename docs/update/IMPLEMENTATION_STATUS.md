@@ -85,6 +85,8 @@
 
 ## Phase work ledger
 
+| P0 class-label semantics and regression CI | CORE-03, QA-01, P0 | in-progress | `backend/tests/test_class_label_semantics.py` compares both breast-cancer loaders' labels with `sklearn.datasets.load_breast_cancer().target_names` and verifies unchanged target IDs. `frontend/package.json` adds `npm test`, loading actual TypeScript modules through the pinned TypeScript compiler; CI invokes it and adds typecheck/test coverage for the existing Hono API package. `frontend`: `npm test` — 198/198 passed, `npm run typecheck` — exit 0, `npm run lint` — exit 0, `npm run build` — running. `api`: `npm test` — 14/14 passed; `npm run typecheck` — exit 0. `backend`: full suite — 124 passed, 1 skipped, 1 joblib environment warning (81.76s) on the pinned Python scientific environment with the available pytest compatibility runner. Browser review skipped per user direction. | Corrects reversed malignant/benign display labels for class IDs 0/1 in both reduced and full breast-cancer datasets. CI executes the full frontend suite and Hono checks. Broader class-order audit, branch review/PR checks and remaining P0 license/browser/security gates remain open. |
+
 | Slice | Requirement IDs | Status | Test / evidence | Decision / remaining work |
 |---|---|---|---|---|
 | P0 repository and architecture inventory | P0, ARCH-01, MIG-01 | verified | File/route/dependency/registry/test/CI/Git audit; see `BASELINE.md`. | Browser screenshots and source deployment state unavailable; continue evidence collection. |
