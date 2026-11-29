@@ -9,6 +9,7 @@ import lessonManifest from "./xor-lesson-manifest.cjs";
 import type { LessonManifest } from "./lesson-contract.cjs";
 
 type Label = 0 | 1;
+type ActivationId = "tanh" | "relu" | "leaky_relu" | "sigmoid";
 type Sample = { id: number; x: number; y: number; label: Label; split?: "train" | "validation" | "unknown" };
 type WeightTensor = { shape: number[]; values: number[] };
 type LayerWeights = { name: string; weights: WeightTensor[] };
@@ -382,6 +383,7 @@ export function NeuralLab() {
   const [selectedEpoch, setSelectedEpoch] = useState<number | null>(null);
   const [selectedSampleId, setSelectedSampleId] = useState<number | null>(null);
   const [selectedUnit, setSelectedUnit] = useState(0);
+  const [comparisonActivation, setComparisonActivation] = useState<ActivationId>("relu");
   const [provenance, setProvenance] = useState<Provenance | null>(null);
   const [durationMs, setDurationMs] = useState<number | null>(null);
   const [finalResult, setFinalResult] = useState<FinalResult | null>(null);
@@ -487,6 +489,10 @@ export function NeuralLab() {
     if (!selectedSnapshot || !selectedSample) return null;
     return inspection.inspectSample(selectedSnapshot.weights, selectedSample);
   }, [selectedSnapshot, selectedSample]);
+  const activationSubstitution = useMemo(() => {
+    if (!selectedSnapshot || !selectedSample) return null;
+    return inspection.inspectActivationSubstitution(selectedSnapshot.weights, selectedSample, comparisonActivation);
+  }, [comparisonActivation, selectedSnapshot, selectedSample]);
   const representation = useMemo(() => {
     if (!selectedSnapshot || samples.length === 0) return null;
     return representationDebugger.analyzeRepresentations(selectedSnapshot.weights, samples);
@@ -745,6 +751,22 @@ export function NeuralLab() {
                     <p>∥∇W₂,b₂∥₂ = {pretty(forwardPass.gradient_norms[1], 5)}</p>
                   </div>
                 </div>
+                {activationSubstitution && <section className="border-t border-border pt-3" aria-labelledby="activation-substitution-title">
+                  <h3 id="activation-substitution-title" className="text-xs font-semibold">Activation substitution · frozen weights</h3>
+                  <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Recompute this sample with a different hidden activation while keeping the selected epoch&apos;s weights fixed. This is one forward-pass experiment, not retraining or a comparison of model quality.</p>
+                  <label htmlFor="activation-substitution" className="mt-3 block text-[11px] font-medium">Hidden activation</label>
+                  <select id="activation-substitution" value={comparisonActivation} onChange={(event) => setComparisonActivation(event.target.value as ActivationId)} className="mt-1 w-full rounded-md border border-border bg-card px-2 py-1.5 text-xs">
+                    {Object.entries(inspection.ACTIVATION_VARIANTS).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}
+                  </select>
+                  <div className="mt-2 space-y-1 font-mono text-[10px]">
+                    <p>h = {activationSubstitution.equation}</p>
+                    <p>dh/dz = {activationSubstitution.derivative}</p>
+                    <p>h(z₁) = [{activationSubstitution.values.map((value) => pretty(value, 3)).join(", ")}]</p>
+                    <p>dh/dz₁ = [{activationSubstitution.derivatives.map((value) => pretty(value, 3)).join(", ")}]</p>
+                    <p>Frozen-head probability = {pretty(activationSubstitution.probability, 5)}</p>
+                  </div>
+                  <p className="mt-2 text-[10px] leading-4 text-muted-foreground">The baseline network was trained with tanh and binary cross-entropy. Replacing tanh at inference changes its learned function; only this sample is evaluated. A fair activation comparison requires retraining each model on the same split and seed.</p>
+                </section>}
                 <div className="border-t border-border pt-3">
                   <p className="text-xs font-semibold">Parameters · {selectedSnapshot.epoch} epoch snapshot</p>
                   <div className="mt-2 space-y-2 text-[11px]">
