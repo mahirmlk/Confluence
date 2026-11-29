@@ -16,6 +16,7 @@ const PALETTE_PAGES = Object.freeze([
   { label: "Analytic diffusion lab", href: "/labs/generative", hint: "Lab" },
   { label: "Retrieval lab", href: "/labs/retrieval", hint: "Lab" },
   { label: "Learn foundations", href: "/learn", hint: "Page" },
+  { label: "Vectors and similarity", href: "/labs/foundations/vectors", hint: "Lab" },
   { label: "Transformer microscope", href: "/labs/transformer", hint: "Lab" },
   { label: "Tokenizer and position lab", href: "/labs/tokenizer", hint: "Lab" },
   { label: "Next-token sampling lab", href: "/labs/text-generation", hint: "Lab" },

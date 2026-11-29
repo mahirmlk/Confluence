@@ -24,6 +24,7 @@
     "test:tokenizer": "node --test tests/llm/tokenizer-core.test.mjs tests/llm/tokenizer-ui.test.mjs",
     "test:inference-efficiency": "node --test tests/llm/inference-efficiency.test.mjs",
     "test:lora": "node --experimental-strip-types --test tests/transformer/lora-adapter.test.mjs",
+    "test:vector-core": "node --test tests/math/vector-core.test.mjs",
     "generate-types": "openapi-typescript http://localhost:8000/openapi.json -o src/lib/api/types.ts"
   },
   "dependencies": {
