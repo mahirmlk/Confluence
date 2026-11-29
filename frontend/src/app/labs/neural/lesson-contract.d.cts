@@ -1,0 +1,20 @@
+export type LessonStep = { title: string; evidence: string; view?: string };
+export type LessonEntry = { label?: string; name?: string; title?: string; description?: string; meaning?: string; url?: string; view?: string };
+export type LessonPreset = { id: string; target: string; values: Record<string, string | number> };
+export type LessonManifest = {
+  id: string;
+  title: string;
+  version: string;
+  reviewedOn: string;
+  context: { problem: string; whyItMatters: string; whenUsed: string; example: string };
+  intuition: { story: string; inputs: LessonEntry[]; outputs: LessonEntry[]; visualEncoding: LessonEntry[] };
+  experiment: { presetLabel: string; predictionPrompt: string; presetDescription: string; preset: LessonPreset };
+  steps: { kind: "temporal" | "linked-static"; description: string; items: LessonStep[] };
+  math: { equation: string; symbols: LessonEntry[]; numericExample: string; derivation: string };
+  evidence: { observation: string; limitations: string; provenance: string; metrics: LessonEntry[] };
+  inspection: { description: string };
+  challenge: { prompt: string; contrastingPresetLabel: string; contrastingPresetDescription: string; contrastingPreset: LessonPreset; resetLabel: string; actions: LessonEntry[] };
+  references: { methodology: string; reviewNote: string; sources: LessonEntry[] };
+  links: Array<{ label: string; description: string; view: string }>;
+};
+export function validateLessonManifest(manifest: unknown, options?: { viewIds?: string[] }): string[];

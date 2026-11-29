@@ -22,6 +22,7 @@ interface HeatmapCanvasProps {
   colormap?: (value: number) => [number, number, number];
   vizMetadata?: VizMetadata | null;
   classNames?: string[];
+  ariaLabel?: string;
 }
 
 const CLASS_COLORS: [number, number, number][] = [
@@ -90,6 +91,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     colormap = defaultColormap,
     vizMetadata,
     classNames,
+    ariaLabel,
   },
   ref
 ) {
@@ -351,6 +353,8 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
       ref={canvasRef}
       width={width}
       height={height}
+      role="img"
+      aria-label={ariaLabel ?? "Scientific heatmap visualization; see nearby explanation for meaning."}
       className="rounded-lg border border-border block"
       style={{ imageRendering: "auto" }}
     />
