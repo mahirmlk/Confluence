@@ -5,6 +5,9 @@
 
 /** @typedef {{ id: string, title: string, topic: string, content: string, source: string, contentVersion: string }} SourceDocument */
 /** @typedef {{ id: string, documentId: string, title: string, topic: string, source: string, contentVersion: string, start: number, end: number, text: string, length: number }} TextChunk */
+/** @typedef {{ chunk: TextChunk, score: number }} ContextCandidate */
+/** @typedef {{ start: number, end: number }} EvidenceSpan */
+/** @typedef {{ id: string, candidate: ContextCandidate, text: string, sentences: Array<{text: string, start: number, end: number, coverage: number}>, evidenceSpans: EvidenceSpan[], tokens: number, pinned: boolean, originalIndex: number, wasTruncated?: boolean }} ContextEntry */
 
 const TOKEN_PATTERN = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)?/gu;
 
@@ -251,6 +254,9 @@ export function extractiveSentences(chunk, query, { maxSentences = 3 } = {}) {
 /**
  * Assemble evidence under exact UTF-8-byte token budget. `includedIds` pins candidate
  * order, exclusions remove candidates; budget always remains a hard limit.
+ * @param {ContextCandidate[]} candidates
+ * @param {{ budget?: number, includedIds?: string[], excludedIds?: string[], order?: "rank" | "source", query?: string, compress?: boolean }} [options]
+ * @returns {{ selected: ContextEntry[], excluded: Array<{id: string, candidate: ContextCandidate, text: string, tokens: number, reason: string}>, truncated: Array<ContextEntry & {originalTokens: number, reason: string}>, used: number, budget: number, tokenizer: string, order: "rank" | "source", compress: boolean }}
  */
 export function assembleContext(candidates, { budget = 1200, includedIds = [], excludedIds = [], order = "rank", query = "", compress = false } = {}) {
   if (!Number.isInteger(budget) || budget < 0 || budget > 20_000) throw new RangeError("Byte-token budget must be from 0 to 20,000.");

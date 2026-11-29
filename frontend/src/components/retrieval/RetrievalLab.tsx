@@ -76,10 +76,12 @@ export function RetrievalLab() {
     });
     return [...lexical, ...graphResults];
   }, [multiQuery, graph]);
-  const includedIds = Object.entries(manualChoices).filter(([, choice]) => choice === "include").map(([id]) => id);
-  const excludedIds = Object.entries(manualChoices).filter(([, choice]) => choice === "exclude").map(([id]) => id);
-  const contextA = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "rank", query, compress: true }), [contextCandidates, contextBudget, manualChoices, query]);
-  const contextB = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "source", query, compress: true }), [contextCandidates, contextBudget, manualChoices, query]);
+  const { includedIds, excludedIds } = useMemo(() => ({
+    includedIds: Object.entries(manualChoices).filter(([, choice]) => choice === "include").map(([id]) => id),
+    excludedIds: Object.entries(manualChoices).filter(([, choice]) => choice === "exclude").map(([id]) => id),
+  }), [manualChoices]);
+  const contextA = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "rank", query, compress: true }), [contextCandidates, contextBudget, includedIds, excludedIds, query]);
+  const contextB = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "source", query, compress: true }), [contextCandidates, contextBudget, includedIds, excludedIds, query]);
 
   const reset = () => {
     setQueryId(DEFAULTS.queryId);
