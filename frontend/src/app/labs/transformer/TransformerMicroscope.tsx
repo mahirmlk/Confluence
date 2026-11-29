@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { MAX_PROMPT_CHARS, MODEL_PROVENANCE, outputVocabulary, runTinyTransformer, runTinyTransformerWithMlpInputWeights, getTinyTransformerMlpInputWeights, type TinyTransformerResult } from "@/lib/transformer/tiny-transformer";
-import { computeLoraUpdate, createDefaultLoraFactors } from "@/lib/transformer/lora-adapter";
+import { compareProbabilities, computeLoraUpdate, createDefaultLoraFactors } from "@/lib/transformer/lora-adapter";
 import type { LoraFactors } from "@/lib/transformer/lora-adapter";
 
 const DEFAULT_PROMPT = "the cat sat";
@@ -22,11 +22,28 @@ function LoraAdapterInspector({ prompt }: { prompt: string }) {
   const [rank, setRank] = useState(1);
   const [alpha, setAlpha] = useState(1);
   const [factors, setFactors] = useState<LoraFactors>(() => createDefaultLoraFactors(1));
+  const [prediction, setPrediction] = useState<"same" | "changed" | null>(null);
+  const [checkedPrediction, setCheckedPrediction] = useState(false);
   const baseWeights = useMemo(() => getTinyTransformerMlpInputWeights(), []);
   const update = useMemo(() => computeLoraUpdate(baseWeights, { ...factors, alpha }), [baseWeights, factors, alpha]);
   const baseline = useMemo(() => runTinyTransformer(prompt), [prompt]);
   const adapted = useMemo(() => runTinyTransformerWithMlpInputWeights(prompt, update.effectiveWeights), [prompt, update.effectiveWeights]);
   const names = outputVocabulary();
+  const probabilityComparison = compareProbabilities(baseline.probabilities, adapted.probabilities);
+  const reset = () => {
+    setRank(1);
+    setAlpha(1);
+    setFactors(createDefaultLoraFactors(1));
+    setPrediction(null);
+    setCheckedPrediction(false);
+  };
+  const startZeroScaleChallenge = () => {
+    setRank(1);
+    setAlpha(0);
+    setFactors(createDefaultLoraFactors(1));
+    setPrediction(null);
+    setCheckedPrediction(false);
+  };
   const updateFactor = (factor: "A" | "B", row: number, column: number, value: number) => {
     setFactors((current) => ({
       ...current,
@@ -45,6 +62,10 @@ function LoraAdapterInspector({ prompt }: { prompt: string }) {
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-800">LLM-05 · post-training mechanics</p>
       <h2 id="lora-heading" className="mt-1 text-xl font-semibold">Low-rank adapter on the actual MLP projection</h2>
       <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">The frozen fixture matrix W₁ is combined with ΔW = (α / r)AB, where A is 4×r and B is r×4. Change factors and rerun the same forward pass to see the measured logits. This is an interactive mechanics lesson over hand-authored, untrained weights; it does not fine-tune a language model or measure model quality.</p>
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" onClick={reset} className="rounded-md border border-emerald-700 px-3 py-2 text-sm font-medium text-emerald-950 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">Reset adapter</button>
+      <button type="button" onClick={startZeroScaleChallenge} className="rounded-md border border-emerald-700 px-3 py-2 text-sm font-medium text-emerald-950 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">Try zero-scale challenge</button>
     </div>
     <div className="grid gap-4 md:grid-cols-3">
       <label className="text-sm font-medium">Adapter rank r
@@ -81,6 +102,22 @@ function LoraAdapterInspector({ prompt }: { prompt: string }) {
         return <tr key={token} className="border-t border-emerald-100"><th scope="row" className="p-2 font-medium">{token}</th><td className="p-2 font-mono">{(before * 100).toFixed(2)}%</td><td className="p-2 font-mono">{(after * 100).toFixed(2)}%</td><td className="p-2 font-mono">{((after - before) * 100).toFixed(2)} pp</td></tr>;
       })}</tbody></table>
       <p className="mt-3 text-xs text-slate-600">Both distributions are recomputed locally with identical prompt, tokenization, attention and remaining fixture weights. This is a forward-pass comparison only; the A/B values are user-edited, not optimizer-trained, and no held-out quality or generalization claim is made.</p>
+    </div>
+    <div className="rounded-xl border border-emerald-200 bg-white p-4" aria-labelledby="lora-challenge-heading">
+      <h3 id="lora-challenge-heading" className="font-semibold">Prediction check · zero scaling</h3>
+      <p className="mt-1 text-sm leading-6 text-slate-700">Use the challenge preset (α = 0). Before checking, predict whether the adapter’s next-token probabilities match the frozen base. The answer is graded from the two computed distributions above.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" aria-pressed={prediction === "same"} onClick={() => { setPrediction("same"); setCheckedPrediction(false); }} className={`rounded-md border px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 ${prediction === "same" ? "border-emerald-800 bg-emerald-800 text-white" : "border-emerald-300 text-emerald-950 hover:bg-emerald-50"}`}>They should match</button>
+        <button type="button" aria-pressed={prediction === "changed"} onClick={() => { setPrediction("changed"); setCheckedPrediction(false); }} className={`rounded-md border px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 ${prediction === "changed" ? "border-emerald-800 bg-emerald-800 text-white" : "border-emerald-300 text-emerald-950 hover:bg-emerald-50"}`}>They should differ</button>
+        <button type="button" disabled={prediction === null} onClick={() => setCheckedPrediction(true)} className="rounded-md bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">Check prediction</button>
+      </div>
+      {checkedPrediction && <p role="status" className="mt-3 text-sm leading-6 text-slate-700">
+        {alpha === 0 ? (
+          <>{prediction === (probabilityComparison.same ? "same" : "changed") ? "Correct." : "Not quite."} With α = 0, ΔW = 0 regardless of A and B. The computed maximum probability difference is {probabilityComparison.maxAbsDifference.toExponential(2)} ({probabilityComparison.same ? "within the 1e-12 equality tolerance" : "outside the equality tolerance"}).</>
+        ) : (
+          <>The current α is {alpha.toFixed(1)}, so this is not the zero-scale case. Set α to 0 with the challenge preset, then compare again. The current computed maximum probability difference is {probabilityComparison.maxAbsDifference.toExponential(2)}.</>
+        )}
+      </p>}
     </div>
   </section>;
 }
