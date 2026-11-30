@@ -30,6 +30,7 @@ const {
   guestRunPythonSource,
   guestRunNotebook,
   guestRunRequirements,
+  createGuestRunAnnotation,
   GUEST_RUN_SCHEMA_VERSION,
 } = loadedModule.exports;
 
@@ -303,4 +304,20 @@ test("Python export uses fixed estimator constructors and rejects tampered manif
   assert.match(guestRunNotebook(classificationRun), /execution_count/);
   assert.match(guestRunGridCsv(classificationRun), /^x,y,probability\n/);
   assert.throws(() => guestRunPythonSource({ ...classificationRun, id: "bad\nprint(123)" }), /unsupported snapshot manifest/);
+});
+
+test("local run annotations are bounded, normalized, and separate from immutable run snapshots", () => {
+  const annotation = createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", {
+    notes: "Compare this with the baseline after changing alpha.",
+    tags: ["baseline", " Research ", "research"],
+  });
+  assert.equal(annotation.schema_version, 1);
+  assert.equal(annotation.run_id, "123e4567-e89b-42d3-a456-426614174000");
+  assert.equal(annotation.notes, "Compare this with the baseline after changing alpha.");
+  assert.deepEqual(plainJson(annotation.tags), ["baseline", "Research"]);
+  assert.equal(Number.isFinite(Date.parse(annotation.updated_at)), true);
+  assert.throws(() => createGuestRunAnnotation("bad-id", { notes: "", tags: [] }), /Run notes must be/);
+  assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "n".repeat(2001), tags: [] }), /Run notes must be/);
+  assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "", tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`) }), /Run notes must be/);
+  assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "", tags: ["tag,with,commas"] }), /Run notes must be/);
 });
