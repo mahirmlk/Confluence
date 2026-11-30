@@ -13,6 +13,7 @@
     "test:neural-activations": "node --test tests/neural-activation-substitution.test.cjs",
     "test:representation": "node --test tests/representation-debugger.test.cjs",
     "test:workspace": "node --test scripts/test-guest-runs.cjs",
+    "test:local-first-routing": "node --experimental-strip-types --test tests/compute/local-first-routing.test.mjs",
     "test:local-kmeans-worker": "node --test scripts/test-local-kmeans-worker.cjs",
     "test:dataset-studio": "node --test tests/csv-studio.test.cjs tests/dataset-studio-ui.test.cjs",
     "test:diffusion-ui": "node --test tests/generative/diffusion-ui.test.mjs",

@@ -70,6 +70,7 @@ import {
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { isLocalFirstCandidate, supportsLocalFirstRun } from "@/lib/compute/local-first-routing";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
@@ -161,6 +162,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [elbowResult, setElbowResult] = useState<{ k_values: number[]; inertias: number[]; silhouettes: number[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [localLoading, setLocalLoading] = useState(false);
+  const [localFirstMode, setLocalFirstMode] = useState(false);
   const [localProgress, setLocalProgress] = useState("");
   const [localError, setLocalError] = useState("");
   const [localProvenance, setLocalProvenance] = useState<LocalRuntimeProvenance | null>(null);
@@ -176,6 +178,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   ]);
   const previousPreviewConfigKeyRef = useRef(previewConfigKey);
   const replayAutoFetchKeyRef = useRef<string | null>(null);
+  const skipNextAutoRunRef = useRef(false);
+  const localFirstSelection = {
+    family, algorithm, datasetName, dataSource, hasUploadedDataset: Boolean(uploadedDatasetId),
+    hasCustomDataset: Boolean(customDatasetId), nSamples, resolution, noise, hyperparameters,
+  };
+  const localFirstCandidate = isLocalFirstCandidate(localFirstSelection);
+  const localFirstEligible = supportsLocalFirstRun(localFirstSelection);
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
   const [customPoints, setCustomPoints] = useState<CustomPoint[]>([]);
   const [showPointEditor, setShowPointEditor] = useState(false);
@@ -570,12 +579,47 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLocalProgress("Local run canceled.");
   }, []);
 
+  const runLocalForCurrentConfig = useCallback(() => {
+    if (family === "regression") {
+      void runLocalRegressionPreview();
+    } else if (family === "clustering" && algorithm === "kmeans") {
+      void runLocalKMeansPreview();
+    } else if (algorithm === "gaussian-nb") {
+      void runLocalGaussianNBPreview();
+    } else if (algorithm === "decision-tree") {
+      void runLocalDecisionTreePreview();
+    } else if (algorithm === "knn") {
+      void runLocalKNNPreview();
+    } else if (algorithm === "random-forest") {
+      void runLocalRandomForestPreview();
+    } else if (family === "classification" && algorithm === "logistic-regression") {
+      void runLocalPreview();
+    }
+  }, [family, algorithm, runLocalRegressionPreview, runLocalKMeansPreview, runLocalGaussianNBPreview, runLocalDecisionTreePreview, runLocalKNNPreview, runLocalRandomForestPreview, runLocalPreview]);
+
+  const startLocalFirstRun = useCallback(() => {
+    if (!localFirstMode) {
+      skipNextAutoRunRef.current = true;
+      setLocalFirstMode(true);
+    }
+    runLocalForCurrentConfig();
+  }, [localFirstMode, runLocalForCurrentConfig]);
+
+  const startServerRun = useCallback(() => {
+    if (localFirstMode) {
+      skipNextAutoRunRef.current = true;
+      setLocalFirstMode(false);
+    }
+    void fetchPrediction();
+  }, [fetchPrediction, localFirstMode]);
+
   useLayoutEffect(() => {
     if (previousPreviewConfigKeyRef.current === previewConfigKey) return;
     previousPreviewConfigKeyRef.current = previewConfigKey;
     if (replayAutoFetchKeyRef.current === previewConfigKey) return;
     replayAutoFetchKeyRef.current = null;
     resultGenerationRef.current++;
+    setResult(null);
     setLocalProvenance(null);
     setResultProvenance(null);
     setLocalError("");
@@ -684,9 +728,27 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       replayAutoFetchKeyRef.current = null;
     }
+    if (skipNextAutoRunRef.current) {
+      skipNextAutoRunRef.current = false;
+      return;
+    }
+    if (localFirstMode) {
+      if (!localFirstEligible) {
+        setLocalProgress("Local-first mode is active, but this selection is outside the supported Pyodide preview limits. Choose a supported preset or run it explicitly through the server.");
+        return;
+      }
+      const timer = setTimeout(() => { runLocalForCurrentConfig(); }, 300);
+      return () => clearTimeout(timer);
+    }
+    if (localFirstCandidate) {
+      setLocalProgress(localFirstEligible
+        ? "This preset can run locally. Choose Run locally to initialize the browser runtime; configuration changes will then stay on-device."
+        : "This local preset exceeds the worker's current input or compute limits. Reduce the settings or choose Use server explicitly.");
+      return;
+    }
     const timer = setTimeout(() => { fetchPrediction(); }, 300);
     return () => clearTimeout(timer);
-  }, [fetchPrediction, previewConfigKey]);
+  }, [fetchPrediction, previewConfigKey, localFirstEligible, localFirstMode, runLocalForCurrentConfig]);
 
   const isClass = (r: unknown): r is PredictionResponse => r !== null && "contour_lines" in (r as Record<string, unknown>);
   const isReg = (r: unknown): r is RegressionResponse => r !== null && "uncertainty_grid" in (r as Record<string, unknown>);
@@ -981,11 +1043,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
         <div className="w-px h-6 bg-border hidden sm:block" />
 
-        <button onClick={fetchPrediction} disabled={loading} className="px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[10px] md:text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
-          {loading ? "Computing..." : "Run"}
+        <button onClick={localLoading ? cancelLocalPreview : localFirstEligible ? startLocalFirstRun : startServerRun} disabled={loading} className="px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[10px] md:text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
+          {loading ? "Computing..." : localLoading ? "Cancel local run" : localFirstEligible ? "Run locally" : localFirstMode || localFirstCandidate ? "Run with server" : "Run"}
         </button>
+        {localFirstCandidate && <button type="button" onClick={startServerRun} disabled={loading || localLoading} className="px-2.5 md:px-3 py-1.5 rounded-md border border-border text-foreground text-[10px] md:text-xs font-medium hover:bg-accent disabled:opacity-50" aria-label="Use the existing server-backed run for this configuration">Use server</button>}
+        {localFirstCandidate && <span className="max-w-xl text-[10px] text-muted-foreground">{localFirstEligible ? "This bounded preset runs in a browser worker. Its first run may download pinned Pyodide and the shared Python package. After choosing Run locally, setting changes in this view stay on-device; the existing server path remains available by choice." : "The local worker's current limits are exceeded. Reduce samples, grid size, or work parameters; the existing server path is available by explicit choice."}</span>}
 
-        {family === "regression" && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(algorithm) && dataSource === "synthetic" && datasetName === "sine" && !uploadedDatasetId && !customDatasetId && nSamples <= 1000 && resolution <= 120 && (
+        {!localFirstEligible && family === "regression" && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(algorithm) && dataSource === "synthetic" && datasetName === "sine" && !uploadedDatasetId && !customDatasetId && nSamples <= 1000 && resolution <= 120 && (
           <>
             <button onClick={localLoading ? cancelLocalPreview : runLocalRegressionPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local regression preview" : `Run ${algorithm === "decision-tree-regressor" ? "Decision Tree Regressor" : algorithm === "svr-linear" ? "Linear SVR" : algorithm === "svr-rbf" ? "RBF SVR" : algorithm === "svr-poly" ? "Polynomial SVR" : algorithm} locally with Pyodide`}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
@@ -994,7 +1058,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           </>
         )}
 
-        {family === "classification" && algorithm === "logistic-regression" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+        {!localFirstEligible && family === "classification" && algorithm === "logistic-regression" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
           <>
             <button onClick={localLoading ? cancelLocalPreview : runLocalPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run local preview with Pyodide"}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
@@ -1002,7 +1066,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <span className="text-[10px] text-muted-foreground">First run downloads pinned Python runtime files from jsDelivr; uses generated blobs data.</span>
           </>
         )}
-        {family === "classification" && algorithm === "gaussian-nb" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+        {!localFirstEligible && family === "classification" && algorithm === "gaussian-nb" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
           <>
             <button onClick={localLoading ? cancelLocalPreview : runLocalGaussianNBPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run Gaussian Naive Bayes locally with Pyodide"}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
@@ -1010,7 +1074,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <span className="text-[10px] text-muted-foreground">Uses generated blobs; first run downloads pinned Pyodide assets from jsDelivr. GaussianNB estimates independent per-class feature distributions.</span>
           </>
         )}
-        {family === "classification" && algorithm === "knn" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+        {!localFirstEligible && family === "classification" && algorithm === "knn" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
           <>
             <button onClick={localLoading ? cancelLocalPreview : runLocalKNNPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run KNN locally with Pyodide"}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
@@ -1019,7 +1083,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           </>
         )}
 
-        {family === "classification" && algorithm === "decision-tree" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+        {!localFirstEligible && family === "classification" && algorithm === "decision-tree" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
           <>
             <button onClick={localLoading ? cancelLocalPreview : runLocalDecisionTreePreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run decision tree locally with Pyodide"}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
@@ -1028,7 +1092,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           </>
         )}
 
-        {family === "classification" && algorithm === "random-forest" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+        {!localFirstEligible && family === "classification" && algorithm === "random-forest" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
           <>
             <button onClick={localLoading ? cancelLocalPreview : runLocalRandomForestPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run Random Forest locally with Pyodide"}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
@@ -1037,7 +1101,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           </>
         )}
 
-        {family === "clustering" && algorithm === "kmeans" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+        {!localFirstEligible && family === "clustering" && algorithm === "kmeans" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
           <>
             <button onClick={localLoading ? cancelLocalPreview : runLocalKMeansPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local K-Means preview" : "Run K-Means locally with Pyodide"}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
@@ -1113,8 +1177,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       {(localLoading || localProgress || localError || localProvenance) && (
         <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite" aria-busy={localLoading}>
           {localLoading && <p>{localProgress}</p>}
-          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={algorithm === "kmeans" ? runLocalKMeansPreview : algorithm === "gaussian-nb" ? runLocalGaussianNBPreview : algorithm === "decision-tree" ? runLocalDecisionTreePreview : algorithm === "knn" ? runLocalKNNPreview : algorithm === "random-forest" ? runLocalRandomForestPreview : runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
-          {localProvenance && <p>Local preview completed. See result provenance below. Pyodide previews support logistic regression, Gaussian Naive Bayes, decision trees, KNN, Random Forest, or K-Means on generated blobs.</p>}
+          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the local run or choose Use server for this configuration.</p><button onClick={runLocalForCurrentConfig} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
+          {localProvenance && <p>Local computation completed. See result provenance below.</p>}
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
         </div>
       )}
