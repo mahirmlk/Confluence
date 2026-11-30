@@ -7,7 +7,8 @@ export const GUEST_WORKSPACE_BYTES_LIMIT = 10 * 1024 * 1024;
 const DB_NAME = "confluence-guest-workspace";
 const STORE_NAME = "runs";
 const ANNOTATION_STORE_NAME = "annotations";
-const DB_VERSION = 2;
+const WORKSPACE_STORE_NAME = "workspace";
+const DB_VERSION = 3;
 
 export interface GuestClassificationRunConfig {
   family: "classification";
@@ -100,6 +101,23 @@ export interface CreateGuestRunInput {
 export interface GuestRunAnnotationInput {
   notes: string;
   tags: string[];
+}
+
+interface GuestWorkspaceSettings {
+  key: "workspace";
+  schema_version: 1;
+  baseline_run_id: string;
+  updated_at: string;
+}
+
+export function createGuestWorkspaceSettings(baselineRunId: string): GuestWorkspaceSettings {
+  if (!/^[0-9a-f-]{36}$/i.test(baselineRunId)) throw new Error("Select a valid saved run as the baseline.");
+  return {
+    key: "workspace",
+    schema_version: 1,
+    baseline_run_id: baselineRunId,
+    updated_at: new Date().toISOString(),
+  };
 }
 
 export interface GuestRunRequestEvidence {
@@ -428,6 +446,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(ANNOTATION_STORE_NAME)) {
         db.createObjectStore(ANNOTATION_STORE_NAME, { keyPath: "run_id" });
       }
+      if (!db.objectStoreNames.contains(WORKSPACE_STORE_NAME)) {
+        db.createObjectStore(WORKSPACE_STORE_NAME, { keyPath: "key" });
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => request.result.close();
@@ -435,6 +456,49 @@ function openDatabase(): Promise<IDBDatabase> {
     };
     request.onerror = () => reject(request.error ?? new Error("Could not open local guest storage."));
     request.onblocked = () => reject(new Error("Guest storage is open in another tab. Close older Confluence tabs and retry."));
+  });
+}
+
+export async function getGuestBaselineRunId(): Promise<string | null> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_NAME, WORKSPACE_STORE_NAME], "readonly");
+    const settingsRequest = tx.objectStore(WORKSPACE_STORE_NAME).get("workspace");
+    let baselineId: string | null = null;
+    let exists = false;
+    settingsRequest.onsuccess = () => {
+      const saved = settingsRequest.result as GuestWorkspaceSettings | undefined;
+      if (saved?.schema_version !== 1 || !/^[0-9a-f-]{36}$/i.test(saved.baseline_run_id)) return;
+      baselineId = saved.baseline_run_id;
+      const runRequest = tx.objectStore(STORE_NAME).get(baselineId);
+      runRequest.onsuccess = () => { exists = Boolean(runRequest.result); };
+      runRequest.onerror = () => reject(runRequest.error ?? new Error("Could not verify the saved baseline run."));
+    };
+    settingsRequest.onerror = () => reject(settingsRequest.error ?? new Error("Could not read the saved guest baseline."));
+    tx.oncomplete = () => { db.close(); resolve(exists ? baselineId : null); };
+    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not read the saved guest baseline.")); };
+  });
+}
+
+export async function setGuestBaselineRun(runId: string): Promise<void> {
+  const settings = createGuestWorkspaceSettings(runId);
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_NAME, WORKSPACE_STORE_NAME], "readwrite");
+    const lookup = tx.objectStore(STORE_NAME).get(runId);
+    let failure: Error | null = null;
+    lookup.onsuccess = () => {
+      if (!lookup.result) {
+        failure = new Error("This saved run no longer exists. Refresh the guest workspace before setting a baseline.");
+        tx.abort();
+        return;
+      }
+      tx.objectStore(WORKSPACE_STORE_NAME).put(settings);
+    };
+    lookup.onerror = () => { failure = lookup.error ?? new Error("Could not find the selected baseline run."); tx.abort(); };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest baseline.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest baseline.")); };
   });
 }
 
@@ -563,9 +627,10 @@ export async function saveGuestRun(input: CreateGuestRunInput): Promise<GuestRun
 export async function clearGuestRuns(): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME], "readwrite");
     tx.objectStore(STORE_NAME).clear();
     tx.objectStore(ANNOTATION_STORE_NAME).clear();
+    tx.objectStore(WORKSPACE_STORE_NAME).clear();
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
