@@ -231,6 +231,148 @@ export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnap
   return snapshot;
 }
 
+function validateSavedRunForExport(run: GuestRunSnapshot): void {
+  if (run.schema_version !== GUEST_RUN_SCHEMA_VERSION
+    || !/^[0-9a-f-]{36}$/i.test(run.id)
+    || !Number.isFinite(Date.parse(run.created_at))
+    || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(run.provenance?.pyodide_version ?? "")
+    || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(run.provenance?.python_version ?? "")
+    || !/^[0-9]+\.[0-9]+\.[0-9]+(?:[a-z0-9.+-]+)?$/i.test(run.provenance?.numpy_version ?? "")
+    || !/^[0-9]+\.[0-9]+\.[0-9]+(?:[a-z0-9.+-]+)?$/i.test(run.provenance?.scikit_learn_version ?? "")
+    || !run.provenance) {
+    throw new Error("This saved run has an unsupported snapshot manifest.");
+  }
+  createGuestRunSnapshot({
+    title: run.title,
+    config: run.config,
+    result: run.result,
+    provenance: run.provenance,
+  });
+}
+
+export function guestRunRowsCsv(run: GuestRunSnapshot): string {
+  validateSavedRunForExport(run);
+  return [
+    "feature_1,feature_2,target",
+    ...run.result.points.X.map((point, index) => `${point[0]},${point[1]},${run.result.points.y[index]}`),
+    "",
+  ].join("\n");
+}
+
+export function guestRunGridCsv(run: GuestRunSnapshot): string {
+  validateSavedRunForExport(run);
+  const { grid_bounds: bounds, grid } = run.result;
+  const resolution = run.config.resolution;
+  const xAxis = Array.from({ length: resolution }, (_, index) => bounds.x_min + ((bounds.x_max - bounds.x_min) * index) / (resolution - 1));
+  const yAxis = Array.from({ length: resolution }, (_, index) => bounds.y_min + ((bounds.y_max - bounds.y_min) * index) / (resolution - 1));
+  const outputName = run.config.family === "classification" ? "probability" : "prediction";
+  return [
+    `x,y,${outputName}`,
+    ...grid.flatMap((row, rowIndex) => row.map((value, colIndex) => `${xAxis[colIndex]},${yAxis[rowIndex]},${value}`)),
+    "",
+  ].join("\n");
+}
+
+export function guestRunRequirements(run: GuestRunSnapshot): string {
+  validateSavedRunForExport(run);
+  return [
+    `# Generated for Python ${run.provenance.python_version}`,
+    `numpy==${run.provenance.numpy_version}`,
+    `scikit-learn==${run.provenance.scikit_learn_version}`,
+    "",
+  ].join("\n");
+}
+
+export function guestRunPythonSource(run: GuestRunSnapshot): string {
+  validateSavedRunForExport(run);
+  const { config, result } = run;
+  // Snapshot validation has already enforced the per-algorithm parameter allowlist.
+  const h = config.hyperparameters as Record<string, number>;
+  let estimator: string;
+  let prediction: string;
+  if (config.family === "classification") {
+    estimator = config.algorithm === "logistic-regression"
+      ? `LogisticRegression(C=${h.C}, max_iter=1000, random_state=42)`
+      : config.algorithm === "gaussian-nb" ? `GaussianNB(var_smoothing=${h.var_smoothing})`
+        : config.algorithm === "decision-tree" ? `DecisionTreeClassifier(max_depth=${h.max_depth}, random_state=42)`
+          : config.algorithm === "knn" ? `KNeighborsClassifier(n_neighbors=${h.n_neighbors})`
+            : `RandomForestClassifier(n_estimators=${h.n_estimators}, random_state=42)`;
+    prediction = "model.predict_proba(grid_points)[:, 1]";
+  } else {
+    estimator = config.algorithm === "linear-regression" ? "LinearRegression()"
+      : config.algorithm === "ridge" ? `Ridge(alpha=${h.alpha})`
+        : config.algorithm === "lasso" ? `Lasso(alpha=${h.alpha}, max_iter=5000)`
+          : config.algorithm === "elastic-net" ? `ElasticNet(alpha=${h.alpha}, l1_ratio=${h.l1_ratio}, max_iter=5000)`
+            : config.algorithm === "svr-linear" ? `SVR(C=${h.C}, kernel="linear")`
+              : config.algorithm === "svr-rbf" ? `SVR(C=${h.C}, kernel="rbf")`
+                : config.algorithm === "svr-poly" ? `SVR(C=${h.C}, kernel="poly", degree=${h.degree})`
+                  : `DecisionTreeRegressor(max_depth=${h.max_depth}, random_state=42)`;
+    prediction = "model.predict(grid_points)";
+  }
+  const imports = config.family === "classification"
+    ? "from sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.naive_bayes import GaussianNB\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.tree import DecisionTreeClassifier"
+    : "from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge\nfrom sklearn.svm import SVR\nfrom sklearn.tree import DecisionTreeRegressor";
+  return [
+    "# Refit and verify one immutable Confluence guest run.",
+    "# Install pinned dependencies with: python -m pip install -r confluence-guest-run.requirements.txt",
+    "# Features are the exact 2D values used by the browser worker after its recorded preprocessing.",
+    `# Run ID: ${run.id} | Saved: ${new Date(run.created_at).toISOString()} | Algorithm: ${config.algorithm} | Family: ${config.family}`,
+    `# Dataset: ${config.dataset_name} | Seed: ${config.seed} | Engine: ${run.provenance.engine} | Pyodide: ${run.provenance.pyodide_version} | Python: ${run.provenance.python_version}`,
+    `# NumPy: ${run.provenance.numpy_version} | scikit-learn: ${run.provenance.scikit_learn_version} | ml-core SHA-256: ${run.provenance.ml_core_sha256}`,
+    "import numpy as np",
+    imports,
+    "",
+    `X = np.asarray(${JSON.stringify(result.points.X)}, dtype=np.float64)`,
+    `targets = np.asarray(${JSON.stringify(result.points.y)}, dtype=np.float64)`,
+    `resolution = ${config.resolution}`,
+    `x_axis = np.linspace(${JSON.stringify(result.grid_bounds.x_min)}, ${JSON.stringify(result.grid_bounds.x_max)}, resolution)`,
+    `y_axis = np.linspace(${JSON.stringify(result.grid_bounds.y_min)}, ${JSON.stringify(result.grid_bounds.y_max)}, resolution)`,
+    "xx, yy = np.meshgrid(x_axis, y_axis)",
+    "grid_points = np.column_stack([xx.ravel(), yy.ravel()])",
+    `model = ${estimator}`,
+    "model.fit(X, targets)",
+    `prediction_grid = ${prediction}.reshape(xx.shape)`,
+    `reference_grid = np.asarray(${JSON.stringify(result.grid)}, dtype=np.float64)`,
+    "max_absolute_difference = float(np.max(np.abs(prediction_grid - reference_grid)))",
+    "print(f\"Maximum absolute prediction-grid difference: {max_absolute_difference:.8g}\")",
+    "# Documented cross-runtime tolerance: rtol=1e-5, atol=1e-6.",
+    "np.testing.assert_allclose(prediction_grid, reference_grid, rtol=1e-5, atol=1e-6)",
+    "print(\"Recomputed grid agrees with the saved run within tolerance.\")",
+    "",
+  ].join("\n");
+}
+
+export function guestRunNotebook(run: GuestRunSnapshot): string {
+  const source = guestRunPythonSource(run);
+  const dependencies = guestRunRequirements(run).trim().replaceAll("\n", ", ");
+  const markdown = [
+    "# Reproduce a Confluence guest run",
+    "",
+    `Run ID: ${run.id}  `,
+    `Saved: ${run.created_at}  `,
+    `Model: ${run.config.algorithm} on ${run.config.dataset_name}`,
+    `Seed: ${run.config.seed}; originally computed by ${run.provenance.engine} with Pyodide ${run.provenance.pyodide_version}, Python ${run.provenance.python_version}, NumPy ${run.provenance.numpy_version}, scikit-learn ${run.provenance.scikit_learn_version}, and ml-core SHA-256 ${run.provenance.ml_core_sha256}.`,
+    "",
+    `Dependencies: ${dependencies}`,
+    "",
+    "This notebook fits the saved estimator to the exact transformed feature values retained by the browser, recreates the original prediction grid, and checks it against the saved grid. The comparison uses rtol=1e-5 and atol=1e-6 to allow small cross-runtime floating-point differences. This verifies the saved computation; it is not a quality metric or held-out evaluation.",
+    "",
+    "Save the companion requirements file beside this notebook and install it in your own Python environment. Notebook cells execute only when you choose to run them locally.",
+  ].join("\n");
+  return JSON.stringify({
+    cells: [
+      { cell_type: "markdown", metadata: {}, source: markdown.split("\n").map((line) => line + "\n") },
+      { cell_type: "code", execution_count: null, metadata: {}, outputs: [], source: source.split("\n").map((line) => line + "\n") },
+    ],
+    metadata: {
+      kernelspec: { display_name: "Python 3", language: "python", name: "python3" },
+      language_info: { name: "python", version: run.provenance.python_version },
+    },
+    nbformat: 4,
+    nbformat_minor: 5,
+  }, null, 2);
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
     return Promise.reject(new Error("This browser does not provide IndexedDB storage."));

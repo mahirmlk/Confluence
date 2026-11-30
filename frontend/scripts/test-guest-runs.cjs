@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const vm = require("node:vm");
 const ts = require("typescript");
@@ -20,7 +21,17 @@ vm.runInNewContext(outputText, {
   Date,
   indexedDB: undefined,
 });
-const { createGuestRunSnapshot, compareGuestRuns, guestRunRequestMatchesConfig, GUEST_RUN_SCHEMA_VERSION } = loadedModule.exports;
+const {
+  createGuestRunSnapshot,
+  compareGuestRuns,
+  guestRunRequestMatchesConfig,
+  guestRunRowsCsv,
+  guestRunGridCsv,
+  guestRunPythonSource,
+  guestRunNotebook,
+  guestRunRequirements,
+  GUEST_RUN_SCHEMA_VERSION,
+} = loadedModule.exports;
 
 function plainJson(value) {
   return JSON.parse(JSON.stringify(value));
@@ -234,4 +245,62 @@ test("save eligibility requires the local result request to match current settin
   assert.equal(guestRunRequestMatchesConfig(run.config, { ...evidence, request: { ...evidence.request, noise: 1 } }), false);
   assert.equal(guestRunRequestMatchesConfig(run.config, { ...evidence, request: { ...evidence.request, hyperparameters: { C: 3, degree: 4 } } }), false);
   assert.equal(guestRunRequestMatchesConfig(null, evidence), false);
+});
+
+test("Python and notebook exports pin dependencies and reproduce the saved regression grid", () => {
+  const config = {
+    family: "regression",
+    algorithm: "linear-regression",
+    dataset_name: "sine",
+    hyperparameters: {},
+    noise: 0.5,
+    n_samples: 10,
+    resolution: 10,
+    seed: 42,
+  };
+  const X = Array.from({ length: 10 }, (_, i) => [-1 + i / 5, ((i * 3) % 7) / 3 - 1]);
+  const targets = X.map(([x, y]) => 2 * x - 0.5 * y + 0.2);
+  const grid = Array.from({ length: 10 }, (_, row) => Array.from({ length: 10 }, (_, col) => 2 * (-1 + (2 * col) / 9) - 0.5 * (-1 + (2 * row) / 9) + 0.2));
+  const run = createGuestRunSnapshot({
+    config,
+    result: {
+      grid,
+      uncertainty_grid: null,
+      points: { X, y: targets },
+      algorithm: config.algorithm,
+      cache_hit: false,
+      grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
+    },
+    provenance: {
+      engine: "Pyodide Web Worker",
+      pyodide_version: "0.27.7",
+      python_version: "3.12.7",
+      scikit_learn_version: "1.6.1",
+      scikit_image_version: null,
+      numpy_version: "2.0.2",
+      seed: 42,
+      ml_core_sha256: "a".repeat(64),
+    },
+  });
+  const pythonSource = guestRunPythonSource(run);
+  const executed = spawnSync("python", ["-c", pythonSource], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(executed.error, undefined, executed.error?.message);
+  assert.equal(executed.status, 0, executed.stderr || executed.stdout);
+  assert.match(executed.stdout, /Recomputed grid agrees with the saved run within tolerance/);
+  assert.match(guestRunRequirements(run), /numpy==2\.0\.2\nscikit-learn==1\.6\.1/);
+  assert.equal(guestRunRowsCsv(run).split("\n").length, 12);
+  assert.match(guestRunGridCsv(run), /^x,y,prediction\n/);
+  assert.equal(guestRunGridCsv(run).split("\n").length, 102);
+  const notebook = JSON.parse(guestRunNotebook(run));
+  assert.equal(notebook.nbformat, 4);
+  assert.match(notebook.cells[0].source.join(""), /not a quality metric/);
+  assert.equal(notebook.cells[1].source.join("").trimEnd(), pythonSource.trimEnd());
+});
+
+test("Python export uses fixed estimator constructors and rejects tampered manifests", () => {
+  const classificationRun = makeRun({ config: { algorithm: "random-forest", hyperparameters: { n_estimators: 12 } } });
+  assert.match(guestRunPythonSource(classificationRun), /RandomForestClassifier\(n_estimators=12, random_state=42\)/);
+  assert.match(guestRunNotebook(classificationRun), /execution_count/);
+  assert.match(guestRunGridCsv(classificationRun), /^x,y,probability\n/);
+  assert.throws(() => guestRunPythonSource({ ...classificationRun, id: "bad\nprint(123)" }), /unsupported snapshot manifest/);
 });
