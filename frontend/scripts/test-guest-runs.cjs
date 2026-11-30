@@ -32,6 +32,7 @@ const {
   guestRunRequirements,
   createGuestRunAnnotation,
   createGuestWorkspaceSettings,
+  createGuestProject,
   GUEST_RUN_SCHEMA_VERSION,
 } = loadedModule.exports;
 
@@ -316,6 +317,8 @@ test("local run annotations are bounded, normalized, and separate from immutable
   assert.equal(annotation.run_id, "123e4567-e89b-42d3-a456-426614174000");
   assert.equal(annotation.notes, "Compare this with the baseline after changing alpha.");
   assert.deepEqual(plainJson(annotation.tags), ["baseline", "Research"]);
+  assert.equal(annotation.project_id, "default");
+  assert.equal(createGuestRunAnnotation(annotation.run_id, { notes: "", tags: [], project_id: "123e4567-e89b-42d3-a456-426614174001" }).project_id, "123e4567-e89b-42d3-a456-426614174001");
   assert.equal(Number.isFinite(Date.parse(annotation.updated_at)), true);
   assert.throws(() => createGuestRunAnnotation("bad-id", { notes: "", tags: [] }), /Run notes must be/);
   assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "n".repeat(2001), tags: [] }), /Run notes must be/);
@@ -325,9 +328,22 @@ test("local run annotations are bounded, normalized, and separate from immutable
 
 test("workspace baseline references are versioned and accept only saved-run-shaped IDs", () => {
   const settings = createGuestWorkspaceSettings("123e4567-e89b-42d3-a456-426614174000");
-  assert.equal(settings.key, "workspace");
+  assert.equal(settings.key, "baseline:default");
   assert.equal(settings.schema_version, 1);
   assert.equal(settings.baseline_run_id, "123e4567-e89b-42d3-a456-426614174000");
+  assert.equal(createGuestWorkspaceSettings("123e4567-e89b-42d3-a456-426614174000", "123e4567-e89b-42d3-a456-426614174001").key, "baseline:123e4567-e89b-42d3-a456-426614174001");
   assert.equal(Number.isFinite(Date.parse(settings.updated_at)), true);
   assert.throws(() => createGuestWorkspaceSettings("invalid"), /valid saved run/);
+  assert.throws(() => createGuestWorkspaceSettings("123e4567-e89b-42d3-a456-426614174000", "bad-project"), /valid saved run/);
+});
+
+test("local project names are bounded and normalized without remote identifiers", () => {
+  const project = createGuestProject("  Regression research  ");
+  assert.equal(project.name, "Regression research");
+  assert.match(project.id, /^[0-9a-f-]{36}$/i);
+  assert.equal(project.schema_version, 1);
+  assert.equal(Number.isFinite(Date.parse(project.created_at)), true);
+  assert.throws(() => createGuestProject("  "), /Project names must/);
+  assert.throws(() => createGuestProject("x".repeat(61)), /Project names must/);
+  assert.throws(() => createGuestProject("bad\nname"), /Project names must/);
 });

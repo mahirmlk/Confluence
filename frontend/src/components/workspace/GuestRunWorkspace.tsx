@@ -5,21 +5,28 @@ import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import {
   clearGuestRuns,
   compareGuestRuns,
+  deleteGuestProject,
+  DEFAULT_GUEST_PROJECT_ID,
+  GUEST_PROJECT_LIMIT,
   guestRunGridCsv,
   guestRunNotebook,
   guestRunPythonSource,
   guestRunRequirements,
   guestRunRowsCsv,
   getGuestBaselineRunId,
+  listGuestProjects,
   listGuestRuns,
   listGuestRunAnnotations,
   saveGuestRun,
   saveGuestRunAnnotation,
+  saveGuestProject,
   setGuestBaselineRun,
+  setGuestRunProject,
   type GuestRunAnnotation,
   type GuestRunConfig,
   type GuestRunResult,
   type GuestRunSnapshot,
+  type GuestProject,
 } from "@/lib/workspace/guest-runs";
 
 interface GuestRunWorkspaceProps {
@@ -51,6 +58,10 @@ function downloadText(contents: string, filename: string, mediaType: string): vo
 
 export function GuestRunWorkspace({ result, config, provenance, onReplay }: GuestRunWorkspaceProps) {
   const [runs, setRuns] = useState<GuestRunSnapshot[]>([]);
+  const [projects, setProjects] = useState<GuestProject[]>([]);
+  const [projectId, setProjectId] = useState(DEFAULT_GUEST_PROJECT_ID);
+  const [projectName, setProjectName] = useState("");
+  const [projectMoves, setProjectMoves] = useState<Record<string, string>>({});
   const [annotations, setAnnotations] = useState<Record<string, GuestRunAnnotation>>({});
   const [annotationDrafts, setAnnotationDrafts] = useState<Record<string, { notes: string; tags: string }>>({});
   const [persistedBaselineId, setPersistedBaselineId] = useState("");
@@ -63,26 +74,32 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
 
   const refresh = useCallback(async () => {
     try {
-      const [saved, savedAnnotations, savedBaselineId] = await Promise.all([listGuestRuns(), listGuestRunAnnotations(), getGuestBaselineRunId()]);
+      const [saved, savedAnnotations, savedBaselineId, savedProjects] = await Promise.all([
+        listGuestRuns(), listGuestRunAnnotations(), getGuestBaselineRunId(projectId), listGuestProjects(),
+      ]);
       setRuns(saved);
+      setProjects(savedProjects);
       setAnnotations(savedAnnotations);
       setPersistedBaselineId(savedBaselineId ?? "");
+      if (!savedProjects.some((project) => project.id === projectId)) setProjectId(DEFAULT_GUEST_PROJECT_ID);
       setAnnotationDrafts(Object.fromEntries(saved.map((run) => [run.id, {
         notes: savedAnnotations[run.id]?.notes ?? "",
         tags: savedAnnotations[run.id]?.tags.join(", ") ?? "",
       }])));
       setError("");
-      setBaselineId((current) => saved.some((run) => run.id === current) ? current : (savedBaselineId && saved.some((run) => run.id === savedBaselineId) ? savedBaselineId : saved[0]?.id ?? ""));
-      setCandidateId((current) => saved.some((run) => run.id === current) ? current : saved[1]?.id ?? saved[0]?.id ?? "");
+      const projectRunIds = saved.filter((run) => (savedAnnotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) === projectId).map((run) => run.id);
+      setBaselineId((current) => projectRunIds.includes(current) ? current : (savedBaselineId && projectRunIds.includes(savedBaselineId) ? savedBaselineId : projectRunIds[0] ?? ""));
+      setCandidateId((current) => projectRunIds.includes(current) ? current : projectRunIds[1] ?? projectRunIds[0] ?? "");
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : String(loadError));
     }
-  }, []);
+  }, [projectId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const selectedBaseline = runs.find((run) => run.id === baselineId) ?? null;
-  const selectedCandidate = runs.find((run) => run.id === candidateId) ?? null;
+  const projectRuns = useMemo(() => runs.filter((run) => (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) === projectId), [runs, annotations, projectId]);
+  const selectedBaseline = projectRuns.find((run) => run.id === baselineId) ?? null;
+  const selectedCandidate = projectRuns.find((run) => run.id === candidateId) ?? null;
   const comparison = useMemo(
     () => selectedBaseline && selectedCandidate && selectedBaseline.id !== selectedCandidate.id
       ? compareGuestRuns(selectedBaseline, selectedCandidate)
@@ -100,7 +117,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
         config,
         result,
         provenance,
-      });
+      }, projectId);
       setTitle("");
       await refresh();
       setOpened(true);
@@ -139,6 +156,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
       const annotation = await saveGuestRunAnnotation(run.id, {
         notes: draft.notes,
         tags: draft.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+        project_id: annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID,
       });
       setAnnotations((current) => ({ ...current, [run.id]: annotation }));
       setAnnotationDrafts((current) => ({ ...current, [run.id]: { notes: annotation.notes, tags: annotation.tags.join(", ") } }));
@@ -149,12 +167,61 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
     }
   };
 
+  const createProject = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const created = await saveGuestProject(projectName);
+      setProjects(await listGuestProjects());
+      setProjectName("");
+      setProjectId(created.id);
+      setOpened(true);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : String(saveError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeProject = async () => {
+    if (projectId === DEFAULT_GUEST_PROJECT_ID || projectRuns.length > 0) return;
+    const name = projects.find((project) => project.id === projectId)?.name ?? "this project";
+    if (!window.confirm(`Delete the empty local project “${name}”? Saved runs are never deleted by this action.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await deleteGuestProject(projectId);
+      setProjects(await listGuestProjects());
+      setProjectId(DEFAULT_GUEST_PROJECT_ID);
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : String(deleteError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const moveRun = async (run: GuestRunSnapshot) => {
+    const destination = projectMoves[run.id] ?? (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID);
+    setBusy(true);
+    setError("");
+    try {
+      const annotation = await setGuestRunProject(run.id, destination);
+      setAnnotations((current) => ({ ...current, [run.id]: annotation }));
+      setProjectMoves((current) => ({ ...current, [run.id]: destination }));
+      await refresh();
+    } catch (moveError) {
+      setError(moveError instanceof Error ? moveError.message : String(moveError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveBaseline = async () => {
     if (!baselineId) return;
     setBusy(true);
     setError("");
     try {
-      await setGuestBaselineRun(baselineId);
+      await setGuestBaselineRun(baselineId, projectId);
       setPersistedBaselineId(baselineId);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : String(saveError));
@@ -190,6 +257,14 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
             </button>
           </>
         )}
+        <label className="sr-only" htmlFor="guest-project-select">Active local project</label>
+        <select id="guest-project-select" value={projectId} onChange={(event) => setProjectId(event.target.value)} className="rounded-md border border-border bg-background px-2 py-1.5 text-xs">
+          {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+        <label className="sr-only" htmlFor="guest-project-name">New local project name</label>
+        <input id="guest-project-name" value={projectName} maxLength={60} onChange={(event) => setProjectName(event.target.value)} placeholder="New project" className="w-28 rounded-md border border-border bg-background px-2 py-1.5 text-xs" />
+        <button type="button" onClick={() => void createProject()} disabled={busy || !projectName.trim() || projects.length > GUEST_PROJECT_LIMIT} className="rounded-md border border-border px-2 py-1.5 text-xs hover:bg-accent disabled:opacity-50">Create project</button>
+        {projectId !== DEFAULT_GUEST_PROJECT_ID && <button type="button" onClick={() => void removeProject()} disabled={busy || projectRuns.length > 0} className="rounded-md border border-border px-2 py-1.5 text-xs text-destructive hover:bg-accent disabled:opacity-50">Delete empty project</button>}
         <p className="text-[10px] text-muted-foreground">Saved runs stay in this browser. They are not synced or backed up; export a JSON copy to keep one.</p>
       </div>
 
@@ -197,9 +272,9 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
         <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-2">
             <h2 className="text-sm font-semibold">Immutable local snapshots</h2>
-            {runs.length === 0 ? <p className="text-xs text-muted-foreground">No guest runs saved yet. Run the supported local preview, then save it here.</p> : (
+            {projectRuns.length === 0 ? <p className="text-xs text-muted-foreground">No runs in {projects.find((project) => project.id === projectId)?.name ?? "this project"}. Run the supported local preview, then save it here.</p> : (
               <ul className="max-h-52 space-y-1 overflow-auto" aria-label="Saved guest runs">
-                {runs.map((run) => (
+                {projectRuns.map((run) => (
                   <li key={run.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2 text-xs">
                     <div className="min-w-0">
                       <p className="truncate font-medium">{run.title}</p>
@@ -213,6 +288,13 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
                       <button type="button" onClick={() => downloadText(guestRunRowsCsv(run), `confluence-run-${run.id.slice(0, 8)}-rows.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} sample rows as CSV`}>Rows CSV</button>
                       <button type="button" onClick={() => downloadText(guestRunGridCsv(run), `confluence-run-${run.id.slice(0, 8)}-grid.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} grid as CSV`}>Grid CSV</button>
                       <button type="button" onClick={() => downloadText(guestRunRequirements(run), `confluence-run-${run.id.slice(0, 8)}.requirements.txt`, "text/plain")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} dependencies`}>Deps</button>
+                    </div>
+                    <div className="flex w-full items-center gap-2 border-t border-border pt-2">
+                      <label className="text-[10px] text-muted-foreground" htmlFor={`project-move-${run.id}`}>Move to project</label>
+                      <select id={`project-move-${run.id}`} value={projectMoves[run.id] ?? (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID)} onChange={(event) => setProjectMoves((current) => ({ ...current, [run.id]: event.target.value }))} className="min-w-0 flex-1 rounded border border-border bg-background p-1 text-xs">
+                        {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                      </select>
+                      <button type="button" onClick={() => void moveRun(run)} disabled={busy || (projectMoves[run.id] ?? annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) === (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID)} className="rounded border border-border px-2 py-1 text-[10px] hover:bg-accent disabled:opacity-50">Move</button>
                     </div>
                     <div className="grid w-full gap-2 border-t border-border pt-2 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,0.6fr)_auto] sm:items-end">
                       <label className="text-muted-foreground">Private local note
@@ -246,17 +328,17 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
 
           <div className="min-w-0 space-y-2">
             <h2 className="text-sm font-semibold">Compare saved runs</h2>
-            {runs.length < 2 ? <p className="text-xs text-muted-foreground">Save a second local run to compare compatible parameters and computed surfaces.</p> : (
+            {projectRuns.length < 2 ? <p className="text-xs text-muted-foreground">Save a second local run to this project to compare compatible parameters and computed surfaces.</p> : (
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="text-xs">Baseline
                   <select value={baselineId} onChange={(event) => setBaselineId(event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-1.5">
-                    {runs.map((run) => <option key={run.id} value={run.id}>{run.title}</option>)}
+                    {projectRuns.map((run) => <option key={run.id} value={run.id}>{run.title}</option>)}
                   </select>
                   <button type="button" onClick={() => void saveBaseline()} disabled={busy || !baselineId || persistedBaselineId === baselineId} className="mt-1 rounded border border-border px-2 py-1 text-[10px] hover:bg-accent disabled:opacity-50">{persistedBaselineId === baselineId ? "Saved workspace baseline" : "Save as workspace baseline"}</button>
                 </label>
                 <label className="text-xs">Candidate
                   <select value={candidateId} onChange={(event) => setCandidateId(event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-1.5">
-                    {runs.map((run) => <option key={run.id} value={run.id}>{run.title}</option>)}
+                    {projectRuns.map((run) => <option key={run.id} value={run.id}>{run.title}</option>)}
                   </select>
                 </label>
                 {comparison && <div className="sm:col-span-2 rounded border border-border p-2 text-xs">
