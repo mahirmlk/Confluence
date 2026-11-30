@@ -11,7 +11,10 @@ import {
   guestRunRequirements,
   guestRunRowsCsv,
   listGuestRuns,
+  listGuestRunAnnotations,
   saveGuestRun,
+  saveGuestRunAnnotation,
+  type GuestRunAnnotation,
   type GuestRunConfig,
   type GuestRunResult,
   type GuestRunSnapshot,
@@ -46,6 +49,8 @@ function downloadText(contents: string, filename: string, mediaType: string): vo
 
 export function GuestRunWorkspace({ result, config, provenance, onReplay }: GuestRunWorkspaceProps) {
   const [runs, setRuns] = useState<GuestRunSnapshot[]>([]);
+  const [annotations, setAnnotations] = useState<Record<string, GuestRunAnnotation>>({});
+  const [annotationDrafts, setAnnotationDrafts] = useState<Record<string, { notes: string; tags: string }>>({});
   const [baselineId, setBaselineId] = useState("");
   const [candidateId, setCandidateId] = useState("");
   const [title, setTitle] = useState("");
@@ -55,8 +60,13 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
 
   const refresh = useCallback(async () => {
     try {
-      const saved = await listGuestRuns();
+      const [saved, savedAnnotations] = await Promise.all([listGuestRuns(), listGuestRunAnnotations()]);
       setRuns(saved);
+      setAnnotations(savedAnnotations);
+      setAnnotationDrafts(Object.fromEntries(saved.map((run) => [run.id, {
+        notes: savedAnnotations[run.id]?.notes ?? "",
+        tags: savedAnnotations[run.id]?.tags.join(", ") ?? "",
+      }])));
       setError("");
       setBaselineId((current) => saved.some((run) => run.id === current) ? current : saved[0]?.id ?? "");
       setCandidateId((current) => saved.some((run) => run.id === current) ? current : saved[1]?.id ?? saved[0]?.id ?? "");
@@ -105,10 +115,30 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
     try {
       await clearGuestRuns();
       setRuns([]);
+      setAnnotations({});
+      setAnnotationDrafts({});
       setBaselineId("");
       setCandidateId("");
     } catch (clearError) {
       setError(clearError instanceof Error ? clearError.message : String(clearError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveAnnotation = async (run: GuestRunSnapshot) => {
+    const draft = annotationDrafts[run.id] ?? { notes: "", tags: "" };
+    setBusy(true);
+    setError("");
+    try {
+      const annotation = await saveGuestRunAnnotation(run.id, {
+        notes: draft.notes,
+        tags: draft.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+      });
+      setAnnotations((current) => ({ ...current, [run.id]: annotation }));
+      setAnnotationDrafts((current) => ({ ...current, [run.id]: { notes: annotation.notes, tags: annotation.tags.join(", ") } }));
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : String(saveError));
     } finally {
       setBusy(false);
     }
@@ -164,6 +194,29 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
                       <button type="button" onClick={() => downloadText(guestRunRowsCsv(run), `confluence-run-${run.id.slice(0, 8)}-rows.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} sample rows as CSV`}>Rows CSV</button>
                       <button type="button" onClick={() => downloadText(guestRunGridCsv(run), `confluence-run-${run.id.slice(0, 8)}-grid.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} grid as CSV`}>Grid CSV</button>
                       <button type="button" onClick={() => downloadText(guestRunRequirements(run), `confluence-run-${run.id.slice(0, 8)}.requirements.txt`, "text/plain")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} dependencies`}>Deps</button>
+                    </div>
+                    <div className="grid w-full gap-2 border-t border-border pt-2 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,0.6fr)_auto] sm:items-end">
+                      <label className="text-muted-foreground">Private local note
+                        <textarea
+                          value={annotationDrafts[run.id]?.notes ?? annotations[run.id]?.notes ?? ""}
+                          maxLength={2000}
+                          rows={2}
+                          onChange={(event) => setAnnotationDrafts((current) => ({ ...current, [run.id]: { notes: event.target.value, tags: current[run.id]?.tags ?? annotations[run.id]?.tags.join(", ") ?? "" } }))}
+                          className="mt-1 w-full resize-y rounded border border-border bg-background p-1.5 text-foreground"
+                          aria-label={`Private local note for ${run.title}`}
+                        />
+                      </label>
+                      <label className="text-muted-foreground">Tags (comma-separated, up to 10)
+                        <input
+                          value={annotationDrafts[run.id]?.tags ?? annotations[run.id]?.tags.join(", ") ?? ""}
+                          maxLength={310}
+                          onChange={(event) => setAnnotationDrafts((current) => ({ ...current, [run.id]: { notes: current[run.id]?.notes ?? annotations[run.id]?.notes ?? "", tags: event.target.value } }))}
+                          className="mt-1 w-full rounded border border-border bg-background p-1.5 text-foreground"
+                          aria-label={`Tags for ${run.title}`}
+                        />
+                      </label>
+                      <button type="button" onClick={() => void saveAnnotation(run)} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50">Save notes</button>
+                      {annotations[run.id] && <span className="text-[10px] text-muted-foreground sm:col-span-3">Saved locally {new Date(annotations[run.id].updated_at).toLocaleString()}; notes do not alter the immutable run result.</span>}
                     </div>
                   </li>
                 ))}

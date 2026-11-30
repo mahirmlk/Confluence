@@ -6,7 +6,8 @@ export const GUEST_WORKSPACE_BYTES_LIMIT = 10 * 1024 * 1024;
 
 const DB_NAME = "confluence-guest-workspace";
 const STORE_NAME = "runs";
-const DB_VERSION = 1;
+const ANNOTATION_STORE_NAME = "annotations";
+const DB_VERSION = 2;
 
 export interface GuestClassificationRunConfig {
   family: "classification";
@@ -81,11 +82,24 @@ export interface GuestRunSnapshot {
   byte_length: number;
 }
 
+export interface GuestRunAnnotation {
+  schema_version: 1;
+  run_id: string;
+  notes: string;
+  tags: string[];
+  updated_at: string;
+}
+
 export interface CreateGuestRunInput {
   title?: string;
   config: GuestRunConfig;
   result: GuestRunResult;
   provenance: GuestRunProvenance;
+}
+
+export interface GuestRunAnnotationInput {
+  notes: string;
+  tags: string[];
 }
 
 export interface GuestRunRequestEvidence {
@@ -229,6 +243,32 @@ export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnap
     throw new Error(`This run is ${Math.ceil(snapshot.byte_length / 1024)} KB; the per-run limit is 2 MB.`);
   }
   return snapshot;
+}
+
+export function createGuestRunAnnotation(runId: string, input: GuestRunAnnotationInput): GuestRunAnnotation {
+  if (!/^[0-9a-f-]{36}$/i.test(runId)
+    || typeof input.notes !== "string"
+    || input.notes.length > 2000
+    || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(input.notes)
+    || !Array.isArray(input.tags)
+    || input.tags.length > 10
+    || input.tags.some((tag) => typeof tag !== "string" || tag.trim().length === 0 || tag.trim().length > 30 || /[\u0000-\u001F\u007F,]/.test(tag))) {
+    throw new Error("Run notes must be at most 2,000 characters and tags must be 1–30 characters, with at most 10 tags.");
+  }
+  const tagMap = new Map<string, string>();
+  for (const tag of input.tags) {
+    const trimmed = tag.trim();
+    const normalized = trimmed.toLocaleLowerCase();
+    if (!tagMap.has(normalized)) tagMap.set(normalized, trimmed);
+  }
+  const tags = [...tagMap.values()];
+  return {
+    schema_version: 1,
+    run_id: runId,
+    notes: input.notes,
+    tags,
+    updated_at: new Date().toISOString(),
+  };
 }
 
 function validateSavedRunForExport(run: GuestRunSnapshot): void {
@@ -385,6 +425,9 @@ function openDatabase(): Promise<IDBDatabase> {
         const store = db.createObjectStore(STORE_NAME, { keyPath: "id" });
         store.createIndex("created_at", "created_at", { unique: false });
       }
+      if (!db.objectStoreNames.contains(ANNOTATION_STORE_NAME)) {
+        db.createObjectStore(ANNOTATION_STORE_NAME, { keyPath: "run_id" });
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => request.result.close();
@@ -392,6 +435,73 @@ function openDatabase(): Promise<IDBDatabase> {
     };
     request.onerror = () => reject(request.error ?? new Error("Could not open local guest storage."));
     request.onblocked = () => reject(new Error("Guest storage is open in another tab. Close older Confluence tabs and retry."));
+  });
+}
+
+export async function listGuestRunAnnotations(): Promise<Record<string, GuestRunAnnotation>> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(ANNOTATION_STORE_NAME, "readonly");
+    const request = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    request.onsuccess = () => {
+      const valid: [string, GuestRunAnnotation][] = [];
+      for (const saved of request.result as GuestRunAnnotation[]) {
+        if (!saved || typeof saved !== "object" || saved.schema_version !== 1 || !Number.isFinite(Date.parse(saved.updated_at))) continue;
+        try {
+          const annotation = createGuestRunAnnotation(saved.run_id, { notes: saved.notes, tags: saved.tags });
+          valid.push([saved.run_id, { ...annotation, updated_at: saved.updated_at }]);
+        } catch {
+          // Treat malformed same-origin storage as untrusted local input and omit it from the editor.
+        }
+      }
+      resolve(Object.fromEntries(valid));
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not read guest run notes and tags."));
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest run notes and tags."));
+  });
+}
+
+export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnotationInput): Promise<GuestRunAnnotation> {
+  const annotation = createGuestRunAnnotation(runId, input);
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME], "readwrite");
+    const runs = tx.objectStore(STORE_NAME);
+    const lookup = runs.get(runId);
+    let failure: Error | null = null;
+    let existingRuns: GuestRunSnapshot[] | null = null;
+    let existingAnnotations: GuestRunAnnotation[] | null = null;
+    let foundRun = false;
+    const annotations = tx.objectStore(ANNOTATION_STORE_NAME);
+    const allRunsRequest = runs.getAll();
+    const allAnnotationsRequest = annotations.getAll();
+    const commitIfReady = () => {
+      if (!foundRun || existingRuns === null || existingAnnotations === null) return;
+      const usedBytes = existingRuns.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0)
+        + existingAnnotations.filter((item) => item.run_id !== runId).reduce((sum, item) => sum + estimateBytes(item), 0);
+      if (usedBytes + estimateBytes(annotation) > GUEST_WORKSPACE_BYTES_LIMIT) {
+        failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before saving notes.");
+        tx.abort();
+        return;
+      }
+      annotations.put(annotation);
+    };
+    lookup.onsuccess = () => {
+      if (!lookup.result) {
+        failure = new Error("This saved run no longer exists. Refresh the guest workspace before editing its notes.");
+        tx.abort();
+        return;
+      }
+      foundRun = true;
+      commitIfReady();
+    };
+    lookup.onerror = () => { failure = lookup.error ?? new Error("Could not find the saved run."); tx.abort(); };
+    allRunsRequest.onsuccess = () => { existingRuns = allRunsRequest.result as GuestRunSnapshot[]; commitIfReady(); };
+    allAnnotationsRequest.onsuccess = () => { existingAnnotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commitIfReady(); };
+    tx.oncomplete = () => { db.close(); resolve(annotation); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
   });
 }
 
@@ -413,14 +523,18 @@ export async function saveGuestRun(input: CreateGuestRunInput): Promise<GuestRun
   const snapshot = createGuestRunSnapshot(input);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME], "readwrite");
     const store = tx.objectStore(STORE_NAME);
     const getAll = store.getAll();
+    const getAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    let existingRuns: GuestRunSnapshot[] | null = null;
+    let existingAnnotations: GuestRunAnnotation[] | null = null;
     let failure: Error | null = null;
-    getAll.onsuccess = () => {
-      const existing = getAll.result as GuestRunSnapshot[];
-      const usedBytes = existing.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0);
-      if (existing.length >= GUEST_RUN_LIMIT) {
+    const addIfReady = () => {
+      if (existingRuns === null || existingAnnotations === null) return;
+      const usedBytes = existingRuns.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0)
+        + existingAnnotations.reduce((sum, annotation) => sum + estimateBytes(annotation), 0);
+      if (existingRuns.length >= GUEST_RUN_LIMIT) {
         failure = new Error("Guest history is full (25 runs). Export a run or clear local history before saving again.");
         tx.abort();
         return;
@@ -432,6 +546,8 @@ export async function saveGuestRun(input: CreateGuestRunInput): Promise<GuestRun
       }
       store.add(snapshot);
     };
+    getAll.onsuccess = () => { existingRuns = getAll.result as GuestRunSnapshot[]; addIfReady(); };
+    getAnnotations.onsuccess = () => { existingAnnotations = getAnnotations.result as GuestRunAnnotation[]; addIfReady(); };
     tx.oncomplete = () => { db.close(); resolve(snapshot); };
     tx.onabort = () => {
       db.close();
@@ -447,8 +563,9 @@ export async function saveGuestRun(input: CreateGuestRunInput): Promise<GuestRun
 export async function clearGuestRuns(): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME], "readwrite");
     tx.objectStore(STORE_NAME).clear();
+    tx.objectStore(ANNOTATION_STORE_NAME).clear();
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
