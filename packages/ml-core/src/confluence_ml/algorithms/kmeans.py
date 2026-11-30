@@ -38,7 +38,10 @@ def fit_kmeans_visualization(
     labels = model.fit_predict(X)
     grid_points = np.column_stack([xx.ravel(), yy.ravel()])
     label_grid = model.predict(grid_points).reshape(xx.shape).astype(float)
-    metrics: dict[str, float | str] = {"grid_assignment": "estimator predict()"}
+    metrics: dict[str, float | str | list[int]] = {
+        "grid_assignment": "estimator predict()",
+        "sample_cluster_labels": labels.astype(int).tolist(),
+    }
     if len(np.unique(labels)) > 1 and len(np.unique(labels)) < len(labels):
         metrics.update(
             silhouette=float(silhouette_score(X, labels)),

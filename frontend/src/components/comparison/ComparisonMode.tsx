@@ -195,6 +195,7 @@ export function ComparisonMode() {
                   <ClusteringCanvas
                     labelGrid={slot.result.label_grid}
                     points={slot.result.points}
+                    sampleClusterLabels={Array.isArray(slot.result.metrics.sample_cluster_labels) ? slot.result.metrics.sample_cluster_labels as number[] : undefined}
                     gridBounds={slot.result.grid_bounds}
                     width={size}
                     height={size}
