@@ -34,6 +34,7 @@ const {
   createGuestWorkspaceSettings,
   createGuestProject,
   createGuestRunLineage,
+  createGuestRunDraft,
   estimateGuestWorkspaceBytes,
   GUEST_RUN_SCHEMA_VERSION,
 } = loadedModule.exports;
@@ -367,4 +368,23 @@ test("guest workspace quota includes persisted lineage metadata", () => {
   const lineage = createGuestRunLineage("123e4567-e89b-42d3-a456-426614174010", null);
   assert.equal(estimateGuestWorkspaceBytes([], [], []), 0);
   assert.equal(estimateGuestWorkspaceBytes([], [], [lineage]), Buffer.byteLength(JSON.stringify(lineage)));
+});
+
+test("guest fork drafts are versioned config-only records tied to a saved-run-shaped parent", () => {
+  const parentId = "123e4567-e89b-42d3-a456-426614174010";
+  const draft = createGuestRunDraft(makeRun().config, "default", parentId, "  Try a deeper tree  ");
+  assert.equal(draft.schema_version, 1);
+  assert.equal(draft.parent_run_id, parentId);
+  assert.equal(draft.project_id, "default");
+  assert.equal(draft.title, "Try a deeper tree");
+  assert.deepEqual(plainJson(draft.config), plainJson(makeRun().config));
+  assert.equal("result" in draft, false);
+  assert.throws(() => createGuestRunDraft({ ...makeRun().config, noise: Number.NaN }, "default", parentId, "Bad draft"), /validated local preview contract/);
+  assert.throws(() => createGuestRunDraft(makeRun().config, "default", "missing-parent", "Bad draft"), /valid project, saved parent/);
+});
+
+test("guest workspace quota includes saved draft metadata", () => {
+  const draft = createGuestRunDraft(makeRun().config, "default", "123e4567-e89b-42d3-a456-426614174010", "Local draft");
+  assert.equal(estimateGuestWorkspaceBytes([], [], [], []), 0);
+  assert.equal(estimateGuestWorkspaceBytes([], [], [], [draft]), Buffer.byteLength(JSON.stringify(draft)));
 });
