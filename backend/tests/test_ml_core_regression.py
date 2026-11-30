@@ -62,6 +62,28 @@ def test_ridge_core_rejects_invalid_alpha_and_unknown_algorithm():
         fit_regression_grid("lasso", {}, core_X, y, xx, yy)
 
 
+@pytest.mark.parametrize("max_depth", [1, 5, 20])
+def test_decision_tree_regressor_core_matches_existing_backend_estimator(max_depth):
+    X, y = make_sine_dataset(n_samples=150, noise=0.35)
+    core_X, _ = prepare_regression_visualization_features(X)
+    bounds = compute_grid_bounds(core_X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), 24)
+    params = {"max_depth": max_depth}
+    backend_grid, _ = fit_and_predict_grid_regression("decision-tree-regressor", params, core_X, y, xx, yy)
+    core_grid = fit_regression_grid("decision-tree-regressor", params, core_X, y, xx, yy)
+    np.testing.assert_array_equal(core_grid, backend_grid)
+    assert np.isfinite(core_grid).all()
+
+
+def test_decision_tree_regressor_rejects_invalid_depth():
+    X, y = make_sine_dataset(n_samples=40, noise=0.3)
+    core_X, _ = prepare_regression_visualization_features(X)
+    bounds = compute_grid_bounds(core_X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), 10)
+    with pytest.raises(ValueError, match="max_depth"):
+        fit_regression_grid("decision-tree-regressor", {"max_depth": 21}, core_X, y, xx, yy)
+
+
 @pytest.mark.parametrize("X,y,xx,yy", [
     (np.zeros((1, 2)), np.zeros(1), np.zeros((2, 2)), np.zeros((2, 2))),
     (np.array([[0.0, np.nan], [1.0, 2.0]]), np.zeros(2), np.zeros((2, 2)), np.zeros((2, 2))),

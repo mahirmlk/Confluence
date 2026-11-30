@@ -1,8 +1,8 @@
 /* A narrow, fixed-command worker. It never accepts or evaluates user Python. */
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.10/confluence_ml_core-0.1.10-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "dcee7a835b4ea8445dd9c845e9bd4b433131868d462ceca0138370a457e6f638";
+const CORE_WHEEL_URL = "/ml-core/v0.1.11/confluence_ml_core-0.1.11-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "cc5fc5fdee00b39348c37e814280427f2bec1590e56e01c74de3338844a77753";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -96,15 +96,17 @@ function validate(request) {
     return { ...request, operation, dataset_name: "blobs" };
   }
   if (operation === "regression") {
-    if (request.dataset_name !== "sine" || !["linear-regression", "ridge"].includes(request.algorithm)) {
-      throw new Error("The local regression preview supports linear regression or Ridge with the built-in sine dataset only.");
+    if (request.dataset_name !== "sine" || !["linear-regression", "ridge", "decision-tree-regressor"].includes(request.algorithm)) {
+      throw new Error("The local regression preview supports linear regression, Ridge or Decision Tree Regressor with the built-in sine dataset only.");
     }
-    const allowedHyperparameters = request.algorithm === "ridge" ? ["alpha"] : [];
+    const allowedHyperparameters = request.algorithm === "ridge" ? ["alpha"] : request.algorithm === "decision-tree-regressor" ? ["max_depth"] : [];
     if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype || Object.keys(request.hyperparameters).some((key) => !allowedHyperparameters.includes(key))) {
-      throw new Error(request.algorithm === "ridge" ? "The local Ridge preview accepts only alpha." : "The local linear-regression preview does not accept hyperparameters.");
+      throw new Error(request.algorithm === "ridge" ? "The local Ridge preview accepts only alpha." : request.algorithm === "decision-tree-regressor" ? "The local Decision Tree Regressor preview accepts only max_depth." : "The local linear-regression preview does not accept hyperparameters.");
     }
     const alpha = request.hyperparameters.alpha ?? 1;
     if (request.algorithm === "ridge" && (!Number.isFinite(alpha) || alpha <= 0 || alpha > 100)) throw new Error("Ridge alpha must be finite and greater than 0 and at most 100.");
+    const maxDepth = request.hyperparameters.max_depth ?? 5;
+    if (request.algorithm === "decision-tree-regressor" && (!Number.isInteger(maxDepth) || maxDepth < 1 || maxDepth > 20)) throw new Error("Decision Tree Regressor max_depth must be an integer from 1 to 20.");
     if (!Number.isInteger(request.n_samples) || request.n_samples < 10 || request.n_samples > MAX_SAMPLES) {
       throw new Error(`Choose between 10 and ${MAX_SAMPLES} samples for this local pilot.`);
     }
@@ -114,7 +116,7 @@ function validate(request) {
     if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) {
       throw new Error("Noise must be between 0 and 5.");
     }
-    return { ...request, operation, dataset_name: "sine", hyperparameters: request.algorithm === "ridge" ? { alpha } : {} };
+    return { ...request, operation, dataset_name: "sine", hyperparameters: request.algorithm === "ridge" ? { alpha } : request.algorithm === "decision-tree-regressor" ? { max_depth: maxDepth } : {} };
   }
   if (operation !== "visualization") throw new Error("The local worker operation is not supported.");
   if (request.dataset_name !== "blobs" || !["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest", "kmeans"].includes(request.algorithm)) {

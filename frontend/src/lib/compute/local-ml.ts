@@ -56,9 +56,9 @@ export interface LocalRandomForestRequest {
 
 export interface LocalRegressionRequest {
   operation: "regression";
-  algorithm: "linear-regression" | "ridge";
+  algorithm: "linear-regression" | "ridge" | "decision-tree-regressor";
   dataset_name: "sine";
-  hyperparameters: { alpha?: number };
+  hyperparameters: { alpha?: number; max_depth?: number };
   noise: number;
   n_samples: number;
   resolution: number;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.tree import DecisionTreeRegressor
 
 
 def prepare_regression_visualization_features(X: np.ndarray) -> tuple[np.ndarray, dict]:
@@ -59,6 +60,13 @@ def fit_regression_grid(
         if isinstance(alpha, (bool, np.bool_)) or not isinstance(alpha, (int, float, np.integer, np.floating)) or not np.isfinite(alpha) or not 0 < alpha <= 100:
             raise ValueError("Ridge alpha must be finite and greater than 0 and at most 100.")
         model = Ridge(alpha=float(alpha))
+    elif algorithm_name == "decision-tree-regressor":
+        if set(hyperparameters) - {"max_depth"}:
+            raise ValueError("Decision Tree Regressor accepts only max_depth.")
+        max_depth = hyperparameters.get("max_depth", 5)
+        if isinstance(max_depth, (bool, np.bool_)) or not isinstance(max_depth, (int, np.integer)) or not 1 <= max_depth <= 20:
+            raise ValueError("Decision Tree Regressor max_depth must be an integer from 1 to 20.")
+        model = DecisionTreeRegressor(max_depth=int(max_depth), random_state=42)
     else:
         raise ValueError(f"Unsupported local regression algorithm: {algorithm_name}.")
     model.fit(X, y)

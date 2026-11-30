@@ -318,7 +318,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   }, [hyperparameters.C, noise, nSamples, resolution]);
 
   const runLocalRegressionPreview = useCallback(async () => {
-    if (family !== "regression" || !["linear-regression", "ridge"].includes(algorithm) || datasetName !== "sine" || dataSource !== "synthetic" || uploadedDatasetId || customDatasetId) return;
+    if (family !== "regression" || !["linear-regression", "ridge", "decision-tree-regressor"].includes(algorithm) || datasetName !== "sine" || dataSource !== "synthetic" || uploadedDatasetId || customDatasetId) return;
     setLocalError("");
     setLocalProvenance(null);
     setResultProvenance(null);
@@ -331,9 +331,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
       const run = workerClient.runRegression({
         operation: "regression",
-        algorithm: algorithm as "linear-regression" | "ridge",
+        algorithm: algorithm as "linear-regression" | "ridge" | "decision-tree-regressor",
         dataset_name: "sine",
-        hyperparameters: algorithm === "ridge" ? { alpha: hyperparameters.alpha ?? 1 } : {},
+        hyperparameters: algorithm === "ridge" ? { alpha: hyperparameters.alpha ?? 1 } : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : {},
         noise,
         n_samples: nSamples,
         resolution,
@@ -344,8 +344,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       if (generation === resultGenerationRef.current) {
         setResult(output.result);
         setLocalProvenance(output.provenance);
-        setResultProvenance(makeLocalResultProvenance(algorithm, algorithm === "ridge" ? { alpha: hyperparameters.alpha ?? 1 } : {}, noise, nSamples, resolution, output.provenance));
-        setLocalProgress(`Local ${algorithm === "ridge" ? "Ridge" : "linear-regression"} preview completed.`);
+        setResultProvenance(makeLocalResultProvenance(algorithm, algorithm === "ridge" ? { alpha: hyperparameters.alpha ?? 1 } : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : {}, noise, nSamples, resolution, output.provenance));
+        setLocalProgress(`Local ${algorithm === "ridge" ? "Ridge" : algorithm === "decision-tree-regressor" ? "Decision Tree Regressor" : "linear-regression"} preview completed.`);
       }
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -357,7 +357,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [family, algorithm, hyperparameters.alpha, datasetName, dataSource, uploadedDatasetId, customDatasetId, noise, nSamples, resolution]);
+  }, [family, algorithm, hyperparameters.alpha, hyperparameters.max_depth, datasetName, dataSource, uploadedDatasetId, customDatasetId, noise, nSamples, resolution]);
 
   const runLocalKMeansPreview = useCallback(async () => {
     setLocalError("");
@@ -935,12 +935,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           {loading ? "Computing..." : "Run"}
         </button>
 
-        {family === "regression" && ["linear-regression", "ridge"].includes(algorithm) && dataSource === "synthetic" && datasetName === "sine" && !uploadedDatasetId && !customDatasetId && nSamples <= 1000 && resolution <= 120 && (
+        {family === "regression" && ["linear-regression", "ridge", "decision-tree-regressor"].includes(algorithm) && dataSource === "synthetic" && datasetName === "sine" && !uploadedDatasetId && !customDatasetId && nSamples <= 1000 && resolution <= 120 && (
           <>
-            <button onClick={localLoading ? cancelLocalPreview : runLocalRegressionPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local regression preview" : `Run ${algorithm === "ridge" ? "Ridge" : "linear regression"} locally with Pyodide`}>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalRegressionPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local regression preview" : `Run ${algorithm === "ridge" ? "Ridge" : algorithm === "decision-tree-regressor" ? "Decision Tree Regressor" : "linear regression"} locally with Pyodide`}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
             </button>
-            <span className="text-[10px] text-muted-foreground">Seeded sine-cosine data; linear regression fits a plane, while Ridge adds L2 coefficient shrinkage. Local preview caps samples at 1,000 and grid resolution at 120.</span>
+            <span className="text-[10px] text-muted-foreground">Seeded sine-cosine data; linear regression fits a plane, Ridge adds L2 coefficient shrinkage, and a decision tree partitions feature space into constant predictions. Local preview caps samples at 1,000 and grid resolution at 120.</span>
           </>
         )}
 
