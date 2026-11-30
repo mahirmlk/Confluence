@@ -21,7 +21,7 @@ interface HeatmapCanvasProps {
   height: number;
   colormap?: (value: number) => [number, number, number];
   vizMetadata?: VizMetadata | null;
-  classNames?: string[];
+  ariaLabel?: string;
 }
 
 const CLASS_COLORS: [number, number, number][] = [
@@ -89,7 +89,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     height,
     colormap = defaultColormap,
     vizMetadata,
-    classNames,
+    ariaLabel,
   },
   ref
 ) {
@@ -115,80 +115,6 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     ctx.drawImage(offscreen, PAD_LEFT, PAD_TOP, plotW, plotH);
     ctx.globalAlpha = 1;
   }, [plotW, plotH, colormap]);
-
-  const drawOverlays = useCallback((ctx: CanvasRenderingContext2D) => {
-    // Draw decision boundary contour (thicker, with shadow)
-    if (contourLines.length > 0) {
-      const rows = grid.length;
-      const cols = grid[0]?.length ?? 0;
-
-      // Shadow pass
-      ctx.strokeStyle = "rgba(0,0,0,0.3)";
-      ctx.lineWidth = 3.5;
-      ctx.lineJoin = "round";
-      contourLines.forEach((contour) => {
-        if (contour.length < 2) return;
-        ctx.beginPath();
-        contour.forEach((point, i) => {
-          const px = PAD_LEFT + (point[1] / (cols - 1)) * plotW;
-          const py = PAD_TOP + ((rows - 1 - point[0]) / (rows - 1)) * plotH;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        });
-        ctx.stroke();
-      });
-
-      // Main line pass
-      ctx.strokeStyle = "rgba(255,255,255,0.9)";
-      ctx.lineWidth = 2.5;
-      ctx.lineJoin = "round";
-      contourLines.forEach((contour) => {
-        if (contour.length < 2) return;
-        ctx.beginPath();
-        contour.forEach((point, i) => {
-          const px = PAD_LEFT + (point[1] / (cols - 1)) * plotW;
-          const py = PAD_TOP + ((rows - 1 - point[0]) / (rows - 1)) * plotH;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        });
-        ctx.stroke();
-      });
-    }
-
-    // Draw data points (larger, with white outline)
-    if (points && gridBounds) {
-      const { X, y } = points;
-      const { x_min, x_max, y_min, y_max } = gridBounds;
-      const xRange = x_max - x_min;
-      const yRange = y_max - y_min;
-
-      X.forEach((point, i) => {
-        const px = PAD_LEFT + ((point[0] - x_min) / xRange) * plotW;
-        const py = PAD_TOP + plotH - ((point[1] - y_min) / yRange) * plotH;
-        const color = CLASS_COLOR_HEX[y[i] % CLASS_COLOR_HEX.length];
-
-        // White outline
-        ctx.beginPath();
-        ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255,255,255,0.9)";
-        ctx.fill();
-
-        // Point fill
-        ctx.beginPath();
-        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.85;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      });
-    }
-
-    // Draw axis labels
-    drawAxisLabels(ctx);
-
-    // Draw legend
-    drawLegend(ctx);
-  }, [grid, contourLines, points, gridBounds, plotW, plotH, vizMetadata, classNames]);
 
   const drawAxisLabels = useCallback((ctx: CanvasRenderingContext2D) => {
     ctx.save();
@@ -303,7 +229,81 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     }
 
     ctx.restore();
-  }, [points, contourLines, plotW, classNames, vizMetadata]);
+  }, [points, contourLines, plotW, vizMetadata]);
+
+  const drawOverlays = useCallback((ctx: CanvasRenderingContext2D) => {
+    // Draw decision boundary contour (thicker, with shadow)
+    if (contourLines.length > 0) {
+      const rows = grid.length;
+      const cols = grid[0]?.length ?? 0;
+
+      // Shadow pass
+      ctx.strokeStyle = "rgba(0,0,0,0.3)";
+      ctx.lineWidth = 3.5;
+      ctx.lineJoin = "round";
+      contourLines.forEach((contour) => {
+        if (contour.length < 2) return;
+        ctx.beginPath();
+        contour.forEach((point, i) => {
+          const px = PAD_LEFT + (point[1] / (cols - 1)) * plotW;
+          const py = PAD_TOP + ((rows - 1 - point[0]) / (rows - 1)) * plotH;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      });
+
+      // Main line pass
+      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = "round";
+      contourLines.forEach((contour) => {
+        if (contour.length < 2) return;
+        ctx.beginPath();
+        contour.forEach((point, i) => {
+          const px = PAD_LEFT + (point[1] / (cols - 1)) * plotW;
+          const py = PAD_TOP + ((rows - 1 - point[0]) / (rows - 1)) * plotH;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      });
+    }
+
+    // Draw data points (larger, with white outline)
+    if (points && gridBounds) {
+      const { X, y } = points;
+      const { x_min, x_max, y_min, y_max } = gridBounds;
+      const xRange = x_max - x_min;
+      const yRange = y_max - y_min;
+
+      X.forEach((point, i) => {
+        const px = PAD_LEFT + ((point[0] - x_min) / xRange) * plotW;
+        const py = PAD_TOP + plotH - ((point[1] - y_min) / yRange) * plotH;
+        const color = CLASS_COLOR_HEX[y[i] % CLASS_COLOR_HEX.length];
+
+        // White outline
+        ctx.beginPath();
+        ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.fill();
+
+        // Point fill
+        ctx.beginPath();
+        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.85;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      });
+    }
+
+    // Draw axis labels
+    drawAxisLabels(ctx);
+
+    // Draw legend
+    drawLegend(ctx);
+  }, [grid, contourLines, points, gridBounds, plotW, plotH, drawAxisLabels, drawLegend]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -351,6 +351,8 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
       ref={canvasRef}
       width={width}
       height={height}
+      role="img"
+      aria-label={ariaLabel ?? "Scientific heatmap visualization; see nearby explanation for meaning."}
       className="rounded-lg border border-border block"
       style={{ imageRendering: "auto" }}
     />

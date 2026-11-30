@@ -2,7 +2,7 @@
 
 import React, { useCallback, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useAppStore } from "@/lib/store";
+import { useAppStore, ALGORITHMS } from "@/lib/store";
 import { AlgorithmPanel } from "@/components/controls/AlgorithmPanel";
 import { UploadPanel } from "@/components/controls/UploadPanel";
 import { InlineDataEditor } from "@/components/controls/InlineDataEditor";
@@ -33,6 +33,17 @@ import { Scene3D } from "@/components/three/Scene3D";
 import { HelpPanel } from "@/components/controls/HelpPanel";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import {
+  COLLAPSED_SIDEBAR_WIDTH,
+  DEFAULT_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  SIDEBAR_RESIZER_WIDTH,
+  clampSidebarWidth,
+  chooseCanvasDimension,
+  readSidebarWidth,
+  resizeSidebarWidth,
+} from "@/components/layout/workspace-layout-contract.cjs";
+import {
   predictClassification,
   predictRegression,
   predictClustering,
@@ -60,12 +71,20 @@ import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/component
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
+import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
+import type { GuestRunConfig, GuestRunSnapshot } from "@/lib/workspace/guest-runs";
+import { loadAudienceMode, saveAudienceMode, type AudienceMode } from "@/lib/audience-mode.mjs";
 
 const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
 type AnalysisPanel = "metrics" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+const AUDIENCE_MODE_OPTIONS: { value: AudienceMode; label: string }[] = [
+  { value: "learn", label: "Learn" },
+  { value: "explore", label: "Explore" },
+  { value: "research", label: "Research" },
+];
 
 interface CustomPoint { x: number; y: number; label: number; }
 
@@ -85,9 +104,37 @@ type ResultProvenance =
       observedAt: string;
       algorithm: string;
       dataset: string;
-      request: { C: number; noise: number; n_samples: number; resolution: number };
+      request: { hyperparameters: Record<string, unknown>; noise: number; n_samples: number; resolution: number };
+      runtime: LocalRuntimeProvenance;
+    }
+  | {
+      mode: "saved-replay";
+      observedAt: string;
+      createdAt: string;
+      runId: string;
+      algorithm: string;
+      dataset: string;
+      request: { hyperparameters: Record<string, unknown>; noise: number; n_samples: number; resolution: number };
       runtime: LocalRuntimeProvenance;
     };
+
+function makeLocalResultProvenance(
+  algorithm: string,
+  hyperparameters: Record<string, unknown>,
+  noise: number,
+  nSamples: number,
+  resolution: number,
+  runtime: LocalRuntimeProvenance,
+): ResultProvenance {
+  return {
+    mode: "local-computation",
+    observedAt: new Date().toISOString(),
+    algorithm,
+    dataset: "synthetic blobs",
+    request: { hyperparameters, noise, n_samples: nSamples, resolution },
+    runtime,
+  };
+}
 
 function useWindowSize() {
   const [size, setSize] = useState({ width: typeof window !== "undefined" ? window.innerWidth : 1200, height: typeof window !== "undefined" ? window.innerHeight : 800 });
@@ -100,7 +147,7 @@ function useWindowSize() {
   return size;
 }
 
-function ExploreView() {
+function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; audienceMode: AudienceMode }) {
   const { family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, setAlgorithm, uploadedDatasetId, customDatasetId } = useAppStore();
   const [result, setResult] = useState<PredictionResponse | RegressionResponse | ClusteringResponse | DimReductionResponse | null>(null);
   const [classMetrics, setClassMetrics] = useState<ClassificationMetrics | null>(null);
@@ -127,6 +174,7 @@ function ExploreView() {
     dataSource, uploadedDatasetId, customDatasetId,
   ]);
   const previousPreviewConfigKeyRef = useRef(previewConfigKey);
+  const replayAutoFetchKeyRef = useRef<string | null>(null);
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
   const [customPoints, setCustomPoints] = useState<CustomPoint[]>([]);
   const [showPointEditor, setShowPointEditor] = useState(false);
@@ -137,7 +185,37 @@ function ExploreView() {
   const [showMore, setShowMore] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const [canvasViewport, setCanvasViewport] = useState({ width: 0, height: 0 });
   const { width: winW, height: winH } = useWindowSize();
+
+  useEffect(() => {
+    const container = canvasContainerRef.current;
+    if (!container) return;
+    const setMeasuredSize = (width: number, height: number) => {
+      const next = { width: Math.max(0, Math.round(width)), height: Math.max(0, Math.round(height)) };
+      setCanvasViewport((current) => current.width === next.width && current.height === next.height ? current : next);
+    };
+    const observer = typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver((entries) => {
+          const content = entries[0]?.contentRect;
+          if (content) setMeasuredSize(content.width, content.height);
+        });
+    if (observer) {
+      observer.observe(container);
+      return () => observer.disconnect();
+    }
+    const measure = () => {
+      const rect = container.getBoundingClientRect();
+      const style = window.getComputedStyle(container);
+      const horizontalPadding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+      const verticalPadding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+      setMeasuredSize(rect.width - horizontalPadding, rect.height - verticalPadding);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [audienceMode]);
 
   const fetchPrediction = useCallback(async () => {
     if (localRequestRef.current !== null) {
@@ -224,14 +302,7 @@ function ExploreView() {
       if (generation === resultGenerationRef.current) {
         setResult(output.result);
         setLocalProvenance(output.provenance);
-        setResultProvenance({
-          mode: "local-computation",
-          observedAt: new Date().toISOString(),
-          algorithm: "logistic-regression",
-          dataset: "synthetic blobs",
-          request: { C: hyperparameters.C ?? 1, noise, n_samples: nSamples, resolution },
-          runtime: output.provenance,
-        });
+        setResultProvenance(makeLocalResultProvenance("logistic-regression", { C: hyperparameters.C ?? 1 }, noise, nSamples, resolution, output.provenance));
         setLocalProgress("Local preview completed.");
       }
     } catch (error) {
@@ -246,6 +317,206 @@ function ExploreView() {
     }
   }, [hyperparameters.C, noise, nSamples, resolution]);
 
+  const runLocalKMeansPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local K-Means worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "kmeans",
+        dataset_name: "blobs",
+        hyperparameters: { n_clusters: hyperparameters.n_clusters ?? 3 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance("kmeans", { n_clusters: hyperparameters.n_clusters ?? 3 }, noise, nSamples, resolution, output.provenance));
+        setLocalProgress("Local K-Means preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.n_clusters, noise, nSamples, resolution]);
+
+  const runLocalGaussianNBPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local Gaussian Naive Bayes worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "gaussian-nb",
+        dataset_name: "blobs",
+        hyperparameters: { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance("gaussian-nb", { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 }, noise, nSamples, resolution, output.provenance));
+        setLocalProgress("Local Gaussian Naive Bayes preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.var_smoothing, noise, nSamples, resolution]);
+
+  const runLocalKNNPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local KNN worker...");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "knn",
+        dataset_name: "blobs",
+        hyperparameters: { n_neighbors: hyperparameters.n_neighbors ?? 5 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance("knn", { n_neighbors: hyperparameters.n_neighbors ?? 5 }, noise, nSamples, resolution, output.provenance));
+        setLocalProgress("Local KNN preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.n_neighbors, noise, nSamples, resolution]);
+
+  const runLocalDecisionTreePreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local decision-tree worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "decision-tree",
+        dataset_name: "blobs",
+        hyperparameters: { max_depth: hyperparameters.max_depth ?? 5 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance("decision-tree", { max_depth: hyperparameters.max_depth ?? 5 }, noise, nSamples, resolution, output.provenance));
+        setLocalProgress("Local decision-tree preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.max_depth, noise, nSamples, resolution]);
+
+  const runLocalRandomForestPreview = useCallback(async () => {
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local Random Forest worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.run({
+        algorithm: "random-forest",
+        dataset_name: "blobs",
+        hyperparameters: { n_estimators: hyperparameters.n_estimators ?? 100 },
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance("random-forest", { n_estimators: hyperparameters.n_estimators ?? 100 }, noise, nSamples, resolution, output.provenance));
+        setLocalProgress("Local Random Forest preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [hyperparameters.n_estimators, noise, nSamples, resolution]);
+
   const cancelLocalPreview = useCallback(() => {
     if (localRequestRef.current !== null) {
       resultGenerationRef.current++;
@@ -259,6 +530,8 @@ function ExploreView() {
   useLayoutEffect(() => {
     if (previousPreviewConfigKeyRef.current === previewConfigKey) return;
     previousPreviewConfigKeyRef.current = previewConfigKey;
+    if (replayAutoFetchKeyRef.current === previewConfigKey) return;
+    replayAutoFetchKeyRef.current = null;
     resultGenerationRef.current++;
     setLocalProvenance(null);
     setResultProvenance(null);
@@ -361,13 +634,131 @@ function ExploreView() {
   }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
 
   useEffect(() => {
+    if (replayAutoFetchKeyRef.current) {
+      if (replayAutoFetchKeyRef.current === previewConfigKey) {
+        replayAutoFetchKeyRef.current = null;
+        return;
+      }
+      replayAutoFetchKeyRef.current = null;
+    }
     const timer = setTimeout(() => { fetchPrediction(); }, 300);
     return () => clearTimeout(timer);
-  }, [fetchPrediction]);
+  }, [fetchPrediction, previewConfigKey]);
 
   const isClass = (r: unknown): r is PredictionResponse => r !== null && "contour_lines" in (r as Record<string, unknown>);
   const isReg = (r: unknown): r is RegressionResponse => r !== null && "uncertainty_grid" in (r as Record<string, unknown>);
   const isClust = (r: unknown): r is ClusteringResponse => r !== null && "label_grid" in (r as Record<string, unknown>);
+  const algorithmInfo = ALGORITHMS.find((item) => item.name === algorithm);
+  const researchOutput = !result
+    ? { state: "No computed result is available in this view." }
+    : isClass(result)
+      ? {
+          kind: "classification probability surface",
+          algorithm: result.algorithm,
+          cache_hit: result.cache_hit,
+          grid_shape: [result.grid.length, result.grid[0]?.length ?? 0],
+          first_values: result.grid.slice(0, 2).map((row) => row.slice(0, 4)),
+          grid_bounds: result.grid_bounds,
+          class_names: result.viz_metadata?.class_names ?? "Not included in this response",
+        }
+      : isReg(result)
+        ? {
+            kind: "regression surface",
+            algorithm: result.algorithm,
+            cache_hit: result.cache_hit,
+            grid_shape: [result.grid.length, result.grid[0]?.length ?? 0],
+            first_values: result.grid.slice(0, 2).map((row) => row.slice(0, 4)),
+            uncertainty_grid_included: Boolean(result.uncertainty_grid),
+            grid_bounds: result.grid_bounds,
+          }
+        : isClust(result)
+          ? {
+              kind: "cluster label surface",
+              algorithm: result.algorithm,
+              cache_hit: result.cache_hit,
+              grid_shape: [result.label_grid.length, result.label_grid[0]?.length ?? 0],
+              first_values: result.label_grid.slice(0, 2).map((row) => row.slice(0, 4)),
+              metrics: result.metrics,
+              grid_bounds: result.grid_bounds,
+            }
+          : {
+              kind: "dimensionality-reduction embedding",
+              algorithm: result.algorithm,
+              cache_hit: result.cache_hit,
+              embedding_shape: [result.embedding.length, result.embedding[0]?.length ?? 0],
+              first_values: result.embedding.slice(0, 4),
+              info: result.info,
+            };
+
+  const audienceModeIntro = audienceMode === "learn"
+    ? "Start with the idea, then make one change and see what this experiment computes."
+    : audienceMode === "explore"
+      ? "Change the data or model, run it, then compare the computed output."
+      : "Inspect the selected inputs, a bounded sample of actual output values, and the provenance the response provides.";
+
+  const replayGuestRun = (run: GuestRunSnapshot) => {
+    const config = run.config;
+    const nextKey = JSON.stringify([
+      config.family, config.algorithm, config.hyperparameters, config.dataset_name,
+      config.noise, config.n_samples, config.resolution, "synthetic", null, null,
+    ]);
+    const changed = nextKey !== previewConfigKey;
+    replayAutoFetchKeyRef.current = changed ? nextKey : null;
+    resultGenerationRef.current++;
+    if (localRequestRef.current !== null) {
+      localWorkerRef.current?.cancel(localRequestRef.current);
+      localRequestRef.current = null;
+      setLocalLoading(false);
+    }
+    setDataSource("synthetic");
+    useAppStore.setState({
+      family: config.family,
+      algorithm: config.algorithm,
+      hyperparameters: config.hyperparameters,
+      datasetName: config.dataset_name,
+      noise: config.noise,
+      nSamples: config.n_samples,
+      resolution: config.resolution,
+      uploadedDatasetId: null,
+      customDatasetId: null,
+    });
+    setLoading(false);
+    setResult(run.result);
+    setLocalError("");
+    setLocalProvenance(run.provenance);
+    setResultProvenance({
+      mode: "saved-replay",
+      observedAt: new Date().toISOString(),
+      createdAt: run.created_at,
+      runId: run.id,
+      algorithm: run.config.algorithm,
+      dataset: run.config.dataset_name,
+      request: {
+        hyperparameters: run.config.hyperparameters,
+        noise: run.config.noise,
+        n_samples: run.config.n_samples,
+        resolution: run.config.resolution,
+      },
+      runtime: run.provenance,
+    });
+    setLocalProgress("Replayed the saved local result. Metrics were not recomputed.");
+  };
+
+  const guestRunConfig: GuestRunConfig = {
+    family: "classification",
+    algorithm: algorithm === "gaussian-nb" ? "gaussian-nb" : algorithm === "decision-tree" ? "decision-tree" : algorithm === "knn" ? "knn" : algorithm === "random-forest" ? "random-forest" : "logistic-regression",
+    dataset_name: "blobs",
+    hyperparameters: algorithm === "gaussian-nb"
+      ? { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 }
+      : algorithm === "decision-tree" ? { max_depth: hyperparameters.max_depth ?? 5 }
+        : algorithm === "knn" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 }
+          : algorithm === "random-forest" ? { n_estimators: hyperparameters.n_estimators ?? 100 }
+          : { C: hyperparameters.C ?? 1 },
+    noise,
+    n_samples: nSamples,
+    resolution,
+    seed: 42,
+  };
 
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
@@ -422,19 +813,59 @@ function ExploreView() {
 
   const showMetricsBtn = family === "classification" || family === "regression" || family === "clustering";
 
-  // sidebar=320px on desktop, right panel=224px when synthetic, padding=48px each axis
-  // navbar≈45px, toolbar≈50px
-  const sidebarW = winW >= 768 ? 320 : 0;
+  // Sidebar and its resize handle use their current desktop width; right panel=224px when synthetic.
+  // Base app navbar, audience mode row and interpretation note; context panels are measured below.
+  const sidebarW = winW >= 768 ? sidebarWidth : 0;
   const rightPanelW = winW >= 1024 ? 224 : 0;
-  const navbarH = 48;  // h-12 = 48px
+  const navbarH = 132;
   const toolbarH = 56; // p-3 top+bottom + ~32px buttons
   const padX = 48;
   const padY = 48;
-  const canvasW = Math.max(200, winW - sidebarW - rightPanelW - padX);
-  const canvasH = Math.max(200, winH - navbarH - toolbarH - padY);
+  const audienceContextH = audienceMode === "learn"
+    ? (winW < 640 ? 128 : 104)
+    : audienceMode === "research"
+      ? (winW < 1024 ? 440 : 256)
+      : 0;
+  const canvasW = chooseCanvasDimension(canvasViewport.width, winW - sidebarW - rightPanelW - padX);
+  const canvasH = chooseCanvasDimension(canvasViewport.height, winH - navbarH - audienceContextH - toolbarH - padY);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
+      {audienceMode === "learn" && (
+        <section aria-labelledby="learn-context-title" className="border-b border-border bg-card/40 px-3 py-3 md:px-5">
+          <h1 id="learn-context-title" className="text-sm font-semibold">Learn this experiment</h1>
+          <p className="mt-1 text-xs text-muted-foreground">{audienceModeIntro} {algorithmInfo?.label ?? algorithm}: {algorithmInfo?.description ?? "The selected algorithm computes an output from the chosen data."}</p>
+          <p className="mt-1 text-xs leading-5">Try it: predict one change, run the current setup, then change one setting and run again. Compare the same visible output before drawing a conclusion.</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">A concept path about sigmoid and thresholds is also available at <a className="underline underline-offset-2" href="/learn">Learn</a>. This mode works without AI Copilot or an account.</p>
+        </section>
+      )}
+      {audienceMode === "research" && (
+        <section aria-labelledby="research-evidence-title" className="border-b border-border bg-card/40 px-3 py-3 md:px-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h1 id="research-evidence-title" className="text-sm font-semibold">Research evidence</h1>
+              <p className="mt-1 text-xs text-muted-foreground">{audienceModeIntro}</p>
+              <dl className="mt-3 grid gap-x-5 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                <div><dt className="text-muted-foreground">Algorithm</dt><dd>{algorithmInfo?.label ?? algorithm} ({algorithm})</dd></div>
+                <div><dt className="text-muted-foreground">Data selection</dt><dd>{dataSource} · {datasetName}{uploadedDatasetId ? ` · ${uploadedDatasetId}` : customDatasetId ? ` · ${customDatasetId}` : ""}</dd></div>
+                <div><dt className="text-muted-foreground">Rows / grid resolution</dt><dd>{nSamples} · {resolution} × {resolution}</dd></div>
+                <div><dt className="text-muted-foreground">Hyperparameters</dt><dd className="break-all font-mono">{JSON.stringify(hyperparameters)}</dd></div>
+              </dl>
+            </div>
+            <div className="w-full min-w-0 lg:w-[min(48%,34rem)]">
+              <h2 className="text-xs font-semibold">Current response values</h2>
+              <pre className="mt-1 max-h-40 overflow-auto rounded border border-border bg-background p-2 text-[10px] leading-4">{JSON.stringify(researchOutput, null, 2)}</pre>
+              <p className="mt-1 break-words text-[10px] text-muted-foreground">
+                {localProvenance
+                  ? `Runtime provenance: Pyodide ${localProvenance.pyodide_version}, Python ${localProvenance.python_version}, scikit-learn ${localProvenance.scikit_learn_version}, NumPy ${localProvenance.numpy_version}, seed ${localProvenance.seed}, core SHA-256 ${localProvenance.ml_core_sha256}.`
+                  : result
+                    ? "Runtime and package version provenance is not included in this result response."
+                    : "No result is available; runtime and package provenance are unavailable."}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
       {/* Toolbar */}
       <div className="flex items-center gap-1.5 p-2 md:p-3 border-b border-border bg-card/50 flex-wrap">
         {/* Data source selector */}
@@ -468,6 +899,49 @@ function ExploreView() {
               {localLoading ? "Cancel local" : "Run locally · preview"}
             </button>
             <span className="text-[10px] text-muted-foreground">First run downloads pinned Python runtime files from jsDelivr; uses generated blobs data.</span>
+          </>
+        )}
+        {family === "classification" && algorithm === "gaussian-nb" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalGaussianNBPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run Gaussian Naive Bayes locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Uses generated blobs; first run downloads pinned Pyodide assets from jsDelivr. GaussianNB estimates independent per-class feature distributions.</span>
+          </>
+        )}
+        {family === "classification" && algorithm === "knn" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalKNNPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run KNN locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">KNN votes among the selected nearest samples on standardized blobs; local work is bounded by a distance computation budget.</span>
+          </>
+        )}
+
+        {family === "classification" && algorithm === "decision-tree" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalDecisionTreePreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run decision tree locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Seeded depth-limited tree on generated blobs; first run downloads pinned Pyodide assets from jsDelivr.</span>
+          </>
+        )}
+
+        {family === "classification" && algorithm === "random-forest" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalRandomForestPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local preview" : "Run Random Forest locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Seeded 100-tree maximum on generated blobs; local tree count is capped at 100 and the grid is compute-bounded.</span>
+          </>
+        )}
+
+        {family === "clustering" && algorithm === "kmeans" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalKMeansPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local K-Means preview" : "Run K-Means locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Local K-Means uses generated blobs; first run downloads pinned Python runtime files from jsDelivr.</span>
           </>
         )}
 
@@ -538,8 +1012,8 @@ function ExploreView() {
       {(localLoading || localProgress || localError || localProvenance) && (
         <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite" aria-busy={localLoading}>
           {localLoading && <p>{localProgress}</p>}
-          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
-          {localProvenance && <p>Local preview completed. See result provenance below. This path supports only logistic regression on generated blobs.</p>}
+          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the preview or use Run to keep using the server-backed path.</p><button onClick={algorithm === "kmeans" ? runLocalKMeansPreview : algorithm === "gaussian-nb" ? runLocalGaussianNBPreview : algorithm === "decision-tree" ? runLocalDecisionTreePreview : algorithm === "knn" ? runLocalKNNPreview : algorithm === "random-forest" ? runLocalRandomForestPreview : runLocalPreview} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
+          {localProvenance && <p>Local preview completed. See result provenance below. Pyodide previews support logistic regression, Gaussian Naive Bayes, decision trees, KNN, Random Forest, or K-Means on generated blobs.</p>}
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
         </div>
       )}
@@ -559,18 +1033,32 @@ function ExploreView() {
               <p>{describeApiCacheStatus(resultProvenance.cacheHit)}</p>
               <p>Runtime versions, seed, source-data revision, and run ID: unavailable in this response.</p>
             </div>
-          ) : (
+          ) : resultProvenance.mode === "local-computation" ? (
             <div className="mt-1 space-y-1 text-muted-foreground">
               <p><span className="font-medium text-foreground">Mode:</span> live local computation · <span className="font-medium text-foreground">Source:</span> Pyodide Web Worker</p>
               <p>Algorithm: {resultProvenance.algorithm} · Dataset: {resultProvenance.dataset}</p>
-              <p>Request: C={resultProvenance.request.C}, noise={resultProvenance.request.noise}, samples={resultProvenance.request.n_samples}, grid resolution={resultProvenance.request.resolution}</p>
+              <p>Request: {JSON.stringify(resultProvenance.request)}</p>
               <p>Observed by this browser: <time dateTime={resultProvenance.observedAt}>{new Date(resultProvenance.observedAt).toLocaleString()}</time> (client completion time)</p>
               <p>Pyodide {resultProvenance.runtime.pyodide_version} · Python {resultProvenance.runtime.python_version} · scikit-learn {resultProvenance.runtime.scikit_learn_version} · scikit-image {resultProvenance.runtime.scikit_image_version} · NumPy {resultProvenance.runtime.numpy_version} · seed {resultProvenance.runtime.seed} · ml-core SHA-256 {resultProvenance.runtime.ml_core_sha256}</p>
-              <p>This is a narrow local preview; it does not establish provenance coverage for other algorithms or workspace views.</p>
+              <p>This is worker-reported provenance for the displayed local result. It does not include a saved-run ID or server timestamp.</p>
+            </div>
+          ) : (
+            <div className="mt-1 space-y-1 text-muted-foreground">
+              <p><span className="font-medium text-foreground">Mode:</span> saved local replay · computation was not rerun</p>
+              <p>Run ID: {resultProvenance.runId} · Algorithm: {resultProvenance.algorithm} · Dataset: {resultProvenance.dataset}</p>
+              <p>Saved at: <time dateTime={resultProvenance.createdAt}>{new Date(resultProvenance.createdAt).toLocaleString()}</time> · Replayed by this browser at: <time dateTime={resultProvenance.observedAt}>{new Date(resultProvenance.observedAt).toLocaleString()}</time></p>
+              <p>Request: {JSON.stringify(resultProvenance.request)}</p>
+              <p>Worker: {resultProvenance.runtime.engine} · Pyodide {resultProvenance.runtime.pyodide_version} · Python {resultProvenance.runtime.python_version} · scikit-learn {resultProvenance.runtime.scikit_learn_version} · scikit-image {resultProvenance.runtime.scikit_image_version ?? "not loaded"} · NumPy {resultProvenance.runtime.numpy_version} · seed {resultProvenance.runtime.seed} · ml-core SHA-256 {resultProvenance.runtime.ml_core_sha256}</p>
             </div>
           )}
         </section>
       )}
+      <GuestRunWorkspace
+        result={isClass(result) ? result : null}
+        config={guestRunConfig}
+        provenance={localProvenance}
+        onReplay={replayGuestRun}
+      />
 
       {/* Mobile-only overflow actions — same callbacks as desktop hidden buttons */}
       {showMore && (
@@ -795,6 +1283,7 @@ function ExploreView() {
           hyperparameters={hyperparameters}
           noise={noise}
           nSamples={nSamples}
+          dataSource={dataSource}
           onClose={() => setShowWrongPredictions(false)}
         />
       )}
@@ -805,10 +1294,112 @@ function ExploreView() {
 function AppContent() {
   const [tab, setTab] = useState<Tab>("explore");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const [audienceMode, setAudienceMode] = useState<AudienceMode>("explore");
+  const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number; lastWidth: number } | null>(null);
   const { algorithm, hyperparameters, datasetName, resolution, noise, nSamples } = useAppStore();
   const { width: appWinW } = useWindowSize();
   const streamSize = Math.max(280, Math.min(600, (appWinW || 360) - 32));
   useUrlState();
+
+  useEffect(() => {
+    try {
+      setAudienceMode(loadAudienceMode(window.localStorage));
+    } catch {
+      setAudienceMode("explore");
+    }
+  }, []);
+
+  const selectAudienceMode = (nextMode: AudienceMode) => {
+    setAudienceMode(nextMode);
+    try {
+      saveAudienceMode(window.localStorage, nextMode);
+    } catch {
+      // The preference remains active for this session if storage is unavailable.
+    }
+  };
+
+  const audienceModeDescription = audienceMode === "learn"
+    ? "Intuition and guided prompts; current controls and caveats remain available."
+    : audienceMode === "explore"
+      ? "Full experiment controls and comparison tools."
+      : "Current inputs, bounded raw output values, and available provenance.";
+
+  useEffect(() => {
+    try {
+      setSidebarCollapsed(window.localStorage.getItem("confluence:app-sidebar-collapsed:v1") === "true");
+      setSidebarWidth(readSidebarWidth(window.localStorage.getItem("confluence:app-sidebar-width:v1")));
+    } catch {
+      // Keep the expanded default when browser storage is unavailable.
+    }
+  }, []);
+
+  const toggleSidebarCollapsed = () => {
+    const nextCollapsed = !sidebarCollapsed;
+    setSidebarCollapsed(nextCollapsed);
+    try {
+      window.localStorage.setItem("confluence:app-sidebar-collapsed:v1", String(nextCollapsed));
+    } catch {
+      // The control remains usable when browser storage is unavailable.
+    }
+  };
+
+  const persistSidebarWidth = (width: number) => {
+    try {
+      window.localStorage.setItem("confluence:app-sidebar-width:v1", String(width));
+    } catch {
+      // Resizing remains available when browser storage is unavailable.
+    }
+  };
+
+  const updateSidebarWidth = (width: number, persist = true) => {
+    const nextWidth = clampSidebarWidth(width);
+    setSidebarWidth(nextWidth);
+    if (persist) persistSidebarWidth(nextWidth);
+  };
+
+  const resetSidebarLayout = () => {
+    setSidebarCollapsed(false);
+    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+    try {
+      window.localStorage.setItem("confluence:app-sidebar-collapsed:v1", "false");
+      window.localStorage.setItem("confluence:app-sidebar-width:v1", String(DEFAULT_SIDEBAR_WIDTH));
+    } catch {
+      // The reset remains effective for this session when storage is unavailable.
+    }
+  };
+
+  const handleSidebarResizeStart = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || sidebarCollapsed) return;
+    event.preventDefault();
+    sidebarResizeRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: sidebarWidth, lastWidth: sidebarWidth };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handleSidebarResizeMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sidebarResizeRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const nextWidth = clampSidebarWidth(drag.startWidth + event.clientX - drag.startX);
+    sidebarResizeRef.current = { ...drag, lastWidth: nextWidth };
+    // Avoid synchronous localStorage writes for every pointer event; persist on pointer release.
+    updateSidebarWidth(nextWidth, false);
+  };
+
+  const stopSidebarResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sidebarResizeRef.current;
+    if (drag?.pointerId === event.pointerId) {
+      sidebarResizeRef.current = null;
+      persistSidebarWidth(drag.lastWidth);
+    }
+  };
+
+  const handleSidebarResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const nextWidth = resizeSidebarWidth(sidebarWidth, event.key);
+    if (nextWidth === null) return;
+    event.preventDefault();
+    updateSidebarWidth(nextWidth);
+  };
 
   const tabButtons = (
     <div className="flex flex-wrap max-md:flex-nowrap max-md:overflow-x-auto max-md:mobile-snap-x gap-0.5 mb-4 md:mb-6 border border-border rounded-lg p-0.5">
@@ -823,6 +1414,26 @@ function AppContent() {
   return (
     <div className="flex flex-col h-screen bg-background">
       <AppNavbar />
+      <div className="flex min-h-11 flex-wrap items-center gap-2 border-b border-border bg-card/70 px-3 py-1.5 md:px-4">
+        <span className="text-[11px] font-medium text-muted-foreground">Presentation</span>
+        <div role="group" aria-label="Audience mode" className="flex gap-1">
+          {AUDIENCE_MODE_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={audienceMode === option.value}
+              onClick={() => selectAudienceMode(option.value)}
+              className={`min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${audienceMode === option.value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-accent"}`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[10px] text-muted-foreground" aria-live="polite">{audienceModeDescription} In Explore, mode changes presentation only; the experiment selection and current result are preserved.</p>
+      </div>
+      <aside role="note" aria-label="Interpretation caveat" className="border-b border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] leading-5 text-muted-foreground md:px-5">
+        Interpretation limit: a plotted output is computed over the current view; it is not a held-out performance score. Evaluate generalization with an appropriate split, and remember that a two-dimensional projection can omit information.
+      </aside>
       <FloatingAIAssistant algorithm={algorithm} datasetName={datasetName} />
       <div className="flex flex-1 overflow-hidden flex-col md:flex-row">
         {/* Mobile sidebar toggle */}
@@ -830,6 +1441,8 @@ function AppContent() {
           onClick={() => setSidebarOpen(!sidebarOpen)}
           className="md:hidden fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 z-50 w-11 h-11 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center"
           aria-label="Toggle sidebar"
+          aria-expanded={sidebarOpen}
+          aria-controls="app-sidebar-content"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             {sidebarOpen ? (
@@ -845,14 +1458,43 @@ function AppContent() {
           ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
           md:translate-x-0
           fixed md:static inset-y-0 left-0 z-40
-          w-80 md:w-80 max-md:w-[86vw] max-md:max-w-[320px]
+          ${sidebarCollapsed ? "md:w-16" : "md:w-[var(--app-sidebar-width)]"}
+          w-80 max-md:w-[86vw] max-md:max-w-[320px]
+          ${sidebarCollapsed ? "md:p-2" : ""}
           border-r border-border bg-card p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] overflow-y-auto flex-shrink-0
-          transition-transform duration-300 ease-in-out
-        `}>
-          <div className="flex items-center gap-2 mb-4 px-1">
-            <ShareButton />
-            <ThemeToggle />
+          transition-[transform,width] duration-300 ease-in-out motion-reduce:transition-none
+        `} style={{ "--app-sidebar-width": `${sidebarWidth}px` } as React.CSSProperties} aria-label="Algorithm controls">
+          <div className={`flex items-center gap-2 mb-4 px-1 ${sidebarCollapsed ? "md:justify-center" : "justify-between"}`}>
+            <div className={`items-center gap-2 ${sidebarCollapsed ? "hidden" : "flex"}`}>
+              <ShareButton />
+              <ThemeToggle />
+            </div>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              aria-label={sidebarCollapsed ? "Expand algorithm controls" : "Collapse algorithm controls"}
+              aria-expanded={!sidebarCollapsed}
+              aria-controls="app-sidebar-content"
+              title={sidebarCollapsed ? "Expand controls" : "Collapse controls"}
+              className="hidden md:inline-flex items-center justify-center min-w-9 min-h-9 rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {sidebarCollapsed ? <><path d="m9 18 6-6-6-6" /><path d="M4 4v16" /></> : <><path d="m15 18-6-6 6-6" /><path d="M20 4v16" /></>}
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={resetSidebarLayout}
+              aria-label="Reset sidebar layout"
+              title="Reset sidebar width and expanded state"
+              className="hidden md:inline-flex items-center justify-center min-w-9 min-h-9 rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" /><path d="M3 3v5h5" />
+              </svg>
+            </button>
           </div>
+          <div id="app-sidebar-content" className={sidebarCollapsed ? "md:hidden" : ""}>
           {tabButtons}
           {(tab === "explore" || tab === "stream" || tab === "playground") && <AlgorithmPanel />}
           {tab === "tools" && (
@@ -869,7 +1511,33 @@ function AppContent() {
           )}
           {tab === "taxonomy" && <div className="px-4 text-xs text-muted-foreground">Filter algorithms by boundary geometry</div>}
           {tab === "help" && <HelpPanel />}
+          </div>
         </aside>
+
+        {!sidebarCollapsed && (
+          <div
+            role="separator"
+            aria-label="Resize algorithm controls panel"
+            aria-orientation="vertical"
+            aria-controls="app-sidebar-content"
+            aria-valuemin={MIN_SIDEBAR_WIDTH}
+            aria-valuemax={MAX_SIDEBAR_WIDTH}
+            aria-valuenow={sidebarWidth}
+            aria-valuetext={`${sidebarWidth} pixels wide`}
+            tabIndex={0}
+            onPointerDown={handleSidebarResizeStart}
+            onPointerMove={handleSidebarResizeMove}
+            onPointerUp={stopSidebarResize}
+            onPointerCancel={stopSidebarResize}
+            onLostPointerCapture={stopSidebarResize}
+            onKeyDown={handleSidebarResizeKeyDown}
+            className="hidden md:flex flex-none items-center justify-center cursor-col-resize touch-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            style={{ width: SIDEBAR_RESIZER_WIDTH }}
+            title="Drag to resize; use arrow keys, Home, or End"
+          >
+            <span aria-hidden="true" className="h-10 w-1 rounded-full bg-border group-hover:bg-primary/60 group-focus-visible:bg-primary" />
+          </div>
+        )}
 
         {/* Mobile sidebar backdrop */}
         {sidebarOpen && (
@@ -880,7 +1548,7 @@ function AppContent() {
         )}
 
         <main className="flex-1 overflow-auto bg-background">
-          {tab === "explore" && <ExploreView />}
+          {tab === "explore" && <ExploreView sidebarWidth={sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : sidebarWidth + SIDEBAR_RESIZER_WIDTH} audienceMode={audienceMode} />}
           {tab === "taxonomy" && <div className="p-4 md:p-8"><TaxonomyExplorer /></div>}
           {tab === "compare" && (
             <div className="p-4 md:p-8 space-y-6 md:space-y-8">

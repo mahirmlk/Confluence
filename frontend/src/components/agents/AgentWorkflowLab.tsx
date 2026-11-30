@@ -1,0 +1,166 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { getWorkflowDefinition, replayAt, type TraceSpan, type WorkflowResult } from "@/lib/agents/workflow";
+
+const template = getWorkflowDefinition();
+const presets = ["How do workflow traces work?", "Why are tool permissions fixed?", "How do bounded workflows stop?"];
+
+export function AgentWorkflowLab() {
+  const [query, setQuery] = useState(presets[0]);
+  const [result, setResult] = useState<WorkflowResult | null>(null);
+  const [selected, setSelected] = useState(1);
+  const [running, setRunning] = useState(false);
+  const [message, setMessage] = useState("");
+  const workerRef = useRef<Worker | null>(null);
+  const requestRef = useRef(0);
+
+  useEffect(() => () => workerRef.current?.terminate(), []);
+
+  const run = () => {
+    workerRef.current?.terminate();
+    const worker = new Worker(new URL("../../lib/agents/agent.worker.ts", import.meta.url));
+    workerRef.current = worker;
+    const requestId = ++requestRef.current;
+    setRunning(true);
+    setMessage("");
+    setResult(null);
+    worker.onmessage = (event: MessageEvent<{ type: string; requestId: number; result?: WorkflowResult; message?: string }>) => {
+      if (event.data.requestId !== requestRef.current) return;
+      if (event.data.type === "result" && event.data.result) {
+        setResult(event.data.result);
+        setSelected(1);
+      } else if (event.data.type === "error") setMessage(event.data.message ?? "Workflow failed safely.");
+      setRunning(false);
+      worker.terminate();
+      workerRef.current = null;
+    };
+    worker.onerror = () => {
+      setMessage("The local workflow worker could not complete this run.");
+      setRunning(false);
+      worker.terminate();
+      workerRef.current = null;
+    };
+    worker.postMessage({ type: "run", query, requestId });
+  };
+
+  const cancel = () => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    requestRef.current += 1;
+    setRunning(false);
+    setMessage("Cancelled. Terminating the dedicated worker prevents any later tool calls.");
+  };
+
+  const selectedSpan: TraceSpan | null = result ? replayAt(result, selected) : null;
+
+  return (
+    <main className="mx-auto w-full max-w-6xl px-5 py-10 md:px-8">
+      <header className="mb-8 max-w-3xl">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Agents · AGENT-01 / AGENT-02</p>
+        <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Make a workflow inspectable</h1>
+        <p className="mt-3 text-base leading-7 text-muted-foreground">Run a fixed, read-only workflow against a tiny local teaching catalog. Inspect what each step actually received and returned, then scrub the saved trace without running tools again.</p>
+        <Link href="/labs/agents/guardrails" className="mt-4 inline-flex rounded-md border border-border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Open MCP and guardrails lesson →</Link>
+      </header>
+
+      <div className="mb-5 flex flex-wrap items-center gap-2" aria-label="Run provenance">
+        <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium">Deterministic local simulation</span>
+        <span className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">Synthetic catalog · no model or network calls</span>
+      </div>
+
+      <section className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        <div className="rounded-lg border border-border bg-card p-5">
+          <h2 className="text-lg font-semibold">Experiment</h2>
+          <p className="mt-1 text-sm text-muted-foreground">The workflow can only read three authored records. Query text is data; it cannot add tools or permissions.</p>
+          <label className="mt-5 block text-sm font-medium" htmlFor="agent-query">Question</label>
+          <textarea id="agent-query" value={query} maxLength={180} onChange={(event) => setQuery(event.target.value)} rows={3} className="mt-2 w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-describedby="query-limit" />
+          <div id="query-limit" className="mt-1 text-xs text-muted-foreground">{query.length}/180 characters. The maximum workflow budget is 4 steps, depth 4, 1 iteration and 500 ms.</div>
+          <div className="mt-3 flex flex-wrap gap-2" aria-label="Example questions">
+            {presets.map((preset) => <button type="button" key={preset} onClick={() => setQuery(preset)} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{preset}</button>)}
+          </div>
+          <div className="mt-5 flex gap-2">
+            <button type="button" disabled={running || query.trim().length === 0 || query.length > 180} onClick={run} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{running ? "Running…" : "Run workflow"}</button>
+            {running && <button type="button" onClick={cancel} className="rounded-md border border-border px-4 py-2 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">Cancel</button>}
+          </div>
+          {message && <p role="status" className="mt-3 text-sm text-muted-foreground">{message}</p>}
+          {result && <div className="mt-5 rounded-md bg-surface p-4" aria-live="polite">
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">Observed output · {result.status}</div>
+            <p className="mt-2 text-sm leading-6">{result.answer}</p>
+            {result.evidence && <p className="mt-2 text-xs text-muted-foreground">Source: {result.evidence.title} · curated local record · {result.evidence.id}</p>}
+          </div>}
+        </div>
+
+        <div className="rounded-lg border border-border bg-card p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-semibold">Workflow and execution trace</h2>
+            <span className="text-xs text-muted-foreground">Fixed typed state machine</span>
+          </div>
+          <ol className="mt-4 grid gap-2 sm:grid-cols-2" aria-label="Curated workflow nodes">
+            {template.map((node, index) => {
+              const span = result?.trace.find((item) => item.spanId === node.id);
+              const active = span?.attributes.sequence === selected;
+              return <li key={node.id}>
+                <button type="button" disabled={!span} onClick={() => span && setSelected(span.attributes.sequence)} aria-current={active ? "step" : undefined} className={`w-full rounded-md border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "border-primary bg-accent" : "border-border"}`}>
+                  <div className="flex justify-between gap-2"><span className="text-sm font-medium">{index + 1}. {node.operation.replaceAll("_", " ")}</span><span className="text-xs text-muted-foreground">{span ? `${span.durationMs.toFixed(2)} ms` : "pending"}</span></div>
+                  <div className="mt-1 text-xs text-muted-foreground">{span ? `${span.status} · ${span.spanKind}` : `Node ${node.id}`}</div>
+                </button>
+              </li>;
+            })}
+          </ol>
+          {result && <>
+            <div className="mt-5" role="img" aria-label={`Measured trace waterfall. ${result.trace.map((span) => `${span.name.replaceAll("_", " ")}: ${span.durationMs.toFixed(3)} milliseconds`).join("; ")}`}>
+              <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground"><span>Measured step duration</span><span>Relative bars · exact ms shown</span></div>
+              <ol className="grid gap-2">
+                {result.trace.map((span) => {
+                  const maxDuration = Math.max(...result.trace.map((entry) => entry.durationMs), 0.01);
+                  const width = Math.max(2, (span.durationMs / maxDuration) * 100);
+                  return <li key={span.spanId} className="grid grid-cols-[7rem_1fr_4.5rem] items-center gap-2 text-xs">
+                    <span className="truncate text-muted-foreground">{span.name.replaceAll("_", " ")}</span>
+                    <span className="h-2 overflow-hidden rounded bg-surface"><span className="block h-full rounded bg-[var(--data-blue)]" style={{ width: `${width}%` }} /></span>
+                    <span className="text-right font-mono tabular-nums">{span.durationMs.toFixed(2)} ms</span>
+                  </li>;
+                })}
+              </ol>
+            </div>
+            <div className="mt-5 flex items-center justify-between gap-3">
+              <label htmlFor="trace-step" className="text-sm font-medium">Replay saved trace</label>
+              <span className="font-mono text-xs text-muted-foreground">{selected}/{Math.max(result.trace.length, 1)}</span>
+            </div>
+            <input id="trace-step" type="range" min={1} max={Math.max(result.trace.length, 1)} value={Math.min(selected, Math.max(result.trace.length, 1))} onChange={(event) => setSelected(Number(event.target.value))} className="mt-3 w-full accent-current" aria-label="Select a recorded workflow step" />
+            <p className="mt-1 text-xs text-muted-foreground">Replay reads this run&apos;s stored spans. It does not execute the lookup again.</p>
+          </>}
+          {selectedSpan && <TraceInspector span={selectedSpan} />}
+          {!result && <p className="mt-5 rounded-md bg-surface p-4 text-sm text-muted-foreground">Run the workflow to populate this view from real state transitions. No trace is preloaded.</p>}
+        </div>
+      </section>
+
+      <section className="mt-6 grid gap-5 md:grid-cols-2">
+        <article className="rounded-lg border border-border p-5">
+          <h2 className="font-semibold">What this experiment teaches</h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">A tool call is an application-controlled transition with a declared schema and permission. The lookup has exactly one string argument, reads only the bundled teaching records, and has no side effects. A query cannot change that registry.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">The visible trace contains only observations: inputs, outputs, status and measured step durations. The deterministic local catalog is a simulation, not an LLM or a live external service.</p>
+        </article>
+        <article className="rounded-lg border border-border p-5">
+          <h2 className="font-semibold">Evidence and limitations</h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">The result comes from four executed nodes: query normalization, allowlisted lookup, evidence routing and output formatting. Step timing is measured by the worker clock; token use and provider cost are not applicable because no model provider runs.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">This first slice is a fixed linear template. It does not claim to implement approval flows, retrieval, retries, an editable graph, remote tools or server-side authorization.</p>
+        </article>
+      </section>
+    </main>
+  );
+}
+
+function TraceInspector({ span }: { span: TraceSpan }) {
+  return <section className="mt-4 rounded-md border border-border p-4" aria-live="polite">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div><h3 className="text-sm font-semibold">Span {span.attributes.sequence} · {span.name.replaceAll("_", " ")}</h3><p className="mt-1 text-xs text-muted-foreground">ID {span.spanId} · parent {span.parentSpanId ?? "none"} · {span.durationMs.toFixed(3)} ms</p></div>
+      <span className="rounded border border-border px-2 py-1 text-xs">{span.status}</span>
+    </div>
+    <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
+      <div><dt className="font-semibold">Input</dt><dd className="mt-1 break-words rounded bg-surface p-2 font-mono">{JSON.stringify(span.input)}</dd></div>
+      <div><dt className="font-semibold">Output</dt><dd className="mt-1 break-words rounded bg-surface p-2 font-mono">{JSON.stringify(span.output ?? span.error)}</dd></div>
+    </dl>
+    {span.attributes.permission && <p className="mt-3 text-xs text-muted-foreground">Permission: {span.attributes.permission} · side effects: {span.attributes.sideEffects}</p>}
+  </section>;
+}

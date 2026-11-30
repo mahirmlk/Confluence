@@ -1,0 +1,231 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { formatVector, inspectVectors, VECTOR_LIMITS } from "@/lib/math/vector-core.mjs";
+
+type Preset = "projection" | "orthogonal" | "opposite";
+
+const PRESETS: Record<Preset, { a: [number, number]; b: [number, number] }> = {
+  projection: { a: [3, 4], b: [4, 0] },
+  orthogonal: { a: [3, 4], b: [-4, 3] },
+  opposite: { a: [3, 4], b: [-3, -4] },
+};
+
+const WIDTH = 420;
+const HEIGHT = 360;
+const CENTER_X = WIDTH / 2;
+const CENTER_Y = HEIGHT / 2;
+const SCALE = 29;
+const toX = (value: number) => CENTER_X + value * SCALE;
+const toY = (value: number) => CENTER_Y - value * SCALE;
+
+function NumberMetric({ label, value, description }: { label: string; value: string; description: string }) {
+  return (
+    <div className="rounded-lg border border-border bg-background p-3">
+      <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className="mt-1 font-mono text-lg tabular-nums text-foreground">{value}</dd>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
+    </div>
+  );
+}
+
+function VectorPlot({ a, b, projection }: { a: [number, number]; b: [number, number]; projection: [number, number] | null }) {
+  const ticks = [-5, -3, -1, 1, 3, 5];
+  const end = (vector: [number, number]) => ({ x: toX(vector[0]), y: toY(vector[1]) });
+  const aEnd = end(a);
+  const bEnd = end(b);
+  const projectionEnd = projection ? end(projection) : null;
+
+  return (
+    <figure className="min-w-0" aria-labelledby="vector-plot-caption">
+      <div className="overflow-hidden rounded-lg border border-border bg-background">
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="vector-plot-title vector-plot-description">
+          <title id="vector-plot-title">Current vector geometry</title>
+          <desc id="vector-plot-description">
+            The blue arrow is vector a, the purple arrow is vector b. The amber arrow is the projection of a onto b when b is nonzero; the green dashed segment is the perpendicular remainder.
+          </desc>
+          <defs>
+            <marker id="arrow-a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#2563eb" /></marker>
+            <marker id="arrow-b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#7c3aed" /></marker>
+            <marker id="arrow-projection" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#d97706" /></marker>
+          </defs>
+          <rect width={WIDTH} height={HEIGHT} fill="var(--background)" />
+          {ticks.map((tick) => (
+            <g key={tick}>
+              <line x1={toX(tick)} x2={toX(tick)} y1={toY(-5)} y2={toY(5)} stroke="currentColor" strokeOpacity="0.09" />
+              <line x1={toX(-5)} x2={toX(5)} y1={toY(tick)} y2={toY(tick)} stroke="currentColor" strokeOpacity="0.09" />
+              <text x={toX(tick)} y={CENTER_Y + 18} textAnchor="middle" className="fill-muted-foreground" fontSize="10">{tick}</text>
+              <text x={CENTER_X - 12} y={toY(tick) + 3} textAnchor="end" className="fill-muted-foreground" fontSize="10">{tick}</text>
+            </g>
+          ))}
+          <line x1={toX(-5)} x2={toX(5)} y1={CENTER_Y} y2={CENTER_Y} stroke="currentColor" strokeOpacity="0.45" />
+          <line x1={CENTER_X} x2={CENTER_X} y1={toY(-5)} y2={toY(5)} stroke="currentColor" strokeOpacity="0.45" />
+          <text x={WIDTH - 12} y={CENTER_Y - 8} textAnchor="end" className="fill-muted-foreground" fontSize="11">x₁</text>
+          <text x={CENTER_X + 10} y={16} className="fill-muted-foreground" fontSize="11">x₂</text>
+          {projectionEnd && <line x1={projectionEnd.x} y1={projectionEnd.y} x2={aEnd.x} y2={aEnd.y} stroke="#15803d" strokeWidth="2" strokeDasharray="5 4" />}
+          {projectionEnd && <line x1={CENTER_X} y1={CENTER_Y} x2={projectionEnd.x} y2={projectionEnd.y} stroke="#d97706" strokeWidth="3" markerEnd="url(#arrow-projection)" />}
+          <line x1={CENTER_X} y1={CENTER_Y} x2={bEnd.x} y2={bEnd.y} stroke="#7c3aed" strokeWidth="3" markerEnd="url(#arrow-b)" />
+          <line x1={CENTER_X} y1={CENTER_Y} x2={aEnd.x} y2={aEnd.y} stroke="#2563eb" strokeWidth="3" markerEnd="url(#arrow-a)" />
+          <circle cx={aEnd.x} cy={aEnd.y} r="4" fill="#2563eb" />
+          <circle cx={bEnd.x} cy={bEnd.y} r="4" fill="#7c3aed" />
+          {projectionEnd && <circle cx={projectionEnd.x} cy={projectionEnd.y} r="4" fill="#d97706" />}
+        </svg>
+      </div>
+      <figcaption id="vector-plot-caption" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />a = ({a.join(", ")})</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-600" />b = ({b.join(", ")})</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-600" />projection</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-green-700" />perpendicular remainder</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+export function VectorsLesson() {
+  const [a, setA] = useState<[number, number]>(PRESETS.projection.a);
+  const [b, setB] = useState<[number, number]>(PRESETS.projection.b);
+  const [challengeChecked, setChallengeChecked] = useState(false);
+  const result = useMemo(() => inspectVectors(a, b), [a, b]);
+  const challengePassed = result.normA > 0 && result.normB > 0 && Math.abs(result.dot) <= 0.1;
+  const setComponent = (which: "a" | "b", index: 0 | 1, value: number) => {
+    const normalized = Math.max(-VECTOR_LIMITS.componentMagnitude, Math.min(VECTOR_LIMITS.componentMagnitude, value));
+    if (which === "a") setA((current) => index === 0 ? [normalized, current[1]] : [current[0], normalized]);
+    else setB((current) => index === 0 ? [normalized, current[1]] : [current[0], normalized]);
+    setChallengeChecked(false);
+  };
+  const choosePreset = (preset: Preset) => {
+    setA(PRESETS[preset].a);
+    setB(PRESETS[preset].b);
+    setChallengeChecked(false);
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
+      <header className="max-w-3xl">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Mathematical foundations · vector geometry</p>
+        <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Vectors, similarity and projection</h1>
+        <p className="mt-4 text-base leading-7 text-muted-foreground">
+          A vector is a short list of numbers with a direction and length. Search, ranking and machine learning often compare vectors; this experiment shows exactly what those comparisons measure in two dimensions.
+        </p>
+      </header>
+
+      <section className="mt-7 rounded-xl border border-border bg-secondary/50 p-4 sm:p-5" aria-labelledby="intuition-title">
+        <h2 id="intuition-title" className="font-semibold">Intuition</h2>
+        <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
+          The dot product combines matching coordinates. Its sign tells whether two directions generally point together, apart or at right angles. Cosine similarity divides by both lengths so it focuses on direction. Projection takes the part of <span className="font-mono text-foreground">a</span> that lies along <span className="font-mono text-foreground">b</span>; the remaining green segment is perpendicular to <span className="font-mono text-foreground">b</span>.
+        </p>
+      </section>
+
+      <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        <section className="rounded-xl border border-border bg-card p-5 sm:p-6" aria-labelledby="experiment-title">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div><h2 id="experiment-title" className="text-xl font-semibold">Change the vectors</h2><p className="mt-1 text-sm text-muted-foreground">All values recalculate locally in this browser.</p></div>
+            <button type="button" onClick={() => choosePreset("projection")} className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Reset</button>
+          </div>
+
+          <fieldset className="mt-5">
+            <legend className="text-sm font-medium">Starting pattern</legend>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              <button type="button" onClick={() => choosePreset("projection")} className="rounded-lg border border-border px-2 py-2 text-xs hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Projection</button>
+              <button type="button" onClick={() => choosePreset("orthogonal")} className="rounded-lg border border-border px-2 py-2 text-xs hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Perpendicular</button>
+              <button type="button" onClick={() => choosePreset("opposite")} className="rounded-lg border border-border px-2 py-2 text-xs hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Opposite</button>
+            </div>
+          </fieldset>
+
+          <div className="mt-5 space-y-4">
+            {(["a", "b"] as const).map((which) => {
+              const vector = which === "a" ? a : b;
+              return (
+                <fieldset key={which} className="rounded-lg border border-border p-3">
+                  <legend className="px-1 text-sm font-medium">Vector {which}</legend>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {vector.map((value, index) => (
+                      <label key={index} className="text-sm">
+                        <span className="flex justify-between gap-3 text-muted-foreground"><span>{which}<sub>{index + 1}</sub></span><output>{value.toFixed(1)}</output></span>
+                        <input aria-label={`Vector ${which} component ${index + 1}`} type="range" min={-VECTOR_LIMITS.componentMagnitude} max={VECTOR_LIMITS.componentMagnitude} step={0.5} value={value} onChange={(event) => setComponent(which, index as 0 | 1, Number(event.target.value))} className="mt-2 w-full accent-blue-600" />
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 font-mono text-xs text-muted-foreground">{which} = {formatVector(vector)}</p>
+                </fieldset>
+              );
+            })}
+          </div>
+
+          <div className="mt-5 rounded-lg bg-secondary/60 p-4 text-sm leading-6">
+            <h3 className="font-semibold">What to notice</h3>
+            <p className="mt-1 text-muted-foreground">
+              {result.cosineSimilarity === null
+                ? "At least one vector has zero length. Direction and cosine similarity are undefined, even though the dot product and distance still have values."
+                : result.dot > 0
+                  ? `The positive dot product (${result.dot.toFixed(2)}) means these vectors point partly in the same direction.`
+                  : result.dot < 0
+                    ? `The negative dot product (${result.dot.toFixed(2)}) means these vectors point partly in opposite directions.`
+                    : "The dot product is zero: the vectors are perpendicular (or one has zero length)."}
+              {" "}The projection equation is <span className="font-mono text-foreground">a = projᵦ(a) + (a − projᵦ(a))</span>; the remainder is orthogonal to <span className="font-mono text-foreground">b</span>.
+            </p>
+          </div>
+        </section>
+
+        <section className="space-y-6" aria-labelledby="evidence-title">
+          <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
+            <h2 id="evidence-title" className="text-xl font-semibold">Computed geometry</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Live local computation · exact current coordinates are shown in the table.</p>
+            <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(220px,0.9fr)] lg:items-center">
+              <VectorPlot a={a} b={b} projection={result.projectionOnB} />
+              <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                <NumberMetric label="Dot product a · b" value={result.dot.toFixed(4)} description={`${a[0]}×${b[0]} + ${a[1]}×${b[1]}`} />
+                <NumberMetric label="Cosine similarity" value={result.cosineSimilarity === null ? "undefined" : result.cosineSimilarity.toFixed(4)} description={result.cosineSimilarity === null ? "Undefined when either vector has zero length." : "Dot product divided by both vector lengths; range −1 to 1."} />
+                <NumberMetric label="Angle" value={result.angleDegrees === null ? "undefined" : `${result.angleDegrees.toFixed(2)}°`} description="Angle between directions, when both lengths are nonzero." />
+                <NumberMetric label="Euclidean distance" value={result.distance.toFixed(4)} description="Straight-line distance between the two arrow tips." />
+                <NumberMetric label="projᵦ(a)" value={result.projectionOnB ? formatVector(result.projectionOnB) : "undefined"} description={result.projectionOnB ? `Scalar coefficient ${result.projectionScale?.toFixed(4)} times b.` : "Projection onto a zero vector is undefined."} />
+                <NumberMetric label="Perpendicular remainder" value={result.rejectionFromB ? formatVector(result.rejectionFromB) : "undefined"} description="a minus its projection onto b." />
+              </dl>
+            </div>
+            <div className="mt-5 overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[460px] text-left text-sm">
+                <caption className="sr-only">Raw vector inputs and computed projection components</caption>
+                <thead className="bg-secondary/60 text-xs uppercase tracking-wide text-muted-foreground"><tr><th className="px-3 py-2">Quantity</th><th className="px-3 py-2">First component</th><th className="px-3 py-2">Second component</th></tr></thead>
+                <tbody className="divide-y divide-border">
+                  <tr><th scope="row" className="px-3 py-2 font-medium">a</th><td className="px-3 py-2 font-mono">{a[0]}</td><td className="px-3 py-2 font-mono">{a[1]}</td></tr>
+                  <tr><th scope="row" className="px-3 py-2 font-medium">b</th><td className="px-3 py-2 font-mono">{b[0]}</td><td className="px-3 py-2 font-mono">{b[1]}</td></tr>
+                  <tr><th scope="row" className="px-3 py-2 font-medium">projection of a onto b</th><td className="px-3 py-2 font-mono">{result.projectionOnB?.[0].toFixed(4) ?? "undefined"}</td><td className="px-3 py-2 font-mono">{result.projectionOnB?.[1].toFixed(4) ?? "undefined"}</td></tr>
+                  <tr><th scope="row" className="px-3 py-2 font-medium">perpendicular remainder</th><td className="px-3 py-2 font-mono">{result.rejectionFromB?.[0].toFixed(4) ?? "undefined"}</td><td className="px-3 py-2 font-mono">{result.rejectionFromB?.[1].toFixed(4) ?? "undefined"}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <section className="rounded-xl border border-border bg-card p-5 sm:p-6" aria-labelledby="challenge-title">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Try it · computed challenge</p>
+            <h2 id="challenge-title" className="mt-1 text-lg font-semibold">Make a and b perpendicular</h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">Predict which vector you will change. Then adjust the components until the measured dot product is within 0.1 of zero; both vectors must have nonzero length.</p>
+            <button type="button" onClick={() => setChallengeChecked(true)} className="mt-4 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Check current vectors</button>
+            {challengeChecked && <p role="status" className="mt-3 text-sm">{challengePassed ? `Solved: the measured dot product is ${result.dot.toFixed(4)}, and both vectors have nonzero length.` : `Not yet: the measured dot product is ${result.dot.toFixed(4)}. Choose a nonzero perpendicular vector and check again.`}</p>}
+          </section>
+
+          <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
+            <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
+            <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
+              <p><span className="font-mono text-foreground">a · b = Σ aᵢbᵢ</span>. Here that is <span className="font-mono text-foreground">a₁b₁ + a₂b₂</span>.</p>
+              <p><span className="font-mono text-foreground">cos(a,b) = (a · b)/(‖a‖‖b‖)</span>, where <span className="font-mono text-foreground">‖a‖ = √(Σ aᵢ²)</span>. Cosine is undefined if either norm is zero; this lesson displays “undefined” rather than choosing a numeric substitute.</p>
+              <p><span className="font-mono text-foreground">projᵦ(a) = ((a · b)/(b · b))b</span>. This projection is undefined when <span className="font-mono text-foreground">b = 0</span>. The Euclidean distance is <span className="font-mono text-foreground">‖a − b‖</span>.</p>
+              <p>Coordinates are finite numbers in [−5, 5]. The plotted axes use the same fixed scale for both vectors. Calculations use JavaScript double-precision arithmetic; displayed values are rounded, but the challenge uses unrounded values.</p>
+            </div>
+          </details>
+        </section>
+      </div>
+
+      <footer className="mt-8 space-y-3 border-t border-border pt-5 text-xs leading-5 text-muted-foreground">
+        <h2 className="font-semibold text-foreground">Sources and next concept</h2>
+        <ul className="space-y-1">
+          <li><a className="underline underline-offset-4 hover:text-foreground" href="https://numpy.org/doc/stable/reference/generated/numpy.dot.html" target="_blank" rel="noreferrer">NumPy dot product reference</a> — coordinate-wise dot-product definition.</li>
+          <li><a className="underline underline-offset-4 hover:text-foreground" href="https://scikit-learn.org/stable/modules/metrics.html#cosine-similarity" target="_blank" rel="noreferrer">scikit-learn cosine similarity reference</a> — normalized dot product used for similarity.</li>
+        </ul>
+        <p>Content v1.0.0 · reviewed 29 Nov 2026 · live computation uses only the current browser page. The 2D example illustrates vector geometry; higher-dimensional vectors use the same dot and projection formulas.</p>
+        <Link href="/labs/retrieval" className="inline-block underline underline-offset-4 hover:text-foreground">Next: inspect vectors in a local retrieval pipeline →</Link>
+      </footer>
+    </div>
+  );
+}

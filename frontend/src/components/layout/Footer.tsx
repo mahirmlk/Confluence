@@ -98,9 +98,9 @@ export function Footer() {
               scikit-learn computation. Explore decision boundaries, compare
               algorithms, and watch models train step by step.
             </p>
-            <p className="font-mono mt-6 inline-flex items-center gap-2.5 border border-border bg-surface px-3.5 py-2 text-[11px] tracking-[0.12em] text-muted-foreground uppercase" style={{ borderRadius: 999 }}>
-              <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[#16a34a]" />
-              All systems operational
+            <p className="font-mono mt-6 inline-flex items-center gap-2.5 border border-border bg-surface px-3.5 py-2 text-[11px] tracking-[0.12em] text-muted-foreground uppercase" style={{ borderRadius: 999 }} role="status" aria-live="polite">
+              <span className={`inline-block h-1.5 w-1.5 rounded-full ${systemOk === null ? "animate-pulse bg-amber-500" : systemOk ? "bg-[#16a34a]" : "bg-red-500"}`} />
+              {systemOk === null ? "Checking API health" : systemOk ? "API reachable" : "API unavailable · local labs available"}
             </p>
             <div className="mt-6 flex items-center gap-2.5">
               {SOCIAL_LINKS.map((s) => (

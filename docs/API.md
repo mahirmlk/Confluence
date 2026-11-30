@@ -11,6 +11,7 @@ Complete reference for all Confluence REST API endpoints and WebSocket protocol.
 - [Regression Endpoints](#regression-endpoints)
 - [Clustering Endpoints](#clustering-endpoints)
 - [Dimensionality Reduction Endpoints](#dimensionality-reduction-endpoints)
+- [Evaluation Endpoints](#evaluation-endpoints)
 - [Dataset Endpoints](#dataset-endpoints)
 - [WebSocket Streaming](#websocket-streaming)
 - [Schemas](#schemas)
@@ -321,6 +322,36 @@ List available classification datasets.
   ]
 }
 ```
+
+---
+
+## Evaluation Endpoints
+
+### POST `/api/evaluation/autopsy`
+
+Fit a bounded classification model on a stratified training split and inspect its errors on the held-out rows. This endpoint refits a model from a generated or bundled dataset configuration; it does not inspect the current `/app` run or uploaded/custom data.
+
+**Request Body:**
+
+```json
+{
+  "algorithm": "knn",
+  "dataset_name": "moons",
+  "hyperparameters": { "n_neighbors": 5 },
+  "noise": 0.5,
+  "n_samples": 300,
+  "test_fraction": 0.25,
+  "random_state": 42,
+  "max_cases": 10,
+  "neighbor_count": 3
+}
+```
+
+`n_samples` is limited to 1,000, feature count to 32, `test_fraction` to 0.1–0.5, returned cases to 20, and displayed neighbors to 10. Each class must have enough rows to appear in both partitions. Gaussian-process and MLP classifiers are not enabled in this bounded endpoint.
+
+The response includes versioned computation provenance, requested/effective configuration, the split sizes, accuracy and balanced accuracy, per-class precision/recall/F1/support, confusion matrix, and a bounded list of held-out failures. Each failure includes its feature values and train-only ranges, model scores when `predict_proba` is available, nearest training examples, supported tree/linear/KNN evidence, observations, possible hypotheses and an optional bounded follow-up parameter suggestion. Class scores are model outputs and are not guaranteed to be calibrated. Neighbor distances use a training-statistics standardized Euclidean space; they need not match the estimator's own metric. A follow-up suggestion is a new experiment on the same generated data and split, not a causal explanation.
+
+This is a transitional FastAPI-backed slice. It does not yet save or replay immutable runs and does not replace the existing training-error explorer.
 
 ---
 

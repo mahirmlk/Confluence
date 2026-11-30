@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { api } from "@/lib/api/client";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { api, getModelAutopsy, type ModelAutopsyResponse } from "@/lib/api/client";
+import { LocalMlWorkerClient } from "@/lib/compute/local-ml";
 
 interface WrongPredictionExplorerProps {
   algorithm: string;
@@ -9,6 +10,7 @@ interface WrongPredictionExplorerProps {
   hyperparameters: Record<string, number>;
   noise: number;
   nSamples: number;
+  dataSource: string;
   onClose: () => void;
 }
 
@@ -31,116 +33,359 @@ interface WrongPredictionsResult {
   analyses: WrongPrediction[];
 }
 
-export function WrongPredictionExplorer({ algorithm, datasetName, hyperparameters, noise, nSamples, onClose }: WrongPredictionExplorerProps) {
+const card = "rounded-md border border-border bg-muted/30 p-3";
+const label = "text-muted-foreground";
+const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+const fixed = (value: number, digits = 4) => new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: digits,
+  maximumFractionDigits: digits,
+  useGrouping: false,
+}).format(value);
+const percent = (value: number) => new Intl.NumberFormat(undefined, {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+}).format(value);
+
+export function WrongPredictionExplorer({
+  algorithm,
+  datasetName,
+  hyperparameters,
+  noise,
+  nSamples,
+  dataSource,
+  onClose,
+}: WrongPredictionExplorerProps) {
+  const [view, setView] = useState<"training" | "held-out">("training");
   const [result, setResult] = useState<WrongPredictionsResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [baseline, setBaseline] = useState<ModelAutopsyResponse | null>(null);
+  const [candidate, setCandidate] = useState<ModelAutopsyResponse | null>(null);
+  const [autopsyError, setAutopsyError] = useState<string | null>(null);
+  const [autopsyLoading, setAutopsyLoading] = useState(false);
+  const [localProgress, setLocalProgress] = useState("");
+  const controllerRef = useRef<AbortController | null>(null);
+  const localClientRef = useRef<LocalMlWorkerClient | null>(null);
+  const localRequestIdRef = useRef<number | null>(null);
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ));
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialogRef.current.focus();
+      } else if (event.shiftKey && document.activeElement === focusable[0]) {
+        event.preventDefault();
+        focusable.at(-1)?.focus();
+      } else if (!event.shiftKey && document.activeElement === focusable.at(-1)) {
+        event.preventDefault();
+        focusable[0].focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      previousFocus?.focus();
+    };
+  }, []);
+
+  const request = useMemo(() => ({
+    algorithm,
+    dataset_name: datasetName,
+    hyperparameters,
+    noise,
+    n_samples: nSamples,
+    test_fraction: 0.25,
+    random_state: 42,
+    max_cases: 10,
+    neighbor_count: 3,
+  }), [algorithm, datasetName, hyperparameters, noise, nSamples]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
-    api.post("/wrong-predictions", {
+    setResult(null);
+    setCurrentIndex(0);
+    api.post<WrongPredictionsResult>("/wrong-predictions", {
       algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples,
-    }).then((res) => setResult(res.data))
-      .catch(() => setResult(null))
-      .finally(() => setLoading(false));
+    }, { signal: controller.signal })
+      .then((res) => setResult(res.data))
+      .catch(() => {
+        if (!controller.signal.aborted) setResult(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
 
-  if (loading) return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div className="bg-card border border-border rounded-lg p-6" onClick={(e) => e.stopPropagation()}>
-        <div className="text-sm text-muted-foreground animate-pulse">Analyzing wrong predictions...</div>
-      </div>
-    </div>
-  );
+  useEffect(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    if (localRequestIdRef.current !== null) {
+      localClientRef.current?.cancel(localRequestIdRef.current);
+      localRequestIdRef.current = null;
+    }
+    setBaseline(null);
+    setCandidate(null);
+    setAutopsyError(null);
+    setAutopsyLoading(false);
+    setLocalProgress("");
+    setCurrentIndex(0);
+  }, [request]);
 
-  if (!result) return null;
+  useEffect(() => () => controllerRef.current?.abort(), []);
+  useEffect(() => () => localClientRef.current?.dispose(), []);
 
-  const analysis = result.analyses[currentIndex];
+  const runAutopsy = async (
+    parameters: Record<string, number>,
+    asCandidate: boolean,
+  ) => {
+    controllerRef.current?.abort();
+    if (localRequestIdRef.current !== null) {
+      localClientRef.current?.cancel(localRequestIdRef.current);
+      localRequestIdRef.current = null;
+    }
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setAutopsyLoading(true);
+    setAutopsyError(null);
+    try {
+      const response = await getModelAutopsy(
+        { ...request, hyperparameters: parameters },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (asCandidate) setCandidate(response);
+      else {
+        setBaseline(response);
+        setCandidate(null);
+        setCurrentIndex(0);
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setAutopsyError("The held-out run could not be completed. Check the API connection and try again.");
+      }
+    } finally {
+      if (!controller.signal.aborted) setAutopsyLoading(false);
+    }
+  };
+
+  const runLocalAutopsy = async (parameters: Record<string, number>, asCandidate: boolean) => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    if (localRequestIdRef.current !== null) {
+      localClientRef.current?.cancel(localRequestIdRef.current);
+      localRequestIdRef.current = null;
+    }
+    setAutopsyLoading(true);
+    setAutopsyError(null);
+    setLocalProgress("Starting local worker…");
+    let requestId: number | null = null;
+    try {
+      const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
+      const run = client.runAutopsy({
+        operation: "autopsy",
+        algorithm,
+        dataset_name: "blobs",
+        hyperparameters: parameters,
+        noise,
+        n_samples: nSamples,
+        test_fraction: request.test_fraction,
+        random_state: request.random_state,
+        max_cases: request.max_cases,
+        neighbor_count: request.neighbor_count,
+      }, setLocalProgress);
+      localRequestIdRef.current = run.requestId;
+      requestId = run.requestId;
+      const output = await run.promise;
+      if (asCandidate) setCandidate(output.result);
+      else {
+        setBaseline(output.result);
+        setCandidate(null);
+        setCurrentIndex(0);
+      }
+      setLocalProgress("Local Pyodide fit completed; metrics use the untouched holdout.");
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setAutopsyError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId !== null && localRequestIdRef.current === requestId) {
+        localRequestIdRef.current = null;
+        setAutopsyLoading(false);
+      }
+    }
+  };
+
+  const cancelAutopsy = () => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    if (localRequestIdRef.current !== null) {
+      localClientRef.current?.cancel(localRequestIdRef.current);
+      localRequestIdRef.current = null;
+    }
+    setAutopsyLoading(false);
+    setLocalProgress("Run canceled.");
+  };
+
+  const analysis = result?.analyses[currentIndex];
+  const displayed = candidate ?? baseline;
+  const failure = baseline?.failures[currentIndex];
+  const baselineFailure = baseline?.failures[currentIndex];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div className="bg-card border border-border rounded-lg shadow-xl p-6 max-w-lg w-full mx-4 max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-foreground">Wrong Predictions</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm">✕</button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
+      <section
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wrong-predictions-title"
+        className={`bg-card border border-border rounded-lg shadow-xl p-5 md:p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto overscroll-contain touch-manipulation ${focusRing}`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <h2 id="wrong-predictions-title" className="text-sm font-semibold text-foreground">Model Autopsy</h2>
+          <button onClick={onClose} aria-label="Close Model Autopsy" className={`text-muted-foreground hover:text-foreground text-sm rounded ${focusRing}`}>✕</button>
         </div>
 
-        <div className="flex gap-4 text-xs mb-4">
-          <span className="text-muted-foreground">Total wrong: <span className="font-mono font-semibold">{result.total_wrong}</span></span>
-          <span className="text-muted-foreground">Error rate: <span className="font-mono font-semibold">{(result.error_rate * 100).toFixed(1)}%</span></span>
+        <div className="flex flex-wrap gap-2 border-b border-border pb-3 mb-4" role="group" aria-label="Failure analysis source">
+          <button
+            aria-pressed={view === "training"}
+            onClick={() => setView("training")}
+            className={`px-3 py-1.5 rounded text-xs border border-border ${focusRing} ${view === "training" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
+          >Training errors</button>
+          <button
+            aria-pressed={view === "held-out"}
+            onClick={() => setView("held-out")}
+            className={`px-3 py-1.5 rounded text-xs border border-border ${focusRing} ${view === "held-out" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
+          >Held-out review</button>
         </div>
 
-        {analysis && (
-          <div className="space-y-3 text-xs">
-            <div className="flex items-center gap-3">
-              <span className="text-muted-foreground">Sample #{analysis.index}</span>
-              <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">
-                Expected: Class {analysis.expected_class}
-              </span>
-              <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300">
-                Predicted: Class {analysis.predicted_class}
-              </span>
-            </div>
-
-            <div className="flex gap-4">
-              <span className="text-muted-foreground">Confidence: <span className="font-mono">{(analysis.probability * 100).toFixed(1)}%</span></span>
-              <span className="text-muted-foreground">Gap: <span className="font-mono">{analysis.confidence_gap.toFixed(3)}</span></span>
-            </div>
-
-            {analysis.class_probabilities.length > 0 && (
-              <div className="space-y-1">
-                <div className="text-muted-foreground">Class Probabilities:</div>
-                {analysis.class_probabilities.map((p, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <span className="w-12 text-muted-foreground">Class {i}</span>
-                    <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
-                      <div className={`h-full rounded-full ${i === analysis.expected_class ? "bg-green-500" : i === analysis.predicted_class ? "bg-blue-500" : "bg-muted-foreground/30"}`}
-                        style={{ width: `${p * 100}%` }} />
-                    </div>
-                    <span className="font-mono w-12 text-right">{(p * 100).toFixed(1)}%</span>
+        {view === "training" && (
+          loading ? <p className="text-sm text-muted-foreground" role="status">Analyzing training predictions…</p>
+            : !result ? <p className="text-sm text-destructive" role="alert">Training error analysis is unavailable. Check the API connection and retry.</p>
+              : <>
+                <p className="text-xs text-muted-foreground mb-3">This view inspects errors from the existing full-data training run.</p>
+                <div className="flex flex-wrap gap-4 text-xs mb-4">
+                  <span className={label}>Training errors: <strong className="font-mono text-foreground">{result.total_wrong}</strong></span>
+                  <span className={label}>Error rate: <strong className="font-mono text-foreground">{percent(result.error_rate)}</strong></span>
+                </div>
+                {analysis ? <div className="space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={label}>Sample #{analysis.index}</span>
+                    <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">Expected: Class {analysis.expected_class}</span>
+                    <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300">Predicted: Class {analysis.predicted_class}</span>
                   </div>
-                ))}
-              </div>
-            )}
-
-            {analysis.decision_path.length > 0 && (
-              <div>
-                <div className="text-muted-foreground mb-1">Decision Path:</div>
-                <div className="font-mono space-y-0.5 bg-muted p-2 rounded">
-                  {analysis.decision_path.map((step, i) => (
-                    <div key={i} className="text-[10px]">{step}</div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {analysis.nearest_correct.length > 0 && (
-              <div>
-                <div className="text-muted-foreground mb-1">Nearest Correct Neighbors:</div>
-                <div className="space-y-1">
-                  {analysis.nearest_correct.map((n, i) => (
-                    <div key={i} className="flex items-center gap-2 px-2 py-1 rounded bg-muted/50">
-                      <span className="text-muted-foreground">#{n.index}</span>
-                      <span className="font-mono">Class {n.label}</span>
-                      <span className="text-muted-foreground ml-auto">dist: {n.distance.toFixed(3)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+                  <div className="flex flex-wrap gap-4">
+                    <span className={label}>Model score: <span className="font-mono text-foreground">{percent(analysis.probability)}</span></span>
+                    <span className={label}>Gap: <span className="font-mono text-foreground">{fixed(analysis.confidence_gap, 3)}</span></span>
+                  </div>
+                  {analysis.class_probabilities.length > 0 && <div className="space-y-1">
+                    <div className={label}>Class scores</div>
+                    {analysis.class_probabilities.map((score, index) => <div key={index} className="flex items-center gap-2">
+                      <span className="w-12 text-muted-foreground">Class {index}</span>
+                      <div className="flex-1 h-2 bg-muted rounded overflow-hidden"><div className={`h-full ${index === analysis.expected_class ? "bg-green-500" : index === analysis.predicted_class ? "bg-blue-500" : "bg-muted-foreground/30"}`} style={{ width: `${score * 100}%` }} /></div>
+                      <span className="font-mono w-12 text-right">{percent(score)}</span>
+                    </div>)}
+                  </div>}
+                  {analysis.decision_path.length > 0 && <div className={card}><div className={`${label} mb-1`}>Fitted tree path</div><div className="font-mono space-y-0.5">{analysis.decision_path.map((step, index) => <div key={index}>{step}</div>)}</div></div>}
+                  {analysis.nearest_correct.length > 0 && <div className={card}><div className={`${label} mb-1`}>Nearest correctly predicted training samples</div><div className="space-y-1">{analysis.nearest_correct.map((neighbor, index) => <div key={index} className="flex gap-2"><span className={label}>#{neighbor.index}</span><span>Class {neighbor.label}</span><span className={`${label} ml-auto`}>distance {neighbor.distance.toFixed(3)}</span></div>)}</div></div>}
+                </div> : <p className="text-xs text-muted-foreground">No training-set errors were returned for this configuration.</p>}
+                {result.analyses.length > 1 && <Pager index={currentIndex} count={result.analyses.length} onChange={setCurrentIndex} />}
+              </>
         )}
 
-        {result.analyses.length > 1 && (
-          <div className="flex items-center gap-2 mt-4">
-            <button onClick={() => setCurrentIndex(Math.max(0, currentIndex - 1))} disabled={currentIndex === 0}
-              className="px-2 py-1 rounded border border-border text-xs disabled:opacity-50">◀</button>
-            <span className="text-xs text-muted-foreground">{currentIndex + 1} / {result.analyses.length}</span>
-            <button onClick={() => setCurrentIndex(Math.min(result.analyses.length - 1, currentIndex + 1))} disabled={currentIndex >= result.analyses.length - 1}
-              className="px-2 py-1 rounded border border-border text-xs disabled:opacity-50">▶</button>
+        {view === "held-out" && (
+          dataSource !== "synthetic" ? <div className={card}>
+            <p className="text-sm font-medium">Held-out review is limited to the built-in dataset source.</p>
+            <p className="text-xs text-muted-foreground mt-1">Uploaded, inline, custom and generator data are not sent or substituted. Switch to the built-in dataset source to run this separate evaluation.</p>
+          </div> : <div className="space-y-4">
+            <div className={card}>
+              <p className="text-xs text-foreground">This refits the selected algorithm on a stratified 75% training split of the built-in dataset, then inspects the untouched 25% holdout. It is a separate experiment; it does not inspect the current full-data fit.</p>
+              <p className="text-xs text-muted-foreground mt-2">Built-in dataset: {datasetName} · seed 42 · computed by the existing API.</p>
+              {!baseline && <div className="mt-3 flex flex-wrap gap-2">
+                {dataSource === "synthetic" && datasetName === "blobs" && ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm)
+                  ? <button onClick={() => runLocalAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded bg-primary text-primary-foreground text-xs disabled:opacity-50 ${focusRing}`}>{autopsyLoading ? "Running held-out fit…" : "Run locally with Pyodide"}</button>
+                  : <p className={`${label} self-center`}>Local review currently supports the built-in blobs dataset with five bounded classifiers.</p>}
+                <button onClick={() => runAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Use server fallback</button>
+              </div>}
+              {localProgress && <p className={`${label} mt-2`} role="status">{localProgress}</p>}
+              {autopsyLoading && <button onClick={cancelAutopsy} className={`mt-2 px-3 py-2 rounded border border-border text-xs ${focusRing}`}>Cancel run</button>}
+              {autopsyLoading && baseline && <p className="text-xs text-muted-foreground mt-2" role="status">Fitting the comparison on the same seeded split…</p>}
+              {autopsyError && <p className="text-xs text-destructive mt-2" role="alert">{autopsyError}</p>}
+            </div>
+            {baseline && displayed && <>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {candidate ? <>
+                  <Metric label="Baseline accuracy" value={percent(baseline.metrics.accuracy)} />
+                  <Metric label="Candidate accuracy" value={percent(candidate.metrics.accuracy)} />
+                  <Metric label="Baseline balanced accuracy" value={percent(baseline.metrics.balanced_accuracy)} />
+                  <Metric label="Candidate balanced accuracy" value={percent(candidate.metrics.balanced_accuracy)} />
+                </> : <>
+                  <Metric label="Holdout accuracy" value={percent(baseline.metrics.accuracy)} />
+                  <Metric label="Balanced accuracy" value={percent(baseline.metrics.balanced_accuracy)} />
+                  <Metric label="Held-out errors" value={`${baseline.metrics.errors} / ${baseline.metrics.total}`} />
+                  <Metric label="Split" value={`${baseline.split.train_size} train / ${baseline.split.test_size} test`} />
+                </>}
+              </div>
+              <div className={card}>
+                <h3 className="font-medium mb-2">{candidate ? "Candidate confusion matrix" : "Held-out confusion matrix"}</h3>
+                <p className={`${label} mb-2`}>Rows are actual classes; columns are predicted classes.</p>
+                <div className="overflow-x-auto"><table className="w-full text-center font-mono"><thead><tr><th scope="col" className="text-left">Actual / predicted</th>{displayed.metrics.per_class.map((item) => <th scope="col" key={item.class_label}>Class {item.class_label}</th>)}</tr></thead><tbody>{displayed.metrics.confusion_matrix.map((row, rowIndex) => <tr key={displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex}><th scope="row" className="text-left">Class {displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex}</th>{row.map((count, columnIndex) => <td key={columnIndex}>{count}</td>)}</tr>)}</tbody></table></div>
+              </div>
+              {failure ? <div className="space-y-3 text-xs">
+                {candidate && <p className={`${card} text-muted-foreground`}>Failure details below remain anchored to the immutable baseline case. The candidate comparison reports aggregate metrics on the same split; this API does not yet return per-case candidate outcomes.</p>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={label}>Held-out sample #{failure.sample_id}</span>
+                  <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">Expected class {failure.expected_class}</span>
+                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300">Predicted class {failure.predicted_class}</span>
+                </div>
+                <div className={card}>
+                  <h3 className="font-medium mb-2">Measured features and training range</h3>
+                    <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr className={label}><th scope="col" className="pr-2">Feature</th><th scope="col" className="pr-2">Value</th><th scope="col">Training range</th></tr></thead><tbody>{failure.features.map((feature) => <tr key={feature.name}><td className="pr-2 py-1">{feature.name}</td><td className="pr-2 font-mono">{fixed(feature.value)}</td><td className="font-mono">[{fixed(feature.train_min)}, {fixed(feature.train_max)}]{feature.inside_train_range ? "" : " · outside"}</td></tr>)}</tbody></table></div>
+                </div>
+                {failure.probabilities.length > 0 && <div className={card}><h3 className="font-medium mb-1">Model score outputs</h3><p className="text-muted-foreground mb-2">Calibration quality was not evaluated.</p><div className="space-y-1">{failure.probabilities.map((score) => <div key={score.class_label} className="flex justify-between"><span>Class {score.class_label}</span><span className="font-mono">{percent(score.probability)}</span></div>)}</div></div>}
+                <div className={card}><h3 className="font-medium mb-1">Nearest training examples</h3><p className={`${label} mb-2`}>{failure.neighbor_distance_space}</p>{failure.neighbors.map((neighbor) => <div className="flex gap-2 py-0.5" key={neighbor.sample_id}><span>#{neighbor.sample_id}</span><span>Class {neighbor.label}</span><span className={`${label} ml-auto`}>distance {fixed(neighbor.distance)}</span></div>)}</div>
+                {failure.evidence.map((item, index) => <div className={card} key={`${item.kind}-${index}`}><h3 className="font-medium mb-1">{item.title}</h3>{item.items.length > 0 && <ul className="list-disc pl-4 space-y-1">{item.items.map((entry, itemIndex) => <li key={itemIndex} className="font-mono break-words">{entry}</li>)}</ul>}<p className={`${label} mt-2`}>{item.note}</p></div>)}
+                <div className={card}><h3 className="font-medium mb-2">Measured observations</h3>{failure.observations.map((item, index) => <p className="mb-2 last:mb-0" key={index}><strong>{item.label}:</strong> {item.detail}</p>)}<h3 className="font-medium mt-3 mb-2">Possible explanations to investigate</h3>{failure.hypotheses.map((item, index) => <div className="mb-2 last:mb-0" key={index}><p>{item.statement}</p><p className={label}>{item.basis}: {item.evidence.join("; ")}</p></div>)}</div>
+                {baselineFailure?.proposed_test ? <div className={card}><h3 className="font-medium mb-1">Suggested follow-up</h3><p>{baselineFailure.proposed_test.description}</p><p className={`${label} mt-1`}>{baselineFailure.proposed_test.rationale}</p><ul className="list-disc pl-4 mt-2">{baselineFailure.proposed_test.limitations.map((item, index) => <li key={index} className={label}>{item}</li>)}</ul><button onClick={() => baseline?.provenance.engine === "Pyodide Web Worker" ? runLocalAutopsy(baselineFailure.proposed_test!.candidate_hyperparameters, true) : runAutopsy(baselineFailure.proposed_test!.candidate_hyperparameters, true)} disabled={autopsyLoading} className={`mt-3 px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Run same-split comparison</button></div> : baselineFailure?.proposed_test_unavailable_reason ? <p className="text-xs text-muted-foreground">{baselineFailure.proposed_test_unavailable_reason}</p> : null}
+              </div> : <p className={card}>{candidate ? "The baseline had no returned misclassified cases. Candidate results are available in aggregate only." : "The held-out run found no misclassified test rows. Metrics above are computed on the full holdout."}</p>}
+              {baseline.failures.length > 1 && <Pager index={currentIndex} count={baseline.failures.length} onChange={setCurrentIndex} />}
+              <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Run provenance and limitations</summary><p className="mt-2">{displayed.provenance.model_class} · scikit-learn {displayed.provenance.scikit_learn_version} · {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(displayed.provenance.computed_at))}</p><ul className="list-disc pl-4 mt-1">{displayed.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
+            </>}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
+}
+
+function Metric({ label: metricLabel, value }: { label: string; value: string }) {
+  return <div className={card}><div className={label}>{metricLabel}</div><div className="font-mono font-semibold mt-1">{value}</div></div>;
+}
+
+function Pager({ index, count, onChange }: { index: number; count: number; onChange: (index: number) => void }) {
+  return <div className="flex items-center justify-center gap-3 mt-4" aria-live="polite">
+    <button aria-label="Previous failure" onClick={() => onChange(Math.max(0, index - 1))} disabled={index === 0} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Previous</button>
+    <span className="text-xs text-muted-foreground">{index + 1} / {count}</span>
+    <button aria-label="Next failure" onClick={() => onChange(Math.min(count - 1, index + 1))} disabled={index >= count - 1} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Next</button>
+  </div>;
 }

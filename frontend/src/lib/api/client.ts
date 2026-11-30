@@ -104,6 +104,124 @@ export interface DecisionPathResponse {
   model_type: string;
 }
 
+export interface ModelAutopsyRequest {
+  algorithm: string;
+  dataset_name: string;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  test_fraction?: number;
+  random_state?: number;
+  max_cases?: number;
+  neighbor_count?: number;
+}
+
+export interface ModelAutopsyFailure {
+  sample_id: number;
+  features: Array<{
+    name: string;
+    value: number;
+    train_min: number;
+    train_max: number;
+    inside_train_range: boolean;
+  }>;
+  expected_class: number;
+  predicted_class: number;
+  predicted_probability: number | null;
+  true_class_probability: number | null;
+  margin: number | null;
+  probabilities: Array<{ class_label: number; probability: number }>;
+  neighbors: Array<{
+    sample_id: number;
+    label: number;
+    distance: number;
+    features: Array<{ name: string; value: number }>;
+  }>;
+  neighbor_distance_space: string;
+  evidence: Array<{ kind: string; title: string; items: string[]; note: string }>;
+  observations: Array<{ label: string; detail: string }>;
+  hypotheses: Array<{
+    statement: string;
+    basis: string;
+    evidence: string[];
+    status: "possible explanation";
+  }>;
+  proposed_test: {
+    id: string;
+    description: string;
+    parameter: string;
+    baseline_value: number;
+    candidate_value: number;
+    candidate_hyperparameters: Record<string, number>;
+    rationale: string;
+    limitations: string[];
+  } | null;
+  proposed_test_unavailable_reason: string | null;
+}
+
+export interface ModelAutopsyResponse {
+  schema_version: number;
+  provenance: {
+    engine: string;
+    model_class: string;
+    python_version: string;
+    numpy_version: string;
+    scikit_learn_version: string;
+    computed_at: string;
+  };
+  config: {
+    algorithm: string;
+    dataset_name: string;
+    hyperparameters: Record<string, number>;
+    effective_hyperparameters: Record<string, number>;
+    noise: number;
+    n_samples: number;
+    requested_n_samples: number;
+    test_fraction: number;
+    random_state: number;
+  };
+  split: {
+    strategy: string;
+    train_size: number;
+    test_size: number;
+    test_fraction: number;
+    random_state: number;
+    note: string;
+  };
+  feature_names: string[];
+  metrics: {
+    accuracy: number;
+    balanced_accuracy: number;
+    errors: number;
+    total: number;
+    per_class: Array<{
+      class_label: number;
+      precision: number;
+      recall: number;
+      f1: number;
+      support: number;
+    }>;
+    confusion_matrix: number[][];
+  };
+  failures: ModelAutopsyFailure[];
+  failure_count: number;
+  returned_failure_count: number;
+  truncated: boolean;
+  limitations: string[];
+}
+
+export async function getModelAutopsy(
+  request: ModelAutopsyRequest,
+  signal?: AbortSignal,
+): Promise<ModelAutopsyResponse> {
+  const { data } = await api.post<ModelAutopsyResponse>(
+    "/api/evaluation/autopsy",
+    request,
+    { signal },
+  );
+  return data;
+}
+
 export async function predictClassification(request: PredictionRequest): Promise<PredictionResponse> {
   const { data } = await api.post<PredictionResponse>("/api/classification/predict", request);
   return data;
@@ -220,6 +338,16 @@ export interface DatasetMetaV2 {
   recommended_algorithms: string[];
   tags: string[];
   license: string | null;
+  provenance_status: "unverified" | "verified" | "restricted" | "not-applicable";
+  source_url: string | null;
+  publisher: string | null;
+  source_version: string | null;
+  retrieved_at: string | null;
+  license_url: string | null;
+  attribution: string | null;
+  source_sha256: string | null;
+  derived_sha256: string | null;
+  preprocessing_notes: string | null;
 }
 
 export interface DatasetListV2Response {

@@ -4,6 +4,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.mixture import GaussianMixture
 
 from .sanitize import sanitize_params
+from confluence_ml.algorithms.kmeans import fit_kmeans_visualization
 
 
 CLUSTERING_ALGORITHMS = {
@@ -29,6 +30,10 @@ def fit_and_predict_clustering(
 
     if algorithm_name not in CLUSTERING_ALGORITHMS:
         raise ValueError(f"Unknown algorithm: {algorithm_name}")
+
+    # The API and browser worker share the exact seeded K-Means operation.
+    if algorithm_name == "kmeans":
+        return fit_kmeans_visualization(X, xx, yy, n_clusters)
 
     grid_points = np.column_stack([xx.ravel(), yy.ravel()])
 
@@ -56,12 +61,6 @@ def fit_and_predict_clustering(
         grid_labels = knn.predict(grid_points)
         label_grid = grid_labels.reshape(xx.shape)
         grid_assignment = "5-nearest-neighbor surrogate for a model without predict()"
-
-    elif algorithm_name == "kmeans":
-        model = CLUSTERING_ALGORITHMS[algorithm_name](params, n_clusters)
-        labels = model.fit_predict(X)
-        label_grid = model.predict(grid_points).reshape(xx.shape)
-        grid_assignment = "estimator predict()"
 
     else:
         model = CLUSTERING_ALGORITHMS[algorithm_name](params, n_clusters)

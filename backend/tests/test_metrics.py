@@ -1,17 +1,20 @@
 import numpy as np
 import pytest
 from app.algorithms import metrics
+from app.routers import regression as regression_router
 from app.algorithms.metrics import (
     compute_classification_metrics,
     compute_regression_metrics,
     compute_coefficients,
     compute_learning_curve,
+    compute_regression_learning_curve,
     compute_decision_path,
 )
 from app.algorithms.datasets import make_spirals, make_xor
 from app.algorithms.generators.core import generate_spiral, generate_xor
 from app.algorithms.explainers.prediction import PredictionExplainer
 from sklearn.tree import DecisionTreeClassifier
+from sklearn.model_selection import train_test_split
 
 
 def test_classification_metrics_support_multiclass_roc():
@@ -45,6 +48,56 @@ def test_regression_metrics_do_not_fall_back_to_training_scores(monkeypatch):
         compute_regression_metrics(
             "linear-regression", {}, "sine", n_samples=50
         )
+
+
+def test_sensitivity_scores_a_deterministic_stratified_holdout(monkeypatch):
+    features = np.arange(40, dtype=float).reshape(-1, 1)
+    targets = np.arange(40) % 2
+    monkeypatch.setattr(metrics, "generate_dataset", lambda *args, **kwargs: (features, targets))
+
+    class MemorizingClassifier:
+        def fit(self, X, y):
+            self.labels = {float(row[0]): int(label) for row, label in zip(X, y)}
+            return self
+
+        def predict(self, X):
+            # An overfitting model remembers every training point but predicts
+            # the majority class for unseen points.
+            return np.asarray([self.labels.get(float(row[0]), 0) for row in X])
+
+    monkeypatch.setitem(metrics.CLASSIFICATION_ALGORITHMS, "memorizer-probe", lambda params: MemorizingClassifier())
+    indices = np.arange(len(targets))
+    _, expected_test_idx = train_test_split(
+        indices, test_size=10, random_state=42, stratify=targets
+    )
+    expected = float(np.mean(targets[expected_test_idx] == 0))
+
+    result = metrics.compute_sensitivity(
+        "memorizer-probe", {}, "ordered-probe", "first", [1.0], "second", [2.0]
+    )
+
+    assert expected < 1.0
+    assert result["accuracy_grid"] == [[expected]]
+    assert result["error_grid"] == [[None]]
+
+
+def test_sensitivity_marks_failed_candidate_unavailable_not_zero(monkeypatch):
+    features = np.arange(20, dtype=float).reshape(-1, 1)
+    targets = np.arange(20) % 2
+    monkeypatch.setattr(metrics, "generate_dataset", lambda *args, **kwargs: (features, targets))
+
+    class InvalidClassifier:
+        def fit(self, X, y):
+            raise ValueError("invalid candidate")
+
+    monkeypatch.setitem(metrics.CLASSIFICATION_ALGORITHMS, "invalid-probe", lambda params: InvalidClassifier())
+
+    result = metrics.compute_sensitivity(
+        "invalid-probe", {}, "probe", "first", [1.0], "second", [2.0]
+    )
+
+    assert result["accuracy_grid"] == [[None]]
+    assert result["error_grid"] == [["ValueError: invalid candidate"]]
 
 
 def test_regression_metrics_basic():
@@ -108,6 +161,41 @@ def test_learning_curve_stratifies_ordered_spiral_prefixes():
     )
     assert result["train_sizes"] == sorted(result["train_sizes"])
     assert all(0 <= score <= 1 for score in result["validation_scores"])
+
+
+def test_regression_learning_curve_samples_deterministic_representative_subsets(monkeypatch):
+    n_samples = 100
+    features = np.arange(n_samples, dtype=float).reshape(-1, 1)
+    targets = features[:, 0] * 2
+    monkeypatch.setitem(
+        regression_router.DATASET_GENERATORS_REGRESSION,
+        "ordered-probe",
+        lambda **kwargs: (features.copy(), targets.copy()),
+    )
+    fitted_rows = []
+
+    class CaptureRegressor:
+        def fit(self, X, y):
+            fitted_rows.append(X[:, 0].astype(int).tolist())
+            self.mean_ = float(np.mean(y))
+            return self
+
+        def predict(self, X):
+            return np.full(len(X), self.mean_)
+
+    monkeypatch.setitem(
+        metrics.REGRESSION_ALGORITHMS,
+        "capture-probe",
+        lambda params: CaptureRegressor(),
+    )
+
+    result = compute_regression_learning_curve("capture-probe", {}, "ordered-probe", n_samples=n_samples)
+
+    expected_subset = set(np.random.RandomState(42).permutation(n_samples)[:10].tolist())
+    first_size_fold_rows = set().union(*(set(rows) for rows in fitted_rows[:5]))
+    assert result["train_sizes"][0] == 10
+    assert first_size_fold_rows == expected_subset
+    assert first_size_fold_rows != set(range(10))
 
 
 def test_tree_explanation_uses_model_class_labels_and_reconstructs_leaf_counts():
