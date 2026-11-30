@@ -5,6 +5,11 @@ import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import {
   clearGuestRuns,
   compareGuestRuns,
+  guestRunGridCsv,
+  guestRunNotebook,
+  guestRunPythonSource,
+  guestRunRequirements,
+  guestRunRowsCsv,
   listGuestRuns,
   saveGuestRun,
   type GuestRunConfig,
@@ -20,11 +25,19 @@ interface GuestRunWorkspaceProps {
 }
 
 function downloadJson(run: GuestRunSnapshot): void {
-  const blob = new Blob([JSON.stringify(run, null, 2)], { type: "application/json" });
+  downloadText(
+    JSON.stringify(run, null, 2),
+    `confluence-run-${run.created_at.slice(0, 10)}-${run.id.slice(0, 8)}.json`,
+    "application/json",
+  );
+}
+
+function downloadText(contents: string, filename: string, mediaType: string): void {
+  const blob = new Blob([contents], { type: mediaType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `confluence-run-${run.created_at.slice(0, 10)}-${run.id.slice(0, 8)}.json`;
+  anchor.download = filename;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
@@ -143,9 +156,14 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
                       <p className="truncate font-medium">{run.title}</p>
                       <p className="text-muted-foreground">{new Date(run.created_at).toLocaleString()} · {run.config.family === "classification" ? "classification" : "regression"} · {run.config.algorithm} · {Object.entries(run.config.hyperparameters).map(([name, value]) => `${name}=${value}`).join(", ") || "default parameters"} · noise={run.config.noise} · {Math.ceil(run.byte_length / 1024)} KB</p>
                     </div>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
                       <button type="button" onClick={() => onReplay(run)} className="rounded border border-border px-2 py-1 hover:bg-accent">Replay</button>
-                      <button type="button" onClick={() => downloadJson(run)} className="rounded border border-border px-2 py-1 hover:bg-accent">Export JSON</button>
+                      <button type="button" onClick={() => downloadJson(run)} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as JSON`}>JSON</button>
+                      <button type="button" onClick={() => downloadText(guestRunPythonSource(run), `confluence-run-${run.id.slice(0, 8)}.py`, "text/x-python")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as Python`}>.py</button>
+                      <button type="button" onClick={() => downloadText(guestRunNotebook(run), `confluence-run-${run.id.slice(0, 8)}.ipynb`, "application/x-ipynb+json")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as a Python notebook`}>.ipynb</button>
+                      <button type="button" onClick={() => downloadText(guestRunRowsCsv(run), `confluence-run-${run.id.slice(0, 8)}-rows.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} sample rows as CSV`}>Rows CSV</button>
+                      <button type="button" onClick={() => downloadText(guestRunGridCsv(run), `confluence-run-${run.id.slice(0, 8)}-grid.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} grid as CSV`}>Grid CSV</button>
+                      <button type="button" onClick={() => downloadText(guestRunRequirements(run), `confluence-run-${run.id.slice(0, 8)}.requirements.txt`, "text/plain")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} dependencies`}>Deps</button>
                     </div>
                   </li>
                 ))}
