@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { resolve } = require("node:path");
 const {
   DEFAULT_SIDEBAR_WIDTH,
   MAX_SIDEBAR_WIDTH,
@@ -9,6 +11,13 @@ const {
   readSidebarWidth,
   resizeSidebarWidth,
 } = require("../src/components/layout/workspace-layout-contract.cjs");
+
+test("mobile sidebar toggle exposes expanded state and controlled panel", () => {
+  const appPage = readFileSync(resolve(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const toggle = appPage.match(/aria-label="Toggle sidebar"[\s\S]{0,180}?aria-expanded=\{sidebarOpen\}[\s\S]{0,100}?aria-controls="app-sidebar-content"/);
+  assert.ok(toggle, "mobile sidebar button must announce its open state and controlled panel");
+  assert.match(appPage, /id="app-sidebar-content"/, "expanded state must reference an existing panel");
+});
 
 test("sidebar width restore rejects invalid values and clamps saved widths", () => {
   assert.equal(readSidebarWidth(null), DEFAULT_SIDEBAR_WIDTH);

@@ -29,7 +29,7 @@ interface MetricsDashboardProps {
     precision: number;
     recall: number;
     f1: number;
-    log_loss: number;
+    log_loss?: number | null;
     confusion_matrix: number[][];
     roc_curve: { fpr: number[]; tpr: number[]; average?: "binary" | "micro" };
   };

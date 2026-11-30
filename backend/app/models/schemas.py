@@ -1,5 +1,5 @@
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 from typing import Literal, Optional
 
 
@@ -233,9 +233,9 @@ class SensitivityRequest(BaseModel):
     dataset_name: str = Field(min_length=1, max_length=50)
     hyperparameters: dict = Field(default={}, max_length=20)
     param1: str = Field(min_length=1, max_length=50)
-    param1_range: list[float] = Field(max_length=15)
+    param1_range: list[FiniteFloat] = Field(min_length=1, max_length=15)
     param2: str = Field(min_length=1, max_length=50)
-    param2_range: list[float] = Field(max_length=15)
+    param2_range: list[FiniteFloat] = Field(min_length=1, max_length=15)
     noise: float = Field(default=0.5, ge=0, le=5)
     n_samples: int = Field(default=300, ge=10, le=5000)
 
@@ -405,3 +405,151 @@ class TreeBuildRequest(BaseModel):
     max_depth: int = Field(default=5, ge=1, le=15)
     noise: float = Field(default=0.5, ge=0, le=5)
     n_samples: int = Field(default=300, ge=10, le=5000)
+
+
+# --- Evaluation and Model Autopsy Schemas ---
+
+class AutopsyRequest(BaseModel):
+    algorithm: str = Field(min_length=1, max_length=50)
+    dataset_name: str = Field(min_length=1, max_length=50)
+    hyperparameters: dict = Field(default_factory=dict, max_length=20)
+    noise: float = Field(default=0.5, ge=0, le=5)
+    n_samples: int = Field(default=300, ge=10, le=1000)
+    test_fraction: float = Field(default=0.25, ge=0.1, le=0.5)
+    random_state: int = Field(default=42, ge=0, le=2**32 - 1)
+    max_cases: int = Field(default=10, ge=1, le=20)
+    neighbor_count: int = Field(default=3, ge=1, le=10)
+
+
+class AutopsyProbability(BaseModel):
+    class_label: int
+    probability: float
+
+
+class AutopsyFeatureValue(BaseModel):
+    name: str
+    value: float
+    train_min: float
+    train_max: float
+    inside_train_range: bool
+
+
+class AutopsyNeighborFeature(BaseModel):
+    name: str
+    value: float
+
+
+class AutopsyNeighbor(BaseModel):
+    sample_id: int
+    label: int
+    distance: float
+    features: list[AutopsyNeighborFeature]
+
+
+class AutopsyEvidence(BaseModel):
+    kind: str
+    title: str
+    items: list[str]
+    note: str
+
+
+class AutopsyObservation(BaseModel):
+    label: str
+    detail: str
+
+
+class AutopsyHypothesis(BaseModel):
+    statement: str
+    basis: str
+    evidence: list[str]
+    status: Literal["possible explanation"]
+
+
+class AutopsyProposedTest(BaseModel):
+    id: str
+    description: str
+    parameter: str
+    baseline_value: float | int
+    candidate_value: float | int
+    candidate_hyperparameters: dict
+    rationale: str
+    limitations: list[str]
+
+
+class AutopsyFailure(BaseModel):
+    sample_id: int
+    features: list[AutopsyFeatureValue]
+    expected_class: int
+    predicted_class: int
+    predicted_probability: Optional[float] = None
+    true_class_probability: Optional[float] = None
+    margin: Optional[float] = None
+    probabilities: list[AutopsyProbability]
+    neighbors: list[AutopsyNeighbor]
+    neighbor_distance_space: str
+    evidence: list[AutopsyEvidence]
+    observations: list[AutopsyObservation]
+    hypotheses: list[AutopsyHypothesis]
+    proposed_test: Optional[AutopsyProposedTest] = None
+    proposed_test_unavailable_reason: Optional[str] = None
+
+
+class AutopsyPerClassMetric(BaseModel):
+    class_label: int
+    precision: float
+    recall: float
+    f1: float
+    support: int
+
+
+class AutopsyMetrics(BaseModel):
+    accuracy: float
+    balanced_accuracy: float
+    errors: int
+    total: int
+    per_class: list[AutopsyPerClassMetric]
+    confusion_matrix: list[list[int]]
+
+
+class AutopsyProvenance(BaseModel):
+    engine: str
+    model_class: str
+    python_version: str
+    numpy_version: str
+    scikit_learn_version: str
+    computed_at: str
+
+
+class AutopsyConfig(BaseModel):
+    algorithm: str
+    dataset_name: str
+    hyperparameters: dict
+    effective_hyperparameters: dict
+    noise: float
+    n_samples: int
+    requested_n_samples: int
+    test_fraction: float
+    random_state: int
+
+
+class AutopsySplit(BaseModel):
+    strategy: str
+    train_size: int
+    test_size: int
+    test_fraction: float
+    random_state: int
+    note: str
+
+
+class AutopsyResponse(BaseModel):
+    schema_version: int
+    provenance: AutopsyProvenance
+    config: AutopsyConfig
+    split: AutopsySplit
+    feature_names: list[str]
+    metrics: AutopsyMetrics
+    failures: list[AutopsyFailure]
+    failure_count: int
+    returned_failure_count: int
+    truncated: bool
+    limitations: list[str]

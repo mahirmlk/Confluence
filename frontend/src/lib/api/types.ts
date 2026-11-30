@@ -72,6 +72,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/classification/cross-validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cross Validation */
+        post: operations["cross_validation_api_classification_cross_validation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classification/coefficients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get Coefficients */
+        post: operations["get_coefficients_api_classification_coefficients_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classification/learning-curve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get Learning Curve */
+        post: operations["get_learning_curve_api_classification_learning_curve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classification/sensitivity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get Sensitivity */
+        post: operations["get_sensitivity_api_classification_sensitivity_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/classification/decision-path": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get Decision Path */
+        post: operations["get_decision_path_api_classification_decision_path_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/regression/predict": {
         parameters: {
             query?: never;
@@ -83,6 +168,74 @@ export interface paths {
         put?: never;
         /** Predict Regression */
         post: operations["predict_regression_api_regression_predict_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/regression/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Datasets */
+        get: operations["list_datasets_api_regression_datasets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/regression/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regression Metrics */
+        post: operations["regression_metrics_api_regression_metrics_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/regression/learning-curve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get Regression Learning Curve */
+        post: operations["get_regression_learning_curve_api_regression_learning_curve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/regression/cross-validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regression Cross Validation */
+        post: operations["regression_cross_validation_api_regression_cross_validation_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -123,6 +276,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clustering/elbow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clustering Elbow */
+        post: operations["clustering_elbow_api_clustering_elbow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dim-reduction/reduce": {
         parameters: {
             query?: never;
@@ -157,6 +327,375 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/datasets/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Csv */
+        post: operations["upload_csv_api_datasets_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/datasets/map-columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Map Columns */
+        post: operations["map_columns_api_datasets_map_columns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/datasets/custom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Custom Dataset */
+        post: operations["create_custom_dataset_api_datasets_custom_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/datasets/recommend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recommend Algorithms */
+        post: operations["recommend_algorithms_api_datasets_recommend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/datasets/v2/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Datasets V2 */
+        get: operations["list_datasets_v2_api_datasets_v2_datasets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/datasets/v2/datasets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Dataset Detail V2 */
+        get: operations["get_dataset_detail_v2_api_datasets_v2_datasets__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/datasets/v2/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Categories */
+        get: operations["list_categories_api_datasets_v2_categories_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/datasets/v2/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Dataset V2 */
+        post: operations["generate_dataset_v2_api_datasets_v2_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/explain/prediction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Explain Prediction */
+        post: operations["explain_prediction_api_explain_prediction_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/explain/metric": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Explain Metric */
+        post: operations["explain_metric_api_explain_metric_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/explain/learning-tip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get Learning Tip */
+        post: operations["get_learning_tip_api_explain_learning_tip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/explain/permutation-importance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explain Permutation Importance
+         * @description Measure held-out score decrease after independently shuffling features.
+         */
+        post: operations["explain_permutation_importance_api_explain_permutation_importance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/wrong-predictions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Analyze Wrong Predictions */
+        post: operations["analyze_wrong_predictions_wrong_predictions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compare/hyperparameter-comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare Hyperparameters */
+        post: operations["compare_hyperparameters_api_compare_hyperparameter_comparison_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compare/benchmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Benchmark */
+        post: operations["run_benchmark_api_compare_benchmark_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/pca-explore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pca Explore */
+        post: operations["pca_explore_api_tools_pca_explore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/generate-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Code */
+        post: operations["generate_code_api_tools_generate_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assistant Chat */
+        post: operations["assistant_chat_api_tools_assistant_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presence/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Heartbeat
+         * @description Record a visitor heartbeat and return the live visitor numbers.
+         */
+        post: operations["heartbeat_api_presence_heartbeat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presence/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live
+         * @description Return the live visitor numbers without recording anything.
+         */
+        get: operations["live_api_presence_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/evaluation/autopsy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Model Autopsy
+         * @description Fit on a stratified training split and inspect only held-out failures.
+         */
+        post: operations["model_autopsy_api_evaluation_autopsy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/": {
         parameters: {
             query?: never;
@@ -178,6 +717,341 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AlgorithmInfo */
+        AlgorithmInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Tag */
+            tag: string;
+        };
+        /** AlgorithmListResponse */
+        AlgorithmListResponse: {
+            /** Algorithms */
+            algorithms: components["schemas"]["AlgorithmInfo"][];
+        };
+        /** AlgorithmRecommendation */
+        AlgorithmRecommendation: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /** Confidence */
+            confidence?: number | null;
+            /** Reason */
+            reason: string;
+        };
+        /** AssistantRequest */
+        AssistantRequest: {
+            /** Message */
+            message: string;
+            /**
+             * Context
+             * @default {}
+             */
+            context: {
+                [key: string]: unknown;
+            };
+            /**
+             * Allow Provider
+             * @default false
+             */
+            allow_provider: boolean;
+        };
+        /** AutopsyConfig */
+        AutopsyConfig: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /** Hyperparameters */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /** Effective Hyperparameters */
+            effective_hyperparameters: {
+                [key: string]: unknown;
+            };
+            /** Noise */
+            noise: number;
+            /** N Samples */
+            n_samples: number;
+            /** Requested N Samples */
+            requested_n_samples: number;
+            /** Test Fraction */
+            test_fraction: number;
+            /** Random State */
+            random_state: number;
+        };
+        /** AutopsyEvidence */
+        AutopsyEvidence: {
+            /** Kind */
+            kind: string;
+            /** Title */
+            title: string;
+            /** Items */
+            items: string[];
+            /** Note */
+            note: string;
+        };
+        /** AutopsyFailure */
+        AutopsyFailure: {
+            /** Sample Id */
+            sample_id: number;
+            /** Features */
+            features: components["schemas"]["AutopsyFeatureValue"][];
+            /** Expected Class */
+            expected_class: number;
+            /** Predicted Class */
+            predicted_class: number;
+            /** Predicted Probability */
+            predicted_probability?: number | null;
+            /** True Class Probability */
+            true_class_probability?: number | null;
+            /** Margin */
+            margin?: number | null;
+            /** Probabilities */
+            probabilities: components["schemas"]["AutopsyProbability"][];
+            /** Neighbors */
+            neighbors: components["schemas"]["AutopsyNeighbor"][];
+            /** Neighbor Distance Space */
+            neighbor_distance_space: string;
+            /** Evidence */
+            evidence: components["schemas"]["AutopsyEvidence"][];
+            /** Observations */
+            observations: components["schemas"]["AutopsyObservation"][];
+            /** Hypotheses */
+            hypotheses: components["schemas"]["AutopsyHypothesis"][];
+            proposed_test?: components["schemas"]["AutopsyProposedTest"] | null;
+            /** Proposed Test Unavailable Reason */
+            proposed_test_unavailable_reason?: string | null;
+        };
+        /** AutopsyFeatureValue */
+        AutopsyFeatureValue: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+            /** Train Min */
+            train_min: number;
+            /** Train Max */
+            train_max: number;
+            /** Inside Train Range */
+            inside_train_range: boolean;
+        };
+        /** AutopsyHypothesis */
+        AutopsyHypothesis: {
+            /** Statement */
+            statement: string;
+            /** Basis */
+            basis: string;
+            /** Evidence */
+            evidence: string[];
+            /**
+             * Status
+             * @constant
+             */
+            status: "possible explanation";
+        };
+        /** AutopsyMetrics */
+        AutopsyMetrics: {
+            /** Accuracy */
+            accuracy: number;
+            /** Balanced Accuracy */
+            balanced_accuracy: number;
+            /** Errors */
+            errors: number;
+            /** Total */
+            total: number;
+            /** Per Class */
+            per_class: components["schemas"]["AutopsyPerClassMetric"][];
+            /** Confusion Matrix */
+            confusion_matrix: number[][];
+        };
+        /** AutopsyNeighbor */
+        AutopsyNeighbor: {
+            /** Sample Id */
+            sample_id: number;
+            /** Label */
+            label: number;
+            /** Distance */
+            distance: number;
+            /** Features */
+            features: components["schemas"]["AutopsyNeighborFeature"][];
+        };
+        /** AutopsyNeighborFeature */
+        AutopsyNeighborFeature: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+        };
+        /** AutopsyObservation */
+        AutopsyObservation: {
+            /** Label */
+            label: string;
+            /** Detail */
+            detail: string;
+        };
+        /** AutopsyPerClassMetric */
+        AutopsyPerClassMetric: {
+            /** Class Label */
+            class_label: number;
+            /** Precision */
+            precision: number;
+            /** Recall */
+            recall: number;
+            /** F1 */
+            f1: number;
+            /** Support */
+            support: number;
+        };
+        /** AutopsyProbability */
+        AutopsyProbability: {
+            /** Class Label */
+            class_label: number;
+            /** Probability */
+            probability: number;
+        };
+        /** AutopsyProposedTest */
+        AutopsyProposedTest: {
+            /** Id */
+            id: string;
+            /** Description */
+            description: string;
+            /** Parameter */
+            parameter: string;
+            /** Baseline Value */
+            baseline_value: number;
+            /** Candidate Value */
+            candidate_value: number;
+            /** Candidate Hyperparameters */
+            candidate_hyperparameters: {
+                [key: string]: unknown;
+            };
+            /** Rationale */
+            rationale: string;
+            /** Limitations */
+            limitations: string[];
+        };
+        /** AutopsyProvenance */
+        AutopsyProvenance: {
+            /** Engine */
+            engine: string;
+            /** Model Class */
+            model_class: string;
+            /** Python Version */
+            python_version: string;
+            /** Numpy Version */
+            numpy_version: string;
+            /** Scikit Learn Version */
+            scikit_learn_version: string;
+            /** Computed At */
+            computed_at: string;
+        };
+        /** AutopsyRequest */
+        AutopsyRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /** Hyperparameters */
+            hyperparameters?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+            /**
+             * Test Fraction
+             * @default 0.25
+             */
+            test_fraction: number;
+            /**
+             * Random State
+             * @default 42
+             */
+            random_state: number;
+            /**
+             * Max Cases
+             * @default 10
+             */
+            max_cases: number;
+            /**
+             * Neighbor Count
+             * @default 3
+             */
+            neighbor_count: number;
+        };
+        /** AutopsyResponse */
+        AutopsyResponse: {
+            /** Schema Version */
+            schema_version: number;
+            provenance: components["schemas"]["AutopsyProvenance"];
+            config: components["schemas"]["AutopsyConfig"];
+            split: components["schemas"]["AutopsySplit"];
+            /** Feature Names */
+            feature_names: string[];
+            metrics: components["schemas"]["AutopsyMetrics"];
+            /** Failures */
+            failures: components["schemas"]["AutopsyFailure"][];
+            /** Failure Count */
+            failure_count: number;
+            /** Returned Failure Count */
+            returned_failure_count: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Limitations */
+            limitations: string[];
+        };
+        /** AutopsySplit */
+        AutopsySplit: {
+            /** Strategy */
+            strategy: string;
+            /** Train Size */
+            train_size: number;
+            /** Test Size */
+            test_size: number;
+            /** Test Fraction */
+            test_fraction: number;
+            /** Random State */
+            random_state: number;
+            /** Note */
+            note: string;
+        };
+        /** BenchmarkRequest */
+        BenchmarkRequest: {
+            /** Algorithms */
+            algorithms: string[];
+            /** Datasets */
+            datasets: string[];
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+        };
+        /** Body_upload_csv_api_datasets_upload_post */
+        Body_upload_csv_api_datasets_upload_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /** ClassificationMetrics */
         ClassificationMetrics: {
             /** Accuracy */
@@ -195,7 +1069,50 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Log Loss */
-            log_loss: number;
+            log_loss?: number | null;
+        };
+        /** ClusteringElbowRequest */
+        ClusteringElbowRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /**
+             * K Min
+             * @default 2
+             */
+            k_min: number;
+            /**
+             * K Max
+             * @default 10
+             */
+            k_max: number;
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** ClusteringElbowResponse */
+        ClusteringElbowResponse: {
+            /** K Values */
+            k_values: number[];
+            /** Inertias */
+            inertias: number[];
+            /** Silhouettes */
+            silhouettes: number[];
         };
         /** ClusteringRequest */
         ClusteringRequest: {
@@ -225,6 +1142,8 @@ export interface components {
              * @default 300
              */
             n_samples: number;
+            /** Session Id */
+            session_id?: string | null;
         };
         /** ClusteringResponse */
         ClusteringResponse: {
@@ -243,6 +1162,143 @@ export interface components {
             grid_bounds: {
                 [key: string]: unknown;
             };
+            /** Viz Metadata */
+            viz_metadata?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** CoefficientRequest */
+        CoefficientRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** CoefficientResponse */
+        CoefficientResponse: {
+            /** Coefficients */
+            coefficients: number[];
+            /** Intercept */
+            intercept: number;
+            /** Feature Names */
+            feature_names: string[];
+            /** Model Type */
+            model_type: string;
+        };
+        /** ColumnMappingRequest */
+        ColumnMappingRequest: {
+            /** Session Id */
+            session_id: string;
+            /** X Columns */
+            x_columns: string[];
+            /** Y Column */
+            y_column: string;
+            /**
+             * Dataset Name
+             * @default uploaded
+             */
+            dataset_name: string;
+        };
+        /** ColumnMappingResponse */
+        ColumnMappingResponse: {
+            /** Dataset Id */
+            dataset_id: string;
+            /** N Samples */
+            n_samples: number;
+            /** N Features */
+            n_features: number;
+            /** Class Labels */
+            class_labels: number[];
+        };
+        /** CrossValidationRequest */
+        CrossValidationRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /**
+             * N Folds
+             * @default 5
+             */
+            n_folds: number;
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** CrossValidationResponse */
+        CrossValidationResponse: {
+            /** Folds */
+            folds: components["schemas"]["FoldResult"][];
+            /** Mean Accuracy */
+            mean_accuracy: number;
+            /** Std Accuracy */
+            std_accuracy: number;
+        };
+        /** CustomPointsRequest */
+        CustomPointsRequest: {
+            /** Points */
+            points: number[][];
+            /** Labels */
+            labels: number[];
+            /**
+             * Dataset Name
+             * @default custom
+             */
+            dataset_name: string;
+        };
+        /** CustomPointsResponse */
+        CustomPointsResponse: {
+            /** Dataset Id */
+            dataset_id: string;
+            /** N Samples */
+            n_samples: number;
+            /** N Features */
+            n_features: number;
+            /** Class Labels */
+            class_labels: number[];
+        };
+        /** DatasetInfo */
+        DatasetInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+        };
+        /** DatasetListResponse */
+        DatasetListResponse: {
+            /** Datasets */
+            datasets: components["schemas"]["DatasetInfo"][];
         };
         /** DatasetSample */
         DatasetSample: {
@@ -250,6 +1306,41 @@ export interface components {
             X: number[][];
             /** Y */
             y: number[];
+        };
+        /** DecisionPathRequest */
+        DecisionPathRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /** Point */
+            point: number[];
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** DecisionPathResponse */
+        DecisionPathResponse: {
+            /** Path */
+            path: string[];
+            /** Prediction */
+            prediction: number;
+            /** Model Type */
+            model_type: string;
         };
         /** DimReductionRequest */
         DimReductionRequest: {
@@ -279,6 +1370,8 @@ export interface components {
              * @default 300
              */
             n_samples: number;
+            /** Session Id */
+            session_id?: string | null;
         };
         /** DimReductionResponse */
         DimReductionResponse: {
@@ -294,6 +1387,134 @@ export interface components {
             /** Cache Hit */
             cache_hit: boolean;
         };
+        /** ExplainMetricRequest */
+        ExplainMetricRequest: {
+            /** Metric */
+            metric: string;
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** ExplainMetricResponse */
+        ExplainMetricResponse: {
+            /** Metric */
+            metric: string;
+            /** Explanation */
+            explanation: {
+                [key: string]: unknown;
+            };
+        };
+        /** ExplainPredictionRequest */
+        ExplainPredictionRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /** Point */
+            point: number[];
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** ExplainPredictionResponse */
+        ExplainPredictionResponse: {
+            /** Prediction */
+            prediction: number;
+            /** Probabilities */
+            probabilities: number[];
+            /** Explanation */
+            explanation: {
+                [key: string]: unknown;
+            };
+        };
+        /** FoldResult */
+        FoldResult: {
+            /** Fold */
+            fold: number;
+            /** Accuracy */
+            accuracy: number;
+            /** Grid */
+            grid: number[][];
+            /** Contour Lines */
+            contour_lines: number[][][];
+            /** Grid Bounds */
+            grid_bounds: {
+                [key: string]: unknown;
+            };
+        };
+        /** GenerateCodeRequest */
+        GenerateCodeRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+        };
+        /** GeneratorRequest */
+        GeneratorRequest: {
+            /** Generator */
+            generator: string;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Classes
+             * @default 2
+             */
+            n_classes: number;
+            /**
+             * Custom Params
+             * @default {}
+             */
+            custom_params: {
+                [key: string]: unknown;
+            };
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -305,6 +1526,92 @@ export interface components {
             status: string;
             /** Version */
             version: string;
+            /** Uptime */
+            uptime: number;
+        };
+        /** HyperparamComparisonRequest */
+        HyperparamComparisonRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /** Configs */
+            configs: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+            /**
+             * Resolution
+             * @default 80
+             */
+            resolution: number;
+        };
+        /** LearningCurveRequest */
+        LearningCurveRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** LearningCurveResponse */
+        LearningCurveResponse: {
+            /** Train Sizes */
+            train_sizes: number[];
+            /** Train Scores */
+            train_scores: number[];
+            /** Validation Scores */
+            validation_scores: number[];
+        };
+        /** LearningTipRequest */
+        LearningTipRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Element */
+            element: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /** Value */
+            value?: number | null;
+        };
+        /** LearningTipResponse */
+        LearningTipResponse: {
+            /** Tip */
+            tip: string;
+            /** Element */
+            element: string;
+            /** Algorithm */
+            algorithm: string;
         };
         /** MetricsRequest */
         MetricsRequest: {
@@ -329,6 +1636,106 @@ export interface components {
              * @default 300
              */
             n_samples: number;
+            /** Session Id */
+            session_id?: string | null;
+        };
+        /** PCAExploreRequest */
+        PCAExploreRequest: {
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * N Components
+             * @default 2
+             */
+            n_components: number;
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** PermutationImportanceFeature */
+        PermutationImportanceFeature: {
+            /** Feature */
+            feature: string;
+            /** Feature Index */
+            feature_index: number;
+            /** Importance Mean */
+            importance_mean: number;
+            /** Importance Repeat Std */
+            importance_repeat_std: number;
+            /** Importance Repeats */
+            importance_repeats: number[];
+        };
+        /** PermutationImportanceRequest */
+        PermutationImportanceRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+            /**
+             * Scoring
+             * @default accuracy
+             * @enum {string}
+             */
+            scoring: "accuracy" | "balanced_accuracy" | "f1_macro";
+            /**
+             * N Repeats
+             * @default 5
+             */
+            n_repeats: number;
+            /**
+             * Random State
+             * @default 42
+             */
+            random_state: number;
+        };
+        /** PermutationImportanceResponse */
+        PermutationImportanceResponse: {
+            /** Scoring */
+            scoring: string;
+            /** Baseline Score */
+            baseline_score: number;
+            /** N Repeats */
+            n_repeats: number;
+            /** Random State */
+            random_state: number;
+            /** Test Fraction */
+            test_fraction: number;
+            /** Split */
+            split: string;
+            /** N Train */
+            n_train: number;
+            /** N Test */
+            n_test: number;
+            /** Features */
+            features: components["schemas"]["PermutationImportanceFeature"][];
+            /** Repeat Std Note */
+            repeat_std_note: string;
+            /** Limitations */
+            limitations: string[];
         };
         /** PredictionRequest */
         PredictionRequest: {
@@ -358,6 +1765,8 @@ export interface components {
              * @default 300
              */
             n_samples: number;
+            /** Session Id */
+            session_id?: string | null;
         };
         /** PredictionResponse */
         PredictionResponse: {
@@ -374,6 +1783,100 @@ export interface components {
             grid_bounds: {
                 [key: string]: unknown;
             };
+            /** Viz Metadata */
+            viz_metadata?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** PresenceHeartbeatRequest */
+        PresenceHeartbeatRequest: {
+            /** Visitor Id */
+            visitor_id: string;
+            /** Path */
+            path?: string | null;
+            /**
+             * Is New Visit
+             * @default false
+             */
+            is_new_visit: boolean;
+        };
+        /** PresenceLiveResponse */
+        PresenceLiveResponse: {
+            /** Active Visitors */
+            active_visitors: number;
+            /**
+             * Total Visitors
+             * @default 0
+             */
+            total_visitors: number;
+            /**
+             * Unique Visitors
+             * @default 0
+             */
+            unique_visitors: number;
+        };
+        /** RecommendRequest */
+        RecommendRequest: {
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /** Session Id */
+            session_id?: string | null;
+        };
+        /** RecommendResponse */
+        RecommendResponse: {
+            /** Recommendations */
+            recommendations: components["schemas"]["AlgorithmRecommendation"][];
+        };
+        /** RegressionMetricsRequest */
+        RegressionMetricsRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** RegressionMetricsResponse */
+        RegressionMetricsResponse: {
+            /** R2 */
+            r2: number;
+            /** Mse */
+            mse: number;
+            /** Rmse */
+            rmse: number;
+            /** Mae */
+            mae: number;
+            /** Residuals */
+            residuals: number[];
+            /** Predicted */
+            predicted: number[];
+            /** Actual */
+            actual: number[];
         };
         /** RegressionRequest */
         RegressionRequest: {
@@ -403,6 +1906,8 @@ export interface components {
              * @default 300
              */
             n_samples: number;
+            /** Session Id */
+            session_id?: string | null;
         };
         /** RegressionResponse */
         RegressionResponse: {
@@ -419,6 +1924,66 @@ export interface components {
             grid_bounds: {
                 [key: string]: unknown;
             };
+            /** Viz Metadata */
+            viz_metadata?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** SensitivityRequest */
+        SensitivityRequest: {
+            /** Algorithm */
+            algorithm: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Hyperparameters
+             * @default {}
+             */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /** Param1 */
+            param1: string;
+            /** Param1 Range */
+            param1_range: number[];
+            /** Param2 */
+            param2: string;
+            /** Param2 Range */
+            param2_range: number[];
+            /**
+             * Noise
+             * @default 0.5
+             */
+            noise: number;
+            /**
+             * N Samples
+             * @default 300
+             */
+            n_samples: number;
+        };
+        /** SensitivityResponse */
+        SensitivityResponse: {
+            /** Param1 Values */
+            param1_values: number[];
+            /** Param2 Values */
+            param2_values: number[];
+            /** Accuracy Grid */
+            accuracy_grid: (number | null)[][];
+            /** Error Grid */
+            error_grid?: (string | null)[][];
+        };
+        /** UploadResponse */
+        UploadResponse: {
+            /** Session Id */
+            session_id: string;
+            /** Columns */
+            columns: string[];
+            /** N Rows */
+            n_rows: number;
+            /** N Numeric Columns */
+            n_numeric_columns: number;
+            /** Sample */
+            sample: string[][];
         };
         /** ValidationError */
         ValidationError: {
@@ -428,10 +1993,6 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
         };
     };
     responses: never;
@@ -543,7 +2104,172 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DatasetListResponse"];
+                };
+            };
+        };
+    };
+    cross_validation_api_classification_cross_validation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrossValidationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrossValidationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_coefficients_api_classification_coefficients_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoefficientRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoefficientResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_learning_curve_api_classification_learning_curve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningCurveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningCurveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_sensitivity_api_classification_sensitivity_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SensitivityRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SensitivityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_decision_path_api_classification_decision_path_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionPathRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionPathResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -568,6 +2294,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegressionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_datasets_api_regression_datasets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetListResponse"];
+                };
+            };
+        };
+    };
+    regression_metrics_api_regression_metrics_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegressionMetricsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegressionMetricsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_regression_learning_curve_api_regression_learning_curve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningCurveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningCurveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regression_cross_validation_api_regression_cross_validation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrossValidationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -629,7 +2474,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DatasetListResponse"];
+                };
+            };
+        };
+    };
+    clustering_elbow_api_clustering_elbow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusteringElbowRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusteringElbowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -682,7 +2560,674 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["AlgorithmListResponse"];
+                };
+            };
+        };
+    };
+    upload_csv_api_datasets_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_csv_api_datasets_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    map_columns_api_datasets_map_columns_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnMappingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_custom_dataset_api_datasets_custom_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomPointsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomPointsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recommend_algorithms_api_datasets_recommend_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecommendRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_datasets_v2_api_datasets_v2_datasets_get: {
+        parameters: {
+            query?: {
+                family?: string;
+                category?: string;
+                difficulty?: string;
+                source?: string;
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dataset_detail_v2_api_datasets_v2_datasets__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_categories_api_datasets_v2_categories_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    generate_dataset_v2_api_datasets_v2_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeneratorRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_prediction_api_explain_prediction_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExplainPredictionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplainPredictionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_metric_api_explain_metric_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExplainMetricRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplainMetricResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_learning_tip_api_explain_learning_tip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningTipRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTipResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_permutation_importance_api_explain_permutation_importance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PermutationImportanceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermutationImportanceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analyze_wrong_predictions_wrong_predictions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExplainPredictionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_hyperparameters_api_compare_hyperparameter_comparison_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HyperparamComparisonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_benchmark_api_compare_benchmark_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BenchmarkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pca_explore_api_tools_pca_explore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PCAExploreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_code_api_tools_generate_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assistant_chat_api_tools_assistant_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heartbeat_api_presence_heartbeat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresenceHeartbeatRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresenceLiveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    live_api_presence_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresenceLiveResponse"];
+                };
+            };
+        };
+    };
+    model_autopsy_api_evaluation_autopsy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutopsyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutopsyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
