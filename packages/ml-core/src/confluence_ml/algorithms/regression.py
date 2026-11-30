@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
+from sklearn.svm import SVR
 from sklearn.tree import DecisionTreeRegressor
 
 
@@ -77,6 +78,20 @@ def fit_regression_grid(
         if isinstance(l1_ratio, (bool, np.bool_)) or not isinstance(l1_ratio, (int, float, np.integer, np.floating)) or not np.isfinite(l1_ratio) or not 0 <= l1_ratio <= 1:
             raise ValueError("ElasticNet l1_ratio must be finite and between 0 and 1.")
         model = ElasticNet(alpha=float(alpha), l1_ratio=float(l1_ratio), max_iter=5000)
+    elif algorithm_name in {"svr-linear", "svr-rbf", "svr-poly"}:
+        allowed = {"C", "degree"} if algorithm_name == "svr-poly" else {"C"}
+        if set(hyperparameters) - allowed:
+            raise ValueError("SVR accepts only C, and polynomial SVR also accepts degree.")
+        c = hyperparameters.get("C", 1.0)
+        if isinstance(c, (bool, np.bool_)) or not isinstance(c, (int, float, np.integer, np.floating)) or not np.isfinite(c) or not 0.01 <= c <= 100:
+            raise ValueError("SVR C must be finite and between 0.01 and 100.")
+        if algorithm_name == "svr-poly":
+            degree = hyperparameters.get("degree", 3)
+            if isinstance(degree, (bool, np.bool_)) or not isinstance(degree, (int, np.integer)) or not 2 <= degree <= 5:
+                raise ValueError("Polynomial SVR degree must be an integer from 2 to 5.")
+            model = SVR(C=float(c), kernel="poly", degree=int(degree))
+        else:
+            model = SVR(C=float(c), kernel="linear" if algorithm_name == "svr-linear" else "rbf")
     elif algorithm_name == "decision-tree-regressor":
         if set(hyperparameters) - {"max_depth"}:
             raise ValueError("Decision Tree Regressor accepts only max_depth.")

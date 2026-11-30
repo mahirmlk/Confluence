@@ -97,6 +97,38 @@ def test_regularized_regression_core_rejects_invalid_parameters(algorithm, param
         fit_regression_grid(algorithm, params, core_X, y, xx, yy)
 
 
+@pytest.mark.parametrize("algorithm,params", [
+    ("svr-linear", {"C": 0.01}),
+    ("svr-rbf", {"C": 2.5}),
+    ("svr-poly", {"C": 100.0, "degree": 5}),
+])
+def test_svr_core_matches_existing_backend_estimator(algorithm, params):
+    X, y = make_sine_dataset(n_samples=120, noise=0.35)
+    core_X, _ = prepare_regression_visualization_features(X)
+    bounds = compute_grid_bounds(core_X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), 20)
+    backend_grid, _ = fit_and_predict_grid_regression(algorithm, params, core_X, y, xx, yy)
+    core_grid = fit_regression_grid(algorithm, params, core_X, y, xx, yy)
+    np.testing.assert_allclose(core_grid, backend_grid, rtol=0, atol=1e-12)
+    assert np.isfinite(core_grid).all()
+
+
+@pytest.mark.parametrize("algorithm,params", [
+    ("svr-linear", {"C": 0}),
+    ("svr-rbf", {"C": 101}),
+    ("svr-poly", {"C": 1, "degree": 1}),
+    ("svr-poly", {"C": 1, "degree": 6}),
+    ("svr-rbf", {"C": True}),
+])
+def test_svr_core_rejects_invalid_parameters(algorithm, params):
+    X, y = make_sine_dataset(n_samples=40, noise=0.3)
+    core_X, _ = prepare_regression_visualization_features(X)
+    bounds = compute_grid_bounds(core_X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), 10)
+    with pytest.raises(ValueError):
+        fit_regression_grid(algorithm, params, core_X, y, xx, yy)
+
+
 @pytest.mark.parametrize("max_depth", [1, 5, 20])
 def test_decision_tree_regressor_core_matches_existing_backend_estimator(max_depth):
     X, y = make_sine_dataset(n_samples=150, noise=0.35)
