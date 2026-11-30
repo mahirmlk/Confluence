@@ -8,7 +8,9 @@ const DB_NAME = "confluence-guest-workspace";
 const STORE_NAME = "runs";
 const ANNOTATION_STORE_NAME = "annotations";
 const WORKSPACE_STORE_NAME = "workspace";
-const DB_VERSION = 3;
+const PROJECT_STORE_NAME = "projects";
+const DB_VERSION = 4;
+export const DEFAULT_GUEST_PROJECT_ID = "default";
 
 export interface GuestClassificationRunConfig {
   family: "classification";
@@ -88,7 +90,15 @@ export interface GuestRunAnnotation {
   run_id: string;
   notes: string;
   tags: string[];
+  project_id: string;
   updated_at: string;
+}
+
+export interface GuestProject {
+  schema_version: 1;
+  id: string;
+  name: string;
+  created_at: string;
 }
 
 export interface CreateGuestRunInput {
@@ -101,24 +111,38 @@ export interface CreateGuestRunInput {
 export interface GuestRunAnnotationInput {
   notes: string;
   tags: string[];
+  project_id?: string;
 }
 
 interface GuestWorkspaceSettings {
-  key: "workspace";
+  key: string;
   schema_version: 1;
   baseline_run_id: string;
+  project_id?: string;
   updated_at: string;
 }
 
-export function createGuestWorkspaceSettings(baselineRunId: string): GuestWorkspaceSettings {
-  if (!/^[0-9a-f-]{36}$/i.test(baselineRunId)) throw new Error("Select a valid saved run as the baseline.");
+export function createGuestWorkspaceSettings(baselineRunId: string, projectId = DEFAULT_GUEST_PROJECT_ID): GuestWorkspaceSettings {
+  if (!/^[0-9a-f-]{36}$/i.test(baselineRunId) || (projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))) throw new Error("Select a valid saved run as the baseline.");
   return {
-    key: "workspace",
+    key: `baseline:${projectId}`,
     schema_version: 1,
     baseline_run_id: baselineRunId,
+    project_id: projectId,
     updated_at: new Date().toISOString(),
   };
 }
+
+export function createGuestProject(name: string): GuestProject {
+  if (typeof name !== "string") throw new Error("Project names must contain 1–60 readable characters.");
+  const normalizedName = name.trim();
+  if (!normalizedName || normalizedName.length > 60 || /[\u0000-\u001F\u007F]/.test(normalizedName)) {
+    throw new Error("Project names must contain 1–60 readable characters.");
+  }
+  return { schema_version: 1, id: crypto.randomUUID(), name: normalizedName, created_at: new Date().toISOString() };
+}
+
+export const GUEST_PROJECT_LIMIT = 10;
 
 export interface GuestRunRequestEvidence {
   algorithm: string;
@@ -264,13 +288,15 @@ export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnap
 }
 
 export function createGuestRunAnnotation(runId: string, input: GuestRunAnnotationInput): GuestRunAnnotation {
+  const projectId = input.project_id ?? DEFAULT_GUEST_PROJECT_ID;
   if (!/^[0-9a-f-]{36}$/i.test(runId)
     || typeof input.notes !== "string"
     || input.notes.length > 2000
     || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(input.notes)
     || !Array.isArray(input.tags)
     || input.tags.length > 10
-    || input.tags.some((tag) => typeof tag !== "string" || tag.trim().length === 0 || tag.trim().length > 30 || /[\u0000-\u001F\u007F,]/.test(tag))) {
+    || input.tags.some((tag) => typeof tag !== "string" || tag.trim().length === 0 || tag.trim().length > 30 || /[\u0000-\u001F\u007F,]/.test(tag))
+    || (projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))) {
     throw new Error("Run notes must be at most 2,000 characters and tags must be 1–30 characters, with at most 10 tags.");
   }
   const tagMap = new Map<string, string>();
@@ -285,6 +311,7 @@ export function createGuestRunAnnotation(runId: string, input: GuestRunAnnotatio
     run_id: runId,
     notes: input.notes,
     tags,
+    project_id: projectId,
     updated_at: new Date().toISOString(),
   };
 }
@@ -449,6 +476,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(WORKSPACE_STORE_NAME)) {
         db.createObjectStore(WORKSPACE_STORE_NAME, { keyPath: "key" });
       }
+      if (!db.objectStoreNames.contains(PROJECT_STORE_NAME)) {
+        db.createObjectStore(PROJECT_STORE_NAME, { keyPath: "id" });
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => request.result.close();
@@ -459,20 +489,131 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-export async function getGuestBaselineRunId(): Promise<string | null> {
+export async function listGuestProjects(): Promise<GuestProject[]> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, WORKSPACE_STORE_NAME], "readonly");
-    const settingsRequest = tx.objectStore(WORKSPACE_STORE_NAME).get("workspace");
+    const tx = db.transaction(PROJECT_STORE_NAME, "readonly");
+    const request = tx.objectStore(PROJECT_STORE_NAME).getAll();
+    request.onsuccess = () => {
+      const projects = (request.result as GuestProject[]).filter((project) => project?.schema_version === 1
+        && /^[0-9a-f-]{36}$/i.test(project.id)
+        && typeof project.name === "string" && project.name.length > 0 && project.name.length <= 60
+        && Number.isFinite(Date.parse(project.created_at)));
+      resolve([{ schema_version: 1 as const, id: DEFAULT_GUEST_PROJECT_ID, name: "My experiments", created_at: "1970-01-01T00:00:00.000Z" }, ...projects]
+        .sort((left, right) => left.id === DEFAULT_GUEST_PROJECT_ID ? -1 : right.id === DEFAULT_GUEST_PROJECT_ID ? 1 : left.name.localeCompare(right.name)));
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not read guest projects."));
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest projects."));
+  });
+}
+
+export async function saveGuestProject(name: string): Promise<GuestProject> {
+  const project = createGuestProject(name);
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(PROJECT_STORE_NAME, "readwrite");
+    const store = tx.objectStore(PROJECT_STORE_NAME);
+    const request = store.getAll();
+    let failure: Error | null = null;
+    request.onsuccess = () => {
+      const existing = request.result as GuestProject[];
+      if (existing.length >= GUEST_PROJECT_LIMIT) {
+        failure = new Error(`Guest workspace supports up to ${GUEST_PROJECT_LIMIT} named projects.`);
+        tx.abort();
+        return;
+      }
+      const key = project.name.toLocaleLowerCase();
+      if (key === "my experiments" || existing.some((item) => typeof item?.name === "string" && item.name.toLocaleLowerCase() === key)) {
+        failure = new Error("A project with that name already exists.");
+        tx.abort();
+        return;
+      }
+      store.add(project);
+    };
+    request.onerror = () => { failure = request.error ?? new Error("Could not check guest projects."); tx.abort(); };
+    tx.oncomplete = () => { db.close(); resolve(project); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest project.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest project.")); };
+  });
+}
+
+export async function deleteGuestProject(projectId: string): Promise<void> {
+  if (projectId === DEFAULT_GUEST_PROJECT_ID || !/^[0-9a-f-]{36}$/i.test(projectId)) {
+    throw new Error("The default project cannot be deleted.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([PROJECT_STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME], "readwrite");
+    const projects = tx.objectStore(PROJECT_STORE_NAME);
+    const projectRequest = projects.get(projectId);
+    const annotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    let projectExists = false;
+    let projectReady = false;
+    let annotations: GuestRunAnnotation[] | null = null;
+    let failure: Error | null = null;
+    const deleteIfReady = () => {
+      if (!projectReady || annotations === null) return;
+      if (!projectExists) {
+        failure = new Error("This guest project no longer exists.");
+        tx.abort();
+        return;
+      }
+      if (annotations.some((annotation) => annotation.project_id === projectId)) {
+        failure = new Error("Move or clear this project's saved runs before deleting it.");
+        tx.abort();
+        return;
+      }
+      projects.delete(projectId);
+      tx.objectStore(WORKSPACE_STORE_NAME).delete(`baseline:${projectId}`);
+    };
+    projectRequest.onsuccess = () => { projectExists = Boolean(projectRequest.result); projectReady = true; deleteIfReady(); };
+    projectRequest.onerror = () => { failure = projectRequest.error ?? new Error("Could not find the guest project."); tx.abort(); };
+    annotationsRequest.onsuccess = () => { annotations = annotationsRequest.result as GuestRunAnnotation[]; deleteIfReady(); };
+    annotationsRequest.onerror = () => { failure = annotationsRequest.error ?? new Error("Could not inspect guest project runs."); tx.abort(); };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
+  });
+}
+
+export async function getGuestBaselineRunId(projectId = DEFAULT_GUEST_PROJECT_ID): Promise<string | null> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME], "readonly");
+    const settingsStore = tx.objectStore(WORKSPACE_STORE_NAME);
+    const settingsRequest = settingsStore.get(`baseline:${projectId}`);
     let baselineId: string | null = null;
     let exists = false;
-    settingsRequest.onsuccess = () => {
-      const saved = settingsRequest.result as GuestWorkspaceSettings | undefined;
+    const verifyBaseline = (saved: GuestWorkspaceSettings | undefined) => {
       if (saved?.schema_version !== 1 || !/^[0-9a-f-]{36}$/i.test(saved.baseline_run_id)) return;
       baselineId = saved.baseline_run_id;
       const runRequest = tx.objectStore(STORE_NAME).get(baselineId);
-      runRequest.onsuccess = () => { exists = Boolean(runRequest.result); };
+      const annotationRequest = tx.objectStore(ANNOTATION_STORE_NAME).get(baselineId);
+      let runExists = false;
+      let runProjectId = DEFAULT_GUEST_PROJECT_ID;
+      let runReady = false;
+      let annotationReady = false;
+      const complete = () => { if (runReady && annotationReady) exists = runExists && runProjectId === projectId; };
+      runRequest.onsuccess = () => { runExists = Boolean(runRequest.result); runReady = true; complete(); };
       runRequest.onerror = () => reject(runRequest.error ?? new Error("Could not verify the saved baseline run."));
+      annotationRequest.onsuccess = () => {
+        const annotation = annotationRequest.result as GuestRunAnnotation | undefined;
+        runProjectId = annotation?.project_id ?? DEFAULT_GUEST_PROJECT_ID;
+        annotationReady = true;
+        complete();
+      };
+      annotationRequest.onerror = () => reject(annotationRequest.error ?? new Error("Could not verify the baseline project."));
+    };
+    settingsRequest.onsuccess = () => {
+      const saved = settingsRequest.result as GuestWorkspaceSettings | undefined;
+      if (saved || projectId !== DEFAULT_GUEST_PROJECT_ID) {
+        verifyBaseline(saved);
+        return;
+      }
+      const legacyRequest = settingsStore.get("workspace");
+      legacyRequest.onsuccess = () => verifyBaseline(legacyRequest.result as GuestWorkspaceSettings | undefined);
+      legacyRequest.onerror = () => reject(legacyRequest.error ?? new Error("Could not read the saved guest baseline."));
     };
     settingsRequest.onerror = () => reject(settingsRequest.error ?? new Error("Could not read the saved guest baseline."));
     tx.oncomplete = () => { db.close(); resolve(exists ? baselineId : null); };
@@ -480,22 +621,41 @@ export async function getGuestBaselineRunId(): Promise<string | null> {
   });
 }
 
-export async function setGuestBaselineRun(runId: string): Promise<void> {
-  const settings = createGuestWorkspaceSettings(runId);
+export async function setGuestBaselineRun(runId: string, projectId = DEFAULT_GUEST_PROJECT_ID): Promise<void> {
+  const settings = createGuestWorkspaceSettings(runId, projectId);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, WORKSPACE_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME], "readwrite");
     const lookup = tx.objectStore(STORE_NAME).get(runId);
+    const annotationLookup = tx.objectStore(ANNOTATION_STORE_NAME).get(runId);
     let failure: Error | null = null;
-    lookup.onsuccess = () => {
-      if (!lookup.result) {
+    let runExists = false;
+    let runProjectId = DEFAULT_GUEST_PROJECT_ID;
+    let runReady = false;
+    let annotationReady = false;
+    const commitIfReady = () => {
+      if (!runReady || !annotationReady) return;
+      if (!runExists) {
         failure = new Error("This saved run no longer exists. Refresh the guest workspace before setting a baseline.");
+        tx.abort();
+        return;
+      }
+      if (runProjectId !== projectId) {
+        failure = new Error("Choose a baseline from the selected project.");
         tx.abort();
         return;
       }
       tx.objectStore(WORKSPACE_STORE_NAME).put(settings);
     };
+    lookup.onsuccess = () => { runExists = Boolean(lookup.result); runReady = true; commitIfReady(); };
     lookup.onerror = () => { failure = lookup.error ?? new Error("Could not find the selected baseline run."); tx.abort(); };
+    annotationLookup.onsuccess = () => {
+      const annotation = annotationLookup.result as GuestRunAnnotation | undefined;
+      runProjectId = annotation?.project_id ?? DEFAULT_GUEST_PROJECT_ID;
+      annotationReady = true;
+      commitIfReady();
+    };
+    annotationLookup.onerror = () => { failure = annotationLookup.error ?? new Error("Could not verify the selected baseline project."); tx.abort(); };
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest baseline.")); };
     tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest baseline.")); };
@@ -512,8 +672,8 @@ export async function listGuestRunAnnotations(): Promise<Record<string, GuestRun
       for (const saved of request.result as GuestRunAnnotation[]) {
         if (!saved || typeof saved !== "object" || saved.schema_version !== 1 || !Number.isFinite(Date.parse(saved.updated_at))) continue;
         try {
-          const annotation = createGuestRunAnnotation(saved.run_id, { notes: saved.notes, tags: saved.tags });
-          valid.push([saved.run_id, { ...annotation, updated_at: saved.updated_at }]);
+          const withProject = createGuestRunAnnotation(saved.run_id, { notes: saved.notes, tags: saved.tags, project_id: saved.project_id ?? DEFAULT_GUEST_PROJECT_ID });
+          valid.push([saved.run_id, { ...withProject, updated_at: saved.updated_at }]);
         } catch {
           // Treat malformed same-origin storage as untrusted local input and omit it from the editor.
         }
@@ -569,6 +729,78 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
   });
 }
 
+export async function setGuestRunProject(runId: string, projectId: string): Promise<GuestRunAnnotation> {
+  if (!/^[0-9a-f-]{36}$/i.test(runId)
+    || (projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))) {
+    throw new Error("Select a valid saved run and guest project.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
+    const runs = tx.objectStore(STORE_NAME);
+    const annotations = tx.objectStore(ANNOTATION_STORE_NAME);
+    const runRequest = runs.get(runId);
+    const annotationRequest = annotations.get(runId);
+    const allRunsRequest = runs.getAll();
+    const allAnnotationsRequest = annotations.getAll();
+    const projectRequest = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
+    let runExists = false;
+    let runReady = false;
+    let annotation: GuestRunAnnotation | undefined;
+    let annotationReady = false;
+    let existingRuns: GuestRunSnapshot[] | null = null;
+    let existingAnnotations: GuestRunAnnotation[] | null = null;
+    let projectExists = projectId === DEFAULT_GUEST_PROJECT_ID;
+    let projectReady = projectId === DEFAULT_GUEST_PROJECT_ID;
+    let failure: Error | null = null;
+    const commitIfReady = () => {
+      if (!runReady || !annotationReady || !projectReady || existingRuns === null || existingAnnotations === null) return;
+      if (!runExists) {
+        failure = new Error("This saved run no longer exists. Refresh the guest workspace before moving it.");
+        tx.abort();
+        return;
+      }
+      if (!projectExists) {
+        failure = new Error("This guest project no longer exists. Refresh the workspace and try again.");
+        tx.abort();
+        return;
+      }
+      try {
+        const updated = createGuestRunAnnotation(runId, {
+          notes: annotation?.notes ?? "",
+          tags: annotation?.tags ?? [],
+          project_id: projectId,
+        });
+        const usedBytes = existingRuns.reduce((sum, savedRun) => sum + (savedRun.byte_length || estimateBytes(savedRun)), 0)
+          + existingAnnotations.filter((savedAnnotation) => savedAnnotation.run_id !== runId).reduce((sum, savedAnnotation) => sum + estimateBytes(savedAnnotation), 0);
+        if (usedBytes + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
+          failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before moving it.");
+          tx.abort();
+          return;
+        }
+        annotations.put(updated);
+        annotation = updated;
+      } catch (error) {
+        failure = error instanceof Error ? error : new Error(String(error));
+        tx.abort();
+      }
+    };
+    runRequest.onsuccess = () => { runExists = Boolean(runRequest.result); runReady = true; commitIfReady(); };
+    runRequest.onerror = () => { failure = runRequest.error ?? new Error("Could not find the saved run."); tx.abort(); };
+    annotationRequest.onsuccess = () => { annotation = annotationRequest.result as GuestRunAnnotation | undefined; annotationReady = true; commitIfReady(); };
+    annotationRequest.onerror = () => { failure = annotationRequest.error ?? new Error("Could not read run metadata."); tx.abort(); };
+    allRunsRequest.onsuccess = () => { existingRuns = allRunsRequest.result as GuestRunSnapshot[]; commitIfReady(); };
+    allAnnotationsRequest.onsuccess = () => { existingAnnotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commitIfReady(); };
+    if (projectRequest) {
+      projectRequest.onsuccess = () => { projectExists = Boolean(projectRequest.result); projectReady = true; commitIfReady(); };
+      projectRequest.onerror = () => { failure = projectRequest.error ?? new Error("Could not verify guest project."); tx.abort(); };
+    }
+    tx.oncomplete = () => { db.close(); resolve(annotation!); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not move the saved run.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not move the saved run.")); };
+  });
+}
+
 export async function listGuestRuns(): Promise<GuestRunSnapshot[]> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
@@ -583,19 +815,28 @@ export async function listGuestRuns(): Promise<GuestRunSnapshot[]> {
   });
 }
 
-export async function saveGuestRun(input: CreateGuestRunInput): Promise<GuestRunSnapshot> {
+export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAULT_GUEST_PROJECT_ID): Promise<GuestRunSnapshot> {
+  if (projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId)) throw new Error("Select a valid guest project before saving this run.");
   const snapshot = createGuestRunSnapshot(input);
+  const initialAnnotation = createGuestRunAnnotation(snapshot.id, { notes: "", tags: [], project_id: projectId });
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
     const store = tx.objectStore(STORE_NAME);
     const getAll = store.getAll();
     const getAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const getProject = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
     let existingRuns: GuestRunSnapshot[] | null = null;
     let existingAnnotations: GuestRunAnnotation[] | null = null;
+    let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
     let failure: Error | null = null;
     const addIfReady = () => {
-      if (existingRuns === null || existingAnnotations === null) return;
+      if (existingRuns === null || existingAnnotations === null || projectExists === null) return;
+      if (!projectExists) {
+        failure = new Error("This guest project no longer exists. Refresh the workspace before saving.");
+        tx.abort();
+        return;
+      }
       const usedBytes = existingRuns.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0)
         + existingAnnotations.reduce((sum, annotation) => sum + estimateBytes(annotation), 0);
       if (existingRuns.length >= GUEST_RUN_LIMIT) {
@@ -603,15 +844,20 @@ export async function saveGuestRun(input: CreateGuestRunInput): Promise<GuestRun
         tx.abort();
         return;
       }
-      if (usedBytes + snapshot.byte_length > GUEST_WORKSPACE_BYTES_LIMIT) {
+      if (usedBytes + snapshot.byte_length + estimateBytes(initialAnnotation) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before saving again.");
         tx.abort();
         return;
       }
       store.add(snapshot);
+      tx.objectStore(ANNOTATION_STORE_NAME).add(initialAnnotation);
     };
     getAll.onsuccess = () => { existingRuns = getAll.result as GuestRunSnapshot[]; addIfReady(); };
     getAnnotations.onsuccess = () => { existingAnnotations = getAnnotations.result as GuestRunAnnotation[]; addIfReady(); };
+    if (getProject) {
+      getProject.onsuccess = () => { projectExists = Boolean(getProject.result); addIfReady(); };
+      getProject.onerror = () => { failure = getProject.error ?? new Error("Could not verify the selected guest project."); tx.abort(); };
+    }
     tx.oncomplete = () => { db.close(); resolve(snapshot); };
     tx.onabort = () => {
       db.close();
