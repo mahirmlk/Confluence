@@ -34,6 +34,7 @@ const {
   createGuestWorkspaceSettings,
   createGuestProject,
   createGuestRunLineage,
+  estimateGuestWorkspaceBytes,
   GUEST_RUN_SCHEMA_VERSION,
 } = loadedModule.exports;
 
@@ -360,4 +361,10 @@ test("guest run lineage accepts roots and distinct existing-run-shaped parents",
   assert.equal(Number.isFinite(Date.parse(child.created_at)), true);
   assert.throws(() => createGuestRunLineage(runId, runId), /distinct valid/);
   assert.throws(() => createGuestRunLineage(runId, "invalid"), /distinct valid/);
+});
+
+test("guest workspace quota includes persisted lineage metadata", () => {
+  const lineage = createGuestRunLineage("123e4567-e89b-42d3-a456-426614174010", null);
+  assert.equal(estimateGuestWorkspaceBytes([], [], []), 0);
+  assert.equal(estimateGuestWorkspaceBytes([], [], [lineage]), Buffer.byteLength(JSON.stringify(lineage)));
 });

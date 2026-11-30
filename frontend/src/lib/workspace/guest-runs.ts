@@ -187,6 +187,16 @@ function estimateBytes(value: unknown): number {
   return new Blob([JSON.stringify(value)]).size;
 }
 
+export function estimateGuestWorkspaceBytes(
+  runs: GuestRunSnapshot[],
+  annotations: GuestRunAnnotation[],
+  lineage: GuestRunLineage[],
+): number {
+  return runs.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0)
+    + annotations.reduce((sum, annotation) => sum + estimateBytes(annotation), 0)
+    + lineage.reduce((sum, link) => sum + estimateBytes(link), 0);
+}
+
 function canonicalRecord(value: object): string {
   return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))));
 }
@@ -732,7 +742,7 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
   const annotation = createGuestRunAnnotation(runId, input);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
     const runs = tx.objectStore(STORE_NAME);
     const lookup = runs.get(runId);
     let failure: Error | null = null;
@@ -742,10 +752,15 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
     const annotations = tx.objectStore(ANNOTATION_STORE_NAME);
     const allRunsRequest = runs.getAll();
     const allAnnotationsRequest = annotations.getAll();
+    const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    let existingLineage: GuestRunLineage[] | null = null;
     const commitIfReady = () => {
-      if (!foundRun || existingRuns === null || existingAnnotations === null) return;
-      const usedBytes = existingRuns.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0)
-        + existingAnnotations.filter((item) => item.run_id !== runId).reduce((sum, item) => sum + estimateBytes(item), 0);
+      if (!foundRun || existingRuns === null || existingAnnotations === null || existingLineage === null) return;
+      const usedBytes = estimateGuestWorkspaceBytes(
+        existingRuns,
+        existingAnnotations.filter((item) => item.run_id !== runId),
+        existingLineage,
+      );
       if (usedBytes + estimateBytes(annotation) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before saving notes.");
         tx.abort();
@@ -765,6 +780,7 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
     lookup.onerror = () => { failure = lookup.error ?? new Error("Could not find the saved run."); tx.abort(); };
     allRunsRequest.onsuccess = () => { existingRuns = allRunsRequest.result as GuestRunSnapshot[]; commitIfReady(); };
     allAnnotationsRequest.onsuccess = () => { existingAnnotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commitIfReady(); };
+    allLineageRequest.onsuccess = () => { existingLineage = allLineageRequest.result as GuestRunLineage[]; commitIfReady(); };
     tx.oncomplete = () => { db.close(); resolve(annotation); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
     tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
@@ -778,13 +794,14 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
   }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
     const runs = tx.objectStore(STORE_NAME);
     const annotations = tx.objectStore(ANNOTATION_STORE_NAME);
     const runRequest = runs.get(runId);
     const annotationRequest = annotations.get(runId);
     const allRunsRequest = runs.getAll();
     const allAnnotationsRequest = annotations.getAll();
+    const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
     const projectRequest = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
     let runExists = false;
     let runReady = false;
@@ -792,11 +809,12 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
     let annotationReady = false;
     let existingRuns: GuestRunSnapshot[] | null = null;
     let existingAnnotations: GuestRunAnnotation[] | null = null;
+    let existingLineage: GuestRunLineage[] | null = null;
     let projectExists = projectId === DEFAULT_GUEST_PROJECT_ID;
     let projectReady = projectId === DEFAULT_GUEST_PROJECT_ID;
     let failure: Error | null = null;
     const commitIfReady = () => {
-      if (!runReady || !annotationReady || !projectReady || existingRuns === null || existingAnnotations === null) return;
+      if (!runReady || !annotationReady || !projectReady || existingRuns === null || existingAnnotations === null || existingLineage === null) return;
       if (!runExists) {
         failure = new Error("This saved run no longer exists. Refresh the guest workspace before moving it.");
         tx.abort();
@@ -813,8 +831,11 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
           tags: annotation?.tags ?? [],
           project_id: projectId,
         });
-        const usedBytes = existingRuns.reduce((sum, savedRun) => sum + (savedRun.byte_length || estimateBytes(savedRun)), 0)
-          + existingAnnotations.filter((savedAnnotation) => savedAnnotation.run_id !== runId).reduce((sum, savedAnnotation) => sum + estimateBytes(savedAnnotation), 0);
+        const usedBytes = estimateGuestWorkspaceBytes(
+          existingRuns,
+          existingAnnotations.filter((savedAnnotation) => savedAnnotation.run_id !== runId),
+          existingLineage,
+        );
         if (usedBytes + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
           failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before moving it.");
           tx.abort();
@@ -833,6 +854,7 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
     annotationRequest.onerror = () => { failure = annotationRequest.error ?? new Error("Could not read run metadata."); tx.abort(); };
     allRunsRequest.onsuccess = () => { existingRuns = allRunsRequest.result as GuestRunSnapshot[]; commitIfReady(); };
     allAnnotationsRequest.onsuccess = () => { existingAnnotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commitIfReady(); };
+    allLineageRequest.onsuccess = () => { existingLineage = allLineageRequest.result as GuestRunLineage[]; commitIfReady(); };
     if (projectRequest) {
       projectRequest.onsuccess = () => { projectExists = Boolean(projectRequest.result); projectReady = true; commitIfReady(); };
       projectRequest.onerror = () => { failure = projectRequest.error ?? new Error("Could not verify guest project."); tx.abort(); };
@@ -868,17 +890,20 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
     const store = tx.objectStore(STORE_NAME);
     const getAll = store.getAll();
     const getAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const lineageStore = tx.objectStore(LINEAGE_STORE_NAME);
+    const getLineage = lineageStore.getAll();
     const getProject = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
     const parentLookup = parentRunId ? store.get(parentRunId) : null;
     const parentAnnotationLookup = parentRunId ? tx.objectStore(ANNOTATION_STORE_NAME).get(parentRunId) : null;
     let existingRuns: GuestRunSnapshot[] | null = null;
     let existingAnnotations: GuestRunAnnotation[] | null = null;
+    let existingLineage: GuestRunLineage[] | null = null;
     let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
     let parentExists: boolean | null = parentRunId === null;
     let parentProjectId = DEFAULT_GUEST_PROJECT_ID;
     let failure: Error | null = null;
     const addIfReady = () => {
-      if (existingRuns === null || existingAnnotations === null || projectExists === null || parentExists === null) return;
+      if (existingRuns === null || existingAnnotations === null || existingLineage === null || projectExists === null || parentExists === null) return;
       if (!projectExists) {
         failure = new Error("This guest project no longer exists. Refresh the workspace before saving.");
         tx.abort();
@@ -894,8 +919,7 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
         tx.abort();
         return;
       }
-      const usedBytes = existingRuns.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0)
-        + existingAnnotations.reduce((sum, annotation) => sum + estimateBytes(annotation), 0);
+      const usedBytes = estimateGuestWorkspaceBytes(existingRuns, existingAnnotations, existingLineage);
       if (existingRuns.length >= GUEST_RUN_LIMIT) {
         failure = new Error("Guest history is full (25 runs). Export a run or clear local history before saving again.");
         tx.abort();
@@ -908,10 +932,11 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
       }
       store.add(snapshot);
       tx.objectStore(ANNOTATION_STORE_NAME).add(initialAnnotation);
-      tx.objectStore(LINEAGE_STORE_NAME).add(lineage);
+      lineageStore.add(lineage);
     };
     getAll.onsuccess = () => { existingRuns = getAll.result as GuestRunSnapshot[]; addIfReady(); };
     getAnnotations.onsuccess = () => { existingAnnotations = getAnnotations.result as GuestRunAnnotation[]; addIfReady(); };
+    getLineage.onsuccess = () => { existingLineage = getLineage.result as GuestRunLineage[]; addIfReady(); };
     if (getProject) {
       getProject.onsuccess = () => { projectExists = Boolean(getProject.result); addIfReady(); };
       getProject.onerror = () => { failure = getProject.error ?? new Error("Could not verify the selected guest project."); tx.abort(); };
