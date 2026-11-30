@@ -5,10 +5,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
+
+from setuptools.build_meta import build_wheel
 
 
 def main() -> int:
@@ -26,26 +27,18 @@ def main() -> int:
         parser.error("--output-dir must be outside packages/ml-core")
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    environment = os.environ.copy()
-    environment.setdefault("SOURCE_DATE_EPOCH", "1704067200")
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "wheel",
-            "--no-deps",
-            "--no-build-isolation",
-            "--wheel-dir",
-            str(output_dir),
-            str(package_root),
-        ],
-        check=True,
-        cwd=package_root,
-        env=environment,
-    )
+    os.environ.setdefault("SOURCE_DATE_EPOCH", "1704067200")
+    working_directory = Path.cwd()
+    try:
+        os.chdir(package_root)
+        wheel_name = build_wheel(str(output_dir))
+    finally:
+        os.chdir(working_directory)
 
-    wheel = output_dir / f"{distribution}-{version}-py3-none-any.whl"
+    expected_name = f"{distribution}-{version}-py3-none-any.whl"
+    if wheel_name != expected_name:
+        raise RuntimeError(f"Expected {expected_name}, received {wheel_name}")
+    wheel = output_dir / wheel_name
     if not wheel.is_file():
         raise FileNotFoundError(f"Expected built wheel not found: {wheel}")
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()

@@ -35,6 +35,20 @@ test("held-out review is synthetic-only and shows the stratified refit semantics
   assert.match(explorer, /immutable baseline case/u);
 });
 
+test("supported blob classifiers expose a bounded local Pyodide Autopsy path", async () => {
+  const explorer = await readFile(explorerPath, "utf8");
+  const client = await readFile(resolve(here, "../src/lib/compute/local-ml.ts"), "utf8");
+
+  assert.match(explorer, /Run locally with Pyodide/u);
+  assert.match(explorer, /Use server fallback/u);
+  assert.match(explorer, /datasetName === "blobs"/u);
+  assert.match(explorer, /client\.runAutopsy/u);
+  assert.match(explorer, /localClientRef\.current\?\.cancel\(localRequestIdRef\.current\)/u);
+  assert.match(explorer, /Cancel run/u);
+  assert.match(client, /runAutopsy\(/u);
+  assert.match(client, /LocalAutopsyRequest/u);
+});
+
 test("typed client invokes the bounded autopsy route and supports cancellation", async () => {
   const client = await readFile(clientPath, "utf8");
 

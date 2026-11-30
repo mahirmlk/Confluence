@@ -26,6 +26,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - Docker Compose orchestration (frontend, backend, redis)
 - Landing page with animated hero section
 - Held-out classification Model Autopsy in `/app`, with the original training-error view retained, stratified holdout evidence, confusion matrix, feature ranges, neighbor evidence, and bounded same-split aggregate comparison
+- Opt-in local Pyodide Model Autopsy for seeded synthetic blobs with Logistic Regression, GaussianNB, Decision Tree, KNN, and Random Forest; the existing API route remains available as fallback
 
 ### Changed
 - Migrated from Pages Router to App Router

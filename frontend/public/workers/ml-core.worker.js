@@ -1,8 +1,8 @@
 /* A narrow, fixed-command worker. It never accepts or evaluates user Python. */
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.7/confluence_ml_core-0.1.7-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "b5706eec87a27efb016fe9e00a0b2f2a91e3f72c04e459be18bfea2539012c23";
+const CORE_WHEEL_URL = "/ml-core/v0.1.8/confluence_ml_core-0.1.8-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -42,9 +42,58 @@ function validate(request) {
     throw new Error("The local preview request must be a plain object.");
   }
   const requestKeys = Object.keys(request);
-  if (requestKeys.some((key) => !["algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"].includes(key))) {
+  const operation = request.operation ?? "visualization";
+  const allowedKeys = operation === "autopsy"
+    ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "test_fraction", "random_state", "max_cases", "neighbor_count"]
+    : ["algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"];
+  if (requestKeys.some((key) => !allowedKeys.includes(key))) {
     throw new Error("The local preview request contains unsupported fields.");
   }
+  if (operation === "autopsy") {
+    if (request.dataset_name !== "blobs" || !["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(request.algorithm)) {
+      throw new Error("Local Model Autopsy supports the built-in blobs dataset with Logistic Regression, Gaussian Naive Bayes, Decision Tree, KNN or Random Forest.");
+    }
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype) {
+      throw new Error("Model Autopsy hyperparameters must be a plain object.");
+    }
+    const keys = request.algorithm === "logistic-regression" ? ["C"]
+      : request.algorithm === "gaussian-nb" ? ["var_smoothing"]
+        : request.algorithm === "decision-tree" ? ["max_depth"]
+          : request.algorithm === "knn" ? ["n_neighbors"] : ["n_estimators"];
+    if (Object.keys(request.hyperparameters).some((key) => !keys.includes(key))) {
+      throw new Error("Model Autopsy received an unsupported hyperparameter.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 10 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 10 and ${MAX_SAMPLES} samples for local Model Autopsy.`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
+    if (!Number.isFinite(request.test_fraction) || request.test_fraction < 0.1 || request.test_fraction > 0.5) throw new Error("The holdout fraction must be between 0.1 and 0.5.");
+    if (!Number.isInteger(request.random_state) || request.random_state !== 42) throw new Error("The local autopsy pilot uses the reviewed seed 42.");
+    if (!Number.isInteger(request.max_cases) || request.max_cases < 1 || request.max_cases > 20) throw new Error("The local autopsy can return at most 20 failure cases.");
+    if (!Number.isInteger(request.neighbor_count) || request.neighbor_count < 1 || request.neighbor_count > 10) throw new Error("The local autopsy can return at most 10 neighbors.");
+    if (request.algorithm === "knn") {
+      const n = request.hyperparameters.n_neighbors ?? 5;
+      if (!Number.isInteger(n) || n < 1 || n > 30 || n >= Math.ceil(request.n_samples * (1 - request.test_fraction))) throw new Error("KNN neighbors must be positive, at most 30, and lower than the training row count.");
+    }
+    if (request.algorithm === "decision-tree") {
+      const depth = request.hyperparameters.max_depth ?? 5;
+      if (!Number.isInteger(depth) || depth < 1 || depth > 20) throw new Error("Tree depth must be an integer from 1 to 20.");
+    }
+    if (request.algorithm === "random-forest") {
+      const trees = request.hyperparameters.n_estimators ?? 100;
+      if (!Number.isInteger(trees) || trees < 1 || trees > 100) throw new Error("Random Forest tree count must be an integer from 1 to 100.");
+    }
+    if (request.algorithm === "logistic-regression") {
+      const c = request.hyperparameters.C ?? 1;
+      if (!Number.isFinite(c) || c <= 0 || c > 10000) throw new Error("Logistic-regression C must be a finite value between 0 and 10,000.");
+    }
+    if (request.algorithm === "gaussian-nb") {
+      const v = request.hyperparameters.var_smoothing ?? 1e-9;
+      if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("Gaussian Naive Bayes var_smoothing must be between 0 and 1.");
+    }
+    return { ...request, operation, dataset_name: "blobs" };
+  }
+  if (operation !== "visualization") throw new Error("The local worker operation is not supported.");
   if (request.dataset_name !== "blobs" || !["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest", "kmeans"].includes(request.algorithm)) {
     throw new Error("The local pilot supports logistic regression, Gaussian Naive Bayes, decision trees, KNN, Random Forest, or K-Means with the built-in blobs dataset only.");
   }
@@ -185,7 +234,7 @@ async function getRuntime(requestId) {
 }
 
 async function ensurePackages(pyodide, requestId, algorithm) {
-  const required = algorithm === "kmeans" ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
+  const required = algorithm === "kmeans" || algorithm === "autopsy" ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
   const missing = required.filter((name) => !loadedPackages.has(name));
   if (!missing.length) return;
   sendProgress(requestId, `Loading required local packages: ${missing.join(", ")}…`);
@@ -196,7 +245,49 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, request.algorithm);
+  await ensurePackages(pyodide, requestId, request.operation === "autopsy" ? "autopsy" : request.algorithm);
+  if (request.operation === "autopsy") {
+    sendProgress(requestId, "Generating the seeded dataset and fitting on the training split locally…");
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+import numpy as np
+import sklearn
+from confluence_ml.datasets.synthetic import make_blobs_dataset
+from confluence_ml.algorithms.autopsy import build_failure_autopsy
+from confluence_ml.algorithms.classification import build_autopsy_classifier
+
+request = json.loads(confluence_request_json)
+X, y = make_blobs_dataset(n_samples=request["n_samples"], noise=request["noise"], n_classes=2)
+estimator = build_autopsy_classifier(request["algorithm"], request["hyperparameters"])
+result = build_failure_autopsy(
+    estimator, X, y, ["Feature 1", "Feature 2"],
+    algorithm=request["algorithm"], hyperparameters=request["hyperparameters"],
+    dataset_name=request["dataset_name"], noise=request["noise"], n_samples=len(X),
+    requested_n_samples=request["n_samples"], test_fraction=request["test_fraction"],
+    random_state=request["random_state"], max_cases=request["max_cases"],
+    neighbor_count=request["neighbor_count"], engine="Pyodide Web Worker",
+)
+json.dumps(result)
+`);
+    pyodide.globals.delete("confluence_request_json");
+    const result = JSON.parse(resultJson);
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", {
+      result,
+      provenance: {
+        engine: "Pyodide Web Worker",
+        pyodide_version: PYODIDE_VERSION,
+        python_version: result.provenance.python_version,
+        scikit_learn_version: result.provenance.scikit_learn_version,
+        numpy_version: result.provenance.numpy_version,
+        scikit_image_version: null,
+        seed: request.random_state,
+        ml_core_sha256: CORE_WHEEL_SHA256,
+      },
+    });
+    return;
+  }
   const progress = request.algorithm === "kmeans"
     ? "Standardizing blobs, fitting K-Means and predicting the label grid…"
     : request.algorithm === "gaussian-nb"

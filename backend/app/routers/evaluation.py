@@ -73,5 +73,6 @@ async def model_autopsy(request: AutopsyRequest):
         random_state=request.random_state,
         max_cases=request.max_cases,
         neighbor_count=request.neighbor_count,
+        engine="FastAPI server computation",
     )
     return AutopsyResponse(**result)
