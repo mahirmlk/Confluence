@@ -3,6 +3,7 @@ import pytest
 
 from confluence_ml.algorithms.regression import (
     fit_linear_regression_grid,
+    fit_regression_grid,
     prepare_regression_visualization_features,
 )
 from confluence_ml.datasets.regression import make_sine_regression_dataset
@@ -36,6 +37,29 @@ def test_linear_regression_core_matches_existing_pipeline_and_estimator():
     np.testing.assert_allclose(core_grid, legacy_grid, rtol=0, atol=1e-12)
     assert np.isfinite(core_grid).all()
     assert core_grid.shape == (24, 24)
+
+
+@pytest.mark.parametrize("alpha", [0.01, 0.75, 100.0])
+def test_ridge_core_matches_existing_backend_estimator(alpha):
+    X, y = make_sine_dataset(n_samples=150, noise=0.35)
+    core_X, _ = prepare_regression_visualization_features(X)
+    bounds = compute_grid_bounds(core_X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), 24)
+    backend_grid, _ = fit_and_predict_grid_regression("ridge", {"alpha": alpha}, core_X, y, xx, yy)
+    core_grid = fit_regression_grid("ridge", {"alpha": alpha}, core_X, y, xx, yy)
+    np.testing.assert_allclose(core_grid, backend_grid, rtol=0, atol=1e-12)
+    assert np.isfinite(core_grid).all()
+
+
+def test_ridge_core_rejects_invalid_alpha_and_unknown_algorithm():
+    X, y = make_sine_dataset(n_samples=40, noise=0.3)
+    core_X, _ = prepare_regression_visualization_features(X)
+    bounds = compute_grid_bounds(core_X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), 10)
+    with pytest.raises(ValueError, match="Ridge alpha"):
+        fit_regression_grid("ridge", {"alpha": 0}, core_X, y, xx, yy)
+    with pytest.raises(ValueError, match="Unsupported local regression algorithm"):
+        fit_regression_grid("lasso", {}, core_X, y, xx, yy)
 
 
 @pytest.mark.parametrize("X,y,xx,yy", [
