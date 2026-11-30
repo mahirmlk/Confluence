@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.8/confluence_ml_core-0.1.8-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.9/confluence_ml_core-0.1.9-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
@@ -34,6 +34,12 @@ function createHarness() {
       delete() {},
     },
     async loadPackage(packages) { packageLoads.push([...packages]); },
+    runPython(code) {
+      if (code.includes("sys.version")) return "3.12.7";
+      if (code.includes("sklearn.__version__")) return "1.6.1";
+      if (code.includes("numpy.__version__")) return "2.0.2";
+      throw new Error(`Unexpected synchronous Python query: ${code}`);
+    },
     async runPythonAsync(code) {
       pythonRuns.push(code);
       if (code.includes("sys.path.insert")) return "";
@@ -49,6 +55,14 @@ function createHarness() {
           feature_names: ["Feature 1", "Feature 2"],
           metrics: { accuracy: 0.8, balanced_accuracy: 0.8, errors: 5, total: 25, per_class: [], confusion_matrix: [[10, 2], [3, 10]] },
           failures: [], failure_count: 5, returned_failure_count: 0, truncated: true, limitations: [],
+        } : request.operation === "regression" ? {
+          grid: [[0.25, 0.75], [-0.25, -0.75]],
+          uncertainty_grid: null,
+          points: { X: [[-1, -1], [1, 1]], y: [0.2, -0.2] },
+          algorithm: "linear-regression",
+          cache_hit: false,
+          grid_bounds: { x_min: -2, x_max: 2, y_min: -2, y_max: 2 },
+          viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null },
         } : request.algorithm === "kmeans" ? {
           label_grid: [[0, 1], [1, 0]],
           points: { X: [[0, 0], [1, 1]], y: [0, 1] },
@@ -66,10 +80,10 @@ function createHarness() {
           grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
           viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
         };
-      if (request.operation === "autopsy") return JSON.stringify(result);
+      if (request.operation === "autopsy" || request.operation === "regression") return JSON.stringify(result);
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || request.operation === "autopsy" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || request.operation === "autopsy" || request.operation === "regression" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "c591b31a8da096c0928e724bd72c94edfca9e9854c63d40e4ad67b860ed8b46c" },
       });
     },
   };
@@ -131,13 +145,52 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab");
+  assert.equal(result.provenance.ml_core_sha256, "c591b31a8da096c0928e724bd72c94edfca9e9854c63d40e4ad67b860ed8b46c");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_kmeans_visualization"));
   assert.ok(computeCode, "worker dispatches to the reusable K-Means core");
   assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("bounded local linear regression uses shared sine data and sklearn core without contour packages", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 35, request: {
+    operation: "regression", algorithm: "linear-regression", dataset_name: "sine",
+    hyperparameters: {}, noise: 0.3, n_samples: 100, resolution: 32,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 35 && message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "linear-regression");
+  assert.equal(result.result.uncertainty_grid, null);
+  assert.equal(result.result.grid.length, 2);
+  assert.equal(result.provenance.scikit_image_version, null);
+  assert.equal(result.provenance.ml_core_sha256, "c591b31a8da096c0928e724bd72c94edfca9e9854c63d40e4ad67b860ed8b46c");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("fit_linear_regression_grid"));
+  assert.ok(computeCode, "worker dispatches to the reusable sklearn regression core");
+  assert.match(computeCode, /make_sine_regression_dataset/);
+  assert.match(computeCode, /prepare_regression_visualization_features/);
+});
+
+test("local regression rejects unsupported datasets and unsafe bounds before runtime loading", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 36, request: {
+    operation: "regression", algorithm: "linear-regression", dataset_name: "custom",
+    hyperparameters: {}, noise: 0.3, n_samples: 100, resolution: 32,
+  } });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /sine dataset only/);
+  assert.equal(harness.fetchCount, 0);
+
+  await harness.dispatch({ type: "run", request_id: 37, request: {
+    operation: "regression", algorithm: "linear-regression", dataset_name: "sine",
+    hyperparameters: {}, noise: 0.3, n_samples: 1001, resolution: 32,
+  } });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /between 10 and 1000 samples/);
+  assert.equal(harness.fetchCount, 0);
 });
 
 test("bounded local Model Autopsy dispatches the extracted core and reports local provenance", async () => {
@@ -151,7 +204,7 @@ test("bounded local Model Autopsy dispatches the extracted core and reports loca
   assert.ok(result);
   assert.equal(result.result.provenance.engine, "Pyodide Web Worker");
   assert.equal(result.result.split.test_size, 25);
-  assert.equal(result.provenance.ml_core_sha256, "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab");
+  assert.equal(result.provenance.ml_core_sha256, "c591b31a8da096c0928e724bd72c94edfca9e9854c63d40e4ad67b860ed8b46c");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("build_failure_autopsy"));
   assert.ok(computeCode, "worker runs the shared Python autopsy implementation");
@@ -347,7 +400,7 @@ test("GaussianNB preview uses the shared core and returns a bounded probability 
   assert.ok(result);
   assert.equal(result.result.algorithm, "gaussian-nb");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab");
+  assert.equal(result.provenance.ml_core_sha256, "c591b31a8da096c0928e724bd72c94edfca9e9854c63d40e4ad67b860ed8b46c");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
@@ -400,7 +453,7 @@ test("Random Forest preview reaches the extracted sklearn core with a bounded tr
   assert.ok(result);
   assert.equal(result.result.algorithm, "random-forest");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab");
+  assert.equal(result.provenance.ml_core_sha256, "c591b31a8da096c0928e724bd72c94edfca9e9854c63d40e4ad67b860ed8b46c");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_random_forest_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable RandomForestClassifier core");

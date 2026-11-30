@@ -1,8 +1,8 @@
 /* A narrow, fixed-command worker. It never accepts or evaluates user Python. */
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.8/confluence_ml_core-0.1.8-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab";
+const CORE_WHEEL_URL = "/ml-core/v0.1.9/confluence_ml_core-0.1.9-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "c591b31a8da096c0928e724bd72c94edfca9e9854c63d40e4ad67b860ed8b46c";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -45,7 +45,9 @@ function validate(request) {
   const operation = request.operation ?? "visualization";
   const allowedKeys = operation === "autopsy"
     ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "test_fraction", "random_state", "max_cases", "neighbor_count"]
-    : ["algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"];
+    : operation === "regression"
+      ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"]
+      : ["algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"];
   if (requestKeys.some((key) => !allowedKeys.includes(key))) {
     throw new Error("The local preview request contains unsupported fields.");
   }
@@ -92,6 +94,24 @@ function validate(request) {
       if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("Gaussian Naive Bayes var_smoothing must be between 0 and 1.");
     }
     return { ...request, operation, dataset_name: "blobs" };
+  }
+  if (operation === "regression") {
+    if (request.dataset_name !== "sine" || request.algorithm !== "linear-regression") {
+      throw new Error("The local regression preview supports linear regression with the built-in sine dataset only.");
+    }
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype || Object.keys(request.hyperparameters).length > 0) {
+      throw new Error("The local linear-regression preview does not accept hyperparameters.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 10 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 10 and ${MAX_SAMPLES} samples for this local pilot.`);
+    }
+    if (!Number.isInteger(request.resolution) || request.resolution < 10 || request.resolution > MAX_RESOLUTION) {
+      throw new Error(`Choose a grid resolution between 10 and ${MAX_RESOLUTION}.`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) {
+      throw new Error("Noise must be between 0 and 5.");
+    }
+    return { ...request, operation, algorithm: "linear-regression", dataset_name: "sine", hyperparameters: {} };
   }
   if (operation !== "visualization") throw new Error("The local worker operation is not supported.");
   if (request.dataset_name !== "blobs" || !["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest", "kmeans"].includes(request.algorithm)) {
@@ -234,7 +254,7 @@ async function getRuntime(requestId) {
 }
 
 async function ensurePackages(pyodide, requestId, algorithm) {
-  const required = algorithm === "kmeans" || algorithm === "autopsy" ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
+  const required = algorithm === "kmeans" || algorithm === "autopsy" || algorithm === "regression" ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
   const missing = required.filter((name) => !loadedPackages.has(name));
   if (!missing.length) return;
   sendProgress(requestId, `Loading required local packages: ${missing.join(", ")}…`);
@@ -245,7 +265,7 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, request.operation === "autopsy" ? "autopsy" : request.algorithm);
+  await ensurePackages(pyodide, requestId, request.operation === "autopsy" ? "autopsy" : request.operation === "regression" ? "regression" : request.algorithm);
   if (request.operation === "autopsy") {
     sendProgress(requestId, "Generating the seeded dataset and fitting on the training split locally…");
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
@@ -283,6 +303,49 @@ json.dumps(result)
         numpy_version: result.provenance.numpy_version,
         scikit_image_version: null,
         seed: request.random_state,
+        ml_core_sha256: CORE_WHEEL_SHA256,
+      },
+    });
+    return;
+  }
+  if (request.operation === "regression") {
+    sendProgress(requestId, "Generating seeded sine data, standardizing the two input features and fitting linear regression locally…");
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+from confluence_ml.datasets.regression import make_sine_regression_dataset
+from confluence_ml.algorithms.regression import fit_linear_regression_grid, prepare_regression_visualization_features
+from confluence_ml.grid import compute_grid_bounds, generate_meshgrid
+
+request = json.loads(confluence_request_json)
+X, y = make_sine_regression_dataset(n_samples=request["n_samples"], noise=request["noise"])
+X_2d, metadata = prepare_regression_visualization_features(X)
+bounds = compute_grid_bounds(X_2d)
+xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), request["resolution"])
+grid = fit_linear_regression_grid(X_2d, y, xx, yy)
+json.dumps({
+    "grid": grid.tolist(),
+    "uncertainty_grid": None,
+    "points": {"X": X_2d.tolist(), "y": y.tolist()},
+    "algorithm": request["algorithm"],
+    "cache_hit": False,
+    "grid_bounds": {"x_min": float(bounds[0]), "x_max": float(bounds[1]), "y_min": float(bounds[2]), "y_max": float(bounds[3])},
+    "viz_metadata": metadata,
+})
+`);
+    pyodide.globals.delete("confluence_request_json");
+    const result = JSON.parse(resultJson);
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", {
+      result,
+      provenance: {
+        engine: "Pyodide Web Worker",
+        pyodide_version: PYODIDE_VERSION,
+        python_version: pyodide.runPython("import sys; sys.version.split()[0]"),
+        scikit_learn_version: pyodide.runPython("import sklearn; sklearn.__version__"),
+        numpy_version: pyodide.runPython("import numpy; numpy.__version__"),
+        scikit_image_version: null,
+        seed: 42,
         ml_core_sha256: CORE_WHEEL_SHA256,
       },
     });

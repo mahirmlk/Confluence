@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import numpy as np
+from confluence_ml.datasets.regression import make_sine_regression_dataset
 from fastapi import APIRouter
 from ..models.schemas import (
     RegressionRequest, RegressionResponse, DatasetSample, DatasetListResponse,
@@ -19,10 +20,7 @@ router = APIRouter(prefix="/api/regression", tags=["regression"])
 
 
 def make_sine_dataset(n_samples: int = 300, noise: float = 0.3):
-    rng = np.random.RandomState(42)
-    X = rng.uniform(-5, 5, (n_samples, 2))
-    y = np.sin(X[:, 0]) * np.cos(X[:, 1]) + rng.randn(n_samples) * noise
-    return X, y
+    return make_sine_regression_dataset(n_samples=n_samples, noise=noise)
 
 
 DATASET_GENERATORS_REGRESSION = {
