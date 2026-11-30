@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import LinearRegression, Ridge
 
 
 def prepare_regression_visualization_features(X: np.ndarray) -> tuple[np.ndarray, dict]:
@@ -27,13 +27,17 @@ def prepare_regression_visualization_features(X: np.ndarray) -> tuple[np.ndarray
     return transformed, metadata
 
 
-def fit_linear_regression_grid(
+def fit_regression_grid(
+    algorithm_name: str,
+    hyperparameters: dict,
     X_train: np.ndarray,
     y_train: np.ndarray,
     xx: np.ndarray,
     yy: np.ndarray,
 ) -> np.ndarray:
-    """Fit the existing sklearn LinearRegression and predict a 2D grid."""
+    """Fit supported existing sklearn regressors and predict a 2D grid."""
+    if not isinstance(hyperparameters, dict):
+        raise ValueError("Regression hyperparameters must be a plain mapping.")
     X = np.asarray(X_train, dtype=float)
     y = np.asarray(y_train, dtype=float)
     xx = np.asarray(xx, dtype=float)
@@ -44,7 +48,29 @@ def fit_linear_regression_grid(
         raise ValueError("Regression visualization grids must be non-empty matching matrices.")
     if not all(np.isfinite(value).all() for value in (X, y, xx, yy)):
         raise ValueError("Regression visualization inputs must be finite.")
-    model = LinearRegression()
+    if algorithm_name == "linear-regression":
+        if hyperparameters:
+            raise ValueError("Linear regression does not accept hyperparameters.")
+        model = LinearRegression()
+    elif algorithm_name == "ridge":
+        if set(hyperparameters) - {"alpha"}:
+            raise ValueError("Ridge accepts only the alpha hyperparameter.")
+        alpha = hyperparameters.get("alpha", 1.0)
+        if isinstance(alpha, (bool, np.bool_)) or not isinstance(alpha, (int, float, np.integer, np.floating)) or not np.isfinite(alpha) or not 0 < alpha <= 100:
+            raise ValueError("Ridge alpha must be finite and greater than 0 and at most 100.")
+        model = Ridge(alpha=float(alpha))
+    else:
+        raise ValueError(f"Unsupported local regression algorithm: {algorithm_name}.")
     model.fit(X, y)
     grid_points = np.column_stack([xx.ravel(), yy.ravel()])
     return model.predict(grid_points).reshape(xx.shape)
+
+
+def fit_linear_regression_grid(
+    X_train: np.ndarray,
+    y_train: np.ndarray,
+    xx: np.ndarray,
+    yy: np.ndarray,
+) -> np.ndarray:
+    """Backward-compatible call for the existing LinearRegression slice."""
+    return fit_regression_grid("linear-regression", {}, X_train, y_train, xx, yy)
