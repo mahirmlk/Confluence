@@ -1165,6 +1165,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           hyperparameters={hyperparameters}
           noise={noise}
           nSamples={nSamples}
+          dataSource={dataSource}
           onClose={() => setShowWrongPredictions(false)}
         />
       )}

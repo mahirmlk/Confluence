@@ -1,6 +1,16 @@
 import pytest
 from fastapi.testclient import TestClient
+
+import app.main as main
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limit_store():
+    """Keep the shared per-IP fixed window from leaking across tests."""
+    main._rate_limit_store.clear()
+    yield
+    main._rate_limit_store.clear()
 
 
 @pytest.fixture
