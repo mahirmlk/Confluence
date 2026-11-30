@@ -13,6 +13,8 @@ def test_predict_clustering_returns_labels(client):
     assert "points" in data
     assert "metrics" in data
     assert data["metrics"]["grid_assignment"] == "estimator predict()"
+    assert len(data["metrics"]["sample_cluster_labels"]) == len(data["points"]["y"])
+    assert set(data["metrics"]["sample_cluster_labels"]).issubset(set(range(3)))
     assert data["viz_metadata"]["scaled"] is True
     assert data["viz_metadata"]["pca_applied"] is False
     assert isinstance(data["label_grid"], list)

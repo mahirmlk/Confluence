@@ -73,6 +73,8 @@ def fit_and_predict_clustering(
 
     metrics = {}
     metrics["grid_assignment"] = grid_assignment
+    # These are fitted cluster IDs, not the dataset's optional ground-truth y.
+    metrics["sample_cluster_labels"] = np.asarray(labels, dtype=int).tolist()
     if len(set(labels)) > 1 and -1 not in labels:
         from sklearn.metrics import silhouette_score, davies_bouldin_score, calinski_harabasz_score
         metrics["silhouette"] = float(silhouette_score(X, labels))

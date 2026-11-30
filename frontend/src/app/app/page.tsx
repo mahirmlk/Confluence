@@ -1185,6 +1185,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               <ClusteringCanvas
                 labelGrid={result.label_grid}
                 points={result.points}
+                sampleClusterLabels={Array.isArray(result.metrics.sample_cluster_labels) ? result.metrics.sample_cluster_labels as number[] : undefined}
                 gridBounds={result.grid_bounds}
                 width={canvasW}
                 height={canvasH}

@@ -85,6 +85,7 @@
 
 ## Phase work ledger
 
+| Clustering point-label semantics | CORE-03, ML-02, QA-01 | in-progress | Cluster assignments from each fitted clustering estimator are now returned alongside existing metrics; the canvas colors sample points and legend from those fitted IDs, keeps legacy responses neutral, and labels DBSCAN noise explicitly. `pytest -q tests/test_clustering_router.py`: 3 passed. `node --test tests/clustering-label-contract.test.mjs`: 2/2 passed. | Source dataset `y` remains available for supervised comparison but is no longer represented as predicted cluster assignment. Browser rendering was not reviewed; other clustering validation limitations remain. |
 | Accessible mobile workspace toggle | UX-01, UX-02, QA-01 | in-progress | The `/app` mobile sidebar control now exposes `aria-expanded` and points `aria-controls` at the live panel, matching its open/closed state. `node --test tests/workspace-layout-contract.test.cjs`: 5/5 passed, including a source contract for the mobile state and existing keyboard resize behavior. | Small accessibility gap fixed; no browser/screen-reader evidence per user direction. Full mobile layout and keyboard journey remain open. |
 
 | Slice | Requirement IDs | Status | Test / evidence | Decision / remaining work |
