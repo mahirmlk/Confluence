@@ -55,6 +55,11 @@ function createHarness() {
           feature_names: ["Feature 1", "Feature 2"],
           metrics: { accuracy: 0.8, balanced_accuracy: 0.8, errors: 5, total: 25, per_class: [], confusion_matrix: [[10, 2], [3, 10]] },
           failures: [], failure_count: 5, returned_failure_count: 0, truncated: true, limitations: [],
+        } : request.operation === "permutation" ? {
+          scoring: request.scoring, baseline_score: 0.8, n_repeats: request.n_repeats, random_state: request.random_state,
+          test_fraction: 0.25, split: "stratified holdout", n_train: 75, n_test: 25,
+          features: [{ feature: "Feature 1", feature_index: 0, importance_mean: 0.2, importance_repeat_std: 0.01, importance_repeats: [0.19, 0.21] }],
+          repeat_std_note: "Standard deviation across permutation repeats; not a confidence interval.", limitations: ["Not causal."],
         } : request.operation === "regression" ? {
           grid: [[0.25, 0.75], [-0.25, -0.75]],
           uncertainty_grid: null,
@@ -80,10 +85,10 @@ function createHarness() {
           grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
           viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
         };
-      if (request.operation === "autopsy" || request.operation === "regression") return JSON.stringify(result);
+      if (["autopsy", "permutation", "regression"].includes(request.operation)) return JSON.stringify(result);
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || request.operation === "autopsy" || request.operation === "regression" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "1ce01922a5427aecdbfe7b3feed55232a86067cb98d2d83a7bff761742dbf075" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "1ce01922a5427aecdbfe7b3feed55232a86067cb98d2d83a7bff761742dbf075" },
       });
     },
   };
@@ -152,6 +157,26 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_kmeans_visualization"));
   assert.ok(computeCode, "worker dispatches to the reusable K-Means core");
   assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("local permutation importance delegates to the shared held-out Python implementation", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 80, request: {
+    operation: "permutation", algorithm: "logistic-regression", dataset_name: "blobs",
+    hyperparameters: { C: 1 }, noise: 0.3, n_samples: 100,
+    scoring: "balanced_accuracy", n_repeats: 3, random_state: 42,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 80 && message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.scoring, "balanced_accuracy");
+  assert.equal(result.result.n_repeats, 3);
+  assert.equal(result.result.features[0].importance_mean, 0.2);
+  assert.equal(result.provenance.scikit_image_version, null);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("held_out_permutation_importance"));
+  assert.ok(computeCode, "worker dispatches to the existing shared Python permutation implementation");
+  assert.match(computeCode, /n_repeats=request\["n_repeats"\]/);
+  assert.match(computeCode, /random_state=request\["random_state"\]/);
 });
 
 test("bounded local regression uses shared sine data and sklearn core without contour packages", async () => {

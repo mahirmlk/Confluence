@@ -89,3 +89,11 @@ export function supportsLocalHeldoutMetrics(selection: LocalFirstSelection): boo
   const trainingRows = Math.floor(selection.nSamples * 0.75);
   return (selection.hyperparameters.n_neighbors ?? 5) < trainingRows;
 }
+
+/** True when shared Python can safely compute bounded held-out permutation importance. */
+export function supportsLocalPermutationImportance(selection: LocalFirstSelection): boolean {
+  if (selection.family !== "classification" || selection.datasetName !== "blobs"
+    || selection.nSamples < 12 || !supportsLocalFirstRun(selection)) return false;
+  if (selection.algorithm !== "knn") return true;
+  return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
+}

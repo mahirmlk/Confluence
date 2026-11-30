@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useState, useEffect, useLayoutEffect, useRef } from "react";
+import React, { useCallback, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAppStore, ALGORITHMS } from "@/lib/store";
 import { AlgorithmPanel } from "@/components/controls/AlgorithmPanel";
@@ -21,6 +21,7 @@ import { explainPrediction, type ExplainPredictionResponse } from "@/lib/api/cli
 import { ErrorBoundary } from "@/components/canvas/ErrorBoundary";
 import { MetricsDashboard } from "@/components/metrics/MetricsDashboard";
 import { LocalHeldoutMetrics } from "@/components/metrics/LocalHeldoutMetrics";
+import { PermutationImportancePanel, type PermutationScoring } from "@/components/metrics/PermutationImportancePanel";
 import { RegressionMetricsDashboard } from "@/components/metrics/RegressionMetricsDashboard";
 import { ClusteringMetricsDashboard, ElbowPlot } from "@/components/metrics/ClusteringMetricsDashboard";
 import { CrossValidationView } from "@/components/metrics/CrossValidationView";
@@ -68,11 +69,12 @@ import {
   type LearningCurveResponse,
   type DecisionPathResponse,
   type ModelAutopsyResponse,
+  type PermutationImportanceResponse,
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics } from "@/lib/compute/local-first-routing";
+import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance } from "@/lib/compute/local-first-routing";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
@@ -82,7 +84,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 const AUDIENCE_MODE_OPTIONS: { value: AudienceMode; label: string }[] = [
   { value: "learn", label: "Learn" },
   { value: "explore", label: "Explore" },
@@ -159,6 +161,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [localMetricsLoading, setLocalMetricsLoading] = useState(false);
   const [localMetricsError, setLocalMetricsError] = useState("");
   const [localMetricsProgress, setLocalMetricsProgress] = useState("");
+  const [permutationImportance, setPermutationImportance] = useState<PermutationImportanceResponse | null>(null);
+  const [permutationProvenance, setPermutationProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [permutationScoring, setPermutationScoring] = useState<PermutationScoring>("accuracy");
+  const [permutationRepeats, setPermutationRepeats] = useState(5);
+  const [permutationLoading, setPermutationLoading] = useState(false);
+  const [permutationError, setPermutationError] = useState("");
+  const [permutationProgress, setPermutationProgress] = useState("");
   const [regMetrics, setRegMetrics] = useState<RegressionMetricsResponse | null>(null);
   const [clustMetrics, setClustMetrics] = useState<{ silhouette?: number; davies_bouldin?: number; inertia?: number; grid_assignment?: string } | null>(null);
   const [cvResult, setCvResult] = useState<CrossValidationResponse | null>(null);
@@ -177,6 +186,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const localRequestRef = useRef<number | null>(null);
   const localMetricsRequestRef = useRef<number | null>(null);
   const localMetricsGenerationRef = useRef(0);
+  const permutationRequestRef = useRef<number | null>(null);
+  const permutationGenerationRef = useRef(0);
   const resultGenerationRef = useRef(0);
   const [show3D, setShow3D] = useState(false);
   const [dataSource, setDataSource] = useState<DataSource>("synthetic");
@@ -187,10 +198,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const previousPreviewConfigKeyRef = useRef(previewConfigKey);
   const replayAutoFetchKeyRef = useRef<string | null>(null);
   const skipNextAutoRunRef = useRef(false);
-  const localFirstSelection = {
+  const localFirstSelection = useMemo(() => ({
     family, algorithm, datasetName, dataSource, hasUploadedDataset: Boolean(uploadedDatasetId),
     hasCustomDataset: Boolean(customDatasetId), nSamples, resolution, noise, hyperparameters,
-  };
+  }), [family, algorithm, datasetName, dataSource, uploadedDatasetId, customDatasetId, nSamples, resolution, noise, hyperparameters]);
   const localFirstCandidate = isLocalFirstCandidate(localFirstSelection);
   const localFirstEligible = supportsLocalFirstRun(localFirstSelection);
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
@@ -640,6 +651,16 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       localMetricsRequestRef.current = null;
       setLocalMetricsLoading(false);
     }
+    setPermutationImportance(null);
+    setPermutationProvenance(null);
+    setPermutationError("");
+    setPermutationProgress("");
+    permutationGenerationRef.current++;
+    if (permutationRequestRef.current !== null) {
+      localWorkerRef.current?.cancel(permutationRequestRef.current);
+      permutationRequestRef.current = null;
+      setPermutationLoading(false);
+    }
     setLocalProvenance(null);
     setResultProvenance(null);
     setLocalError("");
@@ -901,7 +922,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLocalProgress("Draft settings restored. Run the local preview to compute a new result.");
   };
 
-  const guestRunConfig: GuestRunConfig | null = family === "regression"
+  const guestRunConfig: GuestRunConfig | null = useMemo(() => family === "regression"
     ? datasetName === "sine" && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
       && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(algorithm)
       ? {
@@ -929,7 +950,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                   : { C: hyperparameters.C ?? 1 },
           noise, n_samples: nSamples, resolution, seed: 42,
         }
-      : null;
+      : null, [family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, dataSource, uploadedDatasetId, customDatasetId]);
 
   const guestRunRequestMatchesDisplayedResult = resultProvenance?.mode === "local-computation"
     && guestRunRequestMatchesConfig(guestRunConfig, resultProvenance);
@@ -985,6 +1006,70 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
     }
   }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection]);
+
+  const fetchLocalPermutationImportance = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (!supportsLocalPermutationImportance(localFirstSelection)) {
+      const message = guestRunConfig.n_samples < 12
+        ? "Local permutation importance needs at least 12 samples for its stratified held-out split. Increase the sample count and rerun locally."
+        : guestRunConfig.algorithm === "knn"
+          ? `KNN needs fewer than ${Math.floor(guestRunConfig.n_samples * 0.75)} neighbors for this held-out training split.`
+          : "This configuration exceeds the supported local permutation-importance limits.";
+      setPermutationError(message);
+      setActivePanel("importance");
+      return;
+    }
+
+    const generation = ++permutationGenerationRef.current;
+    setPermutationImportance(null);
+    setPermutationProvenance(null);
+    setPermutationError("");
+    setPermutationProgress("Starting local held-out permutation importance…");
+    setPermutationLoading(true);
+    setActivePanel("importance");
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.runPermutationImportance({
+        operation: "permutation",
+        algorithm: guestRunConfig.algorithm,
+        dataset_name: "blobs",
+        hyperparameters: guestRunConfig.hyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        scoring: permutationScoring,
+        n_repeats: permutationRepeats,
+        random_state: 42,
+      }, (message) => {
+        if (generation === permutationGenerationRef.current) setPermutationProgress(message);
+      });
+      requestId = run.requestId;
+      permutationRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === permutationGenerationRef.current) {
+        setPermutationImportance(output.result);
+        setPermutationProvenance(output.provenance);
+        setPermutationProgress("Local permutation importance completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === permutationGenerationRef.current) {
+        setPermutationError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || permutationRequestRef.current === requestId) {
+        permutationRequestRef.current = null;
+        if (generation === permutationGenerationRef.current) setPermutationLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, permutationScoring, permutationRepeats]);
+
+  const cancelLocalPermutationImportance = useCallback(() => {
+    permutationGenerationRef.current++;
+    if (permutationRequestRef.current !== null) localWorkerRef.current?.cancel(permutationRequestRef.current);
+    permutationRequestRef.current = null;
+    setPermutationLoading(false);
+    setPermutationProgress("Local permutation importance canceled.");
+  }, []);
 
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
@@ -1193,6 +1278,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             className="px-2.5 md:px-3 py-1.5 rounded-md border border-border text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors"
           >
             Metrics
+          </button>
+        )}
+
+        {family === "classification" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (
+          <button onClick={fetchLocalPermutationImportance} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out permutation importance locally">
+            Importance
           </button>
         )}
 
@@ -1469,7 +1560,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               <div className="max-md:mx-auto max-md:mb-2 max-md:h-1 max-md:w-10 max-md:rounded-full max-md:bg-border md:hidden" aria-hidden="true" />
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
-                  {activePanel === "metrics" ? "Metrics" : activePanel === "cv" ? "Cross-Validation" : activePanel === "coefficients" ? "Coefficients" : activePanel === "learning" ? "Learning Curve" : activePanel === "decision" ? "Decision Path" : activePanel === "elbow" ? "Elbow Plot" : activePanel === "explain" ? "Prediction Explanation" : activePanel === "tree-build" ? "Tree Builder" : "Recommend"}
+                  {activePanel === "metrics" ? "Metrics" : activePanel === "importance" ? "Permutation Importance" : activePanel === "cv" ? "Cross-Validation" : activePanel === "coefficients" ? "Coefficients" : activePanel === "learning" ? "Learning Curve" : activePanel === "decision" ? "Decision Path" : activePanel === "elbow" ? "Elbow Plot" : activePanel === "explain" ? "Prediction Explanation" : activePanel === "tree-build" ? "Tree Builder" : "Recommend"}
                 </span>
                 <button onClick={() => setActivePanel(null)} className="text-xs text-muted-foreground hover:text-foreground max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center">x</button>
               </div>
@@ -1477,6 +1568,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Computing held-out metrics locally…"}</p>}
               {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsError && <p className="text-xs text-destructive" role="alert">Local held-out evaluation failed: {localMetricsError}</p>}
               {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localHeldoutMetrics && <LocalHeldoutMetrics result={localHeldoutMetrics} />}
+              {activePanel === "importance" && guestRunRequestMatchesDisplayedResult && <PermutationImportancePanel result={permutationImportance} provenance={permutationProvenance} scoring={permutationScoring} repeats={permutationRepeats} loading={permutationLoading} error={permutationError} progress={permutationProgress} onScoringChange={setPermutationScoring} onRepeatsChange={setPermutationRepeats} onRun={fetchLocalPermutationImportance} onCancel={cancelLocalPermutationImportance} />}
+              {activePanel === "importance" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing permutation importance.</p>}
               {activePanel === "metrics" && regMetrics && <RegressionMetricsDashboard metrics={regMetrics} />}
               {activePanel === "metrics" && clustMetrics && <ClusteringMetricsDashboard metrics={clustMetrics} />}
               {activePanel === "cv" && cvResult && <CrossValidationView folds={cvResult.folds} meanAccuracy={cvResult.mean_accuracy} stdAccuracy={cvResult.std_accuracy} />}
