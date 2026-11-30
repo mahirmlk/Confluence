@@ -85,6 +85,8 @@
 
 ## Phase work ledger
 
+| Accessible mobile workspace toggle | UX-01, UX-02, QA-01 | in-progress | The `/app` mobile sidebar control now exposes `aria-expanded` and points `aria-controls` at the live panel, matching its open/closed state. `node --test tests/workspace-layout-contract.test.cjs`: 5/5 passed, including a source contract for the mobile state and existing keyboard resize behavior. | Small accessibility gap fixed; no browser/screen-reader evidence per user direction. Full mobile layout and keyboard journey remain open. |
+
 | Slice | Requirement IDs | Status | Test / evidence | Decision / remaining work |
 |---|---|---|---|---|
 | P0 repository and architecture inventory | P0, ARCH-01, MIG-01 | verified | File/route/dependency/registry/test/CI/Git audit; see `BASELINE.md`. | Browser screenshots and source deployment state unavailable; continue evidence collection. |
