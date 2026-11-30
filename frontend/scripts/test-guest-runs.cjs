@@ -33,6 +33,7 @@ const {
   createGuestRunAnnotation,
   createGuestWorkspaceSettings,
   createGuestProject,
+  createGuestRunLineage,
   GUEST_RUN_SCHEMA_VERSION,
 } = loadedModule.exports;
 
@@ -346,4 +347,17 @@ test("local project names are bounded and normalized without remote identifiers"
   assert.throws(() => createGuestProject("  "), /Project names must/);
   assert.throws(() => createGuestProject("x".repeat(61)), /Project names must/);
   assert.throws(() => createGuestProject("bad\nname"), /Project names must/);
+});
+
+test("guest run lineage accepts roots and distinct existing-run-shaped parents", () => {
+  const runId = "123e4567-e89b-42d3-a456-426614174010";
+  const parentId = "123e4567-e89b-42d3-a456-426614174011";
+  assert.equal(createGuestRunLineage(runId, null).parent_run_id, null);
+  const child = createGuestRunLineage(runId, parentId);
+  assert.equal(child.run_id, runId);
+  assert.equal(child.parent_run_id, parentId);
+  assert.equal(child.schema_version, 1);
+  assert.equal(Number.isFinite(Date.parse(child.created_at)), true);
+  assert.throws(() => createGuestRunLineage(runId, runId), /distinct valid/);
+  assert.throws(() => createGuestRunLineage(runId, "invalid"), /distinct valid/);
 });

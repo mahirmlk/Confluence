@@ -14,6 +14,7 @@ import {
   guestRunRequirements,
   guestRunRowsCsv,
   getGuestBaselineRunId,
+  listGuestRunLineage,
   listGuestProjects,
   listGuestRuns,
   listGuestRunAnnotations,
@@ -27,6 +28,7 @@ import {
   type GuestRunResult,
   type GuestRunSnapshot,
   type GuestProject,
+  type GuestRunLineage,
 } from "@/lib/workspace/guest-runs";
 
 interface GuestRunWorkspaceProps {
@@ -36,9 +38,9 @@ interface GuestRunWorkspaceProps {
   onReplay: (run: GuestRunSnapshot) => void;
 }
 
-function downloadJson(run: GuestRunSnapshot): void {
+function downloadJson(run: GuestRunSnapshot, parentRunId: string | null): void {
   downloadText(
-    JSON.stringify(run, null, 2),
+    JSON.stringify({ ...run, lineage: { parent_run_id: parentRunId } }, null, 2),
     `confluence-run-${run.created_at.slice(0, 10)}-${run.id.slice(0, 8)}.json`,
     "application/json",
   );
@@ -56,12 +58,20 @@ function downloadText(contents: string, filename: string, mediaType: string): vo
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function runLineageLabel(runId: string, runs: GuestRunSnapshot[], lineage: Record<string, GuestRunLineage>): string | null {
+  const parentId = lineage[runId]?.parent_run_id;
+  if (!parentId) return null;
+  return `Branch of ${runs.find((run) => run.id === parentId)?.title ?? `run ${parentId.slice(0, 8)}`}`;
+}
+
 export function GuestRunWorkspace({ result, config, provenance, onReplay }: GuestRunWorkspaceProps) {
   const [runs, setRuns] = useState<GuestRunSnapshot[]>([]);
   const [projects, setProjects] = useState<GuestProject[]>([]);
   const [projectId, setProjectId] = useState(DEFAULT_GUEST_PROJECT_ID);
   const [projectName, setProjectName] = useState("");
   const [projectMoves, setProjectMoves] = useState<Record<string, string>>({});
+  const [lineage, setLineage] = useState<Record<string, GuestRunLineage>>({});
+  const [branchParentId, setBranchParentId] = useState("");
   const [annotations, setAnnotations] = useState<Record<string, GuestRunAnnotation>>({});
   const [annotationDrafts, setAnnotationDrafts] = useState<Record<string, { notes: string; tags: string }>>({});
   const [persistedBaselineId, setPersistedBaselineId] = useState("");
@@ -74,12 +84,13 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
 
   const refresh = useCallback(async () => {
     try {
-      const [saved, savedAnnotations, savedBaselineId, savedProjects] = await Promise.all([
-        listGuestRuns(), listGuestRunAnnotations(), getGuestBaselineRunId(projectId), listGuestProjects(),
+      const [saved, savedAnnotations, savedBaselineId, savedProjects, savedLineage] = await Promise.all([
+        listGuestRuns(), listGuestRunAnnotations(), getGuestBaselineRunId(projectId), listGuestProjects(), listGuestRunLineage(),
       ]);
       setRuns(saved);
       setProjects(savedProjects);
       setAnnotations(savedAnnotations);
+      setLineage(savedLineage);
       setPersistedBaselineId(savedBaselineId ?? "");
       if (!savedProjects.some((project) => project.id === projectId)) setProjectId(DEFAULT_GUEST_PROJECT_ID);
       setAnnotationDrafts(Object.fromEntries(saved.map((run) => [run.id, {
@@ -117,11 +128,12 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
         config,
         result,
         provenance,
-      }, projectId);
+      }, projectId, branchParentId || null);
       setTitle("");
       await refresh();
       setOpened(true);
       setCandidateId(saved.id);
+      setBranchParentId("");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : String(saveError));
     } finally {
@@ -141,6 +153,8 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
       setBaselineId("");
       setCandidateId("");
       setPersistedBaselineId("");
+      setLineage({});
+      setBranchParentId("");
     } catch (clearError) {
       setError(clearError instanceof Error ? clearError.message : String(clearError));
     } finally {
@@ -208,6 +222,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
       const annotation = await setGuestRunProject(run.id, destination);
       setAnnotations((current) => ({ ...current, [run.id]: annotation }));
       setProjectMoves((current) => ({ ...current, [run.id]: destination }));
+      if (run.id === branchParentId && destination !== projectId) setBranchParentId("");
       await refresh();
     } catch (moveError) {
       setError(moveError instanceof Error ? moveError.message : String(moveError));
@@ -229,6 +244,17 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
       setBusy(false);
     }
   };
+
+  const startBranch = (run: GuestRunSnapshot) => {
+    const sourceProjectId = annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID;
+    setProjectId(sourceProjectId);
+    setBranchParentId(run.id);
+    setCandidateId(run.id);
+    setOpened(true);
+    onReplay(run);
+  };
+
+  const clearBranch = () => setBranchParentId("");
 
   return (
     <section className="border-b border-border bg-card/40 px-3 py-2" aria-label="Guest run workspace">
@@ -258,7 +284,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
           </>
         )}
         <label className="sr-only" htmlFor="guest-project-select">Active local project</label>
-        <select id="guest-project-select" value={projectId} onChange={(event) => setProjectId(event.target.value)} className="rounded-md border border-border bg-background px-2 py-1.5 text-xs">
+        <select id="guest-project-select" value={projectId} onChange={(event) => { const nextProjectId = event.target.value; setProjectId(nextProjectId); if (branchParentId && (annotations[branchParentId]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) !== nextProjectId) setBranchParentId(""); }} className="rounded-md border border-border bg-background px-2 py-1.5 text-xs">
           {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
         </select>
         <label className="sr-only" htmlFor="guest-project-name">New local project name</label>
@@ -272,6 +298,10 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
         <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-2">
             <h2 className="text-sm font-semibold">Immutable local snapshots</h2>
+            {branchParentId && <div className="rounded border border-primary/40 bg-primary/5 p-2 text-xs">
+              <p>Draft branch from <strong>{runs.find((run) => run.id === branchParentId)?.title ?? "saved run"}</strong>. Adjust the controls and run the model locally, then save to create a child snapshot. Replayed values are not saved as a new computation.</p>
+              <button type="button" onClick={clearBranch} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Clear branch parent</button>
+            </div>}
             {projectRuns.length === 0 ? <p className="text-xs text-muted-foreground">No runs in {projects.find((project) => project.id === projectId)?.name ?? "this project"}. Run the supported local preview, then save it here.</p> : (
               <ul className="max-h-52 space-y-1 overflow-auto" aria-label="Saved guest runs">
                 {projectRuns.map((run) => (
@@ -279,10 +309,12 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
                     <div className="min-w-0">
                       <p className="truncate font-medium">{run.title}</p>
                       <p className="text-muted-foreground">{new Date(run.created_at).toLocaleString()} · {run.config.family === "classification" ? "classification" : "regression"} · {run.config.algorithm} · {Object.entries(run.config.hyperparameters).map(([name, value]) => `${name}=${value}`).join(", ") || "default parameters"} · noise={run.config.noise} · {Math.ceil(run.byte_length / 1024)} KB</p>
+                      {runLineageLabel(run.id, runs, lineage) && <p className="text-muted-foreground">{runLineageLabel(run.id, runs, lineage)}</p>}
                     </div>
                     <div className="flex flex-wrap gap-1">
                       <button type="button" onClick={() => onReplay(run)} className="rounded border border-border px-2 py-1 hover:bg-accent">Replay</button>
-                      <button type="button" onClick={() => downloadJson(run)} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as JSON`}>JSON</button>
+                      <button type="button" onClick={() => startBranch(run)} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Fork a new local run from ${run.title}`}>Fork</button>
+                      <button type="button" onClick={() => downloadJson(run, lineage[run.id]?.parent_run_id ?? null)} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as JSON`}>JSON</button>
                       <button type="button" onClick={() => downloadText(guestRunPythonSource(run), `confluence-run-${run.id.slice(0, 8)}.py`, "text/x-python")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as Python`}>.py</button>
                       <button type="button" onClick={() => downloadText(guestRunNotebook(run), `confluence-run-${run.id.slice(0, 8)}.ipynb`, "application/x-ipynb+json")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as a Python notebook`}>.ipynb</button>
                       <button type="button" onClick={() => downloadText(guestRunRowsCsv(run), `confluence-run-${run.id.slice(0, 8)}-rows.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} sample rows as CSV`}>Rows CSV</button>

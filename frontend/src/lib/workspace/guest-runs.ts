@@ -9,7 +9,8 @@ const STORE_NAME = "runs";
 const ANNOTATION_STORE_NAME = "annotations";
 const WORKSPACE_STORE_NAME = "workspace";
 const PROJECT_STORE_NAME = "projects";
-const DB_VERSION = 4;
+const LINEAGE_STORE_NAME = "lineage";
+const DB_VERSION = 5;
 export const DEFAULT_GUEST_PROJECT_ID = "default";
 
 export interface GuestClassificationRunConfig {
@@ -101,6 +102,13 @@ export interface GuestProject {
   created_at: string;
 }
 
+export interface GuestRunLineage {
+  schema_version: 1;
+  run_id: string;
+  parent_run_id: string | null;
+  created_at: string;
+}
+
 export interface CreateGuestRunInput {
   title?: string;
   config: GuestRunConfig;
@@ -140,6 +148,14 @@ export function createGuestProject(name: string): GuestProject {
     throw new Error("Project names must contain 1–60 readable characters.");
   }
   return { schema_version: 1, id: crypto.randomUUID(), name: normalizedName, created_at: new Date().toISOString() };
+}
+
+export function createGuestRunLineage(runId: string, parentRunId: string | null): GuestRunLineage {
+  if (!/^[0-9a-f-]{36}$/i.test(runId)
+    || (parentRunId !== null && (!/^[0-9a-f-]{36}$/i.test(parentRunId) || parentRunId === runId))) {
+    throw new Error("A run lineage link must reference distinct valid saved-run IDs.");
+  }
+  return { schema_version: 1, run_id: runId, parent_run_id: parentRunId, created_at: new Date().toISOString() };
 }
 
 export const GUEST_PROJECT_LIMIT = 10;
@@ -479,6 +495,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(PROJECT_STORE_NAME)) {
         db.createObjectStore(PROJECT_STORE_NAME, { keyPath: "id" });
       }
+      if (!db.objectStoreNames.contains(LINEAGE_STORE_NAME)) {
+        db.createObjectStore(LINEAGE_STORE_NAME, { keyPath: "run_id" });
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => request.result.close();
@@ -486,6 +505,29 @@ function openDatabase(): Promise<IDBDatabase> {
     };
     request.onerror = () => reject(request.error ?? new Error("Could not open local guest storage."));
     request.onblocked = () => reject(new Error("Guest storage is open in another tab. Close older Confluence tabs and retry."));
+  });
+}
+
+export async function listGuestRunLineage(): Promise<Record<string, GuestRunLineage>> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(LINEAGE_STORE_NAME, "readonly");
+    const request = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    request.onsuccess = () => {
+      const valid: [string, GuestRunLineage][] = [];
+      for (const saved of request.result as GuestRunLineage[]) {
+        if (!saved || typeof saved !== "object" || saved.schema_version !== 1 || !Number.isFinite(Date.parse(saved.created_at))) continue;
+        try {
+          valid.push([saved.run_id, { ...createGuestRunLineage(saved.run_id, saved.parent_run_id), created_at: saved.created_at }]);
+        } catch {
+          // A malformed local lineage reference is ignored rather than rendered as a tree edge.
+        }
+      }
+      resolve(Object.fromEntries(valid));
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not read guest run lineage."));
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest run lineage."));
   });
 }
 
@@ -815,25 +857,40 @@ export async function listGuestRuns(): Promise<GuestRunSnapshot[]> {
   });
 }
 
-export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAULT_GUEST_PROJECT_ID): Promise<GuestRunSnapshot> {
+export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAULT_GUEST_PROJECT_ID, parentRunId: string | null = null): Promise<GuestRunSnapshot> {
   if (projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId)) throw new Error("Select a valid guest project before saving this run.");
   const snapshot = createGuestRunSnapshot(input);
   const initialAnnotation = createGuestRunAnnotation(snapshot.id, { notes: "", tags: [], project_id: projectId });
+  const lineage = createGuestRunLineage(snapshot.id, parentRunId);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
     const store = tx.objectStore(STORE_NAME);
     const getAll = store.getAll();
     const getAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
     const getProject = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
+    const parentLookup = parentRunId ? store.get(parentRunId) : null;
+    const parentAnnotationLookup = parentRunId ? tx.objectStore(ANNOTATION_STORE_NAME).get(parentRunId) : null;
     let existingRuns: GuestRunSnapshot[] | null = null;
     let existingAnnotations: GuestRunAnnotation[] | null = null;
     let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
+    let parentExists: boolean | null = parentRunId === null;
+    let parentProjectId = DEFAULT_GUEST_PROJECT_ID;
     let failure: Error | null = null;
     const addIfReady = () => {
-      if (existingRuns === null || existingAnnotations === null || projectExists === null) return;
+      if (existingRuns === null || existingAnnotations === null || projectExists === null || parentExists === null) return;
       if (!projectExists) {
         failure = new Error("This guest project no longer exists. Refresh the workspace before saving.");
+        tx.abort();
+        return;
+      }
+      if (!parentExists) {
+        failure = new Error("The selected parent run no longer exists. Refresh the workspace before branching.");
+        tx.abort();
+        return;
+      }
+      if (parentRunId && parentProjectId !== projectId) {
+        failure = new Error("A saved run can only branch inside the same guest project.");
         tx.abort();
         return;
       }
@@ -844,19 +901,30 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
         tx.abort();
         return;
       }
-      if (usedBytes + snapshot.byte_length + estimateBytes(initialAnnotation) > GUEST_WORKSPACE_BYTES_LIMIT) {
+      if (usedBytes + snapshot.byte_length + estimateBytes(initialAnnotation) + estimateBytes(lineage) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before saving again.");
         tx.abort();
         return;
       }
       store.add(snapshot);
       tx.objectStore(ANNOTATION_STORE_NAME).add(initialAnnotation);
+      tx.objectStore(LINEAGE_STORE_NAME).add(lineage);
     };
     getAll.onsuccess = () => { existingRuns = getAll.result as GuestRunSnapshot[]; addIfReady(); };
     getAnnotations.onsuccess = () => { existingAnnotations = getAnnotations.result as GuestRunAnnotation[]; addIfReady(); };
     if (getProject) {
       getProject.onsuccess = () => { projectExists = Boolean(getProject.result); addIfReady(); };
       getProject.onerror = () => { failure = getProject.error ?? new Error("Could not verify the selected guest project."); tx.abort(); };
+    }
+    if (parentLookup && parentAnnotationLookup) {
+      parentLookup.onsuccess = () => { parentExists = Boolean(parentLookup.result); addIfReady(); };
+      parentLookup.onerror = () => { failure = parentLookup.error ?? new Error("Could not verify the parent run."); tx.abort(); };
+      parentAnnotationLookup.onsuccess = () => {
+        const annotation = parentAnnotationLookup.result as GuestRunAnnotation | undefined;
+        parentProjectId = annotation?.project_id ?? DEFAULT_GUEST_PROJECT_ID;
+        addIfReady();
+      };
+      parentAnnotationLookup.onerror = () => { failure = parentAnnotationLookup.error ?? new Error("Could not verify the parent project."); tx.abort(); };
     }
     tx.oncomplete = () => { db.close(); resolve(snapshot); };
     tx.onabort = () => {
@@ -873,10 +941,11 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
 export async function clearGuestRuns(): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
     tx.objectStore(STORE_NAME).clear();
     tx.objectStore(ANNOTATION_STORE_NAME).clear();
     tx.objectStore(WORKSPACE_STORE_NAME).clear();
+    tx.objectStore(LINEAGE_STORE_NAME).clear();
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
