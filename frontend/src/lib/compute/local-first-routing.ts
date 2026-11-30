@@ -81,3 +81,11 @@ export function supportsLocalFirstRun(selection: LocalFirstSelection): boolean {
   }
   return false;
 }
+
+/** True when the existing local Autopsy path can evaluate this bounded split. */
+export function supportsLocalHeldoutMetrics(selection: LocalFirstSelection): boolean {
+  if (selection.family !== "classification" || !supportsLocalFirstRun(selection)) return false;
+  if (selection.algorithm !== "knn") return true;
+  const trainingRows = Math.floor(selection.nSamples * 0.75);
+  return (selection.hyperparameters.n_neighbors ?? 5) < trainingRows;
+}

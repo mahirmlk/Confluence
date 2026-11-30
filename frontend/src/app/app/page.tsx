@@ -20,6 +20,7 @@ import { PCAExplorer, CodeGenerator, AIAssistant, FloatingAIAssistant } from "@/
 import { explainPrediction, type ExplainPredictionResponse } from "@/lib/api/client";
 import { ErrorBoundary } from "@/components/canvas/ErrorBoundary";
 import { MetricsDashboard } from "@/components/metrics/MetricsDashboard";
+import { LocalHeldoutMetrics } from "@/components/metrics/LocalHeldoutMetrics";
 import { RegressionMetricsDashboard } from "@/components/metrics/RegressionMetricsDashboard";
 import { ClusteringMetricsDashboard, ElbowPlot } from "@/components/metrics/ClusteringMetricsDashboard";
 import { CrossValidationView } from "@/components/metrics/CrossValidationView";
@@ -66,11 +67,12 @@ import {
   type CoefficientResponse,
   type LearningCurveResponse,
   type DecisionPathResponse,
+  type ModelAutopsyResponse,
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { isLocalFirstCandidate, supportsLocalFirstRun } from "@/lib/compute/local-first-routing";
+import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics } from "@/lib/compute/local-first-routing";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
@@ -153,6 +155,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const { family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, setAlgorithm, uploadedDatasetId, customDatasetId } = useAppStore();
   const [result, setResult] = useState<PredictionResponse | RegressionResponse | ClusteringResponse | DimReductionResponse | null>(null);
   const [classMetrics, setClassMetrics] = useState<ClassificationMetrics | null>(null);
+  const [localHeldoutMetrics, setLocalHeldoutMetrics] = useState<ModelAutopsyResponse | null>(null);
+  const [localMetricsLoading, setLocalMetricsLoading] = useState(false);
+  const [localMetricsError, setLocalMetricsError] = useState("");
+  const [localMetricsProgress, setLocalMetricsProgress] = useState("");
   const [regMetrics, setRegMetrics] = useState<RegressionMetricsResponse | null>(null);
   const [clustMetrics, setClustMetrics] = useState<{ silhouette?: number; davies_bouldin?: number; inertia?: number; grid_assignment?: string } | null>(null);
   const [cvResult, setCvResult] = useState<CrossValidationResponse | null>(null);
@@ -169,6 +175,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [resultProvenance, setResultProvenance] = useState<ResultProvenance | null>(null);
   const localWorkerRef = useRef<LocalMlWorkerClient | null>(null);
   const localRequestRef = useRef<number | null>(null);
+  const localMetricsRequestRef = useRef<number | null>(null);
+  const localMetricsGenerationRef = useRef(0);
   const resultGenerationRef = useRef(0);
   const [show3D, setShow3D] = useState(false);
   const [dataSource, setDataSource] = useState<DataSource>("synthetic");
@@ -620,6 +628,18 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     replayAutoFetchKeyRef.current = null;
     resultGenerationRef.current++;
     setResult(null);
+    setClassMetrics(null);
+    setRegMetrics(null);
+    setClustMetrics(null);
+    setLocalHeldoutMetrics(null);
+    setLocalMetricsError("");
+    setLocalMetricsProgress("");
+    localMetricsGenerationRef.current++;
+    if (localMetricsRequestRef.current !== null) {
+      localWorkerRef.current?.cancel(localMetricsRequestRef.current);
+      localMetricsRequestRef.current = null;
+      setLocalMetricsLoading(false);
+    }
     setLocalProvenance(null);
     setResultProvenance(null);
     setLocalError("");
@@ -914,6 +934,58 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const guestRunRequestMatchesDisplayedResult = resultProvenance?.mode === "local-computation"
     && guestRunRequestMatchesConfig(guestRunConfig, resultProvenance);
 
+  const fetchLocalHeldoutMetrics = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (!supportsLocalHeldoutMetrics(localFirstSelection)) {
+      const trainRows = Math.floor(guestRunConfig.n_samples * 0.75);
+      setLocalMetricsError(`This configuration exceeds the local held-out evaluation limits. For KNN, use fewer than ${trainRows} neighbors for the 75/25 split; otherwise reduce the sample or grid workload.`);
+      setActivePanel("metrics");
+      return;
+    }
+
+    const generation = ++localMetricsGenerationRef.current;
+    setLocalHeldoutMetrics(null);
+    setClassMetrics(null);
+    setLocalMetricsError("");
+    setLocalMetricsProgress("Starting local held-out evaluation…");
+    setLocalMetricsLoading(true);
+    setActivePanel("metrics");
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.runAutopsy({
+        operation: "autopsy",
+        algorithm: guestRunConfig.algorithm,
+        dataset_name: "blobs",
+        hyperparameters: guestRunConfig.hyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        test_fraction: 0.25,
+        random_state: 42,
+        max_cases: 1,
+        neighbor_count: 1,
+      }, (message) => {
+        if (generation === localMetricsGenerationRef.current) setLocalMetricsProgress(message);
+      });
+      requestId = run.requestId;
+      localMetricsRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === localMetricsGenerationRef.current) {
+        setLocalHeldoutMetrics(output.result);
+        setLocalMetricsProgress("Local held-out evaluation completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === localMetricsGenerationRef.current) {
+        setLocalMetricsError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localMetricsRequestRef.current === requestId) {
+        localMetricsRequestRef.current = null;
+        if (generation === localMetricsGenerationRef.current) setLocalMetricsLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection]);
+
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
       useAppStore.getState().setUploadedDatasetId(datasetId);
@@ -1113,7 +1185,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         {showMetricsBtn && (
           <button
             onClick={() => {
-              if (family === "classification") fetchClassMetrics();
+              if (family === "classification" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification") fetchLocalHeldoutMetrics();
+              else if (family === "classification") fetchClassMetrics();
               else if (family === "regression") fetchRegMetrics();
               else fetchClustMetrics();
             }}
@@ -1401,6 +1474,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                 <button onClick={() => setActivePanel(null)} className="text-xs text-muted-foreground hover:text-foreground max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center">x</button>
               </div>
               {activePanel === "metrics" && classMetrics && <MetricsDashboard metrics={classMetrics} />}
+              {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Computing held-out metrics locally…"}</p>}
+              {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsError && <p className="text-xs text-destructive" role="alert">Local held-out evaluation failed: {localMetricsError}</p>}
+              {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localHeldoutMetrics && <LocalHeldoutMetrics result={localHeldoutMetrics} />}
               {activePanel === "metrics" && regMetrics && <RegressionMetricsDashboard metrics={regMetrics} />}
               {activePanel === "metrics" && clustMetrics && <ClusteringMetricsDashboard metrics={clustMetrics} />}
               {activePanel === "cv" && cvResult && <CrossValidationView folds={cvResult.folds} meanAccuracy={cvResult.mean_accuracy} stdAccuracy={cvResult.std_accuracy} />}
