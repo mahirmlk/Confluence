@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
 from sklearn.tree import DecisionTreeRegressor
 
 
@@ -60,6 +60,23 @@ def fit_regression_grid(
         if isinstance(alpha, (bool, np.bool_)) or not isinstance(alpha, (int, float, np.integer, np.floating)) or not np.isfinite(alpha) or not 0 < alpha <= 100:
             raise ValueError("Ridge alpha must be finite and greater than 0 and at most 100.")
         model = Ridge(alpha=float(alpha))
+    elif algorithm_name == "lasso":
+        if set(hyperparameters) - {"alpha"}:
+            raise ValueError("Lasso accepts only the alpha hyperparameter.")
+        alpha = hyperparameters.get("alpha", 1.0)
+        if isinstance(alpha, (bool, np.bool_)) or not isinstance(alpha, (int, float, np.integer, np.floating)) or not np.isfinite(alpha) or not 0.01 <= alpha <= 100:
+            raise ValueError("Lasso alpha must be finite and between 0.01 and 100.")
+        model = Lasso(alpha=float(alpha), max_iter=5000)
+    elif algorithm_name == "elastic-net":
+        if set(hyperparameters) - {"alpha", "l1_ratio"}:
+            raise ValueError("ElasticNet accepts only alpha and l1_ratio.")
+        alpha = hyperparameters.get("alpha", 1.0)
+        l1_ratio = hyperparameters.get("l1_ratio", 0.5)
+        if isinstance(alpha, (bool, np.bool_)) or not isinstance(alpha, (int, float, np.integer, np.floating)) or not np.isfinite(alpha) or not 0.01 <= alpha <= 100:
+            raise ValueError("ElasticNet alpha must be finite and between 0.01 and 100.")
+        if isinstance(l1_ratio, (bool, np.bool_)) or not isinstance(l1_ratio, (int, float, np.integer, np.floating)) or not np.isfinite(l1_ratio) or not 0 <= l1_ratio <= 1:
+            raise ValueError("ElasticNet l1_ratio must be finite and between 0 and 1.")
+        model = ElasticNet(alpha=float(alpha), l1_ratio=float(l1_ratio), max_iter=5000)
     elif algorithm_name == "decision-tree-regressor":
         if set(hyperparameters) - {"max_depth"}:
             raise ValueError("Decision Tree Regressor accepts only max_depth.")
