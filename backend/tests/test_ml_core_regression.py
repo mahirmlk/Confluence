@@ -59,7 +59,42 @@ def test_ridge_core_rejects_invalid_alpha_and_unknown_algorithm():
     with pytest.raises(ValueError, match="Ridge alpha"):
         fit_regression_grid("ridge", {"alpha": 0}, core_X, y, xx, yy)
     with pytest.raises(ValueError, match="Unsupported local regression algorithm"):
-        fit_regression_grid("lasso", {}, core_X, y, xx, yy)
+        fit_regression_grid("unknown", {}, core_X, y, xx, yy)
+
+
+@pytest.mark.parametrize("algorithm,params", [
+    ("lasso", {"alpha": 0.01}),
+    ("lasso", {"alpha": 0.75}),
+    ("lasso", {"alpha": 100.0}),
+    ("elastic-net", {"alpha": 0.01, "l1_ratio": 0.0}),
+    ("elastic-net", {"alpha": 0.75, "l1_ratio": 0.5}),
+    ("elastic-net", {"alpha": 100.0, "l1_ratio": 1.0}),
+])
+def test_regularized_regression_core_matches_existing_backend_estimator(algorithm, params):
+    X, y = make_sine_dataset(n_samples=150, noise=0.35)
+    core_X, _ = prepare_regression_visualization_features(X)
+    bounds = compute_grid_bounds(core_X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), 24)
+    backend_grid, _ = fit_and_predict_grid_regression(algorithm, params, core_X, y, xx, yy)
+    core_grid = fit_regression_grid(algorithm, params, core_X, y, xx, yy)
+    np.testing.assert_allclose(core_grid, backend_grid, rtol=0, atol=1e-12)
+    assert np.isfinite(core_grid).all()
+
+
+@pytest.mark.parametrize("algorithm,params", [
+    ("lasso", {"alpha": 0}),
+    ("lasso", {"alpha": 101}),
+    ("elastic-net", {"alpha": 1, "l1_ratio": -0.1}),
+    ("elastic-net", {"alpha": 1, "l1_ratio": 1.1}),
+    ("elastic-net", {"alpha": 1, "l1_ratio": True}),
+])
+def test_regularized_regression_core_rejects_invalid_parameters(algorithm, params):
+    X, y = make_sine_dataset(n_samples=40, noise=0.3)
+    core_X, _ = prepare_regression_visualization_features(X)
+    bounds = compute_grid_bounds(core_X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), 10)
+    with pytest.raises(ValueError):
+        fit_regression_grid(algorithm, params, core_X, y, xx, yy)
 
 
 @pytest.mark.parametrize("max_depth", [1, 5, 20])
