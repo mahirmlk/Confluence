@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.12/confluence_ml_core-0.1.12-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.13/confluence_ml_core-0.1.13-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
@@ -83,7 +83,7 @@ function createHarness() {
       if (request.operation === "autopsy" || request.operation === "regression") return JSON.stringify(result);
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || request.operation === "autopsy" || request.operation === "regression" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "c4bf50271d9d1079d26b08a270689235d05bcf72abaa8b93310b34bdf50100f3" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || request.operation === "autopsy" || request.operation === "regression" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "1ce01922a5427aecdbfe7b3feed55232a86067cb98d2d83a7bff761742dbf075" },
       });
     },
   };
@@ -145,7 +145,7 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "c4bf50271d9d1079d26b08a270689235d05bcf72abaa8b93310b34bdf50100f3");
+  assert.equal(result.provenance.ml_core_sha256, "1ce01922a5427aecdbfe7b3feed55232a86067cb98d2d83a7bff761742dbf075");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
@@ -166,7 +166,7 @@ test("bounded local regression uses shared sine data and sklearn core without co
   assert.equal(result.result.uncertainty_grid, null);
   assert.equal(result.result.grid.length, 2);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "c4bf50271d9d1079d26b08a270689235d05bcf72abaa8b93310b34bdf50100f3");
+  assert.equal(result.provenance.ml_core_sha256, "1ce01922a5427aecdbfe7b3feed55232a86067cb98d2d83a7bff761742dbf075");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_regression_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable sklearn regression core");
@@ -215,6 +215,27 @@ test("ElasticNet local preview passes alpha and L1 ratio to the shared sklearn e
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_regression_grid"));
   assert.match(computeCode, /request\["hyperparameters"\]/);
 });
+
+for (const [algorithm, hyperparameters] of [
+  ["svr-linear", { C: 0.5 }],
+  ["svr-rbf", { C: 2 }],
+  ["svr-poly", { C: 1.5, degree: 4 }],
+]) {
+  test(`${algorithm} local preview passes its bounded parameters to the shared sklearn estimator`, async () => {
+    const harness = createHarness();
+    const requestId = 46 + ["svr-linear", "svr-rbf", "svr-poly"].indexOf(algorithm);
+    await harness.dispatch({ type: "run", request_id: requestId, request: {
+      operation: "regression", algorithm, dataset_name: "sine",
+      hyperparameters, noise: 0.3, n_samples: 100, resolution: 32,
+    } });
+    const result = harness.messages.find((message) => message.request_id === requestId && message.type === "result");
+    assert.ok(result);
+    assert.equal(result.result.algorithm, algorithm);
+    assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+    const computeCode = harness.pythonRuns.find((code) => code.includes("fit_regression_grid"));
+    assert.match(computeCode, /request\["hyperparameters"\]/);
+  });
+}
 
 test("Decision Tree Regressor local preview uses the shared sklearn factory", async () => {
   const harness = createHarness();
@@ -272,6 +293,30 @@ test("local regression rejects unsupported datasets and unsafe bounds before run
   assert.match(harness.messages.at(-1).message, /l1_ratio must be finite/);
   assert.equal(harness.fetchCount, 0);
 
+  await harness.dispatch({ type: "run", request_id: 49, request: {
+    operation: "regression", algorithm: "svr-poly", dataset_name: "sine",
+    hyperparameters: { C: 1, degree: 6 }, noise: 0.3, n_samples: 100, resolution: 32,
+  } });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /degree must be an integer from 2 to 5/);
+  assert.equal(harness.fetchCount, 0);
+
+  await harness.dispatch({ type: "run", request_id: 51, request: {
+    operation: "regression", algorithm: "svr-rbf", dataset_name: "sine",
+    hyperparameters: { C: 101 }, noise: 0.3, n_samples: 100, resolution: 32,
+  } });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /SVR C must be finite and between 0.01 and 100/);
+  assert.equal(harness.fetchCount, 0);
+
+  await harness.dispatch({ type: "run", request_id: 50, request: {
+    operation: "regression", algorithm: "svr-rbf", dataset_name: "sine",
+    hyperparameters: { C: 1 }, noise: 0.3, n_samples: 1000, resolution: 120,
+  } });
+  assert.equal(harness.messages.at(-1).type, "error");
+  assert.match(harness.messages.at(-1).message, /prediction-work budget/);
+  assert.equal(harness.fetchCount, 0);
+
   await harness.dispatch({ type: "run", request_id: 41, request: {
     operation: "regression", algorithm: "decision-tree-regressor", dataset_name: "sine",
     hyperparameters: { max_depth: 21 }, noise: 0.3, n_samples: 100, resolution: 32,
@@ -292,7 +337,7 @@ test("bounded local Model Autopsy dispatches the extracted core and reports loca
   assert.ok(result);
   assert.equal(result.result.provenance.engine, "Pyodide Web Worker");
   assert.equal(result.result.split.test_size, 25);
-  assert.equal(result.provenance.ml_core_sha256, "c4bf50271d9d1079d26b08a270689235d05bcf72abaa8b93310b34bdf50100f3");
+  assert.equal(result.provenance.ml_core_sha256, "1ce01922a5427aecdbfe7b3feed55232a86067cb98d2d83a7bff761742dbf075");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("build_failure_autopsy"));
   assert.ok(computeCode, "worker runs the shared Python autopsy implementation");
@@ -488,7 +533,7 @@ test("GaussianNB preview uses the shared core and returns a bounded probability 
   assert.ok(result);
   assert.equal(result.result.algorithm, "gaussian-nb");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "c4bf50271d9d1079d26b08a270689235d05bcf72abaa8b93310b34bdf50100f3");
+  assert.equal(result.provenance.ml_core_sha256, "1ce01922a5427aecdbfe7b3feed55232a86067cb98d2d83a7bff761742dbf075");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
@@ -541,7 +586,7 @@ test("Random Forest preview reaches the extracted sklearn core with a bounded tr
   assert.ok(result);
   assert.equal(result.result.algorithm, "random-forest");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "c4bf50271d9d1079d26b08a270689235d05bcf72abaa8b93310b34bdf50100f3");
+  assert.equal(result.provenance.ml_core_sha256, "1ce01922a5427aecdbfe7b3feed55232a86067cb98d2d83a7bff761742dbf075");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_random_forest_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable RandomForestClassifier core");
