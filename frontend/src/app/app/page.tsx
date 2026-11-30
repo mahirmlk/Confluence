@@ -72,7 +72,7 @@ import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
-import type { GuestRunConfig, GuestRunSnapshot } from "@/lib/workspace/guest-runs";
+import { guestRunRequestMatchesConfig, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
 import { loadAudienceMode, saveAudienceMode, type AudienceMode } from "@/lib/audience-mode.mjs";
 
 const queryClient = new QueryClient();
@@ -125,12 +125,13 @@ function makeLocalResultProvenance(
   nSamples: number,
   resolution: number,
   runtime: LocalRuntimeProvenance,
+  dataset = "synthetic blobs",
 ): ResultProvenance {
   return {
     mode: "local-computation",
     observedAt: new Date().toISOString(),
     algorithm,
-    dataset: "synthetic blobs",
+    dataset,
     request: { hyperparameters, noise, n_samples: nSamples, resolution },
     runtime,
   };
@@ -344,7 +345,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       if (generation === resultGenerationRef.current) {
         setResult(output.result);
         setLocalProvenance(output.provenance);
-        setResultProvenance(makeLocalResultProvenance(algorithm, ["ridge", "lasso"].includes(algorithm) ? { alpha: hyperparameters.alpha ?? 1 } : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 } : ["svr-linear", "svr-rbf"].includes(algorithm) ? { C: hyperparameters.C ?? 1 } : algorithm === "svr-poly" ? { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 } : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : {}, noise, nSamples, resolution, output.provenance));
+        setResultProvenance(makeLocalResultProvenance(algorithm, ["ridge", "lasso"].includes(algorithm) ? { alpha: hyperparameters.alpha ?? 1 } : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 } : ["svr-linear", "svr-rbf"].includes(algorithm) ? { C: hyperparameters.C ?? 1 } : algorithm === "svr-poly" ? { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 } : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : {}, noise, nSamples, resolution, output.provenance, "synthetic sine"));
         setLocalProgress(`Local ${algorithm === "decision-tree-regressor" ? "Decision Tree Regressor" : algorithm === "svr-linear" ? "Linear SVR" : algorithm === "svr-rbf" ? "RBF SVR" : algorithm === "svr-poly" ? "Polynomial SVR" : algorithm} preview completed.`);
       }
     } catch (error) {
@@ -765,7 +766,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       customDatasetId: null,
     });
     setLoading(false);
-    setResult(run.result);
+    setResult({ ...run.result, viz_metadata: run.result.viz_metadata ?? undefined });
     setLocalError("");
     setLocalProvenance(run.provenance);
     setResultProvenance({
@@ -786,21 +787,38 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLocalProgress("Replayed the saved local result. Metrics were not recomputed.");
   };
 
-  const guestRunConfig: GuestRunConfig = {
-    family: "classification",
-    algorithm: algorithm === "gaussian-nb" ? "gaussian-nb" : algorithm === "decision-tree" ? "decision-tree" : algorithm === "knn" ? "knn" : algorithm === "random-forest" ? "random-forest" : "logistic-regression",
-    dataset_name: "blobs",
-    hyperparameters: algorithm === "gaussian-nb"
-      ? { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 }
-      : algorithm === "decision-tree" ? { max_depth: hyperparameters.max_depth ?? 5 }
-        : algorithm === "knn" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 }
-          : algorithm === "random-forest" ? { n_estimators: hyperparameters.n_estimators ?? 100 }
-          : { C: hyperparameters.C ?? 1 },
-    noise,
-    n_samples: nSamples,
-    resolution,
-    seed: 42,
-  };
+  const guestRunConfig: GuestRunConfig | null = family === "regression"
+    ? datasetName === "sine" && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
+      && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(algorithm)
+      ? {
+          family: "regression",
+          algorithm: algorithm as Extract<GuestRunConfig, { family: "regression" }>["algorithm"],
+          dataset_name: "sine",
+          hyperparameters: ["ridge", "lasso"].includes(algorithm) ? { alpha: hyperparameters.alpha ?? 1 }
+            : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 }
+              : ["svr-linear", "svr-rbf"].includes(algorithm) ? { C: hyperparameters.C ?? 1 }
+                : algorithm === "svr-poly" ? { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 }
+                  : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : {},
+          noise, n_samples: nSamples, resolution, seed: 42,
+        }
+      : null
+    : datasetName === "blobs" && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
+      && ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm)
+      ? {
+          family: "classification",
+          algorithm: algorithm as Extract<GuestRunConfig, { family: "classification" }>["algorithm"],
+          dataset_name: "blobs",
+          hyperparameters: algorithm === "gaussian-nb" ? { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 }
+            : algorithm === "decision-tree" ? { max_depth: hyperparameters.max_depth ?? 5 }
+              : algorithm === "knn" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 }
+                : algorithm === "random-forest" ? { n_estimators: hyperparameters.n_estimators ?? 100 }
+                  : { C: hyperparameters.C ?? 1 },
+          noise, n_samples: nSamples, resolution, seed: 42,
+        }
+      : null;
+
+  const guestRunRequestMatchesDisplayedResult = resultProvenance?.mode === "local-computation"
+    && guestRunRequestMatchesConfig(guestRunConfig, resultProvenance);
 
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
@@ -1105,9 +1123,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         </section>
       )}
       <GuestRunWorkspace
-        result={isClass(result) ? result : null}
+        result={isClass(result) || isReg(result) ? result : null}
         config={guestRunConfig}
-        provenance={localProvenance}
+        provenance={guestRunRequestMatchesDisplayedResult ? localProvenance : null}
         onReplay={replayGuestRun}
       />
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { PredictionResponse } from "@/lib/api/client";
 import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import {
   clearGuestRuns,
@@ -9,12 +8,13 @@ import {
   listGuestRuns,
   saveGuestRun,
   type GuestRunConfig,
+  type GuestRunResult,
   type GuestRunSnapshot,
 } from "@/lib/workspace/guest-runs";
 
 interface GuestRunWorkspaceProps {
-  result: PredictionResponse | null;
-  config: GuestRunConfig;
+  result: GuestRunResult | null;
+  config: GuestRunConfig | null;
   provenance: LocalRuntimeProvenance | null;
   onReplay: (run: GuestRunSnapshot) => void;
 }
@@ -64,8 +64,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
   );
 
   const saveCurrent = async () => {
-    const imagePackageVersion = provenance?.scikit_image_version;
-    if (!result || !provenance || !imagePackageVersion) return;
+    if (!result || !provenance || !config) return;
     setBusy(true);
     setError("");
     try {
@@ -73,7 +72,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
         title,
         config,
         result,
-        provenance: { ...provenance, scikit_image_version: imagePackageVersion },
+        provenance,
       });
       setTitle("");
       await refresh();
@@ -113,7 +112,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
         >
           Guest workspace · {runs.length} saved
         </button>
-        {result && provenance && (
+        {result && provenance && config && (
           <>
             <label className="sr-only" htmlFor="guest-run-title">Saved run title</label>
             <input
@@ -142,7 +141,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
                   <li key={run.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2 text-xs">
                     <div className="min-w-0">
                       <p className="truncate font-medium">{run.title}</p>
-                      <p className="text-muted-foreground">{new Date(run.created_at).toLocaleString()} · {run.config.algorithm === "gaussian-nb" ? `var_smoothing=${run.config.hyperparameters.var_smoothing}` : run.config.algorithm === "decision-tree" ? `max_depth=${run.config.hyperparameters.max_depth}` : `C=${run.config.hyperparameters.C}`} · noise={run.config.noise} · {Math.ceil(run.byte_length / 1024)} KB</p>
+                      <p className="text-muted-foreground">{new Date(run.created_at).toLocaleString()} · {run.config.family === "classification" ? "classification" : "regression"} · {run.config.algorithm} · {Object.entries(run.config.hyperparameters).map(([name, value]) => `${name}=${value}`).join(", ") || "default parameters"} · noise={run.config.noise} · {Math.ceil(run.byte_length / 1024)} KB</p>
                     </div>
                     <div className="flex gap-1">
                       <button type="button" onClick={() => onReplay(run)} className="rounded border border-border px-2 py-1 hover:bg-accent">Replay</button>
@@ -157,7 +156,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
 
           <div className="min-w-0 space-y-2">
             <h2 className="text-sm font-semibold">Compare saved runs</h2>
-            {runs.length < 2 ? <p className="text-xs text-muted-foreground">Save a second local run to compare parameter changes and probability surfaces.</p> : (
+            {runs.length < 2 ? <p className="text-xs text-muted-foreground">Save a second local run to compare compatible parameters and computed surfaces.</p> : (
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="text-xs">Baseline
                   <select value={baselineId} onChange={(event) => setBaselineId(event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-1.5">
@@ -171,7 +170,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
                 </label>
                 {comparison && <div className="sm:col-span-2 rounded border border-border p-2 text-xs">
                   {comparison.compatible ? <>
-                    <p>Mean absolute probability-grid change: <strong>{comparison.mean_absolute_probability_grid_change?.toFixed(5) ?? "unavailable"}</strong>. This describes surface difference; it is not a quality or accuracy score.</p>
+                    <p>Mean absolute {comparison.grid_change_label} change: <strong>{comparison.mean_absolute_grid_change?.toFixed(5) ?? "unavailable"}</strong>. This describes a difference between stored outputs; it is not a quality or accuracy score.</p>
                     <p className="mt-1">Changed parameters: {comparison.changed_parameters.length ? comparison.changed_parameters.map((change) => `${change.name}: ${String(change.baseline)} → ${String(change.candidate)}`).join("; ") : "none"}</p>
                   </> : <p>{comparison.reason} Changed parameters: {comparison.changed_parameters.map((change) => change.name).join(", ") || "none"}.</p>}
                 </div>}
