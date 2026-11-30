@@ -787,6 +787,38 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLocalProgress("Replayed the saved local result. Metrics were not recomputed.");
   };
 
+  const restoreGuestConfig = (config: GuestRunConfig) => {
+    const nextKey = JSON.stringify([
+      config.family, config.algorithm, config.hyperparameters, config.dataset_name,
+      config.noise, config.n_samples, config.resolution, "synthetic", null, null,
+    ]);
+    replayAutoFetchKeyRef.current = nextKey;
+    resultGenerationRef.current++;
+    if (localRequestRef.current !== null) {
+      localWorkerRef.current?.cancel(localRequestRef.current);
+      localRequestRef.current = null;
+    }
+    setLocalLoading(false);
+    setDataSource("synthetic");
+    useAppStore.setState({
+      family: config.family,
+      algorithm: config.algorithm,
+      hyperparameters: config.hyperparameters,
+      datasetName: config.dataset_name,
+      noise: config.noise,
+      nSamples: config.n_samples,
+      resolution: config.resolution,
+      uploadedDatasetId: null,
+      customDatasetId: null,
+    });
+    setLoading(false);
+    setResult(null);
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalProgress("Draft settings restored. Run the local preview to compute a new result.");
+  };
+
   const guestRunConfig: GuestRunConfig | null = family === "regression"
     ? datasetName === "sine" && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
       && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(algorithm)
@@ -1127,6 +1159,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         config={guestRunConfig}
         provenance={guestRunRequestMatchesDisplayedResult ? localProvenance : null}
         onReplay={replayGuestRun}
+        onRestoreConfig={restoreGuestConfig}
       />
 
       {/* Mobile-only overflow actions — same callbacks as desktop hidden buttons */}

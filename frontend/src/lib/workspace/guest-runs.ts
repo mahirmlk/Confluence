@@ -1,6 +1,7 @@
 
 export const GUEST_RUN_SCHEMA_VERSION = 1;
 export const GUEST_RUN_LIMIT = 25;
+export const GUEST_DRAFT_LIMIT = 25;
 export const GUEST_RUN_BYTES_LIMIT = 2 * 1024 * 1024;
 export const GUEST_WORKSPACE_BYTES_LIMIT = 10 * 1024 * 1024;
 
@@ -10,7 +11,8 @@ const ANNOTATION_STORE_NAME = "annotations";
 const WORKSPACE_STORE_NAME = "workspace";
 const PROJECT_STORE_NAME = "projects";
 const LINEAGE_STORE_NAME = "lineage";
-const DB_VERSION = 5;
+const DRAFT_STORE_NAME = "drafts";
+const DB_VERSION = 6;
 export const DEFAULT_GUEST_PROJECT_ID = "default";
 
 export interface GuestClassificationRunConfig {
@@ -109,6 +111,17 @@ export interface GuestRunLineage {
   created_at: string;
 }
 
+export interface GuestRunDraft {
+  schema_version: 1;
+  id: string;
+  project_id: string;
+  parent_run_id: string;
+  title: string;
+  config: GuestRunConfig;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface CreateGuestRunInput {
   title?: string;
   config: GuestRunConfig;
@@ -148,6 +161,72 @@ export function createGuestProject(name: string): GuestProject {
     throw new Error("Project names must contain 1–60 readable characters.");
   }
   return { schema_version: 1, id: crypto.randomUUID(), name: normalizedName, created_at: new Date().toISOString() };
+}
+
+function validateGuestRunConfig(config: GuestRunConfig): void {
+  const supportedConfig = config.family === "classification"
+    ? config.dataset_name === "blobs" && (["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"] as const).includes(config.algorithm)
+    : config.dataset_name === "sine" && (["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"] as const).includes(config.algorithm);
+  if (!supportedConfig) {
+    throw new Error("Only supported local blobs classification and sine regression previews can be saved in this workspace version.");
+  }
+  const h = config.hyperparameters as {
+    C?: number; alpha?: number; l1_ratio?: number; degree?: number; max_depth?: number;
+    n_neighbors?: number; n_estimators?: number; var_smoothing?: number;
+  };
+  const allowedHyperparameters = config.family === "classification"
+    ? config.algorithm === "logistic-regression" ? ["C"]
+      : config.algorithm === "gaussian-nb" ? ["var_smoothing"]
+        : config.algorithm === "decision-tree" ? ["max_depth"]
+          : config.algorithm === "knn" ? ["n_neighbors"]
+            : ["n_estimators"]
+    : config.algorithm === "ridge" || config.algorithm === "lasso" ? ["alpha"]
+      : config.algorithm === "elastic-net" ? ["alpha", "l1_ratio"]
+        : config.algorithm === "svr-poly" ? ["C", "degree"]
+          : ["svr-linear", "svr-rbf"].includes(config.algorithm) ? ["C"]
+            : config.algorithm === "decision-tree-regressor" ? ["max_depth"] : [];
+  const hasUnexpectedHyperparameters = Object.keys(h).some((name) => !allowedHyperparameters.includes(name));
+  const invalidClassificationParameters = config.family === "classification" && (
+    (config.algorithm === "logistic-regression" && (!Number.isFinite(h.C) || h.C! <= 0 || h.C! > 10000))
+    || (config.algorithm === "gaussian-nb" && (!Number.isFinite(h.var_smoothing) || h.var_smoothing! < 0 || h.var_smoothing! > 1))
+    || (config.algorithm === "decision-tree" && (!Number.isInteger(h.max_depth) || h.max_depth! < 1 || h.max_depth! > 20))
+    || (config.algorithm === "knn" && (!Number.isInteger(h.n_neighbors) || h.n_neighbors! < 1 || h.n_neighbors! > 30 || h.n_neighbors! >= config.n_samples))
+    || (config.algorithm === "random-forest" && (!Number.isInteger(h.n_estimators) || h.n_estimators! < 1 || h.n_estimators! > 100))
+  );
+  const invalidRegressionParameters = config.family === "regression" && (
+    (["ridge", "lasso", "elastic-net"].includes(config.algorithm) && (!Number.isFinite(h.alpha) || h.alpha! < (config.algorithm === "ridge" ? Number.EPSILON : 0.01) || h.alpha! > 100))
+    || (config.algorithm === "elastic-net" && (!Number.isFinite(h.l1_ratio) || h.l1_ratio! < 0 || h.l1_ratio! > 1))
+    || (["svr-linear", "svr-rbf", "svr-poly"].includes(config.algorithm) && (!Number.isFinite(h.C) || h.C! < 0.01 || h.C! > 100))
+    || (config.algorithm === "svr-poly" && (!Number.isInteger(h.degree) || h.degree! < 2 || h.degree! > 5))
+    || (config.algorithm === "decision-tree-regressor" && (!Number.isInteger(h.max_depth) || h.max_depth! < 1 || h.max_depth! > 20))
+    || (["svr-linear", "svr-rbf", "svr-poly"].includes(config.algorithm) && config.n_samples * config.resolution * config.resolution * 2 > 15_000_000)
+  );
+  if (hasUnexpectedHyperparameters || invalidClassificationParameters || invalidRegressionParameters
+    || !Number.isFinite(config.noise) || config.noise < 0 || config.noise > 5 || config.seed !== 42
+    || !Number.isInteger(config.n_samples) || config.n_samples < 10 || config.n_samples > 1000
+    || !Number.isInteger(config.resolution) || config.resolution < 10 || config.resolution > 120) {
+    throw new Error("The configuration is outside the validated local preview contract.");
+  }
+}
+
+export function createGuestRunDraft(config: GuestRunConfig, projectId: string, parentRunId: string, title: string): GuestRunDraft {
+  validateGuestRunConfig(config);
+  if ((projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))
+    || !/^[0-9a-f-]{36}$/i.test(parentRunId)
+    || typeof title !== "string" || !title.trim() || title.trim().length > 80 || /[\u0000-\u001F\u007F]/.test(title)) {
+    throw new Error("A local draft needs a valid project, saved parent run, and 1–80 readable title characters.");
+  }
+  const now = new Date().toISOString();
+  return {
+    schema_version: 1,
+    id: crypto.randomUUID(),
+    project_id: projectId,
+    parent_run_id: parentRunId,
+    title: title.trim(),
+    config,
+    created_at: now,
+    updated_at: now,
+  };
 }
 
 export function createGuestRunLineage(runId: string, parentRunId: string | null): GuestRunLineage {
@@ -191,10 +270,12 @@ export function estimateGuestWorkspaceBytes(
   runs: GuestRunSnapshot[],
   annotations: GuestRunAnnotation[],
   lineage: GuestRunLineage[],
+  drafts: GuestRunDraft[] = [],
 ): number {
   return runs.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0)
     + annotations.reduce((sum, annotation) => sum + estimateBytes(annotation), 0)
-    + lineage.reduce((sum, link) => sum + estimateBytes(link), 0);
+    + lineage.reduce((sum, link) => sum + estimateBytes(link), 0)
+    + drafts.reduce((sum, draft) => sum + estimateBytes(draft), 0);
 }
 
 function canonicalRecord(value: object): string {
@@ -213,46 +294,10 @@ export function guestRunRequestMatchesConfig(config: GuestRunConfig | null, evid
 }
 
 export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnapshot {
-  const supportedConfig = input.config.family === "classification"
-    ? input.config.dataset_name === "blobs" && (["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"] as const).includes(input.config.algorithm)
-    : input.config.dataset_name === "sine" && (["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"] as const).includes(input.config.algorithm);
-  if (!supportedConfig) {
-    throw new Error("Only supported local blobs classification and sine regression previews can be saved in this workspace version.");
-  }
+  validateGuestRunConfig(input.config);
   if (!isFiniteGrid(input.result?.grid)) {
     throw new Error("This result has an unsupported grid shape.");
   }
-  const h = input.config.hyperparameters as {
-    C?: number; alpha?: number; l1_ratio?: number; degree?: number; max_depth?: number;
-    n_neighbors?: number; n_estimators?: number; var_smoothing?: number;
-  };
-  const allowedHyperparameters = input.config.family === "classification"
-    ? input.config.algorithm === "logistic-regression" ? ["C"]
-      : input.config.algorithm === "gaussian-nb" ? ["var_smoothing"]
-        : input.config.algorithm === "decision-tree" ? ["max_depth"]
-          : input.config.algorithm === "knn" ? ["n_neighbors"]
-            : ["n_estimators"]
-    : input.config.algorithm === "ridge" || input.config.algorithm === "lasso" ? ["alpha"]
-      : input.config.algorithm === "elastic-net" ? ["alpha", "l1_ratio"]
-        : input.config.algorithm === "svr-poly" ? ["C", "degree"]
-          : ["svr-linear", "svr-rbf"].includes(input.config.algorithm) ? ["C"]
-            : input.config.algorithm === "decision-tree-regressor" ? ["max_depth"] : [];
-  const hasUnexpectedHyperparameters = Object.keys(h).some((name) => !allowedHyperparameters.includes(name));
-  const invalidClassificationParameters = input.config.family === "classification" && (
-    (input.config.algorithm === "logistic-regression" && (!Number.isFinite(h.C) || h.C! <= 0 || h.C! > 10000))
-    || (input.config.algorithm === "gaussian-nb" && (!Number.isFinite(h.var_smoothing) || h.var_smoothing! < 0 || h.var_smoothing! > 1))
-    || (input.config.algorithm === "decision-tree" && (!Number.isInteger(h.max_depth) || h.max_depth! < 1 || h.max_depth! > 20))
-    || (input.config.algorithm === "knn" && (!Number.isInteger(h.n_neighbors) || h.n_neighbors! < 1 || h.n_neighbors! > 30 || h.n_neighbors! >= input.config.n_samples))
-    || (input.config.algorithm === "random-forest" && (!Number.isInteger(h.n_estimators) || h.n_estimators! < 1 || h.n_estimators! > 100))
-  );
-  const invalidRegressionParameters = input.config.family === "regression" && (
-    (["ridge", "lasso", "elastic-net"].includes(input.config.algorithm) && (!Number.isFinite(h.alpha) || h.alpha! < (input.config.algorithm === "ridge" ? Number.EPSILON : 0.01) || h.alpha! > 100))
-    || (input.config.algorithm === "elastic-net" && (!Number.isFinite(h.l1_ratio) || h.l1_ratio! < 0 || h.l1_ratio! > 1))
-    || (["svr-linear", "svr-rbf", "svr-poly"].includes(input.config.algorithm) && (!Number.isFinite(h.C) || h.C! < 0.01 || h.C! > 100))
-    || (input.config.algorithm === "svr-poly" && (!Number.isInteger(h.degree) || h.degree! < 2 || h.degree! > 5))
-    || (input.config.algorithm === "decision-tree-regressor" && (!Number.isInteger(h.max_depth) || h.max_depth! < 1 || h.max_depth! > 20))
-    || (["svr-linear", "svr-rbf", "svr-poly"].includes(input.config.algorithm) && input.config.n_samples * input.config.resolution * input.config.resolution * 2 > 15_000_000)
-  );
   const resultMatchesFamily = ("contour_lines" in input.result) === (input.config.family === "classification");
   const validOutputRange = input.config.family === "regression"
     ? input.result.grid.every((row) => row.every(Number.isFinite))
@@ -262,17 +307,10 @@ export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnap
       && input.result.points.y.every((value) => value === 0 || value === 1);
   if (input.result.algorithm !== input.config.algorithm
     || !resultMatchesFamily
-    || hasUnexpectedHyperparameters
-    || invalidClassificationParameters
-    || invalidRegressionParameters
-    || !Number.isFinite(input.config.noise) || input.config.noise < 0 || input.config.noise > 5
-    || input.config.seed !== 42
     || !validOutputRange) {
     throw new Error("The result and saved configuration do not match the validated local preview contract.");
   }
-  if (!Number.isInteger(input.config.n_samples) || input.config.n_samples < 10 || input.config.n_samples > 1000
-    || !Number.isInteger(input.config.resolution) || input.config.resolution < 10 || input.config.resolution > 120
-    || input.result.grid.length !== input.config.resolution) {
+  if (input.result.grid.length !== input.config.resolution) {
     throw new Error("This run is outside the guest workspace preview limits or its grid does not match the saved configuration.");
   }
   if (input.result.points.X.length !== input.config.n_samples
@@ -508,6 +546,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(LINEAGE_STORE_NAME)) {
         db.createObjectStore(LINEAGE_STORE_NAME, { keyPath: "run_id" });
       }
+      if (!db.objectStoreNames.contains(DRAFT_STORE_NAME)) {
+        db.createObjectStore(DRAFT_STORE_NAME, { keyPath: "id" });
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => request.result.close();
@@ -538,6 +579,170 @@ export async function listGuestRunLineage(): Promise<Record<string, GuestRunLine
     request.onerror = () => reject(request.error ?? new Error("Could not read guest run lineage."));
     tx.oncomplete = () => db.close();
     tx.onerror = () => reject(tx.error ?? new Error("Could not read guest run lineage."));
+  });
+}
+
+export async function listGuestRunDrafts(): Promise<GuestRunDraft[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([DRAFT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME], "readonly");
+    const request = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const runsRequest = tx.objectStore(STORE_NAME).getAll();
+    const annotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    let storedDrafts: GuestRunDraft[] | null = null;
+    let storedRuns: GuestRunSnapshot[] | null = null;
+    let storedAnnotations: GuestRunAnnotation[] | null = null;
+    const resolveIfReady = () => {
+      if (storedDrafts === null || storedRuns === null || storedAnnotations === null) return;
+      const runIds = new Set(storedRuns.map((run) => run.id));
+      const projectByRun = new Map(storedAnnotations.map((annotation) => [annotation.run_id, annotation.project_id ?? DEFAULT_GUEST_PROJECT_ID]));
+      const valid: GuestRunDraft[] = [];
+      for (const saved of storedDrafts) {
+        if (!saved || typeof saved !== "object" || saved.schema_version !== 1
+          || !/^[0-9a-f-]{36}$/i.test(saved.id)
+          || (saved.project_id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(saved.project_id))
+          || !/^[0-9a-f-]{36}$/i.test(saved.parent_run_id)
+          || typeof saved.title !== "string" || !saved.title.trim() || saved.title.length > 80
+          || !Number.isFinite(Date.parse(saved.created_at)) || !Number.isFinite(Date.parse(saved.updated_at))
+          || !runIds.has(saved.parent_run_id)
+          || (projectByRun.get(saved.parent_run_id) ?? DEFAULT_GUEST_PROJECT_ID) !== saved.project_id) continue;
+        try {
+          validateGuestRunConfig(saved.config);
+          valid.push(saved);
+        } catch {
+          // Treat malformed same-origin draft data as untrusted and omit it from the editor.
+        }
+      }
+      resolve(valid.sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
+    };
+    request.onsuccess = () => { storedDrafts = request.result as GuestRunDraft[]; resolveIfReady(); };
+    runsRequest.onsuccess = () => { storedRuns = runsRequest.result as GuestRunSnapshot[]; resolveIfReady(); };
+    annotationsRequest.onsuccess = () => { storedAnnotations = annotationsRequest.result as GuestRunAnnotation[]; resolveIfReady(); };
+    request.onerror = () => reject(request.error ?? new Error("Could not read guest drafts."));
+    runsRequest.onerror = () => reject(runsRequest.error ?? new Error("Could not verify draft parent runs."));
+    annotationsRequest.onerror = () => reject(annotationsRequest.error ?? new Error("Could not verify draft project metadata."));
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest drafts."));
+    tx.onabort = () => reject(tx.error ?? new Error("Could not read guest drafts."));
+  });
+}
+
+export async function saveGuestRunDraft(draft: GuestRunDraft): Promise<GuestRunDraft> {
+  validateGuestRunConfig(draft.config);
+  if (draft.schema_version !== 1 || !/^[0-9a-f-]{36}$/i.test(draft.id)
+    || (draft.project_id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(draft.project_id))
+    || !/^[0-9a-f-]{36}$/i.test(draft.parent_run_id)
+    || typeof draft.title !== "string" || !draft.title.trim() || draft.title.trim().length > 80
+    || /[\u0000-\u001F\u007F]/.test(draft.title)
+    || !Number.isFinite(Date.parse(draft.created_at))) {
+    throw new Error("This local draft is malformed or outside the supported workspace contract.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([DRAFT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
+    const draftsStore = tx.objectStore(DRAFT_STORE_NAME);
+    const savedDraftLookup = draftsStore.get(draft.id);
+    const allDraftsLookup = draftsStore.getAll();
+    const runsStore = tx.objectStore(STORE_NAME);
+    const parentLookup = runsStore.get(draft.parent_run_id);
+    const parentAnnotationLookup = tx.objectStore(ANNOTATION_STORE_NAME).get(draft.parent_run_id);
+    const allRunsLookup = runsStore.getAll();
+    const allAnnotationsLookup = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const allLineageLookup = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const projectLookup = draft.project_id === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(draft.project_id);
+    const now = new Date().toISOString();
+    let savedDraft: GuestRunDraft | undefined;
+    let savedDraftReady = false;
+    let existingDrafts: GuestRunDraft[] | null = null;
+    let existingRuns: GuestRunSnapshot[] | null = null;
+    let existingAnnotations: GuestRunAnnotation[] | null = null;
+    let existingLineage: GuestRunLineage[] | null = null;
+    let parentExists: boolean | null = null;
+    let parentProjectId = DEFAULT_GUEST_PROJECT_ID;
+    let projectExists: boolean | null = draft.project_id === DEFAULT_GUEST_PROJECT_ID;
+    let failure: Error | null = null;
+    let committed = false;
+    const commitIfReady = () => {
+      if (!savedDraftReady || committed || existingDrafts === null || existingRuns === null || existingAnnotations === null
+        || existingLineage === null || parentExists === null || projectExists === null) return;
+      if (!projectExists) {
+        failure = new Error("This guest project no longer exists. Refresh before saving the draft.");
+        tx.abort();
+        return;
+      }
+      if (!parentExists || parentProjectId !== draft.project_id) {
+        failure = new Error("The draft parent must be a saved run in the same guest project.");
+        tx.abort();
+        return;
+      }
+      if (savedDraft && (savedDraft.project_id !== draft.project_id || savedDraft.parent_run_id !== draft.parent_run_id)) {
+        failure = new Error("A saved draft keeps its original project and parent run.");
+        tx.abort();
+        return;
+      }
+      if (!savedDraft && existingDrafts.length >= GUEST_DRAFT_LIMIT) {
+        failure = new Error(`Guest workspace already has ${GUEST_DRAFT_LIMIT} drafts. Delete an unused draft before creating another.`);
+        tx.abort();
+        return;
+      }
+      const updated = {
+        ...draft,
+        title: draft.title.trim(),
+        created_at: savedDraft?.created_at ?? draft.created_at,
+        updated_at: now,
+      } satisfies GuestRunDraft;
+      const usedBytes = estimateGuestWorkspaceBytes(
+        existingRuns,
+        existingAnnotations,
+        existingLineage,
+        existingDrafts.filter((item) => item.id !== draft.id),
+      );
+      if (usedBytes + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
+        failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local workspace data before saving this draft.");
+        tx.abort();
+        return;
+      }
+      committed = true;
+      draftsStore.put(updated);
+      savedDraft = updated;
+    };
+    savedDraftLookup.onsuccess = () => { savedDraft = savedDraftLookup.result as GuestRunDraft | undefined; savedDraftReady = true; commitIfReady(); };
+    savedDraftLookup.onerror = () => { failure = savedDraftLookup.error ?? new Error("Could not inspect the saved draft."); tx.abort(); };
+    allDraftsLookup.onsuccess = () => { existingDrafts = allDraftsLookup.result as GuestRunDraft[]; commitIfReady(); };
+    allDraftsLookup.onerror = () => { failure = allDraftsLookup.error ?? new Error("Could not inspect guest drafts."); tx.abort(); };
+    parentLookup.onsuccess = () => { parentExists = Boolean(parentLookup.result); commitIfReady(); };
+    parentLookup.onerror = () => { failure = parentLookup.error ?? new Error("Could not find the draft parent run."); tx.abort(); };
+    parentAnnotationLookup.onsuccess = () => {
+      const annotation = parentAnnotationLookup.result as GuestRunAnnotation | undefined;
+      parentProjectId = annotation?.project_id ?? DEFAULT_GUEST_PROJECT_ID;
+      commitIfReady();
+    };
+    parentAnnotationLookup.onerror = () => { failure = parentAnnotationLookup.error ?? new Error("Could not verify the draft parent project."); tx.abort(); };
+    allRunsLookup.onsuccess = () => { existingRuns = allRunsLookup.result as GuestRunSnapshot[]; commitIfReady(); };
+    allRunsLookup.onerror = () => { failure = allRunsLookup.error ?? new Error("Could not inspect guest runs."); tx.abort(); };
+    allAnnotationsLookup.onsuccess = () => { existingAnnotations = allAnnotationsLookup.result as GuestRunAnnotation[]; commitIfReady(); };
+    allAnnotationsLookup.onerror = () => { failure = allAnnotationsLookup.error ?? new Error("Could not inspect guest run metadata."); tx.abort(); };
+    allLineageLookup.onsuccess = () => { existingLineage = allLineageLookup.result as GuestRunLineage[]; commitIfReady(); };
+    allLineageLookup.onerror = () => { failure = allLineageLookup.error ?? new Error("Could not inspect guest run lineage."); tx.abort(); };
+    if (projectLookup) {
+      projectLookup.onsuccess = () => { projectExists = Boolean(projectLookup.result); commitIfReady(); };
+      projectLookup.onerror = () => { failure = projectLookup.error ?? new Error("Could not verify the guest project."); tx.abort(); };
+    }
+    tx.oncomplete = () => { db.close(); resolve(savedDraft!); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest draft.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest draft.")); };
+  });
+}
+
+export async function deleteGuestRunDraft(draftId: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(draftId)) throw new Error("Select a valid local draft to delete.");
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DRAFT_STORE_NAME, "readwrite");
+    tx.objectStore(DRAFT_STORE_NAME).delete(draftId);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not delete the guest draft.")); };
+    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not delete the guest draft.")); };
   });
 }
 
@@ -596,16 +801,18 @@ export async function deleteGuestProject(projectId: string): Promise<void> {
   }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([PROJECT_STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME], "readwrite");
+    const tx = db.transaction([PROJECT_STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
     const projects = tx.objectStore(PROJECT_STORE_NAME);
     const projectRequest = projects.get(projectId);
     const annotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const draftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
     let projectExists = false;
     let projectReady = false;
     let annotations: GuestRunAnnotation[] | null = null;
+    let drafts: GuestRunDraft[] | null = null;
     let failure: Error | null = null;
     const deleteIfReady = () => {
-      if (!projectReady || annotations === null) return;
+      if (!projectReady || annotations === null || drafts === null) return;
       if (!projectExists) {
         failure = new Error("This guest project no longer exists.");
         tx.abort();
@@ -616,6 +823,11 @@ export async function deleteGuestProject(projectId: string): Promise<void> {
         tx.abort();
         return;
       }
+      if (drafts.some((draft) => draft.project_id === projectId)) {
+        failure = new Error("Delete or move this project's local drafts before deleting the project.");
+        tx.abort();
+        return;
+      }
       projects.delete(projectId);
       tx.objectStore(WORKSPACE_STORE_NAME).delete(`baseline:${projectId}`);
     };
@@ -623,6 +835,8 @@ export async function deleteGuestProject(projectId: string): Promise<void> {
     projectRequest.onerror = () => { failure = projectRequest.error ?? new Error("Could not find the guest project."); tx.abort(); };
     annotationsRequest.onsuccess = () => { annotations = annotationsRequest.result as GuestRunAnnotation[]; deleteIfReady(); };
     annotationsRequest.onerror = () => { failure = annotationsRequest.error ?? new Error("Could not inspect guest project runs."); tx.abort(); };
+    draftsRequest.onsuccess = () => { drafts = draftsRequest.result as GuestRunDraft[]; deleteIfReady(); };
+    draftsRequest.onerror = () => { failure = draftsRequest.error ?? new Error("Could not inspect guest project drafts."); tx.abort(); };
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
     tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
@@ -742,7 +956,7 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
   const annotation = createGuestRunAnnotation(runId, input);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
     const runs = tx.objectStore(STORE_NAME);
     const lookup = runs.get(runId);
     let failure: Error | null = null;
@@ -753,13 +967,16 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
     const allRunsRequest = runs.getAll();
     const allAnnotationsRequest = annotations.getAll();
     const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const allDraftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
     let existingLineage: GuestRunLineage[] | null = null;
+    let existingDrafts: GuestRunDraft[] | null = null;
     const commitIfReady = () => {
-      if (!foundRun || existingRuns === null || existingAnnotations === null || existingLineage === null) return;
+      if (!foundRun || existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null) return;
       const usedBytes = estimateGuestWorkspaceBytes(
         existingRuns,
         existingAnnotations.filter((item) => item.run_id !== runId),
         existingLineage,
+        existingDrafts,
       );
       if (usedBytes + estimateBytes(annotation) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before saving notes.");
@@ -781,6 +998,7 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
     allRunsRequest.onsuccess = () => { existingRuns = allRunsRequest.result as GuestRunSnapshot[]; commitIfReady(); };
     allAnnotationsRequest.onsuccess = () => { existingAnnotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commitIfReady(); };
     allLineageRequest.onsuccess = () => { existingLineage = allLineageRequest.result as GuestRunLineage[]; commitIfReady(); };
+    allDraftsRequest.onsuccess = () => { existingDrafts = allDraftsRequest.result as GuestRunDraft[]; commitIfReady(); };
     tx.oncomplete = () => { db.close(); resolve(annotation); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
     tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
@@ -794,7 +1012,7 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
   }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
     const runs = tx.objectStore(STORE_NAME);
     const annotations = tx.objectStore(ANNOTATION_STORE_NAME);
     const runRequest = runs.get(runId);
@@ -802,6 +1020,7 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
     const allRunsRequest = runs.getAll();
     const allAnnotationsRequest = annotations.getAll();
     const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const allDraftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
     const projectRequest = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
     let runExists = false;
     let runReady = false;
@@ -810,13 +1029,19 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
     let existingRuns: GuestRunSnapshot[] | null = null;
     let existingAnnotations: GuestRunAnnotation[] | null = null;
     let existingLineage: GuestRunLineage[] | null = null;
+    let existingDrafts: GuestRunDraft[] | null = null;
     let projectExists = projectId === DEFAULT_GUEST_PROJECT_ID;
     let projectReady = projectId === DEFAULT_GUEST_PROJECT_ID;
     let failure: Error | null = null;
     const commitIfReady = () => {
-      if (!runReady || !annotationReady || !projectReady || existingRuns === null || existingAnnotations === null || existingLineage === null) return;
+      if (!runReady || !annotationReady || !projectReady || existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null) return;
       if (!runExists) {
         failure = new Error("This saved run no longer exists. Refresh the guest workspace before moving it.");
+        tx.abort();
+        return;
+      }
+      if (existingDrafts.some((draft) => draft.parent_run_id === runId)) {
+        failure = new Error("Delete or save this run's open fork drafts before moving it to another project.");
         tx.abort();
         return;
       }
@@ -835,6 +1060,7 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
           existingRuns,
           existingAnnotations.filter((savedAnnotation) => savedAnnotation.run_id !== runId),
           existingLineage,
+          existingDrafts,
         );
         if (usedBytes + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
           failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before moving it.");
@@ -855,6 +1081,7 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
     allRunsRequest.onsuccess = () => { existingRuns = allRunsRequest.result as GuestRunSnapshot[]; commitIfReady(); };
     allAnnotationsRequest.onsuccess = () => { existingAnnotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commitIfReady(); };
     allLineageRequest.onsuccess = () => { existingLineage = allLineageRequest.result as GuestRunLineage[]; commitIfReady(); };
+    allDraftsRequest.onsuccess = () => { existingDrafts = allDraftsRequest.result as GuestRunDraft[]; commitIfReady(); };
     if (projectRequest) {
       projectRequest.onsuccess = () => { projectExists = Boolean(projectRequest.result); projectReady = true; commitIfReady(); };
       projectRequest.onerror = () => { failure = projectRequest.error ?? new Error("Could not verify guest project."); tx.abort(); };
@@ -879,31 +1106,34 @@ export async function listGuestRuns(): Promise<GuestRunSnapshot[]> {
   });
 }
 
-export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAULT_GUEST_PROJECT_ID, parentRunId: string | null = null): Promise<GuestRunSnapshot> {
+export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAULT_GUEST_PROJECT_ID, parentRunId: string | null = null, replacingDraftId: string | null = null): Promise<GuestRunSnapshot> {
   if (projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId)) throw new Error("Select a valid guest project before saving this run.");
   const snapshot = createGuestRunSnapshot(input);
   const initialAnnotation = createGuestRunAnnotation(snapshot.id, { notes: "", tags: [], project_id: projectId });
   const lineage = createGuestRunLineage(snapshot.id, parentRunId);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
     const store = tx.objectStore(STORE_NAME);
     const getAll = store.getAll();
     const getAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
     const lineageStore = tx.objectStore(LINEAGE_STORE_NAME);
     const getLineage = lineageStore.getAll();
+    const draftsStore = tx.objectStore(DRAFT_STORE_NAME);
+    const getDrafts = draftsStore.getAll();
     const getProject = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
     const parentLookup = parentRunId ? store.get(parentRunId) : null;
     const parentAnnotationLookup = parentRunId ? tx.objectStore(ANNOTATION_STORE_NAME).get(parentRunId) : null;
     let existingRuns: GuestRunSnapshot[] | null = null;
     let existingAnnotations: GuestRunAnnotation[] | null = null;
     let existingLineage: GuestRunLineage[] | null = null;
+    let existingDrafts: GuestRunDraft[] | null = null;
     let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
     let parentExists: boolean | null = parentRunId === null;
     let parentProjectId = DEFAULT_GUEST_PROJECT_ID;
     let failure: Error | null = null;
     const addIfReady = () => {
-      if (existingRuns === null || existingAnnotations === null || existingLineage === null || projectExists === null || parentExists === null) return;
+      if (existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null || projectExists === null || parentExists === null) return;
       if (!projectExists) {
         failure = new Error("This guest project no longer exists. Refresh the workspace before saving.");
         tx.abort();
@@ -919,7 +1149,14 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
         tx.abort();
         return;
       }
-      const usedBytes = estimateGuestWorkspaceBytes(existingRuns, existingAnnotations, existingLineage);
+      const replacingDraft = replacingDraftId ? existingDrafts.find((draft) => draft.id === replacingDraftId) : undefined;
+      if (replacingDraftId && (!replacingDraft || replacingDraft.parent_run_id !== parentRunId || replacingDraft.project_id !== projectId)) {
+        failure = new Error("The selected draft no longer matches this project and parent. Refresh before saving.");
+        tx.abort();
+        return;
+      }
+      const usedBytes = estimateGuestWorkspaceBytes(existingRuns, existingAnnotations, existingLineage,
+        existingDrafts.filter((draft) => draft.id !== replacingDraftId));
       if (existingRuns.length >= GUEST_RUN_LIMIT) {
         failure = new Error("Guest history is full (25 runs). Export a run or clear local history before saving again.");
         tx.abort();
@@ -933,10 +1170,12 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
       store.add(snapshot);
       tx.objectStore(ANNOTATION_STORE_NAME).add(initialAnnotation);
       lineageStore.add(lineage);
+      if (replacingDraftId) draftsStore.delete(replacingDraftId);
     };
     getAll.onsuccess = () => { existingRuns = getAll.result as GuestRunSnapshot[]; addIfReady(); };
     getAnnotations.onsuccess = () => { existingAnnotations = getAnnotations.result as GuestRunAnnotation[]; addIfReady(); };
     getLineage.onsuccess = () => { existingLineage = getLineage.result as GuestRunLineage[]; addIfReady(); };
+    getDrafts.onsuccess = () => { existingDrafts = getDrafts.result as GuestRunDraft[]; addIfReady(); };
     if (getProject) {
       getProject.onsuccess = () => { projectExists = Boolean(getProject.result); addIfReady(); };
       getProject.onerror = () => { failure = getProject.error ?? new Error("Could not verify the selected guest project."); tx.abort(); };
@@ -966,11 +1205,12 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
 export async function clearGuestRuns(): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
     tx.objectStore(STORE_NAME).clear();
     tx.objectStore(ANNOTATION_STORE_NAME).clear();
     tx.objectStore(WORKSPACE_STORE_NAME).clear();
     tx.objectStore(LINEAGE_STORE_NAME).clear();
+    tx.objectStore(DRAFT_STORE_NAME).clear();
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
