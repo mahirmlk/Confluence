@@ -10,10 +10,12 @@ import {
   guestRunPythonSource,
   guestRunRequirements,
   guestRunRowsCsv,
+  getGuestBaselineRunId,
   listGuestRuns,
   listGuestRunAnnotations,
   saveGuestRun,
   saveGuestRunAnnotation,
+  setGuestBaselineRun,
   type GuestRunAnnotation,
   type GuestRunConfig,
   type GuestRunResult,
@@ -51,6 +53,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
   const [runs, setRuns] = useState<GuestRunSnapshot[]>([]);
   const [annotations, setAnnotations] = useState<Record<string, GuestRunAnnotation>>({});
   const [annotationDrafts, setAnnotationDrafts] = useState<Record<string, { notes: string; tags: string }>>({});
+  const [persistedBaselineId, setPersistedBaselineId] = useState("");
   const [baselineId, setBaselineId] = useState("");
   const [candidateId, setCandidateId] = useState("");
   const [title, setTitle] = useState("");
@@ -60,15 +63,16 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
 
   const refresh = useCallback(async () => {
     try {
-      const [saved, savedAnnotations] = await Promise.all([listGuestRuns(), listGuestRunAnnotations()]);
+      const [saved, savedAnnotations, savedBaselineId] = await Promise.all([listGuestRuns(), listGuestRunAnnotations(), getGuestBaselineRunId()]);
       setRuns(saved);
       setAnnotations(savedAnnotations);
+      setPersistedBaselineId(savedBaselineId ?? "");
       setAnnotationDrafts(Object.fromEntries(saved.map((run) => [run.id, {
         notes: savedAnnotations[run.id]?.notes ?? "",
         tags: savedAnnotations[run.id]?.tags.join(", ") ?? "",
       }])));
       setError("");
-      setBaselineId((current) => saved.some((run) => run.id === current) ? current : saved[0]?.id ?? "");
+      setBaselineId((current) => saved.some((run) => run.id === current) ? current : (savedBaselineId && saved.some((run) => run.id === savedBaselineId) ? savedBaselineId : saved[0]?.id ?? ""));
       setCandidateId((current) => saved.some((run) => run.id === current) ? current : saved[1]?.id ?? saved[0]?.id ?? "");
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : String(loadError));
@@ -119,6 +123,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
       setAnnotationDrafts({});
       setBaselineId("");
       setCandidateId("");
+      setPersistedBaselineId("");
     } catch (clearError) {
       setError(clearError instanceof Error ? clearError.message : String(clearError));
     } finally {
@@ -137,6 +142,20 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
       });
       setAnnotations((current) => ({ ...current, [run.id]: annotation }));
       setAnnotationDrafts((current) => ({ ...current, [run.id]: { notes: annotation.notes, tags: annotation.tags.join(", ") } }));
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : String(saveError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveBaseline = async () => {
+    if (!baselineId) return;
+    setBusy(true);
+    setError("");
+    try {
+      await setGuestBaselineRun(baselineId);
+      setPersistedBaselineId(baselineId);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : String(saveError));
     } finally {
@@ -233,6 +252,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay }: Gues
                   <select value={baselineId} onChange={(event) => setBaselineId(event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-1.5">
                     {runs.map((run) => <option key={run.id} value={run.id}>{run.title}</option>)}
                   </select>
+                  <button type="button" onClick={() => void saveBaseline()} disabled={busy || !baselineId || persistedBaselineId === baselineId} className="mt-1 rounded border border-border px-2 py-1 text-[10px] hover:bg-accent disabled:opacity-50">{persistedBaselineId === baselineId ? "Saved workspace baseline" : "Save as workspace baseline"}</button>
                 </label>
                 <label className="text-xs">Candidate
                   <select value={candidateId} onChange={(event) => setCandidateId(event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-1.5">

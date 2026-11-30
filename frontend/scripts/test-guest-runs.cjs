@@ -31,6 +31,7 @@ const {
   guestRunNotebook,
   guestRunRequirements,
   createGuestRunAnnotation,
+  createGuestWorkspaceSettings,
   GUEST_RUN_SCHEMA_VERSION,
 } = loadedModule.exports;
 
@@ -320,4 +321,13 @@ test("local run annotations are bounded, normalized, and separate from immutable
   assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "n".repeat(2001), tags: [] }), /Run notes must be/);
   assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "", tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`) }), /Run notes must be/);
   assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "", tags: ["tag,with,commas"] }), /Run notes must be/);
+});
+
+test("workspace baseline references are versioned and accept only saved-run-shaped IDs", () => {
+  const settings = createGuestWorkspaceSettings("123e4567-e89b-42d3-a456-426614174000");
+  assert.equal(settings.key, "workspace");
+  assert.equal(settings.schema_version, 1);
+  assert.equal(settings.baseline_run_id, "123e4567-e89b-42d3-a456-426614174000");
+  assert.equal(Number.isFinite(Date.parse(settings.updated_at)), true);
+  assert.throws(() => createGuestWorkspaceSettings("invalid"), /valid saved run/);
 });
