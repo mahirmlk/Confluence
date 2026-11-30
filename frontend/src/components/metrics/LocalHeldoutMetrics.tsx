@@ -12,7 +12,7 @@ export function LocalHeldoutMetrics({ result }: { result: ModelAutopsyResponse }
       <div>
         <h2 id="local-heldout-metrics-title" className="text-sm font-semibold text-foreground">Held-out metrics · local refit</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Pyodide refit on the seeded synthetic blobs dataset: stratified 75% train / 25% holdout, seed 42. This is a separate evaluation fit; it does not reuse the visualization model's predictions. Accuracy and class metrics below come from the held-out labels.
+          Pyodide refit on the seeded synthetic blobs dataset: stratified 75% train / 25% holdout, seed 42. This is a separate evaluation fit; it does not reuse predictions from the visualization model. Accuracy and class metrics below come from the held-out labels.
         </p>
       </div>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
