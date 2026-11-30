@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isLocalFirstCandidate, supportsLocalFirstRun } from "../../src/lib/compute/local-first-routing.ts";
+import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics } from "../../src/lib/compute/local-first-routing.ts";
 
 const selection = (overrides = {}) => ({
   family: "classification",
@@ -36,4 +36,13 @@ test("does not route uploaded, custom, unrelated or over-budget experiments to t
   assert.equal(supportsLocalFirstRun(selection({ algorithm: "random-forest", hyperparameters: { n_estimators: 120 } })), false);
   assert.equal(supportsLocalFirstRun(selection({ datasetName: "iris" })), false);
   assert.equal(supportsLocalFirstRun(selection({ resolution: 121 })), false);
+});
+
+test("allows local held-out metrics only when the stratified training split can fit the selected classifier", () => {
+  assert.equal(supportsLocalHeldoutMetrics(selection()), true);
+  assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "random-forest", hyperparameters: { n_estimators: 100 } })), true);
+  assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "knn", nSamples: 40, hyperparameters: { n_neighbors: 29 } })), true);
+  assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "knn", nSamples: 40, hyperparameters: { n_neighbors: 30 } })), false);
+  assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "knn", nSamples: 10, hyperparameters: { n_neighbors: 8 } })), false);
+  assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "linear-regression", family: "regression", datasetName: "sine", hyperparameters: {} })), false);
 });
