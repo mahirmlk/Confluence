@@ -317,6 +317,48 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     }
   }, [hyperparameters.C, noise, nSamples, resolution]);
 
+  const runLocalRegressionPreview = useCallback(async () => {
+    if (family !== "regression" || algorithm !== "linear-regression" || datasetName !== "sine" || dataSource !== "synthetic" || uploadedDatasetId || customDatasetId) return;
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local regression worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.runRegression({
+        operation: "regression",
+        algorithm: "linear-regression",
+        dataset_name: "sine",
+        hyperparameters: {},
+        noise,
+        n_samples: nSamples,
+        resolution,
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance("linear-regression", {}, noise, nSamples, resolution, output.provenance));
+        setLocalProgress("Local linear-regression preview completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [family, algorithm, datasetName, dataSource, uploadedDatasetId, customDatasetId, noise, nSamples, resolution]);
+
   const runLocalKMeansPreview = useCallback(async () => {
     setLocalError("");
     setLocalProvenance(null);
@@ -892,6 +934,15 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         <button onClick={fetchPrediction} disabled={loading} className="px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[10px] md:text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
           {loading ? "Computing..." : "Run"}
         </button>
+
+        {family === "regression" && algorithm === "linear-regression" && dataSource === "synthetic" && datasetName === "sine" && !uploadedDatasetId && !customDatasetId && nSamples <= 1000 && resolution <= 120 && (
+          <>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalRegressionPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local regression preview" : "Run linear regression locally with Pyodide"}>
+              {localLoading ? "Cancel local" : "Run locally · preview"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Seeded sine-cosine data; linear regression fits a plane to the noisy nonlinear surface. Local preview caps samples at 1,000 and grid resolution at 120.</span>
+          </>
+        )}
 
         {family === "classification" && algorithm === "logistic-regression" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
           <>

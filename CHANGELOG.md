@@ -27,6 +27,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - Landing page with animated hero section
 - Held-out classification Model Autopsy in `/app`, with the original training-error view retained, stratified holdout evidence, confusion matrix, feature ranges, neighbor evidence, and bounded same-split aggregate comparison
 - Opt-in local Pyodide Model Autopsy for seeded synthetic blobs with Logistic Regression, GaussianNB, Decision Tree, KNN, and Random Forest; the existing API route remains available as fallback
+- Opt-in local Pyodide linear-regression preview for the seeded synthetic sine dataset, reusing the extracted Python generator, feature-scaling semantics, and sklearn estimator; existing API-backed regression remains available
 
 ### Changed
 - Migrated from Pages Router to App Router
