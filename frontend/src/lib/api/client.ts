@@ -56,6 +56,7 @@ export type ClusteringResponse = components["schemas"]["ClusteringResponse"] & {
 };
 
 export type DimReductionResponse = components["schemas"]["DimReductionResponse"];
+export type PermutationImportanceResponse = components["schemas"]["PermutationImportanceResponse"];
 
 export interface RegressionMetricsResponse {
   r2: number;

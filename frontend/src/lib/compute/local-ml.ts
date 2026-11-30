@@ -1,4 +1,4 @@
-import type { ClusteringResponse, ModelAutopsyRequest, ModelAutopsyResponse, PredictionResponse, RegressionResponse } from "@/lib/api/client";
+import type { ClusteringResponse, ModelAutopsyRequest, ModelAutopsyResponse, PermutationImportanceResponse, PredictionResponse, RegressionResponse } from "@/lib/api/client";
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -67,6 +67,17 @@ export interface LocalRegressionRequest {
 export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalKMeansRequest;
 export type LocalComputeResponse = PredictionResponse | ClusteringResponse | RegressionResponse;
 export type LocalAutopsyRequest = ModelAutopsyRequest & { operation: "autopsy" };
+export interface LocalPermutationImportanceRequest {
+  operation: "permutation";
+  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
+  dataset_name: "blobs";
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  scoring: "accuracy" | "balanced_accuracy" | "f1_macro";
+  n_repeats: number;
+  random_state: 42;
+}
 export const LOCAL_WORKER_PROTOCOL_VERSION = 1;
 
 export interface LocalRuntimeProvenance {
@@ -125,6 +136,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: ModelAutopsyResponse; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runPermutationImportance(
+    request: LocalPermutationImportanceRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: PermutationImportanceResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: PermutationImportanceResponse; provenance: LocalRuntimeProvenance }>,
     };
   }
 
