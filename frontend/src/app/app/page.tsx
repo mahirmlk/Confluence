@@ -70,7 +70,7 @@ import {
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { supportsLocalFirstRun } from "@/lib/compute/local-first-routing";
+import { isLocalFirstCandidate, supportsLocalFirstRun } from "@/lib/compute/local-first-routing";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
@@ -179,10 +179,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const previousPreviewConfigKeyRef = useRef(previewConfigKey);
   const replayAutoFetchKeyRef = useRef<string | null>(null);
   const skipNextAutoRunRef = useRef(false);
-  const localFirstEligible = supportsLocalFirstRun({
+  const localFirstSelection = {
     family, algorithm, datasetName, dataSource, hasUploadedDataset: Boolean(uploadedDatasetId),
     hasCustomDataset: Boolean(customDatasetId), nSamples, resolution, noise, hyperparameters,
-  });
+  };
+  const localFirstCandidate = isLocalFirstCandidate(localFirstSelection);
+  const localFirstEligible = supportsLocalFirstRun(localFirstSelection);
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
   const [customPoints, setCustomPoints] = useState<CustomPoint[]>([]);
   const [showPointEditor, setShowPointEditor] = useState(false);
@@ -738,8 +740,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       const timer = setTimeout(() => { runLocalForCurrentConfig(); }, 300);
       return () => clearTimeout(timer);
     }
-    if (localFirstEligible) {
-      setLocalProgress("This preset can run locally. Choose Run locally to initialize the browser runtime; configuration changes will then stay on-device.");
+    if (localFirstCandidate) {
+      setLocalProgress(localFirstEligible
+        ? "This preset can run locally. Choose Run locally to initialize the browser runtime; configuration changes will then stay on-device."
+        : "This local preset exceeds the worker's current input or compute limits. Reduce the settings or choose Use server explicitly.");
       return;
     }
     const timer = setTimeout(() => { fetchPrediction(); }, 300);
@@ -1040,10 +1044,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         <div className="w-px h-6 bg-border hidden sm:block" />
 
         <button onClick={localLoading ? cancelLocalPreview : localFirstEligible ? startLocalFirstRun : startServerRun} disabled={loading} className="px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[10px] md:text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
-          {loading ? "Computing..." : localLoading ? "Cancel local run" : localFirstEligible ? "Run locally" : localFirstMode ? "Run with server" : "Run"}
+          {loading ? "Computing..." : localLoading ? "Cancel local run" : localFirstEligible ? "Run locally" : localFirstMode || localFirstCandidate ? "Run with server" : "Run"}
         </button>
-        {localFirstEligible && <button type="button" onClick={startServerRun} disabled={loading || localLoading} className="px-2.5 md:px-3 py-1.5 rounded-md border border-border text-foreground text-[10px] md:text-xs font-medium hover:bg-accent disabled:opacity-50" aria-label="Use the existing server-backed run for this configuration">Use server</button>}
-        {localFirstEligible && <span className="max-w-xl text-[10px] text-muted-foreground">This bounded preset runs in a browser worker. Its first run may download pinned Pyodide and the shared Python package. After choosing Run locally, setting changes in this view stay on-device; the existing server path remains available by choice.</span>}
+        {localFirstCandidate && <button type="button" onClick={startServerRun} disabled={loading || localLoading} className="px-2.5 md:px-3 py-1.5 rounded-md border border-border text-foreground text-[10px] md:text-xs font-medium hover:bg-accent disabled:opacity-50" aria-label="Use the existing server-backed run for this configuration">Use server</button>}
+        {localFirstCandidate && <span className="max-w-xl text-[10px] text-muted-foreground">{localFirstEligible ? "This bounded preset runs in a browser worker. Its first run may download pinned Pyodide and the shared Python package. After choosing Run locally, setting changes in this view stay on-device; the existing server path remains available by choice." : "The local worker's current limits are exceeded. Reduce samples, grid size, or work parameters; the existing server path is available by explicit choice."}</span>}
 
         {!localFirstEligible && family === "regression" && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(algorithm) && dataSource === "synthetic" && datasetName === "sine" && !uploadedDatasetId && !customDatasetId && nSamples <= 1000 && resolution <= 120 && (
           <>
