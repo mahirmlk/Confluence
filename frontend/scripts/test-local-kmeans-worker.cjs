@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.7/confluence_ml_core-0.1.7-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.8/confluence_ml_core-0.1.8-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
@@ -41,7 +41,15 @@ function createHarness() {
       if (blockComputations) {
         await new Promise((resolve) => releaseBlockedComputations.push(resolve));
       }
-      const result = request.algorithm === "kmeans" ? {
+      const result = request.operation === "autopsy" ? {
+          schema_version: 1,
+          provenance: { engine: "Pyodide Web Worker", model_class: "DecisionTreeClassifier", python_version: "3.12.7", numpy_version: "2.0.2", scikit_learn_version: "1.6.1", computed_at: "2026-11-30T00:00:00+00:00" },
+          config: { algorithm: request.algorithm, dataset_name: request.dataset_name, hyperparameters: request.hyperparameters, effective_hyperparameters: request.hyperparameters, noise: request.noise, n_samples: request.n_samples, requested_n_samples: request.n_samples, test_fraction: request.test_fraction, random_state: request.random_state },
+          split: { strategy: "stratified random holdout", train_size: 75, test_size: 25, test_fraction: request.test_fraction, random_state: request.random_state, note: "Training rows only." },
+          feature_names: ["Feature 1", "Feature 2"],
+          metrics: { accuracy: 0.8, balanced_accuracy: 0.8, errors: 5, total: 25, per_class: [], confusion_matrix: [[10, 2], [3, 10]] },
+          failures: [], failure_count: 5, returned_failure_count: 0, truncated: true, limitations: [],
+        } : request.algorithm === "kmeans" ? {
           label_grid: [[0, 1], [1, 0]],
           points: { X: [[0, 0], [1, 1]], y: [0, 1] },
           algorithm: "kmeans",
@@ -58,9 +66,10 @@ function createHarness() {
           grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
           viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
         };
+      if (request.operation === "autopsy") return JSON.stringify(result);
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "b5706eec87a27efb016fe9e00a0b2f2a91e3f72c04e459be18bfea2539012c23" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || request.operation === "autopsy" ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab" },
       });
     },
   };
@@ -122,13 +131,44 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "b5706eec87a27efb016fe9e00a0b2f2a91e3f72c04e459be18bfea2539012c23");
+  assert.equal(result.provenance.ml_core_sha256, "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_kmeans_visualization"));
   assert.ok(computeCode, "worker dispatches to the reusable K-Means core");
   assert.match(computeCode, /StandardScaler\(\)\.fit_transform\(X\)/);
+});
+
+test("bounded local Model Autopsy dispatches the extracted core and reports local provenance", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 18, request: {
+    operation: "autopsy", algorithm: "decision-tree", dataset_name: "blobs",
+    hyperparameters: { max_depth: 5 }, noise: 0.8, n_samples: 100,
+    test_fraction: 0.25, random_state: 42, max_cases: 10, neighbor_count: 3,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 18 && message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.provenance.engine, "Pyodide Web Worker");
+  assert.equal(result.result.split.test_size, 25);
+  assert.equal(result.provenance.ml_core_sha256, "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("build_failure_autopsy"));
+  assert.ok(computeCode, "worker runs the shared Python autopsy implementation");
+  assert.match(computeCode, /build_autopsy_classifier/);
+  assert.match(computeCode, /engine="Pyodide Web Worker"/);
+});
+
+test("local Model Autopsy rejects non-blob input before loading Pyodide", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 19, request: {
+    operation: "autopsy", algorithm: "decision-tree", dataset_name: "custom",
+    hyperparameters: { max_depth: 5 }, noise: 0.8, n_samples: 100,
+    test_fraction: 0.25, random_state: 42, max_cases: 10, neighbor_count: 3,
+  } });
+  const error = harness.messages.find((message) => message.request_id === 19 && message.type === "error");
+  assert.match(error.message, /built-in blobs dataset/);
+  assert.equal(harness.fetchCount, 0);
 });
 
 test("worker events use correlated strictly increasing sequences and one terminal result", async () => {
@@ -307,7 +347,7 @@ test("GaussianNB preview uses the shared core and returns a bounded probability 
   assert.ok(result);
   assert.equal(result.result.algorithm, "gaussian-nb");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "b5706eec87a27efb016fe9e00a0b2f2a91e3f72c04e459be18bfea2539012c23");
+  assert.equal(result.provenance.ml_core_sha256, "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
@@ -360,7 +400,7 @@ test("Random Forest preview reaches the extracted sklearn core with a bounded tr
   assert.ok(result);
   assert.equal(result.result.algorithm, "random-forest");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "b5706eec87a27efb016fe9e00a0b2f2a91e3f72c04e459be18bfea2539012c23");
+  assert.equal(result.provenance.ml_core_sha256, "b835f9874a4ff84e579329ca568855b45b89c7e4aa38c252e11984cd654666ab");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_random_forest_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable RandomForestClassifier core");

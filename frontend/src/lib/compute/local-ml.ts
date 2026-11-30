@@ -1,4 +1,4 @@
-import type { ClusteringResponse, PredictionResponse } from "@/lib/api/client";
+import type { ClusteringResponse, ModelAutopsyRequest, ModelAutopsyResponse, PredictionResponse } from "@/lib/api/client";
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -56,6 +56,7 @@ export interface LocalRandomForestRequest {
 
 export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalKMeansRequest;
 export type LocalComputeResponse = PredictionResponse | ClusteringResponse;
+export type LocalAutopsyRequest = ModelAutopsyRequest & { operation: "autopsy" };
 export const LOCAL_WORKER_PROTOCOL_VERSION = 1;
 
 export interface LocalRuntimeProvenance {
@@ -76,14 +77,14 @@ type WorkerMessage =
       sequence: number;
       type: "result";
       request_id: number;
-      result: LocalComputeResponse;
+      result: unknown;
       provenance: LocalRuntimeProvenance;
     }
   | { protocol_version: number; sequence: number; type: "error"; request_id: number; message: string }
   | { protocol_version: number; sequence: number; type: "canceled"; request_id: number };
 
 interface PendingRun {
-  resolve: (result: { result: LocalComputeResponse; provenance: LocalRuntimeProvenance }) => void;
+  resolve: (result: { result: unknown; provenance: LocalRuntimeProvenance }) => void;
   reject: (error: Error) => void;
   onProgress: (message: string) => void;
   lastSequence: number;
@@ -99,10 +100,32 @@ export class LocalMlWorkerClient {
     request: LocalComputeRequest,
     onProgress: (message: string) => void,
   ): { requestId: number; promise: Promise<{ result: LocalComputeResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: LocalComputeResponse; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runAutopsy(
+    request: LocalAutopsyRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: ModelAutopsyResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: ModelAutopsyResponse; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  private runRequest(
+    request: unknown,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: unknown; provenance: LocalRuntimeProvenance }> } {
     const requestId = this.nextRequestId++;
     let rejectRun!: (error: Error) => void;
     const promise = new Promise<{
-      result: LocalComputeResponse;
+      result: unknown;
       provenance: LocalRuntimeProvenance;
     }>((resolve, reject) => {
       rejectRun = reject;

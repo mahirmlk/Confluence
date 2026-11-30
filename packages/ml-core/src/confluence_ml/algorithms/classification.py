@@ -19,6 +19,38 @@ if TYPE_CHECKING:
     from sklearn.tree import DecisionTreeClassifier
 
 
+def build_autopsy_classifier(algorithm: str, params: dict | None = None):
+    """Build a supported autopsy classifier using existing sklearn semantics.
+
+    Kept separate from the legacy server registry so importing the browser
+    worker does not load unrelated estimators or FastAPI modules.
+    """
+    params = sanitize_params(params if isinstance(params, dict) else {})
+    if algorithm == "logistic-regression":
+        return build_logistic_regression(params)
+    if algorithm == "gaussian-nb":
+        from sklearn.naive_bayes import GaussianNB
+
+        return GaussianNB(var_smoothing=params.get("var_smoothing", 1e-9))
+    if algorithm == "decision-tree":
+        from sklearn.tree import DecisionTreeClassifier
+
+        return DecisionTreeClassifier(
+            max_depth=int(params.get("max_depth", 5)), random_state=42
+        )
+    if algorithm == "knn":
+        from sklearn.neighbors import KNeighborsClassifier
+
+        return KNeighborsClassifier(n_neighbors=int(params.get("n_neighbors", 5)))
+    if algorithm == "random-forest":
+        from sklearn.ensemble import RandomForestClassifier
+
+        return RandomForestClassifier(
+            n_estimators=int(params.get("n_estimators", 100)), random_state=42
+        )
+    raise ValueError(f"Model autopsy does not support algorithm: {algorithm}")
+
+
 def build_logistic_regression(params: dict | None = None) -> LogisticRegression:
     """Construct the existing logistic-regression estimator."""
     params = sanitize_params(params if isinstance(params, dict) else {})
