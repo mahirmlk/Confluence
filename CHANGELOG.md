@@ -25,11 +25,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - CI pipeline (GitHub Actions) with lint, typecheck, build, and pytest
 - Docker Compose orchestration (frontend, backend, redis)
 - Landing page with animated hero section
+- Held-out classification Model Autopsy in `/app`, with the original training-error view retained, stratified holdout evidence, confusion matrix, feature ranges, neighbor evidence, and bounded same-split aggregate comparison
 
 ### Changed
 - Migrated from Pages Router to App Router
 - Upgraded to Next.js 15, React 19, Tailwind CSS 4
 - Upgraded to FastAPI 0.115, scikit-learn 1.6, Pydantic 2.10
+- Regenerated TypeScript API types from the mounted FastAPI OpenAPI contract; the generated definitions now include the existing documented routes and the evaluation endpoint
 
 ### Fixed
 - Event loop blocking on ML endpoints (now uses `asyncio.to_thread`)
