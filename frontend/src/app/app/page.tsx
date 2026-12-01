@@ -22,6 +22,7 @@ import { ErrorBoundary } from "@/components/canvas/ErrorBoundary";
 import { MetricsDashboard } from "@/components/metrics/MetricsDashboard";
 import { LocalHeldoutMetrics } from "@/components/metrics/LocalHeldoutMetrics";
 import { PermutationImportancePanel, type PermutationScoring } from "@/components/metrics/PermutationImportancePanel";
+import { LocalCalibrationPanel } from "@/components/metrics/LocalCalibrationPanel";
 import { RegressionMetricsDashboard } from "@/components/metrics/RegressionMetricsDashboard";
 import { ClusteringMetricsDashboard, ElbowPlot } from "@/components/metrics/ClusteringMetricsDashboard";
 import { CrossValidationView } from "@/components/metrics/CrossValidationView";
@@ -73,8 +74,8 @@ import {
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
-import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance } from "@/lib/compute/local-first-routing";
+import { LocalMlWorkerClient, type LocalCalibrationResult, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance, supportsLocalCalibration } from "@/lib/compute/local-first-routing";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
@@ -84,7 +85,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "calibration" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 const AUDIENCE_MODE_OPTIONS: { value: AudienceMode; label: string }[] = [
   { value: "learn", label: "Learn" },
   { value: "explore", label: "Explore" },
@@ -168,6 +169,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [permutationLoading, setPermutationLoading] = useState(false);
   const [permutationError, setPermutationError] = useState("");
   const [permutationProgress, setPermutationProgress] = useState("");
+  const [calibrationResult, setCalibrationResult] = useState<LocalCalibrationResult | null>(null);
+  const [calibrationProvenance, setCalibrationProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [calibrationBins, setCalibrationBins] = useState(10);
+  const [calibrationLoading, setCalibrationLoading] = useState(false);
+  const [calibrationError, setCalibrationError] = useState("");
+  const [calibrationProgress, setCalibrationProgress] = useState("");
   const [regMetrics, setRegMetrics] = useState<RegressionMetricsResponse | null>(null);
   const [clustMetrics, setClustMetrics] = useState<{ silhouette?: number; davies_bouldin?: number; inertia?: number; grid_assignment?: string } | null>(null);
   const [cvResult, setCvResult] = useState<CrossValidationResponse | null>(null);
@@ -188,6 +195,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const localMetricsGenerationRef = useRef(0);
   const permutationRequestRef = useRef<number | null>(null);
   const permutationGenerationRef = useRef(0);
+  const calibrationRequestRef = useRef<number | null>(null);
+  const calibrationGenerationRef = useRef(0);
   const resultGenerationRef = useRef(0);
   const [show3D, setShow3D] = useState(false);
   const [dataSource, setDataSource] = useState<DataSource>("synthetic");
@@ -661,6 +670,16 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       permutationRequestRef.current = null;
       setPermutationLoading(false);
     }
+    setCalibrationResult(null);
+    setCalibrationProvenance(null);
+    setCalibrationError("");
+    setCalibrationProgress("");
+    calibrationGenerationRef.current++;
+    if (calibrationRequestRef.current !== null) {
+      localWorkerRef.current?.cancel(calibrationRequestRef.current);
+      calibrationRequestRef.current = null;
+      setCalibrationLoading(false);
+    }
     setLocalProvenance(null);
     setResultProvenance(null);
     setLocalError("");
@@ -1071,6 +1090,69 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setPermutationProgress("Local permutation importance canceled.");
   }, []);
 
+  const fetchLocalCalibration = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (!supportsLocalCalibration(localFirstSelection)) {
+      const message = guestRunConfig.n_samples < 12
+        ? "Local calibration diagnostics need at least 12 samples for a stratified held-out split. Increase the sample count and rerun locally."
+        : guestRunConfig.algorithm === "knn"
+          ? `KNN needs fewer than ${Math.floor(guestRunConfig.n_samples * 0.75)} neighbors for this held-out training split.`
+          : "This configuration exceeds the supported local calibration limits.";
+      setCalibrationError(message);
+      setActivePanel("calibration");
+      return;
+    }
+
+    const generation = ++calibrationGenerationRef.current;
+    setCalibrationResult(null);
+    setCalibrationProvenance(null);
+    setCalibrationError("");
+    setCalibrationProgress("Starting local held-out calibration diagnostics…");
+    setCalibrationLoading(true);
+    setActivePanel("calibration");
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.runCalibration({
+        operation: "calibration",
+        algorithm: guestRunConfig.algorithm,
+        dataset_name: "blobs",
+        hyperparameters: guestRunConfig.hyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        n_bins: calibrationBins,
+        random_state: 42,
+      }, (message) => {
+        if (generation === calibrationGenerationRef.current) setCalibrationProgress(message);
+      });
+      requestId = run.requestId;
+      calibrationRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === calibrationGenerationRef.current) {
+        setCalibrationResult(output.result);
+        setCalibrationProvenance(output.provenance);
+        setCalibrationProgress("Local reliability diagnostics completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === calibrationGenerationRef.current) {
+        setCalibrationError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || calibrationRequestRef.current === requestId) {
+        calibrationRequestRef.current = null;
+        if (generation === calibrationGenerationRef.current) setCalibrationLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, calibrationBins]);
+
+  const cancelLocalCalibration = useCallback(() => {
+    calibrationGenerationRef.current++;
+    if (calibrationRequestRef.current !== null) localWorkerRef.current?.cancel(calibrationRequestRef.current);
+    calibrationRequestRef.current = null;
+    setCalibrationLoading(false);
+    setCalibrationProgress("Local calibration diagnostics canceled.");
+  }, []);
+
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
       useAppStore.getState().setUploadedDatasetId(datasetId);
@@ -1282,9 +1364,14 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         )}
 
         {family === "classification" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (
-          <button onClick={fetchLocalPermutationImportance} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out permutation importance locally">
-            Importance
-          </button>
+          <>
+            <button onClick={fetchLocalPermutationImportance} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out permutation importance locally">
+              Importance
+            </button>
+            <button onClick={fetchLocalCalibration} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out reliability and calibration diagnostics locally">
+              Reliability
+            </button>
+          </>
         )}
 
         {family === "classification" && (
@@ -1560,7 +1647,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               <div className="max-md:mx-auto max-md:mb-2 max-md:h-1 max-md:w-10 max-md:rounded-full max-md:bg-border md:hidden" aria-hidden="true" />
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
-                  {activePanel === "metrics" ? "Metrics" : activePanel === "importance" ? "Permutation Importance" : activePanel === "cv" ? "Cross-Validation" : activePanel === "coefficients" ? "Coefficients" : activePanel === "learning" ? "Learning Curve" : activePanel === "decision" ? "Decision Path" : activePanel === "elbow" ? "Elbow Plot" : activePanel === "explain" ? "Prediction Explanation" : activePanel === "tree-build" ? "Tree Builder" : "Recommend"}
+                  {activePanel === "metrics" ? "Metrics" : activePanel === "importance" ? "Permutation Importance" : activePanel === "calibration" ? "Reliability" : activePanel === "cv" ? "Cross-Validation" : activePanel === "coefficients" ? "Coefficients" : activePanel === "learning" ? "Learning Curve" : activePanel === "decision" ? "Decision Path" : activePanel === "elbow" ? "Elbow Plot" : activePanel === "explain" ? "Prediction Explanation" : activePanel === "tree-build" ? "Tree Builder" : "Recommend"}
                 </span>
                 <button onClick={() => setActivePanel(null)} className="text-xs text-muted-foreground hover:text-foreground max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center">x</button>
               </div>
@@ -1570,6 +1657,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localHeldoutMetrics && <LocalHeldoutMetrics result={localHeldoutMetrics} />}
               {activePanel === "importance" && guestRunRequestMatchesDisplayedResult && <PermutationImportancePanel result={permutationImportance} provenance={permutationProvenance} scoring={permutationScoring} repeats={permutationRepeats} loading={permutationLoading} error={permutationError} progress={permutationProgress} onScoringChange={setPermutationScoring} onRepeatsChange={setPermutationRepeats} onRun={fetchLocalPermutationImportance} onCancel={cancelLocalPermutationImportance} />}
               {activePanel === "importance" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing permutation importance.</p>}
+              {activePanel === "calibration" && guestRunRequestMatchesDisplayedResult && <LocalCalibrationPanel result={calibrationResult} provenance={calibrationProvenance} bins={calibrationBins} loading={calibrationLoading} error={calibrationError} progress={calibrationProgress} onBinsChange={setCalibrationBins} onRun={fetchLocalCalibration} onCancel={cancelLocalCalibration} />}
+              {activePanel === "calibration" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing reliability diagnostics.</p>}
               {activePanel === "metrics" && regMetrics && <RegressionMetricsDashboard metrics={regMetrics} />}
               {activePanel === "metrics" && clustMetrics && <ClusteringMetricsDashboard metrics={clustMetrics} />}
               {activePanel === "cv" && cvResult && <CrossValidationView folds={cvResult.folds} meanAccuracy={cvResult.mean_accuracy} stdAccuracy={cvResult.std_accuracy} />}

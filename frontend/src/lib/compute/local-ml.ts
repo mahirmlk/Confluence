@@ -78,6 +78,43 @@ export interface LocalPermutationImportanceRequest {
   n_repeats: number;
   random_state: 42;
 }
+export interface LocalCalibrationRequest {
+  operation: "calibration";
+  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
+  dataset_name: "blobs";
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  n_bins: number;
+  random_state: 42;
+}
+export interface LocalCalibrationBin {
+  lower: number;
+  upper: number;
+  count: number;
+  mean_confidence: number | null;
+  observed_positive_rate: number | null;
+}
+export interface LocalCalibrationHoldoutScore {
+  probability: number;
+  is_positive: boolean;
+}
+export interface LocalCalibrationResult {
+  schema_version: 1;
+  positive_class: number;
+  n_train: number;
+  n_test: number;
+  test_fraction: number;
+  random_state: number;
+  n_bins: number;
+  brier_score: number;
+  log_loss: number;
+  bins: LocalCalibrationBin[];
+  score_semantics: "raw_model_probabilities_uncalibrated";
+  calibrator_fitted: false;
+  holdout_scores: LocalCalibrationHoldoutScore[];
+  limitations: string[];
+}
 export const LOCAL_WORKER_PROTOCOL_VERSION = 1;
 
 export interface LocalRuntimeProvenance {
@@ -147,6 +184,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: PermutationImportanceResponse; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runCalibration(
+    request: LocalCalibrationRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: LocalCalibrationResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: LocalCalibrationResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
