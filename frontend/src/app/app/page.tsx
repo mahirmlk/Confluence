@@ -4,7 +4,7 @@ import React, { useCallback, useState, useEffect, useLayoutEffect, useMemo, useR
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAppStore, ALGORITHMS } from "@/lib/store";
 import { AlgorithmPanel } from "@/components/controls/AlgorithmPanel";
-import { UploadPanel } from "@/components/controls/UploadPanel";
+import { UploadPanel, type LocalCsvRunInput } from "@/components/controls/UploadPanel";
 import { InlineDataEditor } from "@/components/controls/InlineDataEditor";
 import { RecommendPanel } from "@/components/controls/RecommendPanel";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
@@ -76,7 +76,7 @@ import {
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
-import { LocalMlWorkerClient, type LocalCalibrationResult, type LocalFairnessResult, type LocalRobustnessResult, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationResult, type LocalFairnessResult, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalUploadedClassificationRequest } from "@/lib/compute/local-ml";
 import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
@@ -222,6 +222,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const resultGenerationRef = useRef(0);
   const [show3D, setShow3D] = useState(false);
   const [dataSource, setDataSource] = useState<DataSource>("synthetic");
+  const [localCsvInput, setLocalCsvInput] = useState<LocalCsvRunInput | null>(null);
   const previewConfigKey = JSON.stringify([
     family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution,
     dataSource, uploadedDatasetId, customDatasetId,
@@ -294,7 +295,27 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       } else if (dataSource === "custom" && customDatasetId) {
         base.session_id = customDatasetId;
       }
+      if (dataSource === "upload" && localCsvInput && family !== "classification") {
+        throw new Error("The current local CSV pilot supports classification only. Choose a classification algorithm or explicitly send a numeric target through the legacy server route.");
+      }
       if (family === "classification") {
+        if (dataSource === "upload" && localCsvInput) {
+          const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+          const run = workerClient.runUploadedClassification({
+            operation: "uploaded-classification", algorithm: algorithm as LocalUploadedClassificationRequest["algorithm"],
+            hyperparameters: Object.fromEntries(Object.entries(hyperparameters).filter((entry): entry is [string, number] => typeof entry[1] === "number")),
+            X: localCsvInput.X, y: localCsvInput.y, class_names: localCsvInput.classNames, resolution: Math.max(20, Math.min(120, resolution)),
+          }, (message) => setLocalProgress(message));
+          const next = await run.promise;
+          if (generation === resultGenerationRef.current) {
+            setResult(next.result);
+            setLocalProvenance(next.provenance);
+            setResultProvenance(makeLocalResultProvenance(algorithm, hyperparameters, 0, localCsvInput.X.length, Math.max(20, Math.min(120, resolution)), next.provenance, `${localCsvInput.fileName} · ${localCsvInput.featureNames.join(" + ")} → ${localCsvInput.targetName} · SHA-256 ${localCsvInput.sha256.slice(0, 12)}`));
+            setLocalProgress(`Local run used ${localCsvInput.X.length} complete rows; ${localCsvInput.excludedRows} incomplete rows were excluded.`);
+            setLocalError("");
+          }
+          return;
+        }
         const next = await predictClassification(base as never);
         if (generation === resultGenerationRef.current) {
           setResult(next);
@@ -331,11 +352,14 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           setLocalProgress("");
         }
       }
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      console.error(err);
+      if (dataSource === "upload" && localCsvInput) setLocalError(err instanceof Error ? err.message : "The local CSV run failed.");
+    }
     finally {
       if (generation === resultGenerationRef.current) setLoading(false);
     }
-  }, [family, algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId]);
+  }, [family, algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId, localCsvInput, resolution]);
 
   const runLocalPreview = useCallback(async () => {
     setLocalError("");
@@ -1333,6 +1357,24 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     useAppStore.getState().setDatasetName(name);
   };
 
+  const handleUploadedDatasetReady = (dataset: LocalCsvRunInput | { source: "legacy-api"; datasetId: string; fileName: string }) => {
+    if (dataset.source === "legacy-api") {
+      setLocalCsvInput(null);
+      useAppStore.getState().setUploadedDatasetId(dataset.datasetId);
+      setDataSource("upload");
+      useAppStore.getState().setDatasetName("uploaded");
+      return;
+    }
+    setLocalCsvInput(dataset);
+    useAppStore.getState().setFamily("classification");
+    useAppStore.getState().setUploadedDatasetId(null);
+    useAppStore.getState().setDatasetName("uploaded");
+    setAlgorithm("logistic-regression");
+    setDataSource("upload");
+    setLocalError("");
+    setLocalProgress(`Mapped ${dataset.X.length} complete rows for local classification. ${dataset.excludedRows} rows with missing or nonnumeric mapped values are excluded.`);
+  };
+
   const handleCanvasClick = async (e: React.MouseEvent<HTMLDivElement>) => {
     if (!result) return;
     const canvasEl = canvasRef.current;
@@ -1436,6 +1478,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button
               key={ds}
               onClick={() => {
+                if (ds !== "upload") setLocalCsvInput(null);
                 setDataSource(ds);
                 if (ds === "custom") setShowPointEditor(true);
                 else setShowPointEditor(false);
@@ -1452,7 +1495,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         <div className="w-px h-6 bg-border hidden sm:block" />
 
         <button onClick={localLoading ? cancelLocalPreview : localFirstEligible ? startLocalFirstRun : startServerRun} disabled={loading} className="px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[10px] md:text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
-          {loading ? "Computing..." : localLoading ? "Cancel local run" : localFirstEligible ? "Run locally" : localFirstMode || localFirstCandidate ? "Run with server" : "Run"}
+          {loading ? "Computing..." : localLoading ? "Cancel local run" : localCsvInput || localFirstEligible ? "Run locally" : localFirstMode || localFirstCandidate ? "Run with server" : "Run"}
         </button>
         {localFirstCandidate && <button type="button" onClick={startServerRun} disabled={loading || localLoading} className="px-2.5 md:px-3 py-1.5 rounded-md border border-border text-foreground text-[10px] md:text-xs font-medium hover:bg-accent disabled:opacity-50" aria-label="Use the existing server-backed run for this configuration">Use server</button>}
         {localFirstCandidate && <span className="max-w-xl text-[10px] text-muted-foreground">{localFirstEligible ? "This bounded preset runs in a browser worker. Its first run may download pinned Pyodide and the shared Python package. After choosing Run locally, setting changes in this view stay on-device; the existing server path remains available by choice." : "The local worker's current limits are exceeded. Reduce samples, grid size, or work parameters; the existing server path is available by explicit choice."}</span>}
@@ -1682,7 +1725,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         {/* Data source panels */}
         {dataSource === "upload" && (
           <div className="w-full md:w-72 border-b md:border-b-0 md:border-r border-border bg-card p-4 overflow-y-auto max-h-[30vh] md:max-h-none flex-shrink-0">
-            <UploadPanel onDatasetReady={handleCustomDatasetReady} />
+            <UploadPanel onDatasetReady={handleUploadedDatasetReady} onClear={() => { setLocalCsvInput(null); useAppStore.getState().setUploadedDatasetId(null); useAppStore.getState().setDatasetName("blobs"); setDataSource("synthetic"); setResult(null); }} />
           </div>
         )}
         {dataSource === "inline" && (

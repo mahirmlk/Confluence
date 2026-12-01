@@ -1,8 +1,8 @@
 /* A narrow, fixed-command worker. It never accepts or evaluates user Python. */
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.17/confluence_ml_core-0.1.17-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "8320dce9bf9ed9a0720287b29d0a13f779d11d33a28ee0fefab00c323134c3a9";
+const CORE_WHEEL_URL = "/ml-core/v0.1.18/confluence_ml_core-0.1.18-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -44,7 +44,9 @@ function validate(request) {
   }
   const requestKeys = Object.keys(request);
   const operation = request.operation ?? "visualization";
-  const allowedKeys = operation === "autopsy"
+  const allowedKeys = operation === "uploaded-classification"
+    ? ["operation", "algorithm", "hyperparameters", "X", "y", "class_names", "resolution"]
+    : operation === "autopsy"
     ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "test_fraction", "random_state", "max_cases", "neighbor_count"]
     : operation === "permutation"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "scoring", "n_repeats", "random_state"]
@@ -61,6 +63,29 @@ function validate(request) {
       : ["algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"];
   if (requestKeys.some((key) => !allowedKeys.includes(key))) {
     throw new Error("The local preview request contains unsupported fields.");
+  }
+  if (operation === "uploaded-classification") {
+    if (!["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(request.algorithm)) throw new Error("Choose one of the five reviewed local classifiers.");
+    if (!Array.isArray(request.X) || request.X.length < 10 || request.X.length > MAX_SAMPLES
+      || request.X.some((row) => !Array.isArray(row) || row.length !== 2 || row.some((value) => !Number.isFinite(value)))) {
+      throw new Error("Mapped local input must contain 10 to 1,000 complete rows and exactly two finite numeric features.");
+    }
+    if (!Array.isArray(request.y) || request.y.length !== request.X.length
+      || request.y.some((value) => !Number.isInteger(value) || value < 0 || value > 9)
+      || new Set(request.y).size < 2 || new Set(request.y).size > 10) throw new Error("The mapped target must contain 2 to 10 integer-coded classes.");
+    if (!Array.isArray(request.class_names) || request.class_names.length !== new Set(request.y).size
+      || request.class_names.some((name) => typeof name !== "string" || name.length < 1 || name.length > 128)) throw new Error("Provide a bounded label for each encoded target class.");
+    if (!Number.isInteger(request.resolution) || request.resolution < 20 || request.resolution > MAX_RESOLUTION) throw new Error("Choose a local grid resolution between 20 and 120.");
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype) throw new Error("Classifier parameters must be a plain object.");
+    const keys = request.algorithm === "logistic-regression" ? ["C"] : request.algorithm === "gaussian-nb" ? ["var_smoothing"]
+      : request.algorithm === "decision-tree" ? ["max_depth"] : request.algorithm === "knn" ? ["n_neighbors"] : ["n_estimators"];
+    if (Object.keys(request.hyperparameters).some((key) => !keys.includes(key))) throw new Error("The classifier received an unsupported parameter.");
+    if (request.algorithm === "knn" && (!Number.isInteger(request.hyperparameters.n_neighbors ?? 5) || (request.hyperparameters.n_neighbors ?? 5) < 1 || (request.hyperparameters.n_neighbors ?? 5) >= request.X.length)) throw new Error("KNN neighbors must be positive and lower than the uploaded row count.");
+    if (request.algorithm === "decision-tree" && (!Number.isInteger(request.hyperparameters.max_depth ?? 5) || (request.hyperparameters.max_depth ?? 5) < 1 || (request.hyperparameters.max_depth ?? 5) > 20)) throw new Error("Tree depth must be from 1 to 20.");
+    if (request.algorithm === "random-forest" && (!Number.isInteger(request.hyperparameters.n_estimators ?? 100) || (request.hyperparameters.n_estimators ?? 100) < 1 || (request.hyperparameters.n_estimators ?? 100) > 100)) throw new Error("Forest size must be from 1 to 100.");
+    if (request.algorithm === "logistic-regression" && (!Number.isFinite(request.hyperparameters.C ?? 1) || (request.hyperparameters.C ?? 1) <= 0 || (request.hyperparameters.C ?? 1) > 10000)) throw new Error("Logistic-regression C must be finite and between 0 and 10,000.");
+    if (request.algorithm === "gaussian-nb" && (!Number.isFinite(request.hyperparameters.var_smoothing ?? 1e-9) || (request.hyperparameters.var_smoothing ?? 1e-9) < 0 || (request.hyperparameters.var_smoothing ?? 1e-9) > 1)) throw new Error("Gaussian Naive Bayes var_smoothing must be between 0 and 1.");
+    return { ...request, operation, X: request.X.map((row) => [...row]), y: [...request.y], class_names: [...request.class_names], hyperparameters: { ...request.hyperparameters } };
   }
   if (operation === "autopsy") {
     if (request.dataset_name !== "blobs" || !["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(request.algorithm)) {
@@ -499,7 +524,42 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, ["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline"].includes(request.operation) ? request.operation : request.operation === "regression" ? "regression" : request.algorithm);
+  await ensurePackages(pyodide, requestId, ["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "uploaded-classification"].includes(request.operation) ? request.operation : request.operation === "regression" ? "regression" : request.algorithm);
+  if (request.operation === "uploaded-classification") {
+    sendProgress(requestId, "Running the selected classifier locally on the mapped CSV rows…");
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+import numpy as np
+from skimage.measure import find_contours
+from confluence_ml.algorithms.classification import run_uploaded_classification_visualization
+request = json.loads(confluence_request_json)
+output = run_uploaded_classification_visualization(
+    np.asarray(request["X"], dtype=float), np.asarray(request["y"], dtype=int),
+    request["algorithm"], request["hyperparameters"], request["resolution"])
+grid = np.asarray(output["grid"], dtype=float)
+result = {
+    "grid": output["grid"],
+    "contour_lines": [contour.tolist() for contour in find_contours(grid, level=0.5)],
+    "points": {"X": output["points_x"], "y": output["points_y"]},
+    "algorithm": request["algorithm"], "cache_hit": False,
+    "grid_bounds": output["grid_bounds"],
+    "viz_metadata": {**output["viz_metadata"], "class_names": request["class_names"]}}
+json.dumps(result)
+`);
+    pyodide.globals.delete("confluence_request_json");
+    const result = JSON.parse(resultJson);
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", { result, provenance: {
+      engine: "Pyodide Web Worker", pyodide_version: PYODIDE_VERSION,
+      python_version: pyodide.runPython("import sys; sys.version.split()[0]"),
+      scikit_learn_version: pyodide.runPython("import sklearn; sklearn.__version__"),
+      numpy_version: pyodide.runPython("import numpy; numpy.__version__"),
+      scikit_image_version: pyodide.runPython("import skimage; skimage.__version__"),
+      seed: 42, ml_core_sha256: CORE_WHEEL_SHA256,
+    }});
+    return;
+  }
   if (request.operation === "autopsy") {
     sendProgress(requestId, "Generating the seeded dataset and fitting on the training split locally…");
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));

@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.17/confluence_ml_core-0.1.17-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.18/confluence_ml_core-0.1.18-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
@@ -37,6 +37,7 @@ function createHarness() {
     runPython(code) {
       if (code.includes("sys.version")) return "3.12.7";
       if (code.includes("sklearn.__version__")) return "1.6.1";
+      if (code.includes("skimage.__version__")) return "0.25.0";
       if (code.includes("numpy.__version__")) return "2.0.2";
       throw new Error(`Unexpected synchronous Python query: ${code}`);
     },
@@ -99,6 +100,12 @@ function createHarness() {
         feature_distributions: request.shift_kind === "covariate" ? [{ feature: "Feature 1", feature_index: 0, training_quantile_edges: [-1, 0, 1], baseline_counts: [10, 20, 10, 0], shifted_counts: [4, 12, 16, 8], psi: 0.2, pseudocount: 0.5 }] : [],
         limitations: ["Synthetic demonstration only."],
       };
+      if (request.operation === "uploaded-classification") return JSON.stringify({
+        grid: [[0.2, 0.8], [0.1, 0.9]], contour_lines: [[[0.5, 0.5]], [[1.5, 0.5]]],
+        points: { X: request.X, y: request.y }, algorithm: request.algorithm, cache_hit: false,
+        grid_bounds: { x_min: -2, x_max: 2, y_min: -2, y_max: 2 },
+        viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, class_names: request.class_names },
+      });
       if (request.operation === "pipeline") result = {
         schema_version: 1,
         config: { dataset_kind: request.dataset_kind, n_samples: request.n_samples, n_features: request.n_features, scaler: request.scaler, select_features: request.select_features, pca_components: request.pca_components, classifier: request.classifier, hyperparameters: request.hyperparameters, leakage: request.leakage, random_state: 42 },
@@ -120,7 +127,7 @@ function createHarness() {
       if (["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression"].includes(request.operation)) return JSON.stringify(result);
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "8320dce9bf9ed9a0720287b29d0a13f779d11d33a28ee0fefab00c323134c3a9" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101" },
       });
     },
   };
@@ -182,7 +189,7 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "ada3860ccbfd1f98a555b8fa31bb9b7f6e5d2e62d8cc8b309f6b752b5723ffa5");
+  assert.equal(result.provenance.ml_core_sha256, "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
@@ -223,7 +230,7 @@ test("local calibration diagnostics delegate to shared raw-probability Python im
   assert.equal(result.result.score_semantics, "raw_model_probabilities_uncalibrated");
   assert.equal(result.result.calibrator_fitted, false);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "ada3860ccbfd1f98a555b8fa31bb9b7f6e5d2e62d8cc8b309f6b752b5723ffa5");
+  assert.equal(result.provenance.ml_core_sha256, "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("held_out_calibration_diagnostics"));
   assert.ok(computeCode, "worker dispatches to shared Python calibration diagnostics");
@@ -263,7 +270,7 @@ test("local subgroup diagnostics delegate to shared Python and return measured h
   assert.equal(result.result.holdout_scores[0].group_code, 0);
   assert.equal(result.result.holdout_scores[1].group_code, 1);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "ada3860ccbfd1f98a555b8fa31bb9b7f6e5d2e62d8cc8b309f6b752b5723ffa5");
+  assert.equal(result.provenance.ml_core_sha256, "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("held_out_group_diagnostics"));
   assert.ok(computeCode, "worker dispatches to the shared Python subgroup diagnostic");
@@ -340,6 +347,38 @@ test("local robustness rejects unsupported algorithms and unsafe shift controls 
   }
 });
 
+test("uploaded classification uses bounded mapped rows through the shared Python core", async () => {
+  const harness = createHarness();
+  const X = Array.from({ length: 10 }, (_, index) => [index / 10, (index % 3) / 3]);
+  const y = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1];
+  await harness.dispatch({ type: "run", request_id: 180, request: {
+    operation: "uploaded-classification", algorithm: "logistic-regression", hyperparameters: { C: 1 },
+    X, y, class_names: ["control", "case"], resolution: 20,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 180 && message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.algorithm, "logistic-regression");
+  assert.deepEqual(result.result.points.y, y);
+  assert.deepEqual(result.result.viz_metadata.class_names, ["control", "case"]);
+  assert.equal(result.provenance.scikit_image_version, "0.25.0");
+  assert.equal(result.provenance.ml_core_sha256, "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
+  assert.ok(harness.pythonRuns.some((code) => code.includes("run_uploaded_classification_visualization")));
+});
+
+test("uploaded classification rejects oversized and malformed input before Python starts", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 181, request: {
+    operation: "uploaded-classification", algorithm: "logistic-regression", hyperparameters: { C: 1 },
+    X: Array.from({ length: 10 }, () => [1, Number.NaN]), y: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+    class_names: ["control", "case"], resolution: 20,
+  } });
+  const error = harness.messages.find((message) => message.request_id === 181 && message.type === "error");
+  assert.ok(error);
+  assert.match(error.message, /finite numeric features/);
+  assert.equal(harness.computationCount, 0);
+});
+
 test("local pipeline operation delegates the bounded mixed-data experiment to shared Python", async () => {
   const harness = createHarness();
   await harness.dispatch({ type: "run", request_id: 88, request: {
@@ -353,7 +392,7 @@ test("local pipeline operation delegates the bounded mixed-data experiment to sh
   assert.equal(result.result.nodes[0].fit_scope, "training rows only");
   assert.equal(result.result.test_metrics.accuracy, 0.75);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "8320dce9bf9ed9a0720287b29d0a13f779d11d33a28ee0fefab00c323134c3a9");
+  assert.equal(result.provenance.ml_core_sha256, "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("run_pipeline_experiment"));
   assert.ok(computeCode, "worker delegates preprocessing/model fit to the shared Python core");
@@ -399,7 +438,7 @@ test("bounded local regression uses shared sine data and sklearn core without co
   assert.equal(result.result.uncertainty_grid, null);
   assert.equal(result.result.grid.length, 2);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "ada3860ccbfd1f98a555b8fa31bb9b7f6e5d2e62d8cc8b309f6b752b5723ffa5");
+  assert.equal(result.provenance.ml_core_sha256, "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_regression_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable sklearn regression core");
@@ -570,7 +609,7 @@ test("bounded local Model Autopsy dispatches the extracted core and reports loca
   assert.ok(result);
   assert.equal(result.result.provenance.engine, "Pyodide Web Worker");
   assert.equal(result.result.split.test_size, 25);
-  assert.equal(result.provenance.ml_core_sha256, "ada3860ccbfd1f98a555b8fa31bb9b7f6e5d2e62d8cc8b309f6b752b5723ffa5");
+  assert.equal(result.provenance.ml_core_sha256, "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("build_failure_autopsy"));
   assert.ok(computeCode, "worker runs the shared Python autopsy implementation");
@@ -766,7 +805,7 @@ test("GaussianNB preview uses the shared core and returns a bounded probability 
   assert.ok(result);
   assert.equal(result.result.algorithm, "gaussian-nb");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "ada3860ccbfd1f98a555b8fa31bb9b7f6e5d2e62d8cc8b309f6b752b5723ffa5");
+  assert.equal(result.provenance.ml_core_sha256, "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
@@ -819,7 +858,7 @@ test("Random Forest preview reaches the extracted sklearn core with a bounded tr
   assert.ok(result);
   assert.equal(result.result.algorithm, "random-forest");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "ada3860ccbfd1f98a555b8fa31bb9b7f6e5d2e62d8cc8b309f6b752b5723ffa5");
+  assert.equal(result.provenance.ml_core_sha256, "a818ec2e5b9555480c69ca9717366f4dc6b5895545f78f02354e7788e2ad9101");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_random_forest_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable RandomForestClassifier core");

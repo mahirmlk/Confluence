@@ -65,6 +65,15 @@ export interface LocalRegressionRequest {
 }
 
 export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalKMeansRequest;
+export interface LocalUploadedClassificationRequest {
+  operation: "uploaded-classification";
+  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  class_names: string[];
+  resolution: number;
+}
 export type LocalComputeResponse = PredictionResponse | ClusteringResponse | RegressionResponse;
 export type LocalAutopsyRequest = ModelAutopsyRequest & { operation: "autopsy" };
 export interface LocalPermutationImportanceRequest {
@@ -298,6 +307,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: LocalComputeResponse; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runUploadedClassification(
+    request: LocalUploadedClassificationRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: PredictionResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: PredictionResponse; provenance: LocalRuntimeProvenance }> ,
     };
   }
 

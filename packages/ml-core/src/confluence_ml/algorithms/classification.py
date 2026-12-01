@@ -94,6 +94,76 @@ def prepare_logistic_visualization_features(X: np.ndarray) -> np.ndarray:
     return StandardScaler().fit_transform(transformed)
 
 
+def run_uploaded_classification_visualization(
+    X: np.ndarray,
+    y: np.ndarray,
+    algorithm: str,
+    params: dict | None = None,
+    resolution: int = 80,
+) -> dict:
+    """Run the existing two-feature classifier on explicitly mapped CSV data.
+
+    This is a visualization run over all selected, complete rows, matching the
+    legacy prediction surface semantics. It does not produce a holdout score.
+    """
+    from confluence_ml.grid import compute_grid_bounds, generate_meshgrid
+
+    X = np.asarray(X, dtype=np.float64)
+    y = np.asarray(y)
+    if X.ndim != 2 or X.shape[1] != 2 or len(X) < 10 or len(X) > 1_000:
+        raise ValueError("Uploaded local classification requires 10 to 1,000 rows and exactly two selected numeric features.")
+    if y.ndim != 1 or len(y) != len(X) or len(np.unique(y)) < 2 or len(np.unique(y)) > 10:
+        raise ValueError("The selected target must contain 2 to 10 classes and match the selected feature rows.")
+    if algorithm == "gaussian-nb" and len(np.unique(y)) != 2:
+        raise ValueError("The extracted Gaussian Naive Bayes visualization currently supports binary targets only.")
+    if not np.isfinite(X).all() or not np.issubdtype(y.dtype, np.integer):
+        raise ValueError("Mapped feature values must be finite and target labels must be integer class codes.")
+    if not isinstance(resolution, int) or isinstance(resolution, bool) or not 20 <= resolution <= 120:
+        raise ValueError("Uploaded local grid resolution must be between 20 and 120.")
+
+    params = params if isinstance(params, dict) else {}
+    if algorithm == "logistic-regression":
+        X_display = prepare_logistic_visualization_features(X)
+        fit = fit_logistic_probability_grid
+    elif algorithm == "gaussian-nb":
+        from sklearn.preprocessing import StandardScaler
+        X_display = StandardScaler().fit_transform(X)
+        fit = fit_gaussian_nb_probability_grid
+    elif algorithm == "decision-tree":
+        from sklearn.preprocessing import StandardScaler
+        X_display = StandardScaler().fit_transform(X)
+        fit = fit_decision_tree_probability_grid
+    elif algorithm == "knn":
+        from sklearn.preprocessing import StandardScaler
+        X_display = StandardScaler().fit_transform(X)
+        fit = fit_knn_probability_grid
+    elif algorithm == "random-forest":
+        from sklearn.preprocessing import StandardScaler
+        X_display = StandardScaler().fit_transform(X)
+        fit = fit_random_forest_probability_grid
+    else:
+        raise ValueError("The local uploaded-data pilot supports five reviewed classifiers.")
+
+    bounds = compute_grid_bounds(X_display)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), resolution)
+    grid, _model = fit(params, X_display, y, xx, yy)
+    grid = np.asarray(grid, dtype=np.float64)
+    if grid.shape != xx.shape or not np.isfinite(grid).all():
+        raise ValueError("The fitted classifier returned a malformed or non-finite decision surface.")
+    if len(np.unique(y)) == 2:
+        if np.any(grid < 0.0) or np.any(grid > 1.0):
+            raise ValueError("Binary decision-surface probabilities must lie between zero and one.")
+    elif np.any(grid < 0) or np.any(grid >= len(np.unique(y))) or not np.equal(grid, np.floor(grid)).all():
+        raise ValueError("Multiclass decision-surface cells must be valid encoded class indices.")
+    return {
+        "grid": grid.tolist(),
+        "points_x": X_display.tolist(),
+        "points_y": y.astype(np.float64).tolist(),
+        "grid_bounds": {"x_min": float(bounds[0]), "x_max": float(bounds[1]), "y_min": float(bounds[2]), "y_max": float(bounds[3])},
+        "viz_metadata": {"original_features": 2, "displayed_dimensions": 2, "scaled": True, "pca_applied": False, "explained_variance_ratio": None, "total_variance_explained": None},
+    }
+
+
 def fit_gaussian_nb_probability_grid(
     params: dict | None,
     X_train: np.ndarray,
