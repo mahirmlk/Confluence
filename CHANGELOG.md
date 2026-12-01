@@ -28,6 +28,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - Held-out classification Model Autopsy in `/app`, with the original training-error view retained, stratified holdout evidence, confusion matrix, feature ranges, neighbor evidence, and bounded same-split aggregate comparison
 - Opt-in local Pyodide Model Autopsy for seeded synthetic blobs with Logistic Regression, GaussianNB, Decision Tree, KNN, and Random Forest; the existing API route remains available as fallback
 - Opt-in local Pyodide regression previews for Linear Regression, Ridge, Lasso, ElasticNet, linear/RBF/polynomial SVR and Decision Tree Regressor on the seeded synthetic sine dataset, reusing the extracted Python generator, feature-scaling semantics, and sklearn estimators; existing API-backed regression remains available
+- Local exploratory feature-slice and synthetic distribution-shift diagnostics on held-out classifier scores, including measured subgroup rates, controlled covariate and label-prevalence shifts, training-derived PSI bins, and explicit uncertainty/interpretation limits
 
 ### Changed
 - Migrated from Pages Router to App Router

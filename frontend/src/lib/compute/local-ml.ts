@@ -147,6 +147,52 @@ export interface LocalFairnessResult {
   holdout_scores: LocalFairnessHoldoutScore[];
   limitations: string[];
 }
+export interface LocalRobustnessRequest {
+  operation: "robustness";
+  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
+  dataset_name: "blobs";
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  shift_kind: "covariate" | "label";
+  shift_feature: "feature-1" | "feature-2";
+  shift_value: number;
+  positive_prevalence: number;
+  random_state: 42;
+}
+export interface LocalShiftHoldoutScore {
+  probability: number;
+  is_positive: boolean;
+}
+export interface LocalFeatureDistribution {
+  feature: string;
+  feature_index: number;
+  training_quantile_edges: number[];
+  baseline_counts: number[];
+  shifted_counts: number[];
+  psi: number;
+  pseudocount: number;
+}
+export interface LocalRobustnessResult {
+  schema_version: 1;
+  positive_class: number;
+  n_train: number;
+  n_baseline: number;
+  n_shifted: number;
+  test_fraction: number;
+  random_state: number;
+  shift_kind: "covariate" | "label";
+  shift_feature_index: number;
+  shift_feature: string;
+  shift_value: number | null;
+  requested_positive_prevalence: number | null;
+  baseline_positive_prevalence: number;
+  shifted_positive_prevalence: number;
+  baseline_scores: LocalShiftHoldoutScore[];
+  shifted_scores: LocalShiftHoldoutScore[];
+  feature_distributions: LocalFeatureDistribution[];
+  limitations: string[];
+}
 export const LOCAL_WORKER_PROTOCOL_VERSION = 1;
 
 export interface LocalRuntimeProvenance {
@@ -238,6 +284,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: LocalFairnessResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runRobustness(
+    request: LocalRobustnessRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: LocalRobustnessResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: LocalRobustnessResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 

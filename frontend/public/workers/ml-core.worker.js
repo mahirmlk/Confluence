@@ -1,8 +1,8 @@
 /* A narrow, fixed-command worker. It never accepts or evaluates user Python. */
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.15/confluence_ml_core-0.1.15-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "e5be1d9844c04aed3b9a4e60d8d5a6e1c287ddeb381ff8f635e4af841cc25c13";
+const CORE_WHEEL_URL = "/ml-core/v0.1.16/confluence_ml_core-0.1.16-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "c67482d4d3d50620bdae06709ff53b24934eabedb3df8a8255fee68bfb6cc346";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -52,6 +52,8 @@ function validate(request) {
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "n_bins", "random_state"]
     : operation === "fairness"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "group_feature", "group_quantile", "random_state"]
+    : operation === "robustness"
+      ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "shift_kind", "shift_feature", "shift_value", "positive_prevalence", "random_state"]
     : operation === "regression"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"]
       : ["algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"];
@@ -205,6 +207,50 @@ function validate(request) {
     if (!["feature-1", "feature-2"].includes(request.group_feature)) throw new Error("Choose Feature 1 or Feature 2 as the exploratory slice definition.");
     if (!Number.isFinite(request.group_quantile) || request.group_quantile < 0.25 || request.group_quantile > 0.75) throw new Error("Group cutoff quantile must be between 0.25 and 0.75.");
     if (request.random_state !== 42) throw new Error("The local subgroup pilot uses the reviewed seed 42.");
+    if (request.algorithm === "knn") {
+      const n = request.hyperparameters.n_neighbors ?? 5;
+      if (!Number.isInteger(n) || n < 1 || n > 30 || n >= Math.floor(request.n_samples * 0.75)) throw new Error("KNN neighbors must be lower than the training rows in the stratified 75/25 split.");
+    }
+    if (request.algorithm === "decision-tree") {
+      const depth = request.hyperparameters.max_depth ?? 5;
+      if (!Number.isInteger(depth) || depth < 1 || depth > 20) throw new Error("Tree depth must be an integer from 1 to 20.");
+    }
+    if (request.algorithm === "random-forest") {
+      const trees = request.hyperparameters.n_estimators ?? 100;
+      if (!Number.isInteger(trees) || trees < 1 || trees > 100) throw new Error("Random Forest tree count must be an integer from 1 to 100.");
+    }
+    if (request.algorithm === "logistic-regression") {
+      const c = request.hyperparameters.C ?? 1;
+      if (!Number.isFinite(c) || c <= 0 || c > 10000) throw new Error("Logistic-regression C must be a finite value between 0 and 10,000.");
+    }
+    if (request.algorithm === "gaussian-nb") {
+      const v = request.hyperparameters.var_smoothing ?? 1e-9;
+      if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("Gaussian Naive Bayes var_smoothing must be between 0 and 1.");
+    }
+    return { ...request, operation, dataset_name: "blobs" };
+  }
+  if (operation === "robustness") {
+    const supported = ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"];
+    if (request.dataset_name !== "blobs" || !supported.includes(request.algorithm)) {
+      throw new Error("Local robustness diagnostics support the built-in blobs dataset with Logistic Regression, Gaussian Naive Bayes, Decision Tree, KNN or Random Forest.");
+    }
+    const keys = request.algorithm === "logistic-regression" ? ["C"]
+      : request.algorithm === "gaussian-nb" ? ["var_smoothing"]
+        : request.algorithm === "decision-tree" ? ["max_depth"]
+          : request.algorithm === "knn" ? ["n_neighbors"] : ["n_estimators"];
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype
+      || Object.keys(request.hyperparameters).some((key) => !keys.includes(key))) {
+      throw new Error("Local robustness diagnostics received unsupported hyperparameters.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 40 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 40 and ${MAX_SAMPLES} samples for local robustness diagnostics.`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
+    if (!["covariate", "label"].includes(request.shift_kind)) throw new Error("Choose covariate or label shift.");
+    if (!["feature-1", "feature-2"].includes(request.shift_feature)) throw new Error("Choose Feature 1 or Feature 2 for the controlled perturbation.");
+    if (!Number.isFinite(request.shift_value) || request.shift_value < -5 || request.shift_value > 5) throw new Error("Feature perturbation must be between -5 and 5.");
+    if (!Number.isFinite(request.positive_prevalence) || request.positive_prevalence < 0.1 || request.positive_prevalence > 0.9) throw new Error("Positive prevalence must be between 0.1 and 0.9.");
+    if (request.random_state !== 42) throw new Error("The local robustness pilot uses the reviewed seed 42.");
     if (request.algorithm === "knn") {
       const n = request.hyperparameters.n_neighbors ?? 5;
       if (!Number.isInteger(n) || n < 1 || n > 30 || n >= Math.floor(request.n_samples * 0.75)) throw new Error("KNN neighbors must be lower than the training rows in the stratified 75/25 split.");
@@ -402,7 +448,7 @@ async function getRuntime(requestId) {
 }
 
 async function ensurePackages(pyodide, requestId, algorithm) {
-  const required = ["kmeans", "autopsy", "permutation", "calibration", "fairness", "regression"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
+  const required = ["kmeans", "autopsy", "permutation", "calibration", "fairness", "robustness", "regression"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
   const missing = required.filter((name) => !loadedPackages.has(name));
   if (!missing.length) return;
   sendProgress(requestId, `Loading required local packages: ${missing.join(", ")}…`);
@@ -413,7 +459,7 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, ["autopsy", "permutation", "calibration", "fairness"].includes(request.operation) ? request.operation : request.operation === "regression" ? "regression" : request.algorithm);
+  await ensurePackages(pyodide, requestId, ["autopsy", "permutation", "calibration", "fairness", "robustness"].includes(request.operation) ? request.operation : request.operation === "regression" ? "regression" : request.algorithm);
   if (request.operation === "autopsy") {
     sendProgress(requestId, "Generating the seeded dataset and fitting on the training split locally…");
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
@@ -543,6 +589,46 @@ result = held_out_group_diagnostics(
     estimator, X, y, ["Feature 1", "Feature 2"],
     group_feature_index=0 if request["group_feature"] == "feature-1" else 1,
     group_quantile=request["group_quantile"], random_state=request["random_state"],
+)
+json.dumps(result)
+`);
+    pyodide.globals.delete("confluence_request_json");
+    const result = JSON.parse(resultJson);
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", {
+      result,
+      provenance: {
+        engine: "Pyodide Web Worker",
+        pyodide_version: PYODIDE_VERSION,
+        python_version: pyodide.runPython("import sys; sys.version.split()[0]"),
+        scikit_learn_version: pyodide.runPython("import sklearn; sklearn.__version__"),
+        numpy_version: pyodide.runPython("import numpy; numpy.__version__"),
+        scikit_image_version: null,
+        seed: request.random_state,
+        ml_core_sha256: CORE_WHEEL_SHA256,
+      },
+    });
+    return;
+  }
+  if (request.operation === "robustness") {
+    sendProgress(requestId, `Fitting ${request.algorithm} on training rows, then measuring the controlled ${request.shift_kind} shift on a separate holdout…`);
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+from confluence_ml.datasets.synthetic import make_blobs_dataset
+from confluence_ml.algorithms.classification import build_autopsy_classifier
+from confluence_ml.algorithms.robustness import held_out_shift_diagnostics
+
+request = json.loads(confluence_request_json)
+X, y = make_blobs_dataset(n_samples=request["n_samples"], noise=request["noise"], n_classes=2)
+estimator = build_autopsy_classifier(request["algorithm"], request["hyperparameters"])
+result = held_out_shift_diagnostics(
+    estimator, X, y, ["Feature 1", "Feature 2"],
+    shift_kind=request["shift_kind"],
+    shift_feature_index=0 if request["shift_feature"] == "feature-1" else 1,
+    shift_value=request["shift_value"],
+    positive_prevalence=request["positive_prevalence"],
+    random_state=request["random_state"],
 )
 json.dumps(result)
 `);
