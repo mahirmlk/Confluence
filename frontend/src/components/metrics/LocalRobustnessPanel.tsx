@@ -156,9 +156,9 @@ export function LocalRobustnessPanel({
                 <thead><tr><th scope="col" className="px-1 py-1 text-left">Bin</th><th scope="col" className="px-1 py-1 text-right">Baseline</th><th scope="col" className="px-1 py-1 text-right">Shifted</th></tr></thead>
                 <tbody>{distribution.baseline_counts.map((count, index) => {
                   const edges = distribution.training_quantile_edges;
-                  const range = index === 0 ? `≤ ${edges[0]?.toFixed(3) ?? "—"}`
-                    : index === distribution.baseline_counts.length - 1 ? `> ${edges.at(-1)?.toFixed(3) ?? "—"}`
-                      : `${edges[index - 1]?.toFixed(3) ?? "—"} – ${edges[index]?.toFixed(3) ?? "—"}`;
+                  const range = index === 0 ? `< ${edges[0]?.toFixed(3) ?? "—"}`
+                    : index === distribution.baseline_counts.length - 1 ? `≥ ${edges.at(-1)?.toFixed(3) ?? "—"}`
+                      : `≥ ${edges[index - 1]?.toFixed(3) ?? "—"} and < ${edges[index]?.toFixed(3) ?? "—"}`;
                   return <tr key={index}><th scope="row" className="px-1 py-1 text-left font-normal">Bin {index + 1} · {range}</th><td className="px-1 py-1 text-right font-mono">{count}</td><td className="px-1 py-1 text-right font-mono">{distribution.shifted_counts[index]}</td></tr>;
                 })}</tbody>
               </table>

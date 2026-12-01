@@ -102,7 +102,7 @@ function createHarness() {
       if (["autopsy", "permutation", "calibration", "fairness", "robustness", "regression"].includes(request.operation)) return JSON.stringify(result);
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "fairness", "robustness", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ada3860ccbfd1f98a555b8fa31bb9b7f6e5d2e62d8cc8b309f6b752b5723ffa5" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "fairness", "robustness", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "c67482d4d3d50620bdae06709ff53b24934eabedb3df8a8255fee68bfb6cc346" },
       });
     },
   };

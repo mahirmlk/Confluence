@@ -95,3 +95,9 @@ def test_rejects_non_finite_features_before_fitting():
         held_out_shift_diagnostics(
             build_autopsy_classifier("logistic-regression"), X, y, ["Feature 1", "Feature 2"]
         )
+
+
+def test_feature_names_must_be_a_sequence_not_a_same_length_string():
+    X, y = make_blobs_dataset(n_samples=80, noise=0.8, n_classes=2)
+    with pytest.raises(ValueError, match="feature_names"):
+        held_out_shift_diagnostics(build_autopsy_classifier("logistic-regression"), X, y, "XY")

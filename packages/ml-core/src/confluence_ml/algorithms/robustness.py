@@ -100,7 +100,7 @@ def held_out_shift_diagnostics(
         raise ValueError("X must contain only finite numeric values")
     if len(X) < 40 or len(X) > MAX_SAMPLES:
         raise ValueError(f"Shift diagnostics require 40 through {MAX_SAMPLES} samples")
-    if len(feature_names) != X.shape[1] or any(
+    if not isinstance(feature_names, (list, tuple)) or len(feature_names) != X.shape[1] or any(
         not isinstance(name, str) or not name.strip() for name in feature_names
     ):
         raise ValueError("feature_names must name every feature")
@@ -137,6 +137,8 @@ def held_out_shift_diagnostics(
     if shift_kind == "covariate":
         shifted_X = X_test.copy()
         shifted_X[:, shift_feature_index] += float(shift_value)
+        if not np.isfinite(shifted_X).all():
+            raise ValueError("The selected feature perturbation produced non-finite values")
         shifted_y = y_test.copy()
         shifted_probabilities = _probabilities(estimator, shifted_X, classes)
         feature_distributions = _feature_shift_summary(
