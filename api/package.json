@@ -10,6 +10,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "better-auth": "1.7.29",
     "hono": "4.13.23",
     "zod": "4.6.7"
   },

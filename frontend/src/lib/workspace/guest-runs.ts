@@ -4,6 +4,7 @@ export const GUEST_RUN_LIMIT = 25;
 export const GUEST_DRAFT_LIMIT = 25;
 export const GUEST_RUN_BYTES_LIMIT = 2 * 1024 * 1024;
 export const GUEST_WORKSPACE_BYTES_LIMIT = 10 * 1024 * 1024;
+export const GUEST_SYNC_OUTBOX_BYTES_LIMIT = 32 * 1024;
 
 const DB_NAME = "confluence-guest-workspace";
 const STORE_NAME = "runs";
@@ -12,7 +13,8 @@ const WORKSPACE_STORE_NAME = "workspace";
 const PROJECT_STORE_NAME = "projects";
 const LINEAGE_STORE_NAME = "lineage";
 const DRAFT_STORE_NAME = "drafts";
-const DB_VERSION = 6;
+const SYNC_OUTBOX_STORE_NAME = "sync_outbox";
+const DB_VERSION = 7;
 export const DEFAULT_GUEST_PROJECT_ID = "default";
 
 export interface GuestClassificationRunConfig {
@@ -102,6 +104,27 @@ export interface GuestProject {
   id: string;
   name: string;
   created_at: string;
+}
+
+export interface GuestSyncOutboxEntry {
+  schema_version: 1;
+  project_id: string;
+  project_name: string;
+  run_ids: string[];
+  queued_at: string;
+}
+
+export function createGuestSyncOutboxEntry(project: GuestProject, runIds: string[]): GuestSyncOutboxEntry {
+  const uniqueIds = [...new Set(runIds)];
+  if ((project.id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(project.id))
+    || !project.name.trim() || project.name.length > 60 || /[\u0000-\u001f\u007f]/.test(project.name)
+    || uniqueIds.length < 1 || uniqueIds.length > GUEST_RUN_LIMIT
+    || uniqueIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
+    throw new Error("The selected project or run list is outside the local sync contract.");
+  }
+  return {
+    schema_version: 1, project_id: project.id, project_name: project.name.trim(), run_ids: uniqueIds, queued_at: new Date().toISOString(),
+  };
 }
 
 export interface GuestRunLineage {
@@ -280,6 +303,14 @@ export function estimateGuestWorkspaceBytes(
 
 function canonicalRecord(value: object): string {
   return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))));
+}
+
+function canonicalValue(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalValue).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, item]) => `${JSON.stringify(key)}:${canonicalValue(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
 export function guestRunRequestMatchesConfig(config: GuestRunConfig | null, evidence: GuestRunRequestEvidence | null): boolean {
@@ -549,6 +580,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(DRAFT_STORE_NAME)) {
         db.createObjectStore(DRAFT_STORE_NAME, { keyPath: "id" });
       }
+      if (!db.objectStoreNames.contains(SYNC_OUTBOX_STORE_NAME)) {
+        db.createObjectStore(SYNC_OUTBOX_STORE_NAME, { keyPath: "project_id" });
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => request.result.close();
@@ -579,6 +613,86 @@ export async function listGuestRunLineage(): Promise<Record<string, GuestRunLine
     request.onerror = () => reject(request.error ?? new Error("Could not read guest run lineage."));
     tx.oncomplete = () => db.close();
     tx.onerror = () => reject(tx.error ?? new Error("Could not read guest run lineage."));
+  });
+}
+
+export async function listGuestSyncOutbox(): Promise<GuestSyncOutboxEntry[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SYNC_OUTBOX_STORE_NAME, "readonly");
+    const request = tx.objectStore(SYNC_OUTBOX_STORE_NAME).getAll();
+    request.onsuccess = () => resolve((request.result as GuestSyncOutboxEntry[]).filter((entry) => entry?.schema_version === 1
+      && (entry.project_id === DEFAULT_GUEST_PROJECT_ID || /^[0-9a-f-]{36}$/i.test(entry.project_id))
+      && typeof entry.project_name === "string" && entry.project_name.length > 0 && entry.project_name.length <= 60
+      && Array.isArray(entry.run_ids) && entry.run_ids.length <= GUEST_RUN_LIMIT
+      && entry.run_ids.every((id) => /^[0-9a-f-]{36}$/i.test(id))));
+    request.onerror = () => reject(request.error ?? new Error("Could not read the local sync outbox."));
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not read the local sync outbox."));
+  });
+}
+
+/** Persist an explicit user-requested upload intent by run ID; private payloads remain in the local run store. */
+export async function queueGuestSync(project: GuestProject, runIds: string[]): Promise<GuestSyncOutboxEntry> {
+  const entry = createGuestSyncOutboxEntry(project, runIds);
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([SYNC_OUTBOX_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
+    const outboxStore = tx.objectStore(SYNC_OUTBOX_STORE_NAME);
+    const allOutbox = outboxStore.getAll();
+    const projectLookup = project.id === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(project.id);
+    let projectExists = project.id === DEFAULT_GUEST_PROJECT_ID;
+    let projectReady = projectExists;
+    let entries: GuestSyncOutboxEntry[] | null = null;
+    let committed = false;
+    let failure: Error | null = null;
+    const commit = () => {
+      if (committed || entries === null || !projectReady) return;
+      committed = true;
+      if (!projectExists) {
+        failure = new Error("The selected local project no longer exists. Refresh the workspace before syncing.");
+        tx.abort();
+        return;
+      }
+      const next = [...entries.filter((saved) => saved.project_id !== project.id), entry];
+      if (next.length > 11 || next.reduce((sum, item) => sum + estimateBytes(item), 0) > GUEST_SYNC_OUTBOX_BYTES_LIMIT) {
+        failure = new Error("The local sync outbox reached its small metadata limit. Complete or clear pending syncs before queueing more.");
+        tx.abort();
+        return;
+      }
+      outboxStore.put(entry);
+    };
+    allOutbox.onsuccess = () => { entries = allOutbox.result as GuestSyncOutboxEntry[]; commit(); };
+    allOutbox.onerror = () => { failure = allOutbox.error ?? new Error("Could not check the local sync outbox size."); tx.abort(); };
+    if (projectLookup) {
+      projectLookup.onsuccess = () => { projectExists = Boolean(projectLookup.result); projectReady = true; commit(); };
+      projectLookup.onerror = () => { failure = projectLookup.error ?? new Error("Could not verify the local project."); tx.abort(); };
+    } else commit();
+    tx.oncomplete = () => { db.close(); resolve(entry); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not queue the explicit workspace sync.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not queue the explicit workspace sync.")); };
+  });
+}
+
+export async function removeGuestSyncOutbox(projectId: string): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SYNC_OUTBOX_STORE_NAME, "readwrite");
+    tx.objectStore(SYNC_OUTBOX_STORE_NAME).delete(projectId);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear the local sync outbox entry.")); };
+    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear the local sync outbox entry.")); };
+  });
+}
+
+export async function clearGuestSyncOutbox(): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SYNC_OUTBOX_STORE_NAME, "readwrite");
+    tx.objectStore(SYNC_OUTBOX_STORE_NAME).clear();
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear pending local sync intents.")); };
+    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear pending local sync intents.")); };
   });
 }
 
@@ -1202,15 +1316,115 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
   });
 }
 
+/** Import an explicitly downloaded cloud snapshot without recomputing or changing its immutable run ID. */
+export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId: string | null = null, project?: GuestProject): Promise<void> {
+  validateSavedRunForExport(run);
+  const destination = project ?? { schema_version: 1 as const, id: DEFAULT_GUEST_PROJECT_ID, name: "My experiments", created_at: "1970-01-01T00:00:00.000Z" };
+  if (destination.schema_version !== 1 || (destination.id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(destination.id))
+    || !destination.name.trim() || destination.name.length > 60 || !Number.isFinite(Date.parse(destination.created_at))) {
+    throw new Error("The downloaded cloud project does not match the local project contract.");
+  }
+  if (parentRunId !== null && (!/^[0-9a-f-]{36}$/i.test(parentRunId) || parentRunId === run.id)) {
+    throw new Error("The downloaded run has invalid lineage metadata.");
+  }
+  const snapshotBytes = estimateBytes(run);
+  if (snapshotBytes > GUEST_RUN_BYTES_LIMIT) throw new Error("This downloaded run exceeds the local 2 MB per-run limit.");
+  const annotation = createGuestRunAnnotation(run.id, { notes: "", tags: [], project_id: destination.id });
+  const lineage = createGuestRunLineage(run.id, parentRunId);
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
+    const runs = tx.objectStore(STORE_NAME);
+    const existing = runs.get(run.id);
+    const allRuns = runs.getAll();
+    const allAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const allLineage = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const allDrafts = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const projects = tx.objectStore(PROJECT_STORE_NAME);
+    const existingProject = destination.id === DEFAULT_GUEST_PROJECT_ID ? null : projects.get(destination.id);
+    const allProjects = projects.getAll();
+    let savedRuns: GuestRunSnapshot[] | null = null;
+    let savedAnnotations: GuestRunAnnotation[] | null = null;
+    let savedLineage: GuestRunLineage[] | null = null;
+    let savedDrafts: GuestRunDraft[] | null = null;
+    let savedProjects: GuestProject[] | null = null;
+    let projectReady = destination.id === DEFAULT_GUEST_PROJECT_ID;
+    let projectExists = projectReady;
+    let existingRun: GuestRunSnapshot | undefined;
+    let failure: Error | null = null;
+    let complete = false;
+    const commit = () => {
+      if (complete || savedRuns === null || savedAnnotations === null || savedLineage === null || savedDrafts === null || savedProjects === null || !projectReady) return;
+      complete = true;
+      if (!projectExists) {
+        if (destination.id !== DEFAULT_GUEST_PROJECT_ID && savedProjects.length >= GUEST_PROJECT_LIMIT) {
+          failure = new Error("This browser already has 10 named local projects. Remove an empty project before importing another.");
+          tx.abort();
+          return;
+        }
+        projects.add(destination);
+      }
+      if (existingRun) {
+        if (canonicalValue(existingRun) !== canonicalValue(run)) {
+          failure = new Error("A different local run already uses this cloud run ID.");
+          tx.abort();
+          return;
+        }
+        return;
+      }
+      if (savedRuns.length >= GUEST_RUN_LIMIT) {
+        failure = new Error("Guest history is full (25 runs). Export or clear local history before importing.");
+        tx.abort();
+        return;
+      }
+      const usedBytes = estimateGuestWorkspaceBytes(savedRuns, savedAnnotations, savedLineage, savedDrafts);
+      if (usedBytes + snapshotBytes + estimateBytes(annotation) + estimateBytes(lineage) > GUEST_WORKSPACE_BYTES_LIMIT) {
+        failure = new Error("Guest history reached its 10 MB storage budget. Export or clear local history before importing.");
+        tx.abort();
+        return;
+      }
+      runs.add(run);
+      tx.objectStore(ANNOTATION_STORE_NAME).add(annotation);
+      tx.objectStore(LINEAGE_STORE_NAME).add(lineage);
+    };
+    existing.onsuccess = () => { existingRun = existing.result as GuestRunSnapshot | undefined; commit(); };
+    existing.onerror = () => { failure = existing.error ?? new Error("Could not inspect local runs before importing."); tx.abort(); };
+    allRuns.onsuccess = () => { savedRuns = allRuns.result as GuestRunSnapshot[]; commit(); };
+    allAnnotations.onsuccess = () => { savedAnnotations = allAnnotations.result as GuestRunAnnotation[]; commit(); };
+    allLineage.onsuccess = () => { savedLineage = allLineage.result as GuestRunLineage[]; commit(); };
+    allDrafts.onsuccess = () => { savedDrafts = allDrafts.result as GuestRunDraft[]; commit(); };
+    allProjects.onsuccess = () => { savedProjects = allProjects.result as GuestProject[]; commit(); };
+    allProjects.onerror = () => { failure = allProjects.error ?? new Error("Could not inspect local projects before importing."); tx.abort(); };
+    if (existingProject) {
+      existingProject.onsuccess = () => {
+        const found = existingProject.result as GuestProject | undefined;
+        projectExists = Boolean(found);
+        if (found && found.name !== destination.name) {
+          failure = new Error("A different local project already uses this cloud project ID.");
+          tx.abort();
+          return;
+        }
+        projectReady = true;
+        commit();
+      };
+      existingProject.onerror = () => { failure = existingProject.error ?? new Error("Could not inspect the destination project."); tx.abort(); };
+    }
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not import the cloud run into this browser.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not import the cloud run into this browser.")); };
+  });
+}
+
 export async function clearGuestRuns(): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, SYNC_OUTBOX_STORE_NAME], "readwrite");
     tx.objectStore(STORE_NAME).clear();
     tx.objectStore(ANNOTATION_STORE_NAME).clear();
     tx.objectStore(WORKSPACE_STORE_NAME).clear();
     tx.objectStore(LINEAGE_STORE_NAME).clear();
     tx.objectStore(DRAFT_STORE_NAME).clear();
+    tx.objectStore(SYNC_OUTBOX_STORE_NAME).clear();
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };

@@ -1,6 +1,6 @@
 # Guest workspace P1 slice
 
-This slice adds versioned browser-only snapshots for the currently supported Pyodide preview (binary logistic regression over generated `blobs`). The snapshot includes the validated configuration, plotted probability grid/contours/points, runtime/package provenance, timestamp and encoded byte estimate. IndexedDB version 1 uses immutable `add()` writes; there is no account, cloud sync or server upload.
+The original slice added versioned browser-only snapshots for supported Pyodide previews. Follow-up slices added local projects, lineage, annotations, drafts and exports. The current P1 Hono branch incrementally upgrades IndexedDB to v7 with an ID-only explicit sync outbox and opt-in private cloud copy support; local IndexedDB remains primary and no cloud request occurs for ordinary runs.
 
 ## Limits and privacy
 
@@ -8,8 +8,11 @@ This slice adds versioned browser-only snapshots for the currently supported Pyo
 - The user can export each snapshot as JSON or clear the complete guest run store. Browser data clearing also removes local snapshots; users should export any run they need to keep.
 - Only results carrying the local Pyodide provenance object are saveable. Server-backed or unsupported results are not mislabeled as guest-local runs.
 - Replay displays the saved arrays and restores the configuration without recomputing metrics. The UI states that metrics were not recomputed. The ordinary Run action remains available to perform a fresh run.
+- Optional cloud sync sends only selected immutable run snapshots and parent IDs after GitHub sign-in. Private local notes, tags, drafts and dataset content stay out of the request. The Hono Worker does not recompute client-reported scientific results.
+- API sync is available only when exact origins, Better Auth secrets/provider credentials, D1, and private R2 bindings are configured. No remote credentials/resources or deployment are part of the local feature branch.
+- The signed-in cloud controls include account deletion. D1 locks new writes and tracks active syncs with renewable leases; account cleanup waits before deleting private R2 run copies, then removes the account. A failed object deletion keeps the account in a retryable cleanup state. Local guest runs remain in the browser while ID-only pending sync intents are cleared; the user's GitHub OAuth grant is not revoked by Confluence.
 - Compare requires compatible algorithm, dataset, grid resolution and plot bounds so cell indices refer to the same coordinate domain. It shows changed parameters and mean absolute probability-grid change, explicitly labeled as surface difference rather than model quality.
 
 ## Validation
 
-`node --test scripts/test-guest-runs.cjs` (with `NODE_PATH` pointing to the already-installed frontend dependencies) passes 4/4. A full project TypeScript check also passed with a temporary worktree-only config mapping modules to the main checkout's installed dependency declarations. `npm ci --offline --ignore-scripts` could not install into this isolated worktree because the npm cache lacked the locked Zustand tarball. The ordinary production build and browser IndexedDB integration still need to run in an environment with frontend dependencies available and the preview URL reachable.
+Historical tests listed above predate the v7 outbox/import changes and are not evidence for this branch. New outbox contract, browser DB migration/quota/import, account-cleanup retry and Worker sync/auth tests are part of the deferred P1 test gate. The project TypeScript check, Cloudflare local D1/R2 migration, OAuth and browser/cross-device flows have not been run or observed; do not mark cloud sync as verified until they pass.

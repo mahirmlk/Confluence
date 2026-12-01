@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RunListSchema, RunManifestSchema, SyncBatchResultSchema, SyncBatchSchema, WorkspaceProjectListSchema } from "./workspace.js";
 
 export const RequestIdSchema = z.uuid();
 
@@ -15,8 +16,9 @@ export const CapabilitiesSchema = z.object({
   apiVersion: z.literal("v1"),
   mode: z.literal("foundation"),
   scientificCompute: z.literal("browser-only"),
-  identity: z.literal("not-configured"),
-  persistence: z.literal("not-configured"),
+  identity: z.enum(["configured", "not-configured"]),
+  signInProviders: z.array(z.literal("github")),
+  persistence: z.enum(["configured-private-runs", "not-configured"]),
   hostedAI: z.literal("disabled"),
   rateLimiting: z.enum(["configured-approximate", "not-configured"]),
   availableOperations: z.array(z.string()),
@@ -24,9 +26,25 @@ export const CapabilitiesSchema = z.object({
 
 export const HealthSchema = z.object({ status: z.literal("ok"), requestId: RequestIdSchema });
 
+export const SessionSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("not-configured"), session: z.null() }),
+  z.object({ status: z.literal("signed-out"), session: z.null() }),
+  z.object({
+    status: z.literal("signed-in"),
+    session: z.object({
+      user: z.object({ id: z.string().min(1), name: z.string(), email: z.email(), emailVerified: z.boolean(), image: z.string().url().nullable() }),
+      expiresAt: z.iso.datetime(),
+    }),
+  }),
+]);
+export const AccountDeletionSchema = z.strictObject({
+  accountDeleted: z.boolean(), cleanupPending: z.number().int().nonnegative(), syncsInFlight: z.number().int().nonnegative(),
+});
+
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 export type Capabilities = z.infer<typeof CapabilitiesSchema>;
 export type Health = z.infer<typeof HealthSchema>;
+export type SessionState = z.infer<typeof SessionSchema>;
 
 export const OPENAPI_DOCUMENT = {
   openapi: "3.1.0",
@@ -34,7 +52,7 @@ export const OPENAPI_DOCUMENT = {
     title: "Confluence Cloud API",
     version: "0.1.0",
     description:
-      "Minimal, stateless API foundation. Scientific work and user data remain in the browser; persistence and identity are not configured.",
+      "Cloud API. Scientific work remains in the browser. Optional private workspace sync requires authenticated GitHub identity and D1/R2 bindings; local guest mode remains available.",
   },
   servers: [{ url: "/v1" }],
   components: {
@@ -42,6 +60,13 @@ export const OPENAPI_DOCUMENT = {
       ApiError: z.toJSONSchema(ApiErrorSchema),
       Capabilities: z.toJSONSchema(CapabilitiesSchema),
       Health: z.toJSONSchema(HealthSchema),
+      Session: z.toJSONSchema(SessionSchema),
+      AccountDeletion: z.toJSONSchema(AccountDeletionSchema),
+      SyncBatch: z.toJSONSchema(SyncBatchSchema),
+      SyncBatchResult: z.toJSONSchema(SyncBatchResultSchema),
+      RunManifest: z.toJSONSchema(RunManifestSchema),
+      RunList: z.toJSONSchema(RunListSchema),
+      WorkspaceProjects: z.toJSONSchema(WorkspaceProjectListSchema),
     },
   },
   paths: {
@@ -79,6 +104,63 @@ export const OPENAPI_DOCUMENT = {
       get: {
         operationId: "getOpenApiDocument",
         responses: { "200": { description: "This OpenAPI 3.1 document, generated from shared Zod response contracts." } },
+      },
+    },
+    "/session": {
+      get: {
+        operationId: "getSession",
+        responses: {
+          "200": {
+            description: "Current account session, or a truthful signed-out/not-configured state.",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/Session" } } },
+          },
+        },
+      },
+    },
+    "/auth/sign-in/social": {
+      post: { operationId: "beginSocialSignIn", description: "Starts GitHub OAuth. The callback and trusted origin are validated by Better Auth.", responses: { "200": { description: "OAuth redirect URL." } } },
+    },
+    "/auth/sign-out": {
+      post: { operationId: "signOut", responses: { "200": { description: "The current session was cleared." } } },
+    },
+    "/workspace/sync": {
+      post: {
+        operationId: "syncPrivateRuns",
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/SyncBatch" } } } },
+        responses: {
+          "201": { description: "New immutable run snapshots stored in private R2." },
+          "200": { description: "The batch was already synchronized." },
+          "409": { description: "Run identity or parent lineage conflicts with existing cloud state." },
+        },
+      },
+    },
+    "/workspace/projects": {
+      get: { operationId: "listPrivateProjects", responses: { "200": { description: "Authenticated user's private workspace project list.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjects" } } } } } },
+    },
+    "/workspace/runs": {
+      get: {
+        operationId: "listPrivateRuns",
+        parameters: [
+          { name: "projectId", in: "query", schema: { type: "string" } },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 25, default: 25 } },
+          { name: "cursor", in: "query", schema: { type: "string" } },
+        ],
+        responses: { "200": { description: "A paginated list of the authenticated user's private run manifests.", content: { "application/json": { schema: { $ref: "#/components/schemas/RunList" } } } } },
+      },
+    },
+    "/workspace/runs/{runId}": {
+      parameters: [{ name: "runId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+      get: { operationId: "getPrivateRun", responses: { "200": { description: "An owner-authorized run snapshot." }, "404": { description: "No accessible run exists." } } },
+      delete: { operationId: "deletePrivateRun", responses: { "200": { description: "The run is inaccessible immediately and private object deletion is confirmed or retryable." } } },
+    },
+    "/account": {
+      delete: {
+        operationId: "deletePrivateAccount",
+        description: "Locks new sync writes, waits for live sync leases, deletes the authenticated user's private run objects, then removes the Better Auth account and cascaded workspace metadata. Incomplete cleanup is retryable; account metadata remains until all private objects are deleted.",
+        responses: {
+          "200": { description: "Private objects and account metadata were deleted.", content: { "application/json": { schema: { $ref: "#/components/schemas/AccountDeletion" } } } },
+          "202": { description: "Private object cleanup remains; retry account deletion to continue.", content: { "application/json": { schema: { $ref: "#/components/schemas/AccountDeletion" } } } },
+        },
       },
     },
   },

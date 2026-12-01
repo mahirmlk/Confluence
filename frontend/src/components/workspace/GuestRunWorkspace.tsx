@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { beginGitHubSignIn, deleteCloudAccount, deleteCloudRun, downloadCloudRun, getCloudCapabilities, getCloudSession, isCloudSyncAvailable, listCloudProjects, listCloudRuns, signOutCloud, syncCloudRuns, type CloudProjectManifest, type CloudRunManifest, type CloudSession } from "@/lib/workspace/cloud-sync";
 import {
   clearGuestRuns,
+  clearGuestSyncOutbox,
   compareGuestRuns,
   createGuestRunDraft,
   deleteGuestRunDraft,
@@ -16,11 +18,15 @@ import {
   guestRunRequirements,
   guestRunRowsCsv,
   getGuestBaselineRunId,
+  importGuestRunSnapshot,
   listGuestRunDrafts,
   listGuestRunLineage,
   listGuestProjects,
   listGuestRuns,
   listGuestRunAnnotations,
+  listGuestSyncOutbox,
+  queueGuestSync,
+  removeGuestSyncOutbox,
   saveGuestRun,
   saveGuestRunDraft,
   saveGuestRunAnnotation,
@@ -34,6 +40,7 @@ import {
   type GuestRunSnapshot,
   type GuestProject,
   type GuestRunLineage,
+  type GuestSyncOutboxEntry,
 } from "@/lib/workspace/guest-runs";
 
 interface GuestRunWorkspaceProps {
@@ -95,6 +102,26 @@ function buildRunTimeline(runs: GuestRunSnapshot[], lineage: Record<string, Gues
   return timeline;
 }
 
+function orderRunsParentFirst(runs: GuestRunSnapshot[], lineage: Record<string, GuestRunLineage>): GuestRunSnapshot[] {
+  const byId = new Map(runs.map((run) => [run.id, run]));
+  const visited = new Set<string>();
+  const visiting = new Set<string>();
+  const ordered: GuestRunSnapshot[] = [];
+  const visit = (run: GuestRunSnapshot) => {
+    if (visited.has(run.id)) return;
+    if (visiting.has(run.id)) throw new Error("This local run history contains a lineage cycle and cannot be synced.");
+    visiting.add(run.id);
+    const parentId = lineage[run.id]?.parent_run_id;
+    const parent = parentId ? byId.get(parentId) : undefined;
+    if (parent) visit(parent);
+    visiting.delete(run.id);
+    visited.add(run.id);
+    ordered.push(run);
+  };
+  [...runs].sort((left, right) => left.created_at.localeCompare(right.created_at)).forEach(visit);
+  return ordered;
+}
+
 export function GuestRunWorkspace({ result, config, provenance, onReplay, onRestoreConfig }: GuestRunWorkspaceProps) {
   const [runs, setRuns] = useState<GuestRunSnapshot[]>([]);
   const [projects, setProjects] = useState<GuestProject[]>([]);
@@ -115,17 +142,27 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [opened, setOpened] = useState(false);
+  const [cloudSession, setCloudSession] = useState<CloudSession>({ status: "not-configured", session: null });
+  const [cloudIdentityEnabled, setCloudIdentityEnabled] = useState(false);
+  const [cloudPersistenceEnabled, setCloudPersistenceEnabled] = useState(false);
+  const [cloudRuns, setCloudRuns] = useState<CloudRunManifest[]>([]);
+  const [cloudProjects, setCloudProjects] = useState<CloudProjectManifest[]>([]);
+  const [cloudProjectId, setCloudProjectId] = useState("");
+  const [syncOutbox, setSyncOutbox] = useState<GuestSyncOutboxEntry[]>([]);
+  const [cloudError, setCloudError] = useState("");
+  const cloudConfigured = isCloudSyncAvailable();
 
   const refresh = useCallback(async () => {
     try {
-      const [saved, savedAnnotations, savedBaselineId, savedProjects, savedLineage, savedDrafts] = await Promise.all([
-        listGuestRuns(), listGuestRunAnnotations(), getGuestBaselineRunId(projectId), listGuestProjects(), listGuestRunLineage(), listGuestRunDrafts(),
+      const [saved, savedAnnotations, savedBaselineId, savedProjects, savedLineage, savedDrafts, savedOutbox] = await Promise.all([
+        listGuestRuns(), listGuestRunAnnotations(), getGuestBaselineRunId(projectId), listGuestProjects(), listGuestRunLineage(), listGuestRunDrafts(), listGuestSyncOutbox(),
       ]);
       setRuns(saved);
       setProjects(savedProjects);
       setAnnotations(savedAnnotations);
       setLineage(savedLineage);
       setDrafts(savedDrafts);
+      setSyncOutbox(savedOutbox);
       setPersistedBaselineId(savedBaselineId ?? "");
       if (!savedProjects.some((project) => project.id === projectId)) setProjectId(DEFAULT_GUEST_PROJECT_ID);
       setAnnotationDrafts(Object.fromEntries(saved.map((run) => [run.id, {
@@ -142,6 +179,55 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
   }, [projectId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  const refreshCloud = useCallback(async (preferredProjectId?: string) => {
+    if (!cloudConfigured) {
+      setCloudSession({ status: "not-configured", session: null });
+      setCloudIdentityEnabled(false);
+      setCloudPersistenceEnabled(false);
+      setCloudRuns([]);
+      setCloudProjects([]);
+      setCloudProjectId("");
+      setCloudError("");
+      return;
+    }
+    try {
+      const capabilities = await getCloudCapabilities();
+      const identityReady = capabilities.identity === "configured" && capabilities.signInProviders.includes("github");
+      const persistenceReady = capabilities.persistence === "configured-private-runs";
+      setCloudIdentityEnabled(identityReady);
+      setCloudPersistenceEnabled(persistenceReady);
+      const session = await getCloudSession();
+      setCloudSession(session);
+      if (session.status === "signed-in" && persistenceReady && session.session.user.emailVerified) {
+        const projects = await listCloudProjects();
+        const selectedCloudProjectId = preferredProjectId && projects.some((project) => project.id === preferredProjectId)
+          ? preferredProjectId
+          : projects.some((project) => project.id === cloudProjectId) ? cloudProjectId
+          : projects.some((project) => project.id === projectId) ? projectId : projects[0]?.id ?? "";
+        setCloudProjects(projects);
+        setCloudProjectId(selectedCloudProjectId);
+        setCloudRuns(selectedCloudProjectId ? await listCloudRuns(selectedCloudProjectId) : []);
+      } else {
+        setCloudProjects([]);
+        setCloudRuns([]);
+        setCloudProjectId("");
+      }
+      setCloudError("");
+    } catch (cloudLoadError) {
+      setCloudError(cloudLoadError instanceof Error ? cloudLoadError.message : String(cloudLoadError));
+    }
+  }, [cloudConfigured, projectId, cloudProjectId]);
+
+  useEffect(() => {
+    if (!cloudConfigured || !cloudPersistenceEnabled || cloudSession.status !== "signed-in" || !cloudProjectId) return;
+    let active = true;
+    void listCloudRuns(cloudProjectId).then((items) => { if (active) { setCloudRuns(items); setCloudError(""); } })
+      .catch((error: unknown) => { if (active) setCloudError(error instanceof Error ? error.message : String(error)); });
+    return () => { active = false; };
+  }, [cloudConfigured, cloudPersistenceEnabled, cloudProjectId, cloudSession.status]);
+
+  useEffect(() => { void refreshCloud(); }, [refreshCloud]);
 
   const projectRuns = useMemo(() => runs.filter((run) => (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) === projectId), [runs, annotations, projectId]);
   const projectDrafts = useMemo(() => drafts.filter((draft) => draft.project_id === projectId), [drafts, projectId]);
@@ -178,6 +264,118 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
     } finally {
       setBusy(false);
     }
+  };
+
+  const signIn = async () => {
+    setBusy(true);
+    setCloudError("");
+    try { await beginGitHubSignIn(window.location.href); }
+    catch (signInError) { setCloudError(signInError instanceof Error ? signInError.message : String(signInError)); setBusy(false); }
+  };
+
+  const signOut = async () => {
+    setBusy(true);
+    setCloudError("");
+    try { await signOutCloud(); setCloudRuns([]); await refreshCloud(); }
+    catch (signOutError) { setCloudError(signOutError instanceof Error ? signOutError.message : String(signOutError)); }
+    finally { setBusy(false); }
+  };
+
+  const removeCloudAccount = async () => {
+    if (!window.confirm("Permanently delete this Confluence account and all private cloud run snapshots? Local runs saved in this browser will remain, while pending sync intents will be cleared. This does not revoke Confluence's GitHub OAuth authorization; revoke that separately in GitHub settings.")) return;
+    setBusy(true);
+    setCloudError("");
+    try {
+      const result = await deleteCloudAccount();
+      let localCleanupWarning = "";
+      if (result.accountDeleted) {
+        setCloudSession({ status: "signed-out", session: null });
+        setCloudRuns([]);
+        setCloudProjects([]);
+        setCloudProjectId("");
+        try { await clearGuestSyncOutbox(); setSyncOutbox([]); }
+        catch { localCleanupWarning = "Account and cloud copies were deleted, but this browser could not clear its pending sync intents. Clear browser sync intents before signing in again."; }
+      }
+      await refreshCloud();
+      if (!result.accountDeleted) {
+        const syncStatus = result.syncsInFlight ? ` Waiting for ${result.syncsInFlight} active sync${result.syncsInFlight === 1 ? "" : "s"}.` : "";
+        setCloudError(`${result.cleanupPending} private run object${result.cleanupPending === 1 ? "" : "s"} still need deletion.${syncStatus} Retry account deletion to finish removing this account.`);
+      } else if (localCleanupWarning) setCloudError(localCleanupWarning);
+    } catch (deleteError) { setCloudError(deleteError instanceof Error ? deleteError.message : String(deleteError)); }
+    finally { setBusy(false); }
+  };
+
+  const syncProject = async () => {
+    const project = projects.find((item) => item.id === projectId);
+    if (!project || projectRuns.length === 0) return;
+    setBusy(true);
+    setCloudError("");
+    try {
+      const ordered = orderRunsParentFirst(projectRuns, lineage);
+      const queued = await queueGuestSync(project, ordered.map((run) => run.id));
+      setSyncOutbox(await listGuestSyncOutbox());
+      await sendQueuedSync(queued);
+      await removeGuestSyncOutbox(project.id);
+      await refresh();
+      await refreshCloud(project.id);
+    } catch (syncError) {
+      setCloudError(syncError instanceof Error ? syncError.message : String(syncError));
+      try { await refreshCloud(project.id); } catch { /* Keep the sync error visible if recovery listing also fails. */ }
+    }
+    finally { setBusy(false); }
+  };
+
+  const sendQueuedSync = async (entry: GuestSyncOutboxEntry) => {
+    const selected = new Map(runs.map((run) => [run.id, run]));
+    const queuedRuns = entry.run_ids.map((id) => selected.get(id));
+    if (queuedRuns.some((run) => !run)) throw new Error("A queued run is no longer present in this browser. Its sync intent is retained for review.");
+    const ordered = orderRunsParentFirst(queuedRuns as GuestRunSnapshot[], lineage);
+    await syncCloudRuns(
+      { schema_version: 1, id: entry.project_id, name: entry.project_name, created_at: "1970-01-01T00:00:00.000Z" },
+      ordered.map((run) => ({ run, parentRunId: lineage[run.id]?.parent_run_id ?? null })),
+    );
+  };
+
+  const retryQueuedSync = async (entry: GuestSyncOutboxEntry) => {
+    setBusy(true);
+    setCloudError("");
+    try {
+      await sendQueuedSync(entry);
+      await removeGuestSyncOutbox(entry.project_id);
+      await refresh();
+      await refreshCloud();
+    } catch (syncError) {
+      setCloudError(syncError instanceof Error ? syncError.message : String(syncError));
+      try { await refreshCloud(); } catch { /* Keep the sync error visible if recovery listing also fails. */ }
+    }
+    finally { setBusy(false); }
+  };
+
+  const importCloudRun = async (manifest: CloudRunManifest) => {
+    setBusy(true);
+    setCloudError("");
+    try {
+      const run = await downloadCloudRun(manifest.id);
+      const sourceProject = cloudProjects.find((project) => project.id === manifest.projectId);
+      if (!sourceProject) throw new Error("The selected cloud project is no longer available. Refresh and try again.");
+      await importGuestRunSnapshot(run, manifest.parentRunId, {
+        schema_version: 1, id: sourceProject.id, name: sourceProject.name, created_at: sourceProject.createdAt,
+      });
+      await refresh();
+    } catch (importError) { setCloudError(importError instanceof Error ? importError.message : String(importError)); }
+    finally { setBusy(false); }
+  };
+
+  const removeCloudRun = async (manifest: CloudRunManifest) => {
+    if (!window.confirm(`Delete the private cloud copy of “${manifest.title}”? The local browser copy will remain.`)) return;
+    setBusy(true);
+    setCloudError("");
+    try {
+      const result = await deleteCloudRun(manifest.id);
+      await refreshCloud();
+      if (!result.objectDeleted) setCloudError("The run is hidden and remains within quota until its R2 object is deleted. Retry Delete from the pending cleanup row.");
+    } catch (deleteError) { setCloudError(deleteError instanceof Error ? deleteError.message : String(deleteError)); }
+    finally { setBusy(false); }
   };
 
   const saveDraftSettings = async () => {
@@ -225,7 +423,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
   };
 
   const clearHistory = async () => {
-    if (!window.confirm("Clear all locally saved Confluence guest runs and drafts from this browser? Exported files will not be affected.")) return;
+    if (!window.confirm("Clear all locally saved Confluence guest runs, drafts, and pending sync intents from this browser? Existing private cloud copies and exported files will not be affected.")) return;
     setBusy(true);
     setError("");
     try {
@@ -238,6 +436,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
       setPersistedBaselineId("");
       setLineage({});
       setDrafts([]);
+      setSyncOutbox([]);
       setBranchParentId("");
       setActiveDraftId("");
       setDraftTitle("");
@@ -388,7 +587,41 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
         <input id="guest-project-name" value={projectName} maxLength={60} onChange={(event) => setProjectName(event.target.value)} placeholder="New project" className="w-28 rounded-md border border-border bg-background px-2 py-1.5 text-xs" />
         <button type="button" onClick={() => void createProject()} disabled={busy || !projectName.trim() || projects.length > GUEST_PROJECT_LIMIT} className="rounded-md border border-border px-2 py-1.5 text-xs hover:bg-accent disabled:opacity-50">Create project</button>
         {projectId !== DEFAULT_GUEST_PROJECT_ID && <button type="button" onClick={() => void removeProject()} disabled={busy || projectRuns.length > 0 || projectDrafts.length > 0} className="rounded-md border border-border px-2 py-1.5 text-xs text-destructive hover:bg-accent disabled:opacity-50">Delete empty project</button>}
-        <p className="text-[10px] text-muted-foreground">Runs and drafts stay in this browser. They are not synced or backed up; export a JSON copy of saved runs to keep one.</p>
+        <p className="text-[10px] text-muted-foreground">Local runs remain primary. Notes, tags and drafts stay in this browser; cloud sync uploads saved run snapshots only after you choose Sync.</p>
+      </div>
+
+      <div className="mt-2 rounded border border-border bg-background/60 p-2" aria-label="Optional private cloud sync">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <strong>Optional private cloud sync</strong>
+          {!cloudConfigured ? <span className="text-muted-foreground">Not configured here. Local workspace and exports continue to work.</span> : !cloudIdentityEnabled || !cloudPersistenceEnabled ? <span className="text-muted-foreground">Private account sync is not configured for this Worker. Local workspace and exports continue to work.</span> : cloudSession.status === "not-configured" ? <span className="text-muted-foreground">The Worker has no identity configuration.</span> : cloudSession.status === "signed-out" ? <>
+            <span className="text-muted-foreground">No upload occurs until you sign in and press Sync project runs.</span>
+            <button type="button" onClick={() => void signIn()} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50">Sign in with GitHub</button>
+          </> : <>
+            <span className="text-muted-foreground">Signed in as {cloudSession.session.user.email}</span>
+            {cloudSession.session.user.emailVerified ? <button type="button" onClick={() => void syncProject()} disabled={busy || projectRuns.length === 0} className="rounded bg-primary px-2 py-1 font-medium text-primary-foreground disabled:opacity-50">{busy ? "Working…" : `Sync ${projectRuns.length} saved runs in this project`}</button> : <span className="text-amber-800 dark:text-amber-200">Verify this GitHub email to use private sync. Account deletion remains available.</span>}
+            <button type="button" onClick={() => void signOut()} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50">Sign out</button>
+            <button type="button" onClick={() => void removeCloudAccount()} disabled={busy} className="rounded border border-destructive/50 px-2 py-1 text-destructive hover:bg-accent disabled:opacity-50">Delete account and cloud copies</button>
+          </>}
+        </div>
+        {cloudConfigured && cloudIdentityEnabled && cloudPersistenceEnabled && cloudSession.status === "signed-in" && cloudSession.session.user.emailVerified && <>
+          <p className="mt-1 text-[10px] text-muted-foreground">Cloud copies contain immutable run snapshots and parent IDs. Local notes, tags, drafts, datasets and credentials are excluded. Uploaded outputs are client-reported and are not independently recomputed by the Worker.</p>
+          {cloudProjects.length > 0 && <label className="mt-2 flex items-center gap-2 text-[10px] font-medium" htmlFor="cloud-project-select">Cloud project
+            <select id="cloud-project-select" value={cloudProjectId} onChange={(event) => setCloudProjectId(event.target.value)} className="max-w-xs rounded border border-border bg-background px-2 py-1 text-xs font-normal">
+              {cloudProjects.map((project) => <option key={project.id} value={project.id}>{project.name} · {project.runCount} runs</option>)}
+            </select>
+          </label>}
+          <p className="mt-2 text-[10px] font-medium">Private cloud runs · {cloudRuns.length}</p>
+          {syncOutbox.filter((entry) => entry.project_id === projectId).map((entry) => <p key={entry.project_id} className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-amber-800 dark:text-amber-200">
+            {entry.run_ids.length} run upload{entry.run_ids.length === 1 ? "" : "s"} queued locally since {new Date(entry.queued_at).toLocaleString()}.
+            <button type="button" onClick={() => void retryQueuedSync(entry)} disabled={busy} className="rounded border border-border px-2 py-1 text-foreground hover:bg-accent disabled:opacity-50">Retry explicit sync</button>
+          </p>)}
+          {cloudRuns.length > 0 && <ul className="mt-1 space-y-1" aria-label="Private cloud runs">{cloudRuns.map((manifest) => <li key={manifest.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2 text-[10px]">
+            <span className="min-w-0 truncate">{manifest.title} · {Math.ceil(manifest.payloadBytes / 1024)} KB · saved {new Date(manifest.syncedAt).toLocaleString()}</span>
+            <span className="flex gap-1">{manifest.status === "ready" ? <button type="button" onClick={() => void importCloudRun(manifest)} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50">Download to this browser</button> : <span className="self-center text-amber-700 dark:text-amber-300">{manifest.status === "pending" ? "Sync incomplete · retry from source browser or delete" : "Deletion pending"}</span>}<button type="button" onClick={() => void removeCloudRun(manifest)} disabled={busy} className="rounded border border-border px-2 py-1 text-destructive hover:bg-accent disabled:opacity-50">{manifest.status === "deleting" ? "Retry delete" : "Delete cloud copy"}</button></span>
+          </li>)}</ul>}
+          <p className="mt-1 text-[10px] text-muted-foreground">Cloud run quota: 25 snapshots / 10 MiB per account; one snapshot is limited to 2 MiB.</p>
+        </>}
+        {cloudError && <p role="alert" className="mt-2 text-xs text-destructive">Cloud sync: {cloudError}</p>}
       </div>
 
       {opened && (

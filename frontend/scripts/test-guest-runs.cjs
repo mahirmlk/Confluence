@@ -36,6 +36,7 @@ const {
   createGuestRunLineage,
   createGuestRunDraft,
   estimateGuestWorkspaceBytes,
+  createGuestSyncOutboxEntry,
   GUEST_RUN_SCHEMA_VERSION,
 } = loadedModule.exports;
 
@@ -123,6 +124,19 @@ test("saved run snapshots carry a version and encoded byte size", () => {
   assert.match(run.id, /^[0-9a-f-]{36}$/i);
   assert.ok(run.byte_length > 0);
   assert.equal(run.result.points.y.length, 10);
+});
+
+test("explicit sync outbox stores only a bounded list of run references", () => {
+  const project = { schema_version: 1, id: "default", name: " My experiments ", created_at: "1970-01-01T00:00:00.000Z" };
+  const id = "d73cb2f2-46bf-4af4-8f21-a26a3c778e01";
+  const entry = createGuestSyncOutboxEntry(project, [id, id]);
+  assert.deepEqual(plainJson(entry.run_ids), [id]);
+  assert.equal(entry.project_name, "My experiments");
+  assert.equal(entry.schema_version, 1);
+  assert.match(entry.queued_at, /^\d{4}-\d{2}-\d{2}T/u);
+  assert.throws(() => createGuestSyncOutboxEntry(project, []), /sync contract/u);
+  assert.throws(() => createGuestSyncOutboxEntry(project, ["not-a-uuid"]), /sync contract/u);
+  assert.throws(() => createGuestSyncOutboxEntry({ ...project, name: "invalid\nproject" }, [id]), /sync contract/u);
 });
 
 test("compatible comparison reports surface change, not a quality score", () => {
