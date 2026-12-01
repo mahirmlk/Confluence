@@ -29,6 +29,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - Opt-in local Pyodide Model Autopsy for seeded synthetic blobs with Logistic Regression, GaussianNB, Decision Tree, KNN, and Random Forest; the existing API route remains available as fallback
 - Opt-in local Pyodide regression previews for Linear Regression, Ridge, Lasso, ElasticNet, linear/RBF/polynomial SVR and Decision Tree Regressor on the seeded synthetic sine dataset, reusing the extracted Python generator, feature-scaling semantics, and sklearn estimators; existing API-backed regression remains available
 - Local exploratory feature-slice and synthetic distribution-shift diagnostics on held-out classifier scores, including measured subgroup rates, controlled covariate and label-prevalence shifts, training-derived PSI bins, and explicit uncertainty/interpretation limits
+- Local pipeline engineering lab using the shared sklearn core, with mixed-type imputation/encoding/scaling, supervised feature selection, optional PCA, fit-scope DAG, measured held-out examples and an explicitly invalid leakage lesson
 
 ### Changed
 - Migrated from Pages Router to App Router

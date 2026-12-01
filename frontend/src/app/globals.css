@@ -746,3 +746,21 @@ button:hover > .row-arrow,
 @media (prefers-reduced-motion: reduce) {
   .shimmer { animation: none; -webkit-text-fill-color: currentColor; background: none; }
 }
+
+@keyframes pipeline-node-reveal {
+  from { opacity: 0.45; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pipeline-bar-reveal {
+  from { opacity: 0.35; transform: scaleY(0.2); transform-origin: bottom; }
+  to { opacity: 1; transform: scaleY(1); transform-origin: bottom; }
+}
+
+.pipeline-node-reveal { animation: pipeline-node-reveal 260ms ease-out both; }
+.pipeline-bar-reveal { animation: pipeline-bar-reveal 320ms ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-node-reveal,
+  .pipeline-bar-reveal { animation: none; }
+}
