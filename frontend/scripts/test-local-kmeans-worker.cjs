@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.14/confluence_ml_core-0.1.14-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.15/confluence_ml_core-0.1.15-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
@@ -60,7 +60,7 @@ function createHarness() {
           test_fraction: 0.25, split: "stratified holdout", n_train: 75, n_test: 25,
           features: [{ feature: "Feature 1", feature_index: 0, importance_mean: 0.2, importance_repeat_std: 0.01, importance_repeats: [0.19, 0.21] }],
           repeat_std_note: "Standard deviation across permutation repeats; not a confidence interval.", limitations: ["Not causal."],
-        } : request.operation === "calibration" ? { schema_version: 1, positive_class: 1, n_train: 75, n_test: 25, test_fraction: 0.25, random_state: 42, n_bins: request.n_bins, brier_score: 0.12, log_loss: 0.38, bins: [{ lower: 0, upper: 1, count: 25, mean_confidence: 0.7, observed_positive_rate: 0.68 }], holdout_scores: [{ probability: 0.7, is_positive: true }], score_semantics: "raw_model_probabilities_uncalibrated", calibrator_fitted: false, limitations: ["No calibration map fitted."] } : request.operation === "regression" ? {
+        } : request.operation === "calibration" ? { schema_version: 1, positive_class: 1, n_train: 75, n_test: 25, test_fraction: 0.25, random_state: 42, n_bins: request.n_bins, brier_score: 0.12, log_loss: 0.38, bins: [{ lower: 0, upper: 1, count: 25, mean_confidence: 0.7, observed_positive_rate: 0.68 }], holdout_scores: [{ probability: 0.7, is_positive: true }], score_semantics: "raw_model_probabilities_uncalibrated", calibrator_fitted: false, limitations: ["No calibration map fitted."] } : request.operation === "fairness" ? { schema_version: 1, positive_class: 1, n_train: 120, n_test: 40, test_fraction: 0.25, random_state: 42, group_feature_index: request.group_feature === "feature-1" ? 0 : 1, group_feature: request.group_feature === "feature-1" ? "Feature 1" : "Feature 2", group_quantile: request.group_quantile, group_cutoff: 0.2, group_labels: ["Feature slice below cutoff", "Feature slice at or above cutoff"], group_train_counts: [60, 60], holdout_scores: [{ probability: 0.7, is_positive: true, group_code: 0 }, { probability: 0.3, is_positive: false, group_code: 1 }], limitations: ["Groups are not sensitive or protected groups."] } : request.operation === "regression" ? {
           grid: [[0.25, 0.75], [-0.25, -0.75]],
           uncertainty_grid: null,
           points: { X: [[-1, -1], [1, 1]], y: [0.2, -0.2] },
@@ -85,10 +85,10 @@ function createHarness() {
           grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
           viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
         };
-      if (["autopsy", "permutation", "calibration", "regression"].includes(request.operation)) return JSON.stringify(result);
+      if (["autopsy", "permutation", "calibration", "fairness", "regression"].includes(request.operation)) return JSON.stringify(result);
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "31b6889b009bef443714ec2c6d157d5d0130197dd2865789399037504df2fe4a" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "fairness", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e5be1d9844c04aed3b9a4e60d8d5a6e1c287ddeb381ff8f635e4af841cc25c13" },
       });
     },
   };
@@ -150,7 +150,7 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "31b6889b009bef443714ec2c6d157d5d0130197dd2865789399037504df2fe4a");
+  assert.equal(result.provenance.ml_core_sha256, "e5be1d9844c04aed3b9a4e60d8d5a6e1c287ddeb381ff8f635e4af841cc25c13");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
@@ -191,7 +191,7 @@ test("local calibration diagnostics delegate to shared raw-probability Python im
   assert.equal(result.result.score_semantics, "raw_model_probabilities_uncalibrated");
   assert.equal(result.result.calibrator_fitted, false);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "31b6889b009bef443714ec2c6d157d5d0130197dd2865789399037504df2fe4a");
+  assert.equal(result.provenance.ml_core_sha256, "e5be1d9844c04aed3b9a4e60d8d5a6e1c287ddeb381ff8f635e4af841cc25c13");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("held_out_calibration_diagnostics"));
   assert.ok(computeCode, "worker dispatches to shared Python calibration diagnostics");
@@ -217,6 +217,45 @@ test("local calibration rejects unsupported estimator, sample, bin, seed and ext
   }
 });
 
+test("local subgroup diagnostics delegate to shared Python and return measured holdout rows", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 84, request: {
+    operation: "fairness", algorithm: "logistic-regression", dataset_name: "blobs",
+    hyperparameters: { C: 1 }, noise: 0.8, n_samples: 160,
+    group_feature: "feature-2", group_quantile: 0.5, random_state: 42,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 84 && message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.group_feature_index, 1);
+  assert.equal(result.result.group_quantile, 0.5);
+  assert.equal(result.result.holdout_scores[0].group_code, 0);
+  assert.equal(result.result.holdout_scores[1].group_code, 1);
+  assert.equal(result.provenance.scikit_image_version, null);
+  assert.equal(result.provenance.ml_core_sha256, "e5be1d9844c04aed3b9a4e60d8d5a6e1c287ddeb381ff8f635e4af841cc25c13");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("held_out_group_diagnostics"));
+  assert.ok(computeCode, "worker dispatches to the shared Python subgroup diagnostic");
+  assert.match(computeCode, /group_feature_index=0 if request\["group_feature"\] == "feature-1" else 1/);
+  assert.match(computeCode, /group_quantile=request\["group_quantile"\]/);
+});
+
+test("local subgroup diagnostics reject unbounded and untrusted group settings before runtime loading", async () => {
+  for (const request of [
+    { operation: "fairness", algorithm: "linear-svm", dataset_name: "blobs", hyperparameters: {}, noise: 0.8, n_samples: 160, group_feature: "feature-1", group_quantile: 0.5, random_state: 42 },
+    { operation: "fairness", algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, noise: 0.8, n_samples: 39, group_feature: "feature-1", group_quantile: 0.5, random_state: 42 },
+    { operation: "fairness", algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, noise: 0.8, n_samples: 160, group_feature: "unknown", group_quantile: 0.5, random_state: 42 },
+    { operation: "fairness", algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, noise: 0.8, n_samples: 160, group_feature: "feature-1", group_quantile: 0.9, random_state: 42 },
+    { operation: "fairness", algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, noise: 0.8, n_samples: 160, group_feature: "feature-1", group_quantile: 0.5, random_state: 42, arbitrary: true },
+  ]) {
+    const harness = createHarness();
+    await harness.dispatch({ type: "run", request_id: 110, request });
+    const error = harness.messages.find((message) => message.request_id === 110 && message.type === "error");
+    assert.ok(error);
+    assert.equal(harness.importCount, 0);
+    assert.equal(harness.fetchCount, 0);
+  }
+});
+
 test("bounded local regression uses shared sine data and sklearn core without contour packages", async () => {
   const harness = createHarness();
   await harness.dispatch({ type: "run", request_id: 35, request: {
@@ -229,7 +268,7 @@ test("bounded local regression uses shared sine data and sklearn core without co
   assert.equal(result.result.uncertainty_grid, null);
   assert.equal(result.result.grid.length, 2);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "31b6889b009bef443714ec2c6d157d5d0130197dd2865789399037504df2fe4a");
+  assert.equal(result.provenance.ml_core_sha256, "e5be1d9844c04aed3b9a4e60d8d5a6e1c287ddeb381ff8f635e4af841cc25c13");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_regression_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable sklearn regression core");
@@ -400,7 +439,7 @@ test("bounded local Model Autopsy dispatches the extracted core and reports loca
   assert.ok(result);
   assert.equal(result.result.provenance.engine, "Pyodide Web Worker");
   assert.equal(result.result.split.test_size, 25);
-  assert.equal(result.provenance.ml_core_sha256, "31b6889b009bef443714ec2c6d157d5d0130197dd2865789399037504df2fe4a");
+  assert.equal(result.provenance.ml_core_sha256, "e5be1d9844c04aed3b9a4e60d8d5a6e1c287ddeb381ff8f635e4af841cc25c13");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("build_failure_autopsy"));
   assert.ok(computeCode, "worker runs the shared Python autopsy implementation");
@@ -596,7 +635,7 @@ test("GaussianNB preview uses the shared core and returns a bounded probability 
   assert.ok(result);
   assert.equal(result.result.algorithm, "gaussian-nb");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "31b6889b009bef443714ec2c6d157d5d0130197dd2865789399037504df2fe4a");
+  assert.equal(result.provenance.ml_core_sha256, "e5be1d9844c04aed3b9a4e60d8d5a6e1c287ddeb381ff8f635e4af841cc25c13");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
@@ -649,7 +688,7 @@ test("Random Forest preview reaches the extracted sklearn core with a bounded tr
   assert.ok(result);
   assert.equal(result.result.algorithm, "random-forest");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "31b6889b009bef443714ec2c6d157d5d0130197dd2865789399037504df2fe4a");
+  assert.equal(result.provenance.ml_core_sha256, "e5be1d9844c04aed3b9a4e60d8d5a6e1c287ddeb381ff8f635e4af841cc25c13");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_random_forest_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable RandomForestClassifier core");

@@ -105,3 +105,11 @@ export function supportsLocalCalibration(selection: LocalFirstSelection): boolea
   if (selection.algorithm !== "knn") return true;
   return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
 }
+
+/** True when the synthetic subgroup holdout can fit within local pilot limits. */
+export function supportsLocalFairness(selection: LocalFirstSelection): boolean {
+  if (selection.family !== "classification" || selection.datasetName !== "blobs"
+    || selection.nSamples < 40 || !supportsLocalFirstRun(selection)) return false;
+  if (selection.algorithm !== "knn") return true;
+  return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
+}
