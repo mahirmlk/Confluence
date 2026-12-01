@@ -85,11 +85,11 @@ export default function PipelineLab() {
     if (key === "select_features") next.pca_components = Math.min(current.pca_components, value as number);
     return next;
   });
-  const setClassifier = (classifier: Draft["classifier"]) => setDraft((current) => ({
-    ...current, classifier,
-    hyperparameters: classifier === "logistic-regression" ? { C: 1 }
-      : classifier === "decision-tree" ? { max_depth: 5 } : { n_estimators: 50 },
-  }));
+  const setClassifier = (classifier: Draft["classifier"]) => setDraft((current) => {
+    const hyperparameters: Record<string, number> = classifier === "logistic-regression" ? { C: 1 }
+      : classifier === "decision-tree" ? { max_depth: 5 } : { n_estimators: 50 };
+    return { ...current, classifier, hyperparameters };
+  });
 
   const run = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

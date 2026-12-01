@@ -120,7 +120,7 @@ function createHarness() {
       if (["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression"].includes(request.operation)) return JSON.stringify(result);
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "59bc11e6e86b4593e6afbba726b47f7eee3c0a63b553d945ce09c9acf36ebb6e" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "8320dce9bf9ed9a0720287b29d0a13f779d11d33a28ee0fefab00c323134c3a9" },
       });
     },
   };
@@ -353,7 +353,7 @@ test("local pipeline operation delegates the bounded mixed-data experiment to sh
   assert.equal(result.result.nodes[0].fit_scope, "training rows only");
   assert.equal(result.result.test_metrics.accuracy, 0.75);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "59bc11e6e86b4593e6afbba726b47f7eee3c0a63b553d945ce09c9acf36ebb6e");
+  assert.equal(result.provenance.ml_core_sha256, "8320dce9bf9ed9a0720287b29d0a13f779d11d33a28ee0fefab00c323134c3a9");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("run_pipeline_experiment"));
   assert.ok(computeCode, "worker delegates preprocessing/model fit to the shared Python core");

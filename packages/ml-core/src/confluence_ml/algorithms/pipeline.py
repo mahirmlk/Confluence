@@ -260,7 +260,7 @@ def run_pipeline_experiment(
     if leakage:
         preprocessor.fit(X, y)
         prepared_all = preprocessor.transform(X)
-        prepared_names = np.asarray(preprocessor.get_feature_names_out())
+        prepared_names = np.asarray(preprocessor.get_feature_names_out(input_names))
         selector.fit(prepared_all, y)
         selected_all = selector.transform(prepared_all)
         selected_names = prepared_names[selector.get_support()].tolist()
@@ -290,7 +290,7 @@ def run_pipeline_experiment(
         model.fit(X_train, y_train)
         prepared_train = model.named_steps["preprocess"].transform(X_train)
         prepared_test = model.named_steps["preprocess"].transform(X_test)
-        prepared_names = np.asarray(model.named_steps["preprocess"].get_feature_names_out())
+        prepared_names = np.asarray(model.named_steps["preprocess"].get_feature_names_out(input_names))
         selected_train = model.named_steps["select"].transform(prepared_train)
         selected_test = model.named_steps["select"].transform(prepared_test)
         selected_names = prepared_names[model.named_steps["select"].get_support()].tolist()
