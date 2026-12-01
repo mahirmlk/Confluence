@@ -97,3 +97,11 @@ export function supportsLocalPermutationImportance(selection: LocalFirstSelectio
   if (selection.algorithm !== "knn") return true;
   return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
 }
+
+/** True when shared Python can safely fit a bounded calibration diagnostic holdout. */
+export function supportsLocalCalibration(selection: LocalFirstSelection): boolean {
+  if (selection.family !== "classification" || selection.datasetName !== "blobs"
+    || selection.nSamples < 12 || !supportsLocalFirstRun(selection)) return false;
+  if (selection.algorithm !== "knn") return true;
+  return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
+}
