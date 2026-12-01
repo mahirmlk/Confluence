@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness } from "../../src/lib/compute/local-first-routing.ts";
+import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "../../src/lib/compute/local-first-routing.ts";
 
 const selection = (overrides = {}) => ({
   family: "classification",
@@ -74,4 +74,14 @@ test("allows bounded local feature-group diagnostics only for supported classifi
   assert.equal(supportsLocalFairness(selection({ nSamples: 39 })), false);
   assert.equal(supportsLocalFairness(selection({ dataSource: "upload", hasUploadedDataset: true })), false);
   assert.equal(supportsLocalFairness(selection({ family: "regression", datasetName: "sine", algorithm: "ridge" })), false);
+});
+
+test("allows bounded local shift diagnostics only for supported classification runs with enough samples", () => {
+  assert.equal(supportsLocalRobustness(selection()), true);
+  assert.equal(supportsLocalRobustness(selection({ algorithm: "random-forest", hyperparameters: { n_estimators: 100 } })), true);
+  assert.equal(supportsLocalRobustness(selection({ algorithm: "knn", nSamples: 40, hyperparameters: { n_neighbors: 29 } })), true);
+  assert.equal(supportsLocalRobustness(selection({ algorithm: "knn", nSamples: 40, hyperparameters: { n_neighbors: 30 } })), false);
+  assert.equal(supportsLocalRobustness(selection({ nSamples: 39 })), false);
+  assert.equal(supportsLocalRobustness(selection({ dataSource: "upload", hasUploadedDataset: true })), false);
+  assert.equal(supportsLocalRobustness(selection({ family: "regression", datasetName: "sine", algorithm: "ridge" })), false);
 });
