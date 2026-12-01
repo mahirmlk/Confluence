@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "confluence-ml-core"
-version = "0.1.16"
+version = "0.1.17"
 description = "Reusable scientific computation extracted from Confluence"
 requires-python = ">=3.11"
 dependencies = [

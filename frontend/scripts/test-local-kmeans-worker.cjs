@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.16/confluence_ml_core-0.1.16-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.17/confluence_ml_core-0.1.17-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
@@ -99,10 +99,28 @@ function createHarness() {
         feature_distributions: request.shift_kind === "covariate" ? [{ feature: "Feature 1", feature_index: 0, training_quantile_edges: [-1, 0, 1], baseline_counts: [10, 20, 10, 0], shifted_counts: [4, 12, 16, 8], psi: 0.2, pseudocount: 0.5 }] : [],
         limitations: ["Synthetic demonstration only."],
       };
-      if (["autopsy", "permutation", "calibration", "fairness", "robustness", "regression"].includes(request.operation)) return JSON.stringify(result);
+      if (request.operation === "pipeline") result = {
+        schema_version: 1,
+        config: { dataset_kind: request.dataset_kind, n_samples: request.n_samples, n_features: request.n_features, scaler: request.scaler, select_features: request.select_features, pca_components: request.pca_components, classifier: request.classifier, hyperparameters: request.hyperparameters, leakage: request.leakage, random_state: 42 },
+        split: { strategy: "stratified random holdout", n_train: 120, n_test: 40, test_fraction: 0.25, random_state: 42, train_indices: [0, 1], test_indices: [2, 3] },
+        input_schema: { feature_names: ["numeric_1", "region"], numeric_features: [0], categorical_features: [1], target_name: "class", class_counts: [80, 80], missing_cells: 12 },
+        nodes: [{ id: "preprocess", label: "Impute · scale · encode", status: "fit", fit_scope: request.leakage ? "all rows before split (intentional leakage)" : "training rows only", fit_rows: request.leakage ? 160 : 120, input_columns: ["numeric_1", "region"], output_columns: ["numeric_1", "region_east"], output_rows: 160 }],
+        selected_features: ["numeric_1"], model_features: ["numeric_1"],
+        preprocess_distribution: { feature: "numeric_1", before: { count: 120, mean: 0, std: 1, edges: [-1, 0, 1], counts: [40, 40] }, after: { count: 120, mean: 0, std: 1, edges: [-1, 0, 1], counts: [40, 40] } },
+        raw_preview_columns: ["numeric_1", "region", "class"], raw_preview: [[0.1, "east", 1]],
+        preprocessed_preview_columns: ["numeric_1", "region_east"], preprocessed_preview: [[0.1, 1]],
+        final_preview_columns: ["numeric_1"], final_preview: [[0.1]],
+        train_metrics: { accuracy: 0.8, balanced_accuracy: 0.8, confusion_matrix: [[48, 12], [12, 48]], scores: [{ probability: 0.8, is_positive: true }, { probability: 0.2, is_positive: false }] },
+        test_metrics: { accuracy: 0.75, balanced_accuracy: 0.75, confusion_matrix: [[30, 10], [10, 30]], scores: [{ probability: 0.7, is_positive: true }, { probability: 0.3, is_positive: false }] },
+        leakage_warning: request.leakage ? "Invalid leaked test evidence." : null,
+        python_example: "Pipeline([preprocessor, SelectKBest, classifier])",
+        provenance: { engine: "shared scikit-learn Pipeline", seed: 42, class_order: [0, 1] },
+        limitations: ["Synthetic teaching fixture."],
+      };
+      if (["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression"].includes(request.operation)) return JSON.stringify(result);
       return JSON.stringify({
         result,
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "fairness", "robustness", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "c67482d4d3d50620bdae06709ff53b24934eabedb3df8a8255fee68bfb6cc346" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "8320dce9bf9ed9a0720287b29d0a13f779d11d33a28ee0fefab00c323134c3a9" },
       });
     },
   };
@@ -316,6 +334,53 @@ test("local robustness rejects unsupported algorithms and unsafe shift controls 
     const harness = createHarness();
     await harness.dispatch({ type: "run", request_id: 87, request });
     const error = harness.messages.find((message) => message.request_id === 87 && message.type === "error");
+    assert.ok(error);
+    assert.equal(harness.importCount, 0);
+    assert.equal(harness.fetchCount, 0);
+  }
+});
+
+test("local pipeline operation delegates the bounded mixed-data experiment to shared Python", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 88, request: {
+    operation: "pipeline", dataset_kind: "signal", n_samples: 160, n_features: 12,
+    scaler: "robust", select_features: 6, pca_components: 3,
+    classifier: "logistic-regression", hyperparameters: { C: 0.8 }, leakage: false, random_state: 42,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 88 && message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.config.scaler, "robust");
+  assert.equal(result.result.nodes[0].fit_scope, "training rows only");
+  assert.equal(result.result.test_metrics.accuracy, 0.75);
+  assert.equal(result.provenance.scikit_image_version, null);
+  assert.equal(result.provenance.ml_core_sha256, "8320dce9bf9ed9a0720287b29d0a13f779d11d33a28ee0fefab00c323134c3a9");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("run_pipeline_experiment"));
+  assert.ok(computeCode, "worker delegates preprocessing/model fit to the shared Python core");
+  assert.match(computeCode, /leakage=request\["leakage"\]/);
+});
+
+test("local pipeline rejects unknown preprocessing, excessive dimensions and unsafe parameters before runtime loading", async () => {
+  const valid = {
+    operation: "pipeline", dataset_kind: "signal", n_samples: 160, n_features: 12,
+    scaler: "standard", select_features: 6, pca_components: 3,
+    classifier: "logistic-regression", hyperparameters: { C: 1 }, leakage: false, random_state: 42,
+  };
+  for (const request of [
+    { ...valid, dataset_kind: "custom" },
+    { ...valid, n_samples: 1001 },
+    { ...valid, n_features: 65 },
+    { ...valid, scaler: "unknown" },
+    { ...valid, pca_components: 7 },
+    { ...valid, classifier: "knn" },
+    { ...valid, hyperparameters: { C: 1, user_code: 1 } },
+    { ...valid, leakage: "yes" },
+    { ...valid, random_state: 7 },
+    { ...valid, extra: "not allowed" },
+  ]) {
+    const harness = createHarness();
+    await harness.dispatch({ type: "run", request_id: 89, request });
+    const error = harness.messages.find((message) => message.request_id === 89 && message.type === "error");
     assert.ok(error);
     assert.equal(harness.importCount, 0);
     assert.equal(harness.fetchCount, 0);

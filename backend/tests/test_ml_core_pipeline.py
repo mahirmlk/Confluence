@@ -1,0 +1,131 @@
+"""Numerical and fit-scope contracts for the local pipeline lesson."""
+
+import pytest
+import numpy as np
+from sklearn.metrics import accuracy_score, balanced_accuracy_score
+
+from confluence_ml.algorithms.pipeline import run_pipeline_experiment
+from confluence_ml.datasets.pipeline import make_pipeline_dataset
+
+
+def test_mixed_tabular_generator_is_seeded_and_includes_missing_numeric_and_category_values():
+    first = make_pipeline_dataset(160, 12, dataset_kind="signal", random_state=42)
+    second = make_pipeline_dataset(160, 12, dataset_kind="signal", random_state=42)
+    same_or_both_missing = (first[0] == second[0]) | ((first[0] != first[0]) & (second[0] != second[0]))
+    assert same_or_both_missing.all()
+    assert (first[1] == second[1]).all()
+    assert first[2][-1] == "region"
+    assert any(value != value for value in first[0].flat)
+
+
+def test_proper_pipeline_fits_every_transform_on_training_rows_and_returns_measured_examples():
+    result = run_pipeline_experiment(
+        dataset_kind="signal", n_samples=160, n_features=12, scaler="robust",
+        select_features=6, pca_components=3, classifier="logistic-regression",
+        hyperparameters={"C": 0.8}, leakage=False, random_state=42,
+    )
+    assert result["split"]["n_train"] + result["split"]["n_test"] == 160
+    assert result["split"]["test_fraction"] == result["split"]["n_test"] / 160
+    assert all(node["fit_rows"] == result["split"]["n_train"] for node in result["nodes"] if node["id"] in {"preprocess", "select", "pca"})
+    assert all(node["fit_scope"] == "training rows only" for node in result["nodes"] if node["id"] in {"preprocess", "select", "pca"})
+    assert result["nodes"][2]["output_columns"][-1].startswith("region_")
+    assert len(result["final_preview_columns"]) == 3
+    assert len(result["final_preview"]) == min(5, result["split"]["n_test"])
+    assert result["preprocess_distribution"]["before"]["count"] <= result["split"]["n_train"]
+    assert result["preprocess_distribution"]["after"]["count"] == result["split"]["n_train"]
+    assert "Pipeline" in result["python_example"]
+    assert "X_train, X_test" in result["python_example"]
+    assert result["nodes"][1]["id"] == "split"
+    assert result["nodes"][1]["fit_scope"] == "labels only"
+
+
+def test_intentional_leakage_mode_is_marked_and_reports_actual_full_data_fit_scopes():
+    result = run_pipeline_experiment(
+        dataset_kind="null", n_samples=160, n_features=16, select_features=6,
+        pca_components=3, classifier="logistic-regression", leakage=True,
+    )
+    assert result["leakage_warning"]
+    for name in ("preprocess", "select", "pca"):
+        node = next(node for node in result["nodes"] if node["id"] == name)
+        assert node["fit_rows"] == 160
+        assert node["fit_scope"] == "all rows before split (intentional leakage)"
+    assert [node["id"] for node in result["nodes"]] == ["dataset", "preprocess", "select", "pca", "split", "model", "evaluation"]
+    assert result["nodes"][4]["fit_scope"] == "defined after learned transforms (intentional leakage)"
+    assert "INTENTIONAL LEAKAGE" in result["python_example"]
+    assert result["test_metrics"]["scores"]
+
+
+@pytest.mark.parametrize("leakage", [False, True])
+def test_exported_script_recreates_the_measured_table_and_runs_in_its_selected_order(leakage):
+    options = {
+        "dataset_kind": "null", "n_samples": 120, "n_features": 8,
+        "select_features": 4, "pca_components": 2, "leakage": leakage,
+    }
+    result = run_pipeline_experiment(**options)
+    namespace = {}
+    exec(compile(result["python_example"], "<pipeline-export>", "exec"), namespace)
+    expected_X, expected_y, _, _ = make_pipeline_dataset(
+        options["n_samples"], options["n_features"], dataset_kind=options["dataset_kind"], random_state=42,
+    )
+    same_or_both_missing = (namespace["X"] == expected_X) | (
+        (namespace["X"] != namespace["X"]) & (expected_X != expected_X)
+    )
+    assert same_or_both_missing.all()
+    assert np.array_equal(namespace["y"], expected_y)
+    estimator = namespace["model"] if leakage else namespace["pipeline"]
+    predictions = estimator.predict(namespace["X_test"])
+    metrics = result["test_metrics"]
+    assert accuracy_score(namespace["y_test"], predictions) == pytest.approx(metrics["accuracy"], abs=1e-12)
+    assert balanced_accuracy_score(namespace["y_test"], predictions) == pytest.approx(metrics["balanced_accuracy"], abs=1e-12)
+    probabilities = estimator.predict_proba(namespace["X_test"])
+    positive_index = list(estimator.classes_).index(1)
+    np.testing.assert_allclose(
+        probabilities[:, positive_index],
+        [row["probability"] for row in metrics["scores"]],
+        rtol=1e-12, atol=1e-12,
+    )
+    split_index = result["python_example"].index("train_test_split(")
+    if leakage:
+        assert result["python_example"].index("preprocessor.fit_transform(X)") < split_index
+        assert result["python_example"].index("selector.fit_transform(X_all, y)") < split_index
+        assert "Invalid leaked holdout accuracy" in result["python_example"]
+    else:
+        assert result["python_example"].index("pipeline.fit(X_train, y_train)") > split_index
+        assert "Holdout accuracy:" in result["python_example"]
+
+
+@pytest.mark.parametrize("classifier,params", [
+    ("logistic-regression", {"C": 1}),
+    ("decision-tree", {"max_depth": 5}),
+    ("random-forest", {"n_estimators": 10}),
+])
+def test_existing_classifier_factory_runs_inside_a_training_pipeline(classifier, params):
+    result = run_pipeline_experiment(
+        n_samples=120, n_features=8, select_features=4,
+        classifier=classifier, hyperparameters=params,
+    )
+    assert 0 <= result["test_metrics"]["accuracy"] <= 1
+    assert len(result["test_metrics"]["scores"]) == result["split"]["n_test"]
+    assert len(result["test_metrics"]["confusion_matrix"]) == 2
+
+
+@pytest.mark.parametrize("overrides", [
+    {"dataset_kind": "custom"},
+    {"scaler": "unknown"},
+    {"classifier": "unsupported"},
+    {"select_features": 0},
+    {"select_features": 100},
+    {"pca_components": 10},
+    {"n_samples": 40},
+    {"random_state": 7},
+    {"leakage": "true"},
+    {"hyperparameters": {"user_code": 1}},
+    {"hyperparameters": {"C": float("inf")}},
+    {"hyperparameters": {"C": 0}},
+    {"n_features": 200},
+])
+def test_pipeline_rejects_unsupported_or_unbounded_settings(overrides):
+    options = {"n_samples": 160, "n_features": 12, "select_features": 6}
+    options.update(overrides)
+    with pytest.raises(ValueError):
+        run_pipeline_experiment(**options)

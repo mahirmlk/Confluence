@@ -193,6 +193,64 @@ export interface LocalRobustnessResult {
   feature_distributions: LocalFeatureDistribution[];
   limitations: string[];
 }
+export interface LocalPipelineRequest {
+  operation: "pipeline";
+  dataset_kind: "signal" | "null";
+  n_samples: number;
+  n_features: number;
+  scaler: "standard" | "robust" | "minmax";
+  select_features: number;
+  pca_components: number;
+  classifier: "logistic-regression" | "decision-tree" | "random-forest";
+  hyperparameters: Record<string, number>;
+  leakage: boolean;
+  random_state: 42;
+}
+export interface LocalPipelineMetrics {
+  accuracy: number;
+  balanced_accuracy: number;
+  confusion_matrix: number[][];
+  scores: LocalShiftHoldoutScore[];
+}
+export interface LocalPipelineNode {
+  id: string;
+  label: string;
+  status: "measured" | "fit" | "disabled";
+  fit_scope: string;
+  fit_rows: number;
+  input_columns: string[];
+  output_columns: string[];
+  output_rows: number;
+}
+export interface LocalPipelineDistribution {
+  count: number;
+  mean: number;
+  std: number;
+  edges: number[];
+  counts: number[];
+}
+export interface LocalPipelineResult {
+  schema_version: 1;
+  config: Omit<LocalPipelineRequest, "operation" | "random_state"> & { random_state: number };
+  split: { strategy: string; n_train: number; n_test: number; test_fraction: number; random_state: number; train_indices: number[]; test_indices: number[] };
+  input_schema: { feature_names: string[]; numeric_features: number[]; categorical_features: number[]; target_name: string; class_counts: number[]; missing_cells: number };
+  nodes: LocalPipelineNode[];
+  selected_features: string[];
+  model_features: string[];
+  preprocess_distribution: { feature: string; before: LocalPipelineDistribution; after: LocalPipelineDistribution };
+  raw_preview_columns: string[];
+  raw_preview: (string | number | null)[][];
+  preprocessed_preview_columns: string[];
+  preprocessed_preview: number[][];
+  final_preview_columns: string[];
+  final_preview: number[][];
+  train_metrics: LocalPipelineMetrics;
+  test_metrics: LocalPipelineMetrics;
+  leakage_warning: string | null;
+  python_example: string;
+  provenance: { engine: string; seed: number; class_order: number[] };
+  limitations: string[];
+}
 export const LOCAL_WORKER_PROTOCOL_VERSION = 1;
 
 export interface LocalRuntimeProvenance {
@@ -295,6 +353,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: LocalRobustnessResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runPipeline(
+    request: LocalPipelineRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: LocalPipelineResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: LocalPipelineResult; provenance: LocalRuntimeProvenance }> ,
     };
   }
 

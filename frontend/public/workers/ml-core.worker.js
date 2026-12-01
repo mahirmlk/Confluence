@@ -1,8 +1,8 @@
 /* A narrow, fixed-command worker. It never accepts or evaluates user Python. */
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.16/confluence_ml_core-0.1.16-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "c67482d4d3d50620bdae06709ff53b24934eabedb3df8a8255fee68bfb6cc346";
+const CORE_WHEEL_URL = "/ml-core/v0.1.17/confluence_ml_core-0.1.17-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "8320dce9bf9ed9a0720287b29d0a13f779d11d33a28ee0fefab00c323134c3a9";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -54,6 +54,8 @@ function validate(request) {
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "group_feature", "group_quantile", "random_state"]
     : operation === "robustness"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "shift_kind", "shift_feature", "shift_value", "positive_prevalence", "random_state"]
+    : operation === "pipeline"
+      ? ["operation", "dataset_kind", "n_samples", "n_features", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "leakage", "random_state"]
     : operation === "regression"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"]
       : ["algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"];
@@ -273,6 +275,44 @@ function validate(request) {
     }
     return { ...request, operation, dataset_name: "blobs" };
   }
+  if (operation === "pipeline") {
+    if (!["signal", "null"].includes(request.dataset_kind)) throw new Error("Choose the signal or null-signal teaching dataset.");
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 120 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 120 and ${MAX_SAMPLES} rows for the pipeline lesson.`);
+    }
+    if (!Number.isInteger(request.n_features) || request.n_features < 8 || request.n_features > 64) {
+      throw new Error("Choose between 8 and 64 numeric input features.");
+    }
+    if (!["standard", "robust", "minmax"].includes(request.scaler)) throw new Error("Choose StandardScaler, RobustScaler, or MinMaxScaler.");
+    if (!Number.isInteger(request.select_features) || request.select_features < 1 || request.select_features > request.n_features + 4) {
+      throw new Error("Selected feature count must be between 1 and the maximum encoded width.");
+    }
+    if (!Number.isInteger(request.pca_components) || request.pca_components < 0 || request.pca_components > request.select_features) {
+      throw new Error("PCA components must be zero (off) or no greater than the selected feature count.");
+    }
+    if (!["logistic-regression", "decision-tree", "random-forest"].includes(request.classifier)) {
+      throw new Error("Choose Logistic Regression, Decision Tree, or Random Forest.");
+    }
+    const allowed = request.classifier === "logistic-regression" ? ["C"]
+      : request.classifier === "decision-tree" ? ["max_depth"] : ["n_estimators"];
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype
+      || Object.keys(request.hyperparameters).some((key) => !allowed.includes(key))) {
+      throw new Error("Pipeline classifier parameters contain unsupported fields.");
+    }
+    if (request.classifier === "logistic-regression") {
+      const c = request.hyperparameters.C ?? 1;
+      if (!Number.isFinite(c) || c <= 0 || c > 1000) throw new Error("Logistic Regression C must be finite and between 0 and 1,000.");
+    } else if (request.classifier === "decision-tree") {
+      const depth = request.hyperparameters.max_depth ?? 5;
+      if (!Number.isInteger(depth) || depth < 1 || depth > 20) throw new Error("Tree depth must be an integer from 1 to 20.");
+    } else {
+      const trees = request.hyperparameters.n_estimators ?? 100;
+      if (!Number.isInteger(trees) || trees < 1 || trees > 100) throw new Error("Random Forest trees must be an integer from 1 to 100.");
+    }
+    if (typeof request.leakage !== "boolean") throw new Error("Leakage mode must be an explicit boolean.");
+    if (request.random_state !== 42) throw new Error("The reviewed pipeline lesson uses seed 42.");
+    return { ...request, operation, hyperparameters: { ...request.hyperparameters } };
+  }
   if (operation === "regression") {
     if (request.dataset_name !== "sine" || !["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(request.algorithm)) {
       throw new Error("The local regression preview supports Linear Regression, Ridge, Lasso, ElasticNet, linear/RBF/polynomial SVR or Decision Tree Regressor with the built-in sine dataset only.");
@@ -448,7 +488,7 @@ async function getRuntime(requestId) {
 }
 
 async function ensurePackages(pyodide, requestId, algorithm) {
-  const required = ["kmeans", "autopsy", "permutation", "calibration", "fairness", "robustness", "regression"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
+  const required = ["kmeans", "autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
   const missing = required.filter((name) => !loadedPackages.has(name));
   if (!missing.length) return;
   sendProgress(requestId, `Loading required local packages: ${missing.join(", ")}…`);
@@ -459,7 +499,7 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, ["autopsy", "permutation", "calibration", "fairness", "robustness"].includes(request.operation) ? request.operation : request.operation === "regression" ? "regression" : request.algorithm);
+  await ensurePackages(pyodide, requestId, ["autopsy", "permutation", "calibration", "fairness", "robustness", "pipeline"].includes(request.operation) ? request.operation : request.operation === "regression" ? "regression" : request.algorithm);
   if (request.operation === "autopsy") {
     sendProgress(requestId, "Generating the seeded dataset and fitting on the training split locally…");
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
@@ -629,6 +669,43 @@ result = held_out_shift_diagnostics(
     shift_value=request["shift_value"],
     positive_prevalence=request["positive_prevalence"],
     random_state=request["random_state"],
+)
+json.dumps(result)
+`);
+    pyodide.globals.delete("confluence_request_json");
+    const result = JSON.parse(resultJson);
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", {
+      result,
+      provenance: {
+        engine: "Pyodide Web Worker",
+        pyodide_version: PYODIDE_VERSION,
+        python_version: pyodide.runPython("import sys; sys.version.split()[0]"),
+        scikit_learn_version: pyodide.runPython("import sklearn; sklearn.__version__"),
+        numpy_version: pyodide.runPython("import numpy; numpy.__version__"),
+        scikit_image_version: null,
+        seed: request.random_state,
+        ml_core_sha256: CORE_WHEEL_SHA256,
+      },
+    });
+    return;
+  }
+  if (request.operation === "pipeline") {
+    sendProgress(requestId, request.leakage
+      ? "Running the explicitly labeled teaching example: transforms and feature selection see all rows before the split…"
+      : "Splitting the mixed table first, then fitting imputation, encoding, scaling, selection, PCA and model on training rows…");
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+from confluence_ml.algorithms.pipeline import run_pipeline_experiment
+
+request = json.loads(confluence_request_json)
+result = run_pipeline_experiment(
+    dataset_kind=request["dataset_kind"], n_samples=request["n_samples"],
+    n_features=request["n_features"], scaler=request["scaler"],
+    select_features=request["select_features"], pca_components=request["pca_components"],
+    classifier=request["classifier"], hyperparameters=request["hyperparameters"],
+    leakage=request["leakage"], random_state=request["random_state"],
 )
 json.dumps(result)
 `);
