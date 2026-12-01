@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance, supportsLocalCalibration } from "../../src/lib/compute/local-first-routing.ts";
+import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness } from "../../src/lib/compute/local-first-routing.ts";
 
 const selection = (overrides = {}) => ({
   family: "classification",
@@ -65,4 +65,13 @@ test("allows bounded local calibration diagnostics only for supported held-out c
   assert.equal(supportsLocalCalibration(selection({ datasetName: "moons" })), false);
   assert.equal(supportsLocalCalibration(selection({ dataSource: "upload", hasUploadedDataset: true })), false);
   assert.equal(supportsLocalCalibration(selection({ family: "regression", datasetName: "sine", algorithm: "ridge" })), false);
+});
+
+test("allows bounded local feature-group diagnostics only for supported classification runs with enough samples", () => {
+  assert.equal(supportsLocalFairness(selection()), true);
+  assert.equal(supportsLocalFairness(selection({ algorithm: "knn", nSamples: 40, hyperparameters: { n_neighbors: 29 } })), true);
+  assert.equal(supportsLocalFairness(selection({ algorithm: "knn", nSamples: 40, hyperparameters: { n_neighbors: 30 } })), false);
+  assert.equal(supportsLocalFairness(selection({ nSamples: 39 })), false);
+  assert.equal(supportsLocalFairness(selection({ dataSource: "upload", hasUploadedDataset: true })), false);
+  assert.equal(supportsLocalFairness(selection({ family: "regression", datasetName: "sine", algorithm: "ridge" })), false);
 });

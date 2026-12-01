@@ -115,6 +115,38 @@ export interface LocalCalibrationResult {
   holdout_scores: LocalCalibrationHoldoutScore[];
   limitations: string[];
 }
+export interface LocalFairnessRequest {
+  operation: "fairness";
+  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
+  dataset_name: "blobs";
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  group_feature: "feature-1" | "feature-2";
+  group_quantile: number;
+  random_state: 42;
+}
+export interface LocalFairnessHoldoutScore {
+  probability: number;
+  is_positive: boolean;
+  group_code: 0 | 1;
+}
+export interface LocalFairnessResult {
+  schema_version: 1;
+  positive_class: number;
+  n_train: number;
+  n_test: number;
+  test_fraction: number;
+  random_state: number;
+  group_feature_index: number;
+  group_feature: string;
+  group_quantile: number;
+  group_cutoff: number;
+  group_labels: [string, string];
+  group_train_counts: [number, number];
+  holdout_scores: LocalFairnessHoldoutScore[];
+  limitations: string[];
+}
 export const LOCAL_WORKER_PROTOCOL_VERSION = 1;
 
 export interface LocalRuntimeProvenance {
@@ -195,6 +227,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: LocalCalibrationResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runFairness(
+    request: LocalFairnessRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: LocalFairnessResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: LocalFairnessResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 

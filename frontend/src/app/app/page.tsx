@@ -23,6 +23,7 @@ import { MetricsDashboard } from "@/components/metrics/MetricsDashboard";
 import { LocalHeldoutMetrics } from "@/components/metrics/LocalHeldoutMetrics";
 import { PermutationImportancePanel, type PermutationScoring } from "@/components/metrics/PermutationImportancePanel";
 import { LocalCalibrationPanel } from "@/components/metrics/LocalCalibrationPanel";
+import { LocalFairnessPanel } from "@/components/metrics/LocalFairnessPanel";
 import { RegressionMetricsDashboard } from "@/components/metrics/RegressionMetricsDashboard";
 import { ClusteringMetricsDashboard, ElbowPlot } from "@/components/metrics/ClusteringMetricsDashboard";
 import { CrossValidationView } from "@/components/metrics/CrossValidationView";
@@ -74,8 +75,8 @@ import {
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
-import { LocalMlWorkerClient, type LocalCalibrationResult, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance, supportsLocalCalibration } from "@/lib/compute/local-first-routing";
+import { LocalMlWorkerClient, type LocalCalibrationResult, type LocalFairnessResult, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness } from "@/lib/compute/local-first-routing";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
@@ -85,7 +86,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "calibration" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "calibration" | "fairness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 const AUDIENCE_MODE_OPTIONS: { value: AudienceMode; label: string }[] = [
   { value: "learn", label: "Learn" },
   { value: "explore", label: "Explore" },
@@ -175,6 +176,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [calibrationLoading, setCalibrationLoading] = useState(false);
   const [calibrationError, setCalibrationError] = useState("");
   const [calibrationProgress, setCalibrationProgress] = useState("");
+  const [fairnessResult, setFairnessResult] = useState<LocalFairnessResult | null>(null);
+  const [fairnessProvenance, setFairnessProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [fairnessFeature, setFairnessFeature] = useState<"feature-1" | "feature-2">("feature-1");
+  const [fairnessQuantile, setFairnessQuantile] = useState(0.5);
+  const [fairnessLoading, setFairnessLoading] = useState(false);
+  const [fairnessError, setFairnessError] = useState("");
+  const [fairnessProgress, setFairnessProgress] = useState("");
   const [regMetrics, setRegMetrics] = useState<RegressionMetricsResponse | null>(null);
   const [clustMetrics, setClustMetrics] = useState<{ silhouette?: number; davies_bouldin?: number; inertia?: number; grid_assignment?: string } | null>(null);
   const [cvResult, setCvResult] = useState<CrossValidationResponse | null>(null);
@@ -197,6 +205,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const permutationGenerationRef = useRef(0);
   const calibrationRequestRef = useRef<number | null>(null);
   const calibrationGenerationRef = useRef(0);
+  const fairnessRequestRef = useRef<number | null>(null);
+  const fairnessGenerationRef = useRef(0);
   const resultGenerationRef = useRef(0);
   const [show3D, setShow3D] = useState(false);
   const [dataSource, setDataSource] = useState<DataSource>("synthetic");
@@ -680,6 +690,16 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       calibrationRequestRef.current = null;
       setCalibrationLoading(false);
     }
+    setFairnessResult(null);
+    setFairnessProvenance(null);
+    setFairnessError("");
+    setFairnessProgress("");
+    fairnessGenerationRef.current++;
+    if (fairnessRequestRef.current !== null) {
+      localWorkerRef.current?.cancel(fairnessRequestRef.current);
+      fairnessRequestRef.current = null;
+      setFairnessLoading(false);
+    }
     setLocalProvenance(null);
     setResultProvenance(null);
     setLocalError("");
@@ -1153,6 +1173,70 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setCalibrationProgress("Local calibration diagnostics canceled.");
   }, []);
 
+  const fetchLocalFairness = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (!supportsLocalFairness(localFirstSelection)) {
+      const message = guestRunConfig.n_samples < 40
+        ? "Exploratory subgroup diagnostics need at least 40 generated samples. Increase the sample count and rerun locally."
+        : guestRunConfig.algorithm === "knn"
+          ? `KNN needs fewer than ${Math.floor(guestRunConfig.n_samples * 0.75)} neighbors for this held-out training split.`
+          : "This configuration exceeds the supported local subgroup limits.";
+      setFairnessError(message);
+      setActivePanel("fairness");
+      return;
+    }
+
+    const generation = ++fairnessGenerationRef.current;
+    setFairnessResult(null);
+    setFairnessProvenance(null);
+    setFairnessError("");
+    setFairnessProgress("Starting local subgroup evaluation…");
+    setFairnessLoading(true);
+    setActivePanel("fairness");
+    let requestId: number | null = null;
+    try {
+      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+      const run = workerClient.runFairness({
+        operation: "fairness",
+        algorithm: guestRunConfig.algorithm,
+        dataset_name: "blobs",
+        hyperparameters: guestRunConfig.hyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        group_feature: fairnessFeature,
+        group_quantile: fairnessQuantile,
+        random_state: 42,
+      }, (message) => {
+        if (generation === fairnessGenerationRef.current) setFairnessProgress(message);
+      });
+      requestId = run.requestId;
+      fairnessRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === fairnessGenerationRef.current) {
+        setFairnessResult(output.result);
+        setFairnessProvenance(output.provenance);
+        setFairnessProgress("Local subgroup metrics completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === fairnessGenerationRef.current) {
+        setFairnessError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || fairnessRequestRef.current === requestId) {
+        fairnessRequestRef.current = null;
+        if (generation === fairnessGenerationRef.current) setFairnessLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, fairnessFeature, fairnessQuantile]);
+
+  const cancelLocalFairness = useCallback(() => {
+    fairnessGenerationRef.current++;
+    if (fairnessRequestRef.current !== null) localWorkerRef.current?.cancel(fairnessRequestRef.current);
+    fairnessRequestRef.current = null;
+    setFairnessLoading(false);
+    setFairnessProgress("Local subgroup diagnostics canceled.");
+  }, []);
+
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
       useAppStore.getState().setUploadedDatasetId(datasetId);
@@ -1370,6 +1454,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             </button>
             <button onClick={fetchLocalCalibration} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out reliability and calibration diagnostics locally">
               Reliability
+            </button>
+            <button onClick={fetchLocalFairness} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compare held-out classifier metrics for user-selected exploratory feature slices locally">
+              Groups
             </button>
           </>
         )}
@@ -1647,7 +1734,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               <div className="max-md:mx-auto max-md:mb-2 max-md:h-1 max-md:w-10 max-md:rounded-full max-md:bg-border md:hidden" aria-hidden="true" />
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
-                  {activePanel === "metrics" ? "Metrics" : activePanel === "importance" ? "Permutation Importance" : activePanel === "calibration" ? "Reliability" : activePanel === "cv" ? "Cross-Validation" : activePanel === "coefficients" ? "Coefficients" : activePanel === "learning" ? "Learning Curve" : activePanel === "decision" ? "Decision Path" : activePanel === "elbow" ? "Elbow Plot" : activePanel === "explain" ? "Prediction Explanation" : activePanel === "tree-build" ? "Tree Builder" : "Recommend"}
+                  {activePanel === "metrics" ? "Metrics" : activePanel === "importance" ? "Permutation Importance" : activePanel === "calibration" ? "Reliability" : activePanel === "fairness" ? "Group Metrics" : activePanel === "cv" ? "Cross-Validation" : activePanel === "coefficients" ? "Coefficients" : activePanel === "learning" ? "Learning Curve" : activePanel === "decision" ? "Decision Path" : activePanel === "elbow" ? "Elbow Plot" : activePanel === "explain" ? "Prediction Explanation" : activePanel === "tree-build" ? "Tree Builder" : "Recommend"}
                 </span>
                 <button onClick={() => setActivePanel(null)} className="text-xs text-muted-foreground hover:text-foreground max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center">x</button>
               </div>
@@ -1659,6 +1746,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "importance" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing permutation importance.</p>}
               {activePanel === "calibration" && guestRunRequestMatchesDisplayedResult && <LocalCalibrationPanel result={calibrationResult} provenance={calibrationProvenance} bins={calibrationBins} loading={calibrationLoading} error={calibrationError} progress={calibrationProgress} onBinsChange={setCalibrationBins} onRun={fetchLocalCalibration} onCancel={cancelLocalCalibration} />}
               {activePanel === "calibration" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing reliability diagnostics.</p>}
+              {activePanel === "fairness" && guestRunRequestMatchesDisplayedResult && <LocalFairnessPanel result={fairnessResult} provenance={fairnessProvenance} feature={fairnessFeature} quantile={fairnessQuantile} loading={fairnessLoading} error={fairnessError} progress={fairnessProgress} onFeatureChange={setFairnessFeature} onQuantileChange={setFairnessQuantile} onRun={fetchLocalFairness} onCancel={cancelLocalFairness} />}
+              {activePanel === "fairness" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before comparing feature slices.</p>}
               {activePanel === "metrics" && regMetrics && <RegressionMetricsDashboard metrics={regMetrics} />}
               {activePanel === "metrics" && clustMetrics && <ClusteringMetricsDashboard metrics={clustMetrics} />}
               {activePanel === "cv" && cvResult && <CrossValidationView folds={cvResult.folds} meanAccuracy={cvResult.mean_accuracy} stdAccuracy={cvResult.std_accuracy} />}
