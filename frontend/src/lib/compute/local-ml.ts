@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-4bb1046e2bc10be7aaff0d0f50913f98f9be01000730d2299c8d5eece32afd89`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-33d2d09e94346e55f8f6937537164246489137279fc0429b08115b871f02560e`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";

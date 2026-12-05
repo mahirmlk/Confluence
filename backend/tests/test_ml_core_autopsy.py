@@ -6,6 +6,7 @@ from sklearn.preprocessing import StandardScaler
 
 from confluence_ml.algorithms.autopsy import build_failure_autopsy
 from confluence_ml.algorithms.classification import AUTOPSY_CLASSIFIER_NAMES, build_autopsy_classifier
+from confluence_ml.algorithms.training_errors import build_training_error_autopsy
 from confluence_ml.datasets.visualization import generate_builtin_dataset
 from confluence_ml.datasets.synthetic import make_blobs_dataset
 from app.algorithms.classification import CLASSIFICATION_ALGORITHMS
@@ -118,3 +119,38 @@ def test_local_autopsy_factory_matches_the_existing_api_allowlist():
     assert set(AUTOPSY_CLASSIFIER_NAMES) == expected
     for algorithm in expected:
         assert build_autopsy_classifier(algorithm, {}) is not None
+
+
+def test_training_error_autopsy_reports_resubstitution_predictions_and_legacy_shape():
+    X, y = generate_builtin_dataset("moons", n_samples=240, noise=0.8)
+    params = {"max_depth": 2}
+    result = build_training_error_autopsy("decision-tree", X, y, ["x", "y"], params)
+    model = build_autopsy_classifier("decision-tree", params).fit(X, y)
+    predicted = model.predict(X).astype(int)
+
+    assert result["total_samples"] == len(y)
+    assert result["total_wrong"] == int(np.count_nonzero(predicted != y))
+    assert result["error_rate"] == round(float(np.mean(predicted != y)), 4)
+    assert all(0 <= case["index"] < len(y) for case in result["analyses"])
+    assert all(case["nearest_correct"] for case in result["analyses"])
+    assert all(case["decision_path"] for case in result["analyses"])
+
+
+def test_training_error_autopsy_can_preserve_legacy_estimator_registry():
+    X, y = make_blobs_dataset(n_samples=80, noise=0.8)
+    params = {"n_neighbors": 5}
+    result = build_training_error_autopsy(
+        "knn", X, y, params=params,
+        estimator_factory=lambda name, values: CLASSIFICATION_ALGORITHMS[name](values),
+    )
+    model = CLASSIFICATION_ALGORITHMS["knn"](params).fit(X, y)
+    assert result["total_wrong"] == int(np.count_nonzero(model.predict(X) != y))
+    assert result["total_samples"] == 80
+
+
+def test_training_error_autopsy_rejects_invalid_inputs_before_fit():
+    X, y = make_blobs_dataset(n_samples=40, noise=0.8)
+    with pytest.raises(ValueError, match="finite non-empty feature matrix"):
+        build_training_error_autopsy("knn", np.full_like(X, np.nan), y)
+    with pytest.raises(ValueError, match="at least two integer classes"):
+        build_training_error_autopsy("knn", X, np.zeros(len(y)))

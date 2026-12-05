@@ -4,7 +4,7 @@ import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from ..models.schemas import ExplainPredictionRequest
 from ..algorithms.datasets import generate_dataset
-from ..algorithms.classification import CLASSIFICATION_ALGORITHMS
+from ..algorithms.autopsy import build_legacy_training_error_autopsy
 from ..grid import generate_meshgrid, compute_grid_bounds
 
 logger = logging.getLogger(__name__)
@@ -262,75 +262,11 @@ async def analyze_wrong_predictions(request: ExplainPredictionRequest):
         n_samples=request.n_samples, noise=request.noise
     )
 
-    if request.algorithm not in CLASSIFICATION_ALGORITHMS:
-        raise ValueError(f"Unknown algorithm: {request.algorithm}")
-
-    model = CLASSIFICATION_ALGORITHMS[request.algorithm](request.hyperparameters)
-    model.fit(X, y)
-    y_pred = model.predict(X)
-    y_true = y.astype(int)
-    y_pred = y_pred.astype(int)
-
-    wrong_mask = y_pred != y_true
-    wrong_indices = np.where(wrong_mask)[0]
-
     from ..datasets.registry import DatasetRegistry
     feature_names = [f"Feature {i+1}" for i in range(X.shape[1])]
     if DatasetRegistry.exists(request.dataset_name):
         feature_names = DatasetRegistry.get(request.dataset_name).feature_names
-
-    analyses = []
-    for idx in wrong_indices[:20]:
-        point = X[idx]
-        expected = int(y_true[idx])
-        predicted = int(y_pred[idx])
-
-        proba = model.predict_proba(point.reshape(1, -1))[0].tolist() if hasattr(model, 'predict_proba') else []
-
-        correct_mask = ~wrong_mask
-        correct_indices = np.where(correct_mask)[0]
-        nearest_correct = []
-        if len(correct_indices) > 0:
-            distances = np.linalg.norm(X[correct_indices] - point, axis=1)
-            top_k = min(3, len(correct_indices))
-            nearest_idx = np.argsort(distances)[:top_k]
-            for ni in nearest_idx:
-                ci = correct_indices[ni]
-                nearest_correct.append({
-                    "index": int(ci),
-                    "distance": round(float(distances[ni]), 4),
-                    "label": int(y_true[ci]),
-                    "features": [round(float(v), 4) for v in X[ci][:5]],
-                })
-
-        decision_path = []
-        if hasattr(model, 'tree_'):
-            tree = model.tree_
-            node = 0
-            while tree.children_left[node] != tree.children_right[node]:
-                f = tree.feature[node]
-                t = tree.threshold[node]
-                fname = feature_names[f] if f < len(feature_names) else f"f{f}"
-                direction = "left" if point[f] <= t else "right"
-                decision_path.append(f"{fname} {'≤' if direction == 'left' else '>'} {t:.3f} → {direction}")
-                node = tree.children_left[node] if direction == "left" else tree.children_right[node]
-            decision_path.append(f"Leaf → Class {predicted}")
-
-        analyses.append({
-            "index": int(idx),
-            "features": [round(float(v), 4) for v in point[:5]],
-            "expected_class": expected,
-            "predicted_class": predicted,
-            "probability": round(float(max(proba)), 4) if proba else 0,
-            "class_probabilities": [round(float(p), 4) for p in proba],
-            "decision_path": decision_path,
-            "nearest_correct": nearest_correct,
-            "confidence_gap": round(float(abs(proba[expected] - proba[predicted])), 4) if proba and len(proba) > max(expected, predicted) else 0,
-        })
-
-    return {
-        "total_wrong": int(np.sum(wrong_mask)),
-        "total_samples": len(y),
-        "error_rate": round(float(np.mean(wrong_mask)), 4),
-        "analyses": analyses,
-    }
+    return await asyncio.to_thread(
+        build_legacy_training_error_autopsy,
+        request.algorithm, X, y, feature_names, request.hyperparameters,
+    )

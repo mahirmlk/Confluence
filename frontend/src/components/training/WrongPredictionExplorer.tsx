@@ -71,6 +71,7 @@ export function WrongPredictionExplorer({
 }: WrongPredictionExplorerProps) {
   const [view, setView] = useState<"training" | "held-out">("training");
   const [result, setResult] = useState<WrongPredictionsResult | null>(null);
+  const [trainingError, setTrainingError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [baseline, setBaseline] = useState<ModelAutopsyResponse | null>(null);
@@ -133,25 +134,62 @@ export function WrongPredictionExplorer({
 
   useEffect(() => {
     const controller = new AbortController();
+    controllerRef.current?.abort();
+    if (localRunIdRef.current !== null) void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+    localRunIdRef.current = null;
+    setLoading(dataSource === "synthetic" && !uploadedCsv);
+    setResult(null);
+    setTrainingError(null);
+    setLocalProgress("");
+    setCurrentIndex(0);
+    if (dataSource !== "synthetic" || uploadedCsv) return () => controller.abort();
+    const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
+    const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
+    const run = coordinator.start<WrongPredictionsResult>({
+      operation: "training-errors", algorithm, dataset_name: datasetName,
+      hyperparameters, noise, n_samples: nSamples,
+    }, setLocalProgress);
+    localRunIdRef.current = run.requestId;
+    run.promise.then((output) => {
+      setResult(output.result);
+      setLocalProgress(`Training-set resubstitution analysis · Pyodide ${output.provenance.pyodide_version} · seed 42.`);
+    }).catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setTrainingError(error instanceof Error ? error.message : String(error));
+      }
+    }).finally(() => {
+      if (localRunIdRef.current === run.requestId) {
+        localRunIdRef.current = null;
+        setLoading(false);
+      }
+    });
+    return () => {
+      controller.abort();
+      void coordinator.cancel(run.requestId);
+    };
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedCsv?.X, uploadedCsv?.y, uploadedCsv?.featureNames, uploadedCsv?.classNames]);
+
+  const runServerTrainingFallback = async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setLoading(true);
     setResult(null);
-    setCurrentIndex(0);
-    if (uploadedCsv) {
-      setLoading(false);
-      return () => controller.abort();
+    setTrainingError(null);
+    try {
+      const response = await api.post<WrongPredictionsResult>("/wrong-predictions", {
+        algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples,
+      }, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setResult(response.data);
+        setLocalProgress("Training-set resubstitution analysis · existing API fallback.");
+      }
+    } catch {
+      if (!controller.signal.aborted) setTrainingError("The server fallback could not complete. Check the API connection and retry.");
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
     }
-    api.post<WrongPredictionsResult>("/wrong-predictions", {
-      algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples,
-    }, { signal: controller.signal })
-      .then((res) => setResult(res.data))
-      .catch(() => {
-        if (!controller.signal.aborted) setResult(null);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, uploadedCsv?.X, uploadedCsv?.y, uploadedCsv?.featureNames, uploadedCsv?.classNames]);
+  };
 
   useEffect(() => {
     controllerRef.current?.abort();
@@ -270,6 +308,15 @@ export function WrongPredictionExplorer({
     setLocalProgress("Run canceled.");
   };
 
+  const cancelTrainingAnalysis = () => {
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
+    }
+    setLoading(false);
+    setLocalProgress("Training-error analysis canceled.");
+  };
+
   const analysis = result?.analyses[currentIndex];
   const displayed = candidate ?? baseline;
   const failure = baseline?.failures[currentIndex];
@@ -313,10 +360,15 @@ export function WrongPredictionExplorer({
           <p className="text-sm font-medium">Training-set error details are unavailable for uploaded local runs.</p>
           <p className="text-xs text-muted-foreground mt-1">The CSV visualization fit uses all mapped rows. This dialog does not retain that estimator; run the separate held-out fit to inspect untouched rows without sending their data to a server.</p>
         </div> : view === "training" && (
-          loading ? <p className="text-sm text-muted-foreground" role="status">Analyzing training predictions…</p>
-            : !result ? <p className="text-sm text-destructive" role="alert">Training error analysis is unavailable. Check the API connection and retry.</p>
+          loading ? <div className="space-y-2"><p className="text-sm text-muted-foreground" role="status">Analyzing training predictions locally…</p><button onClick={cancelTrainingAnalysis} className={`px-3 py-2 rounded border border-border text-xs ${focusRing}`}>Cancel run</button></div>
+            : !result ? <div className="space-y-2">
+              <p className="text-sm text-muted-foreground" role="status">{dataSource === "synthetic" ? "Local training-error inspection is unavailable for this classifier or dataset." : "Training-error inspection is unavailable for this data source."}</p>
+              {trainingError && <p className="text-xs text-destructive" role="alert">{trainingError}</p>}
+              {dataSource === "synthetic" && !uploadedCsv && <button onClick={runServerTrainingFallback} className={`px-3 py-2 rounded border border-border text-xs ${focusRing}`}>Use server fallback</button>}
+            </div>
               : <>
-                <p className="text-xs text-muted-foreground mb-3">This view inspects errors from the existing full-data training run.</p>
+                <p className="text-xs text-muted-foreground mb-3">This is training-set resubstitution: the same rows fit and evaluate the model, so this error rate is descriptive and is not a generalization estimate.</p>
+                {localProgress && <p className="text-xs text-muted-foreground mb-3" role="status">{localProgress}</p>}
                 <div className="flex flex-wrap gap-4 text-xs mb-4">
                   <span className={label}>Training errors: <strong className="font-mono text-foreground">{result.total_wrong}</strong></span>
                   <span className={label}>Error rate: <strong className="font-mono text-foreground">{percent(result.error_rate)}</strong></span>

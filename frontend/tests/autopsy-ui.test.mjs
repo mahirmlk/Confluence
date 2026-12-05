@@ -18,7 +18,9 @@ test("existing training-error inspection remains available beside held-out revie
   assert.match(explorer, /api\.post<WrongPredictionsResult>\("\/wrong-predictions"/u);
   assert.match(explorer, /Training errors/u);
   assert.match(explorer, /Held-out review/u);
-  assert.match(explorer, /full-data training run/u);
+  assert.match(explorer, /operation: "training-errors"/u);
+  assert.match(explorer, /This is training-set resubstitution/u);
+  assert.match(explorer, /runServerTrainingFallback/u);
   assert.match(app, /dataSource=\{dataSource\}/u);
 });
 
