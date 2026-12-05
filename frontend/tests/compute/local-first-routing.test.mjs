@@ -57,7 +57,7 @@ test("bounds local classification learning curves to seeded data and affordable 
   assert.match(localClassificationLearningCurveLimitReason(selection({ datasetName: "blobs-4class", nSamples: 19 })), /five rows per class/u);
   assert.match(localClassificationLearningCurveLimitReason(selection({ algorithm: "mlp", hyperparameters: { hidden_layer_sizes: 32 } })), /13 reviewed classifiers/u);
   assert.match(localClassificationLearningCurveLimitReason(selection({ algorithm: "rbf-svm", nSamples: 121 })), /120 rows/u);
-  assert.match(localClassificationLearningCurveLimitReason(selection({ algorithm: "random-forest", nSamples: 251 })), /250 rows/u);
+  assert.match(localClassificationLearningCurveLimitReason(selection({ algorithm: "random-forest", hyperparameters: { n_estimators: 20 }, nSamples: 251 })), /250 rows/u);
   assert.match(localClassificationLearningCurveLimitReason(selection({ algorithm: "extra-trees", hyperparameters: { n_estimators: 20 }, nSamples: 101 })), /100 rows/u);
   assert.match(localClassificationLearningCurveLimitReason(selection({ datasetName: "iris" })), /no local worker route/u);
 });
@@ -76,7 +76,7 @@ test("bounds local classification fold surfaces and repeat fits", () => {
   assert.equal(localClassificationCrossValidationLimitReason(selection({ datasetName: "blobs-4class", nSamples: 20 })), null);
   assert.match(localClassificationCrossValidationLimitReason(selection({ datasetName: "blobs-4class", nSamples: 19 })), /at least 5 rows per class/u);
   assert.match(localClassificationCrossValidationLimitReason(selection(), 11), /3 to 10 folds/u);
-  assert.match(localClassificationCrossValidationLimitReason(selection({ algorithm: "mlp" })), /13 reviewed classifiers/u);
+  assert.match(localClassificationCrossValidationLimitReason(selection({ algorithm: "mlp", hyperparameters: { hidden_layer_sizes: 32 } })), /13 reviewed classifiers/u);
   assert.match(localClassificationCrossValidationLimitReason(selection({ algorithm: "rbf-svm", nSamples: 121 })), /120 rows/u);
   assert.match(localClassificationCrossValidationLimitReason(selection({ algorithm: "random-forest", hyperparameters: { n_estimators: 26 } })), /25 estimators/u);
   assert.match(localClassificationCrossValidationLimitReason(selection({ algorithm: "knn", nSamples: 20, hyperparameters: { n_neighbors: 17 } })), /smallest local cross-validation training fold/u);
@@ -85,7 +85,7 @@ test("bounds local classification fold surfaces and repeat fits", () => {
 test("routes coefficient summaries only for bounded local synthetic classifier inputs", () => {
   assert.equal(localClassificationCoefficientsLimitReason(selection()), null);
   assert.equal(localClassificationCoefficientsLimitReason(selection({ algorithm: "gp-classifier", nSamples: 30, hyperparameters: { length_scale: 1 } })), null);
-  assert.match(localClassificationCoefficientsLimitReason(selection({ algorithm: "gp-classifier", nSamples: 31, hyperparameters: { length_scale: 1 } })), /30 rows/u);
+  assert.match(localClassificationCoefficientsLimitReason(selection({ algorithm: "gp-classifier", nSamples: 31, hyperparameters: { length_scale: 1 } })), /30 complete rows/u);
   assert.match(localClassificationCoefficientsLimitReason(selection({ algorithm: "mlp", nSamples: 251, hyperparameters: { hidden_layer_sizes: 100 } })), /250 rows/u);
   assert.match(localClassificationCoefficientsLimitReason(selection({ algorithm: "qda", nSamples: 10, hyperparameters: { reg_param: 0.01 } })), /five rows per class/u);
   assert.match(localClassificationCoefficientsLimitReason(selection({ datasetName: "iris" })), /no local route/u);
@@ -127,7 +127,8 @@ test("routes supported bounded classification, regression and clustering presets
             : algorithm === "gp-classifier" ? { length_scale: 1 }
               : algorithm === "perceptron" ? { alpha: 0.0001 }
                 : algorithm === "mlp" ? { hidden_layer_sizes: 32 } : {};
-    assert.equal(supportsLocalFirstRun(selection({ algorithm, hyperparameters })), true, `${algorithm} routes to the shared synthetic classifier worker`);
+    const resolution = algorithm === "rbf-svm" ? 60 : 80;
+    assert.equal(supportsLocalFirstRun(selection({ algorithm, hyperparameters, resolution })), true, `${algorithm} routes to the shared synthetic classifier worker`);
   }
   assert.equal(supportsLocalFirstRun(selection({ algorithm: "gp-classifier", nSamples: 31, resolution: 20, hyperparameters: { length_scale: 1 } })), false);
   assert.equal(supportsLocalFirstRun(selection({ algorithm: "mlp", nSamples: 200, resolution: 41, hyperparameters: { hidden_layer_sizes: 32 } })), false);
@@ -147,7 +148,7 @@ test("bounds repeated-fit regression evaluations by data, model and fold budget"
   assert.equal(localRegressionEvaluationLimitReason(ridge, "cross-validation", 10), null);
   assert.match(localRegressionEvaluationLimitReason({ ...ridge, nSamples: 301 }, "learning-curve"), /limited to 300 rows/u);
   assert.match(localRegressionEvaluationLimitReason({ ...ridge, nSamples: 20 }, "cross-validation", 11), /3 to 10 folds/u);
-  assert.match(localRegressionEvaluationLimitReason({ ...ridge, algorithm: "svr-rbf", nSamples: 201 }, "learning-curve"), /SVR evaluation is limited/u);
+  assert.match(localRegressionEvaluationLimitReason({ ...ridge, algorithm: "svr-rbf", nSamples: 201, hyperparameters: { C: 1 } }, "learning-curve"), /SVR evaluation is limited/u);
   assert.match(localRegressionEvaluationLimitReason({ ...ridge, algorithm: "gaussian-process-regressor", nSamples: 80, hyperparameters: { alpha: 0.01 } }, "learning-curve"), /Gaussian Process supports only cross-validation/u);
   assert.equal(localRegressionEvaluationLimitReason({ ...ridge, algorithm: "gaussian-process-regressor", nSamples: 80, hyperparameters: { alpha: 0.01 } }, "cross-validation", 5), null);
   assert.equal(localRegressionEvaluationLimitReason({ ...ridge, algorithm: "gaussian-process-regressor", nSamples: 80, resolution: 120, hyperparameters: { alpha: 0.01 } }, "cross-validation", 5), null, "fold evaluation does not depend on the visualization grid");
@@ -172,7 +173,7 @@ test("does not route uploaded, custom, unrelated or over-budget experiments to t
   assert.equal(supportsLocalFirstRun(selection({ dataSource: "upload", hasUploadedDataset: true })), false);
   assert.equal(supportsLocalFirstRun(selection({ dataSource: "custom", hasCustomDataset: true })), false);
   const overBudgetSvr = selection({ algorithm: "svr-rbf", family: "regression", datasetName: "sine", nSamples: 1000, resolution: 120 });
-  const overBudgetKnn = selection({ algorithm: "knn", nSamples: 1000, resolution: 120 });
+  const overBudgetKnn = selection({ algorithm: "knn", nSamples: 1000, resolution: 120, hyperparameters: { n_neighbors: 5 } });
   assert.equal(isLocalFirstCandidate(overBudgetSvr), true);
   assert.equal(supportsLocalFirstRun(overBudgetSvr), false);
   assert.equal(isLocalFirstCandidate(overBudgetKnn), true);
@@ -213,7 +214,7 @@ test("allows uploaded held-out metrics only for complete mapped rows with strati
   assert.equal(supportsLocalUploadedHoldout({ ...input, y: [...y.slice(0, 39), -1] }), false);
   assert.equal(supportsLocalUploadedHoldout({ ...input, X: X.map((row) => row.slice(0, 1)) }), false);
   assert.equal(supportsLocalUploadedHoldout({ ...input, X: X.map((row) => [...row, Number.NaN]) }), false);
-  assert.equal(supportsLocalUploadedHoldout({ ...input, algorithm: "linear-svm" }), false);
+  assert.equal(supportsLocalUploadedHoldout({ ...input, algorithm: "linear-svm" }), true);
 });
 
 test("routes the shared uploaded classifier registry within per-model local budgets", () => {
@@ -246,7 +247,9 @@ test("allows the 13 API-supported local uploaded Autopsy classifiers with fit-aw
   assert.equal(supportsLocalUploadedHoldout({ algorithm: "mlp", hyperparameters: {}, X, y }), false);
   assert.equal(supportsLocalUploadedHoldout({ algorithm: "gp-classifier", hyperparameters: {}, X, y }), false);
   assert.equal(supportsLocalUploadedHoldout({ algorithm: "poly-svm", hyperparameters: { degree: 6 }, X, y }), false);
-  assert.equal(supportsLocalUploadedHoldout({ algorithm: "random-forest", hyperparameters: {}, X: X.slice(0, 401), y: y.slice(0, 401) }), false);
+  const over400X = Array.from({ length: 401 }, (_, index) => [index / 10, (index % 7) / 3]);
+  const over400Y = Array.from({ length: 401 }, (_, index) => index % 2);
+  assert.equal(supportsLocalUploadedHoldout({ algorithm: "random-forest", hyperparameters: {}, X: over400X, y: over400Y }), false);
   assert.equal(supportsLocalUploadedHoldout({ algorithm: "perceptron", hyperparameters: {}, X: X.slice(0, 10), y: Array.from({ length: 10 }, (_, index) => index % 2) }), false);
   const wideX = Array.from({ length: 10 }, (_, index) => Array.from({ length: 10 }, (_value, feature) => index + feature / 10));
   assert.equal(supportsLocalUploadedHoldout({ algorithm: "qda", hyperparameters: {}, X: wideX, y: Array.from({ length: 10 }, (_, index) => index % 2) }), false, "QDA needs sufficient per-class rows for covariance estimates");
@@ -260,7 +263,9 @@ test("allows bounded held-out permutation importance over exact mapped CSV rows"
   }
   assert.equal(supportsLocalUploadedPermutationImportance({ algorithm: "mlp", hyperparameters: {}, X, y, repeats: 3 }), false);
   assert.equal(supportsLocalUploadedPermutationImportance({ algorithm: "logistic-regression", hyperparameters: {}, X, y, repeats: 6 }), false);
-  assert.equal(supportsLocalUploadedPermutationImportance({ algorithm: "random-forest", hyperparameters: {}, X: X.slice(0, 401), y: y.slice(0, 401), repeats: 3 }), false);
+  const over400X = Array.from({ length: 401 }, (_, index) => [index / 10, (index % 7) / 3]);
+  const over400Y = Array.from({ length: 401 }, (_, index) => index % 2);
+  assert.equal(supportsLocalUploadedPermutationImportance({ algorithm: "random-forest", hyperparameters: {}, X: over400X, y: over400Y, repeats: 3 }), false);
   assert.equal(supportsLocalUploadedPermutationImportance({ algorithm: "logistic-regression", hyperparameters: {}, X, y: y.map(() => 0), repeats: 3 }), false);
   const wideX = Array.from({ length: 12 }, (_, index) => Array.from({ length: 10 }, (_value, feature) => index + feature / 10));
   assert.equal(supportsLocalUploadedPermutationImportance({ algorithm: "qda", hyperparameters: {}, X: wideX, y: Array.from({ length: 12 }, (_, index) => index % 2), repeats: 3 }), false);
@@ -302,7 +307,9 @@ test("allows bounded local calibration over exact mapped binary CSV rows", () =>
   assert.equal(supportsLocalUploadedCalibration({ algorithm: "mlp", hyperparameters: {}, X, y, bins: 10 }), false);
   assert.equal(supportsLocalUploadedCalibration({ algorithm: "logistic-regression", hyperparameters: {}, X, y, bins: 21 }), false);
   assert.equal(supportsLocalUploadedCalibration({ algorithm: "logistic-regression", hyperparameters: {}, X, y: y.map(() => 0), bins: 10 }), false);
-  assert.equal(supportsLocalUploadedCalibration({ algorithm: "random-forest", hyperparameters: {}, X: X.slice(0, 401), y: y.slice(0, 401), bins: 10 }), false);
+  const over400X = Array.from({ length: 401 }, (_, index) => [index / 10, (index % 7) / 3]);
+  const over400Y = Array.from({ length: 401 }, (_, index) => index % 2);
+  assert.equal(supportsLocalUploadedCalibration({ algorithm: "random-forest", hyperparameters: {}, X: over400X, y: over400Y, bins: 10 }), false);
   const qdaX = Array.from({ length: 12 }, (_, index) => Array.from({ length: 10 }, (_value, feature) => index + feature / 10));
   assert.equal(supportsLocalUploadedCalibration({ algorithm: "qda", hyperparameters: {}, X: qdaX, y: Array.from({ length: 12 }, (_, index) => index % 2), bins: 10 }), false);
 });
@@ -332,7 +339,9 @@ test("allows bounded exploratory groups over exact mapped binary CSV rows", () =
   assert.equal(supportsLocalUploadedFairness({ algorithm: "logistic-regression", hyperparameters: {}, X, y, groupFeatureIndex: 3, groupQuantile: 0.5 }), false);
   assert.equal(supportsLocalUploadedFairness({ algorithm: "logistic-regression", hyperparameters: {}, X, y, groupFeatureIndex: 0, groupQuantile: 0.9 }), false);
   assert.equal(supportsLocalUploadedFairness({ algorithm: "logistic-regression", hyperparameters: {}, X: X.slice(0, 39), y: y.slice(0, 39), groupFeatureIndex: 0, groupQuantile: 0.5 }), false);
-  assert.equal(supportsLocalUploadedFairness({ algorithm: "random-forest", hyperparameters: {}, X: X.slice(0, 401), y: y.slice(0, 401), groupFeatureIndex: 0, groupQuantile: 0.5 }), false);
+  const over400X = Array.from({ length: 401 }, (_, index) => [index / 10, (index % 7) / 3, (index % 11) / 5]);
+  const over400Y = Array.from({ length: 401 }, (_, index) => index % 2);
+  assert.equal(supportsLocalUploadedFairness({ algorithm: "random-forest", hyperparameters: {}, X: over400X, y: over400Y, groupFeatureIndex: 0, groupQuantile: 0.5 }), false);
 });
 
 test("allows bounded local shift diagnostics only for supported classification runs with enough samples", () => {
@@ -358,6 +367,8 @@ test("allows bounded local shift diagnostics over exact mapped binary CSV rows",
   }
   assert.equal(supportsLocalUploadedRobustness({ algorithm: "logistic-regression", hyperparameters: {}, X, y: y.map(() => 0) }), false);
   assert.equal(supportsLocalUploadedRobustness({ algorithm: "logistic-regression", hyperparameters: {}, X: X.slice(0, 39), y: y.slice(0, 39) }), false);
-  assert.equal(supportsLocalUploadedRobustness({ algorithm: "random-forest", hyperparameters: {}, X: X.slice(0, 401), y: y.slice(0, 401) }), false);
+  const over400X = Array.from({ length: 401 }, (_, index) => [index / 10, (index % 7) / 3, (index % 11) / 5]);
+  const over400Y = Array.from({ length: 401 }, (_, index) => index % 2);
+  assert.equal(supportsLocalUploadedRobustness({ algorithm: "random-forest", hyperparameters: {}, X: over400X, y: over400Y }), false);
   assert.equal(supportsLocalUploadedRobustness({ algorithm: "logistic-regression", hyperparameters: {}, X: X.map((row) => row.slice(0, 1)), y }), false);
 });
