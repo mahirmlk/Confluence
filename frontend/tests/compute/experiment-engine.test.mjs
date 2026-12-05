@@ -1,0 +1,313 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ComputeEngineRegistry, JavaScriptEngine, PyodideEngine, SandboxAgentEngine, TensorFlowEngine } from "../../src/lib/compute/experiment-engine.ts";
+import { LocalMlWorkerClient } from "../../src/lib/compute/local-ml.ts";
+
+const ready = {
+  javascript: true,
+  worker: true,
+  webAssembly: true,
+  pyodideProbePassed: true,
+};
+
+const experiment = (overrides = {}) => ({
+  moduleId: "logistic-regression",
+  runId: "run-engine-contract",
+  attemptId: "attempt-engine-contract",
+  request: { operation: "classification-metrics", algorithm: "logistic-regression" },
+  preference: "local-only",
+  ...overrides,
+});
+
+test("Pyodide engine support is catalogued, probe-gated, and fixed-command only", async () => {
+  const engine = new PyodideEngine(new LocalMlWorkerClient());
+  assert.equal((await engine.supports(experiment(), ready)).supported, true);
+  assert.equal((await engine.supports(experiment(), { ...ready, pyodideProbePassed: false })).status, "unverified");
+  assert.equal((await engine.supports(experiment({ preference: "hosted" }), ready)).supported, false);
+  assert.equal((await engine.supports(experiment({ moduleId: "neural-network" }), ready)).supported, false);
+  assert.equal((await engine.supports(experiment({ request: { operation: "arbitrary-python" } }), ready)).supported, false);
+  assert.equal((await engine.supports(experiment({ request: { algorithm: "logistic-regression" } }), ready)).supported, true);
+  assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "clustering-elbow" } }), ready)).supported, true);
+  assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "decision-path" } }), ready)).supported, true);
+  assert.equal((await engine.supports(experiment({ request: { operation: "unreviewed-elbow" } }), ready)).supported, false);
+});
+
+test("Pyodide estimate reports catalog bounds without inventing time or memory", async () => {
+  const engine = new PyodideEngine(new LocalMlWorkerClient());
+  const estimate = await engine.estimate(experiment());
+  assert.equal(estimate.status, "not-measured");
+  assert.equal(estimate.wallClockMs, null);
+  assert.equal(estimate.peakMemoryBytes, null);
+  assert.ok(Object.keys(estimate.resourceLimits).length > 0);
+  assert.match(estimate.explanation, /worker validates/u);
+});
+
+test("engine routing follows the catalog and never falls back to hosted scientific compute", async () => {
+  const client = new LocalMlWorkerClient();
+  const pyodide = new PyodideEngine(client);
+  const engines = new ComputeEngineRegistry();
+  engines.register(pyodide);
+  assert.equal((await engines.route(experiment(), ready)).engine, pyodide);
+  const neuralRoute = await engines.route(experiment({ moduleId: "neural-network" }), ready);
+  assert.equal(neuralRoute.engine, null);
+  assert.match(neuralRoute.support.reason, /TensorFlowEngine/u);
+  assert.throws(() => engines.register({ ...pyodide, id: "RemoteGPUEngine" }), /outside the local scientific compute registry/u);
+  assert.throws(() => engines.register({ ...pyodide, id: "HostedAIEngine" }), /outside the local scientific compute registry/u);
+});
+
+test("TensorFlow engine support and estimate follow the catalog and CPU canary", async () => {
+  const neuralExperiment = (overrides = {}) => experiment({
+    moduleId: "neural-network",
+    request: { config: { hiddenUnits: 4, epochs: 120, batchSize: 16, learningRate: 0.03, optimizer: "adam", seed: 42, sampleCount: 240 } },
+    ...overrides,
+  });
+  const neural = neuralExperiment();
+  const engine = new TensorFlowEngine(() => { throw new Error("worker factory should not run in route resolution"); });
+  const tensorflowReady = { ...ready, tensorflowProbePassed: true };
+  assert.equal((await engine.supports(neural, tensorflowReady)).supported, true);
+  assert.equal((await engine.supports(neural, ready)).status, "unverified");
+  assert.equal((await engine.supports(neuralExperiment({ preference: "hosted-ai" }), tensorflowReady)).supported, false);
+  assert.equal((await engine.supports(neuralExperiment({ request: { config: {}, source: "remote" } }), tensorflowReady)).supported, false);
+  const estimate = await engine.estimate(neural);
+  assert.equal(estimate.status, "not-measured");
+  assert.equal(estimate.wallClockMs, null);
+  assert.equal(estimate.peakMemoryBytes, null);
+  assert.ok(Object.keys(estimate.resourceLimits).length > 0);
+  const registry = new ComputeEngineRegistry();
+  registry.register(engine);
+  assert.equal((await registry.route(neural, tensorflowReady)).engine, engine);
+});
+
+test("sandbox engine is restricted to catalogued agent requests and worker capability", async () => {
+  const engine = new SandboxAgentEngine({
+    "agent-workflow": () => { throw new Error("support does not construct a worker"); },
+    "agent-evaluation": () => { throw new Error("support does not construct a worker"); },
+  });
+  const workflow = experiment({ moduleId: "agent-workflow", request: { query: "Explain workflow traces" } });
+  assert.equal((await engine.supports(workflow, ready)).supported, true);
+  assert.equal((await engine.supports({ ...workflow, request: { query: "x", command: "execute" } }, ready)).supported, false);
+  assert.equal((await engine.supports({ ...workflow, request: { query: " " } }, ready)).supported, false);
+  assert.equal((await engine.supports({ ...workflow, preference: "hosted-ai" }, ready)).supported, false);
+  assert.equal((await engine.supports(workflow, { ...ready, worker: false })).status, "unavailable");
+  assert.equal((await engine.supports(experiment({ moduleId: "agent-guardrails", request: {} }), ready)).supported, false);
+  const estimate = await engine.estimate(workflow);
+  assert.equal(estimate.status, "not-measured");
+  assert.equal(estimate.wallClockMs, null);
+  assert.equal(estimate.peakMemoryBytes, null);
+  assert.deepEqual(estimate.resourceLimits, { inputChars: { max: 180 }, steps: { max: 8 }, depth: { max: 4 }, iterations: { max: 1 }, durationMs: { max: 500 }, traceBytes: { max: 24000 } });
+});
+
+test("sandbox cancellation terminates its worker and rejects the active attempt", async () => {
+  let worker;
+  class StubWorker {
+    onmessage = null;
+    onerror = null;
+    onmessageerror = null;
+    terminated = false;
+    postMessage(message) {
+      this.request = message;
+      queueMicrotask(() => {
+        this.onmessage?.({ data: this.event(1, "queued", { message: "accepted" }) });
+        this.onmessage?.({ data: this.event(2, "started") });
+      });
+    }
+    event(sequence, type, fields = {}) {
+      return {
+        schema_version: 1,
+        protocol_version: 3,
+        run_id: this.request.runId,
+        attempt_id: this.request.attemptId,
+        request_id: this.request.requestId,
+        sequence,
+        timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, sequence)).toISOString(),
+        source: "JavaScript Web Worker",
+        type,
+        ...fields,
+      };
+    }
+    terminate() { this.terminated = true; }
+  }
+  worker = new StubWorker();
+  const engine = new SandboxAgentEngine({
+    "agent-workflow": () => worker,
+    "agent-evaluation": () => worker,
+  });
+  const controller = new AbortController();
+  const iterator = engine.execute(experiment({ moduleId: "agent-workflow", runId: "run-sandbox-cancel", request: { query: "bounded query" } }), controller.signal)[Symbol.asyncIterator]();
+  assert.equal((await iterator.next()).value.type, "queued");
+  assert.equal((await iterator.next()).value.type, "started");
+  const active = iterator.next();
+  controller.abort();
+  await assert.rejects(active, { name: "AbortError" });
+  assert.equal(worker.terminated, true);
+});
+
+test("JavaScript engine accepts only the catalogued bounded module schemas", async () => {
+  const noWorker = () => { throw new Error("support does not construct a worker"); };
+  const engine = new JavaScriptEngine({ "generative-diffusion": noWorker });
+  const diffusion = experiment({
+    moduleId: "generative-diffusion",
+    request: { options: { steps: 64, betaStart: 0.02, betaEnd: 0.2, sampleCount: 256, seed: 42 } },
+  });
+  assert.equal((await engine.supports(diffusion, ready)).supported, true);
+  assert.equal((await engine.supports({ ...diffusion, request: { ...diffusion.request, executable: "code" } }, ready)).supported, false);
+  assert.equal((await engine.supports({ ...diffusion, request: { options: { ...diffusion.request.options, sampleCount: 513 } } }, ready)).supported, false);
+  assert.equal((await engine.supports({ ...diffusion, preference: "hosted-ai" }, ready)).supported, false);
+  assert.equal((await engine.supports(diffusion, { ...ready, worker: false })).status, "unavailable");
+  assert.equal((await engine.supports(experiment({ moduleId: "vectors", request: {} }), ready)).supported, false);
+  const vectorEngine = new JavaScriptEngine({ vectors: noWorker });
+  const vectors = experiment({ moduleId: "vectors", request: { vectorA: [3, 4], vectorB: [4, 0] } });
+  assert.equal((await vectorEngine.supports(vectors, ready)).supported, true);
+  assert.equal((await vectorEngine.supports({ ...vectors, request: { ...vectors.request, executable: "code" } }, ready)).supported, false);
+  assert.equal((await vectorEngine.supports({ ...vectors, request: { vectorA: [3, 4, 0], vectorB: [4, 0] } }, ready)).supported, false);
+  assert.equal((await vectorEngine.supports({ ...vectors, request: { vectorA: [3, Number.NaN], vectorB: [4, 0] } }, ready)).supported, false);
+  assert.equal((await vectorEngine.supports({ ...vectors, request: { vectorA: [3, 5.01], vectorB: [4, 0] } }, ready)).supported, false);
+  const estimate = await engine.estimate(diffusion);
+  assert.equal(estimate.status, "not-measured");
+  assert.equal(estimate.wallClockMs, null);
+  assert.equal(estimate.peakMemoryBytes, null);
+  assert.deepEqual(estimate.resourceLimits, { diffusionSteps: { min: 8, max: 100 }, samples: { min: 64, max: 512 }, seed: { min: 0, max: 2147483647 } });
+
+  const forecastEngine = new JavaScriptEngine({ forecasting: noWorker });
+  const forecastConfig = { length: 96, period: 12, trainingFraction: 0.75, seed: 42, level: 18, trendPerStep: 0.11, seasonalAmplitude: 3.5, noiseStd: 0.75 };
+  const forecast = experiment({ moduleId: "forecasting", request: { operation: "forecast", config: forecastConfig } });
+  assert.equal((await forecastEngine.supports(forecast, ready)).supported, true);
+  assert.equal((await forecastEngine.supports({ ...forecast, preference: "hosted-ai" }, ready)).supported, false);
+  assert.equal((await forecastEngine.supports({ ...forecast, request: { operation: "forecast", config: { ...forecastConfig, length: 241 } } }, ready)).supported, false);
+  assert.equal((await forecastEngine.supports({ ...forecast, request: { ...forecast.request, code: "run()" } }, ready)).supported, false);
+  const anomaly = experiment({ moduleId: "forecasting", request: { operation: "anomaly", config: forecastConfig, series: Array(96).fill(0), threshold: 4, impulseMagnitude: 12 } });
+  assert.equal((await forecastEngine.supports(anomaly, ready)).supported, true);
+  assert.equal((await forecastEngine.supports({ ...anomaly, request: { ...anomaly.request, series: Array(96).fill(Number.NaN) } }, ready)).supported, false);
+  const forecastEstimate = await forecastEngine.estimate(forecast);
+  assert.equal(forecastEstimate.status, "not-measured");
+  assert.equal(forecastEstimate.wallClockMs, null);
+  assert.equal(forecastEstimate.peakMemoryBytes, null);
+
+  const rlEngine = new JavaScriptEngine({ "reinforcement-learning": noWorker });
+  const grid = { width: 5, height: 5, start: 20, goal: 4, obstacles: [7, 12, 17], slipProbability: 0, stepReward: -0.04, goalReward: 1, discount: 0.95 };
+  const training = experiment({ moduleId: "reinforcement-learning", request: {
+    operation: "train", config: grid, algorithm: "q-learning",
+    options: { seed: 41, interactionBudget: 5000, alpha: 0.25, epsilon: 0.15, maxEpisodeSteps: 100 },
+  } });
+  assert.equal((await rlEngine.supports(training, ready)).supported, true);
+  assert.equal((await rlEngine.supports({ ...training, request: { ...training.request, executable: "code" } }, ready)).supported, false);
+  assert.equal((await rlEngine.supports({ ...training, request: { ...training.request, config: { ...grid, obstacles: [20] } } }, ready)).supported, false);
+  assert.equal((await rlEngine.supports({ ...training, request: { ...training.request, options: { ...training.request.options, interactionBudget: 50001 } } }, ready)).supported, false);
+  const comparison = experiment({ moduleId: "reinforcement-learning", request: {
+    operation: "compare", config: grid,
+    options: { seeds: [41, 42, 43, 44], interactionBudget: 5000, alpha: 0.25, epsilon: 0.15, evaluationEpisodes: 30, maxEpisodeSteps: 100 },
+  } });
+  assert.equal((await rlEngine.supports(comparison, ready)).supported, true);
+  assert.equal((await rlEngine.supports({ ...comparison, request: { ...comparison.request, options: { ...comparison.request.options, seeds: [41, 41, 42, 43] } } }, ready)).supported, false);
+  const rlEstimate = await rlEngine.estimate(training);
+  assert.equal(rlEstimate.status, "not-measured");
+  assert.equal(rlEstimate.wallClockMs, null);
+  assert.equal(rlEstimate.peakMemoryBytes, null);
+  assert.deepEqual(rlEstimate.resourceLimits.comparisonSeeds, 4);
+
+  const samplingEngine = new JavaScriptEngine({ "text-generation": noWorker });
+  const sampling = experiment({ moduleId: "text-generation", request: {
+    prompt: "the cat", options: { mode: "sample", seed: 42, temperature: 0.8, topK: 3, topP: 0.9, repetitionPenalty: 1, maxNewTokens: 4 },
+  } });
+  assert.equal((await samplingEngine.supports(sampling, ready)).supported, true);
+  assert.equal((await samplingEngine.supports({ ...sampling, preference: "hosted-ai" }, ready)).supported, false);
+  assert.equal((await samplingEngine.supports({ ...sampling, request: { ...sampling.request, source: "remote" } }, ready)).supported, false);
+  assert.equal((await samplingEngine.supports({ ...sampling, request: { ...sampling.request, prompt: "  " } }, ready)).supported, false);
+  assert.equal((await samplingEngine.supports({ ...sampling, request: { ...sampling.request, options: { ...sampling.request.options, maxNewTokens: 7 } } }, ready)).supported, false);
+  assert.equal((await samplingEngine.supports({ ...sampling, request: { ...sampling.request, options: { ...sampling.request.options, temperature: Number.NaN } } }, ready)).supported, false);
+  const samplingEstimate = await samplingEngine.estimate(sampling);
+  assert.equal(samplingEstimate.status, "not-measured");
+  assert.equal(samplingEstimate.wallClockMs, null);
+  assert.equal(samplingEstimate.peakMemoryBytes, null);
+});
+
+test("JavaScript engine cancellation terminates the diffusion worker", async () => {
+  let worker;
+  class StubWorker {
+    onmessage = null;
+    onerror = null;
+    onmessageerror = null;
+    terminated = false;
+    postMessage(message) {
+      this.request = message;
+      queueMicrotask(() => {
+        this.onmessage?.({ data: this.event(1, "queued", { message: "accepted" }) });
+        this.onmessage?.({ data: this.event(2, "started") });
+      });
+    }
+    event(sequence, type, fields = {}) {
+      return {
+        schema_version: 1,
+        protocol_version: 3,
+        run_id: this.request.run_id,
+        attempt_id: this.request.attempt_id,
+        request_id: this.request.request_id,
+        sequence,
+        timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, sequence)).toISOString(),
+        source: "JavaScript Web Worker",
+        type,
+        ...fields,
+      };
+    }
+    terminate() { this.terminated = true; }
+  }
+  worker = new StubWorker();
+  const engine = new JavaScriptEngine({ "generative-diffusion": () => worker });
+  const controller = new AbortController();
+  const diffusion = experiment({
+    moduleId: "generative-diffusion",
+    runId: "run-diffusion-cancel",
+    request: { options: { steps: 8, betaStart: 0.02, betaEnd: 0.08, sampleCount: 64, seed: 7 } },
+  });
+  const iterator = engine.execute(diffusion, controller.signal)[Symbol.asyncIterator]();
+  assert.equal((await iterator.next()).value.type, "queued");
+  assert.equal((await iterator.next()).value.type, "started");
+  const active = iterator.next();
+  controller.abort();
+  await assert.rejects(active, { name: "AbortError" });
+  assert.equal(worker.terminated, true);
+});
+
+test("Pyodide execute streams correlated worker events and cancel targets the active run", async () => {
+  const client = new LocalMlWorkerClient();
+  const queued = [];
+  let requestId = 0;
+  client.runExperiment = (_request, onEvent, identity) => {
+    requestId = 7;
+    for (const [sequence, type] of [[1, "queued"], [2, "started"], [3, "result"]]) {
+      const event = {
+        schema_version: 1,
+        protocol_version: 3,
+        run_id: identity.runId,
+        attempt_id: identity.attemptId,
+        request_id: requestId,
+        sequence,
+        timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, sequence)).toISOString(),
+        source: "Pyodide Web Worker",
+        type,
+        ...(type === "queued" ? { message: "queued" } : {}),
+        ...(type === "result" ? { result: { score: 0.9 }, provenance: { engine: "Pyodide Web Worker" } } : {}),
+      };
+      queued.push(event);
+      onEvent(event);
+    }
+    return { requestId, promise: Promise.resolve({ result: { score: 0.9 }, provenance: {} }) };
+  };
+  client.cancel = (id) => { requestId = id; };
+  const engine = new PyodideEngine(client);
+  const events = [];
+  for await (const event of engine.execute(experiment(), new AbortController().signal)) events.push(event);
+  assert.deepEqual(events, queued);
+
+  const pendingClient = new LocalMlWorkerClient();
+  let canceled = null;
+  let rejectPending;
+  pendingClient.runExperiment = () => ({ requestId: 11, promise: new Promise((_, reject) => { rejectPending = reject; }) });
+  pendingClient.cancel = (id) => { canceled = id; rejectPending(new DOMException("Local computation canceled", "AbortError")); };
+  const pendingEngine = new PyodideEngine(pendingClient);
+  const iterator = pendingEngine.execute(experiment({ runId: "run-cancel" }), new AbortController().signal)[Symbol.asyncIterator]();
+  const first = iterator.next();
+  await pendingEngine.cancel("run-cancel");
+  await assert.rejects(first, { name: "AbortError" });
+  assert.equal(canceled, 11);
+});
