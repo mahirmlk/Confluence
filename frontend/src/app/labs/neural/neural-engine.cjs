@@ -247,7 +247,7 @@ async function probeRuntime() {
   const input = tf.tensor1d([1, 2, 3]);
   let checksum;
   try {
-    const output = input.square().sum();
+    const output = tf.tidy(() => input.square().sum());
     try {
       checksum = output.dataSync()[0];
     } finally {

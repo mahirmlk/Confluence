@@ -86,7 +86,7 @@ test("routes coefficient summaries only for bounded local synthetic classifier i
   assert.equal(localClassificationCoefficientsLimitReason(selection()), null);
   assert.equal(localClassificationCoefficientsLimitReason(selection({ algorithm: "gp-classifier", nSamples: 30, hyperparameters: { length_scale: 1 } })), null);
   assert.match(localClassificationCoefficientsLimitReason(selection({ algorithm: "gp-classifier", nSamples: 31, hyperparameters: { length_scale: 1 } })), /30 complete rows/u);
-  assert.match(localClassificationCoefficientsLimitReason(selection({ algorithm: "mlp", nSamples: 251, hyperparameters: { hidden_layer_sizes: 100 } })), /250 rows/u);
+  assert.match(localClassificationCoefficientsLimitReason(selection({ algorithm: "mlp", nSamples: 251, hyperparameters: { hidden_layer_sizes: 100 } })), /250 complete rows/u);
   assert.match(localClassificationCoefficientsLimitReason(selection({ algorithm: "qda", nSamples: 10, hyperparameters: { reg_param: 0.01 } })), /five rows per class/u);
   assert.match(localClassificationCoefficientsLimitReason(selection({ datasetName: "iris" })), /no local route/u);
 });
@@ -127,8 +127,10 @@ test("routes supported bounded classification, regression and clustering presets
             : algorithm === "gp-classifier" ? { length_scale: 1 }
               : algorithm === "perceptron" ? { alpha: 0.0001 }
                 : algorithm === "mlp" ? { hidden_layer_sizes: 32 } : {};
-    const resolution = algorithm === "rbf-svm" ? 60 : 80;
-    assert.equal(supportsLocalFirstRun(selection({ algorithm, hyperparameters, resolution })), true, `${algorithm} routes to the shared synthetic classifier worker`);
+    const resolution = algorithm === "gp-classifier" ? 20 : algorithm === "mlp" ? 40
+      : ["rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting"].includes(algorithm) ? 60 : 80;
+    const nSamples = algorithm === "gp-classifier" ? 30 : 200;
+    assert.equal(supportsLocalFirstRun(selection({ algorithm, hyperparameters, resolution, nSamples })), true, `${algorithm} routes to the shared synthetic classifier worker`);
   }
   assert.equal(supportsLocalFirstRun(selection({ algorithm: "gp-classifier", nSamples: 31, resolution: 20, hyperparameters: { length_scale: 1 } })), false);
   assert.equal(supportsLocalFirstRun(selection({ algorithm: "mlp", nSamples: 200, resolution: 41, hyperparameters: { hidden_layer_sizes: 32 } })), false);
@@ -185,7 +187,7 @@ test("does not route uploaded, custom, unrelated or over-budget experiments to t
   assert.match(localFirstRunLimitReason(overBudgetSvr), /SVR prediction work/u);
   assert.match(localFirstRunLimitReason(selection({ algorithm: "random-forest", hyperparameters: { n_estimators: 120 } })), /1 and 100 trees/u);
   assert.equal(localFirstRunLimitReason(selection()), null);
-  assert.match(localFirstRunLimitReason(selection({ datasetName: "iris" })), /no local worker route/u);
+  assert.match(localFirstRunLimitReason(selection({ datasetName: "iris" })), /does not have a local worker route yet/u);
 });
 
 test("allows local held-out metrics only when the stratified training split can fit the selected classifier", () => {
@@ -279,7 +281,7 @@ test("allows bounded local permutation importance only for supported held-out cl
   assert.equal(supportsLocalPermutationImportance(selection({ algorithm: "knn", nSamples: 40, hyperparameters: { n_neighbors: 30 } })), false);
   assert.equal(supportsLocalPermutationImportance(selection({ algorithm: "linear-svm", hyperparameters: { C: 1 }, resolution: 60 })), true);
   assert.equal(supportsLocalPermutationImportance(selection({ nSamples: 11 })), false);
-  assert.equal(supportsLocalPermutationImportance(selection({ datasetName: "moons" })), false);
+  assert.equal(supportsLocalPermutationImportance(selection({ datasetName: "moons" })), true);
   assert.equal(supportsLocalPermutationImportance(selection({ dataSource: "upload", hasUploadedDataset: true })), false);
 });
 

@@ -8,10 +8,25 @@ const ts = require("typescript");
 
 const sourcePath = path.join(__dirname, "../src/lib/workspace/guest-runs.ts");
 const source = fs.readFileSync(sourcePath, "utf8");
+const loadedSources = new Map();
 const sourceRequire = (specifier) => {
-  if (specifier.startsWith(".") && !path.extname(specifier)) {
-    const resolved = path.resolve(path.dirname(sourcePath), `${specifier}.ts`);
-    if (fs.existsSync(resolved)) return require(resolved);
+  if (specifier.startsWith(".")) {
+    const target = path.resolve(path.dirname(sourcePath), specifier);
+    const resolved = path.extname(target) ? target : `${target}.ts`;
+    if (fs.existsSync(resolved) && resolved.endsWith(".ts")) {
+      if (loadedSources.has(resolved)) return loadedSources.get(resolved).exports;
+      const dependency = { exports: {} };
+      loadedSources.set(resolved, dependency);
+      const dependencySource = fs.readFileSync(resolved, "utf8");
+      const { outputText: dependencyOutput } = ts.transpileModule(dependencySource, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+      });
+      vm.runInNewContext(dependencyOutput, {
+        module: dependency, exports: dependency.exports, require: sourceRequire,
+        crypto: require("node:crypto").webcrypto, Blob, Date, Object, indexedDB: undefined,
+      });
+      return dependency.exports;
+    }
   }
   return require(specifier);
 };

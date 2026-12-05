@@ -363,8 +363,15 @@ export function supportsLocalFirstRun(selection: LocalFirstSelection): boolean {
 
 /** True when the existing local Autopsy path can evaluate this bounded split. */
 export function supportsLocalHeldoutMetrics(selection: LocalFirstSelection): boolean {
-  if (selection.family !== "classification" || !supportsLocalFirstRun(selection)) return false;
+  if (selection.family !== "classification" || !isLocalFirstCandidate(selection)
+    || !isLocalSyntheticClassificationDataset(selection.datasetName)
+    || !Number.isInteger(selection.nSamples) || selection.nSamples < (localSyntheticClassificationMinimumRows(selection.datasetName) ?? 10)
+    || selection.nSamples > 1000) return false;
   if (!LOCAL_AUTOPSY_CLASSIFIERS.includes(selection.algorithm as typeof LOCAL_AUTOPSY_CLASSIFIERS[number])) return false;
+  const classCount = localSyntheticClassificationClassCount(selection.datasetName)!;
+  const budget = localClassifierBudget(selection.algorithm, "blobs");
+  if (!budget || selection.nSamples > budget.rows || classCount > budget.classes
+    || localClassifierParameterError(selection.algorithm, selection.hyperparameters, { rowCount: Math.floor(selection.nSamples * 0.75) }) !== null) return false;
   if (["rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting"].includes(selection.algorithm)
     && selection.nSamples > 400) return false;
   if (["perceptron", "qda"].includes(selection.algorithm) && selection.nSamples < 12) return false;
@@ -401,7 +408,7 @@ export function supportsLocalUploadedHoldout(input: {
     const count = y.filter((value) => value === label).length;
     return count - Math.ceil(count * testFraction);
   });
-  if (algorithm === "perceptron" && minimumTrainingCounts.some((count) => count < 3)) return false;
+  if (algorithm === "perceptron" && (X.length < 12 || minimumTrainingCounts.some((count) => count < 3))) return false;
   if (algorithm === "qda" && minimumTrainingCounts.some((count) => count < dimensions! + 1)) return false;
   return localClassifierParameterError(algorithm, hyperparameters, { rowCount: trainRows }) === null;
 }
@@ -530,7 +537,7 @@ export function supportsLocalUploadedRobustness(input: {
 /** True when shared Python can safely compute bounded held-out permutation importance. */
 export function supportsLocalPermutationImportance(selection: LocalFirstSelection): boolean {
   if (selection.family !== "classification" || !isLocalSyntheticClassificationDataset(selection.datasetName)
-    || selection.nSamples < 12 || !supportsLocalFirstRun(selection)
+    || selection.nSamples < 12 || !supportsLocalDiagnosticFit(selection)
     || !LOCAL_AUTOPSY_CLASSIFIERS.includes(selection.algorithm as typeof LOCAL_AUTOPSY_CLASSIFIERS[number])) return false;
   if (selection.algorithm !== "knn") return true;
   return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
@@ -539,7 +546,7 @@ export function supportsLocalPermutationImportance(selection: LocalFirstSelectio
 /** True when shared Python can safely fit a bounded calibration diagnostic holdout. */
 export function supportsLocalCalibration(selection: LocalFirstSelection): boolean {
   if (selection.family !== "classification" || !isLocalBinarySyntheticClassificationDataset(selection.datasetName)
-    || selection.nSamples < 12 || !supportsLocalFirstRun(selection)
+    || selection.nSamples < 12 || !supportsLocalDiagnosticFit(selection)
     || !LOCAL_AUTOPSY_CLASSIFIERS.includes(selection.algorithm as typeof LOCAL_AUTOPSY_CLASSIFIERS[number])) return false;
   if (selection.algorithm !== "knn") return true;
   return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
@@ -548,7 +555,7 @@ export function supportsLocalCalibration(selection: LocalFirstSelection): boolea
 /** True when the synthetic subgroup holdout can fit within local pilot limits. */
 export function supportsLocalFairness(selection: LocalFirstSelection): boolean {
   if (selection.family !== "classification" || !isLocalBinarySyntheticClassificationDataset(selection.datasetName)
-    || selection.nSamples < 40 || !supportsLocalFirstRun(selection)
+    || selection.nSamples < 40 || !supportsLocalDiagnosticFit(selection)
     || !LOCAL_AUTOPSY_CLASSIFIERS.includes(selection.algorithm as typeof LOCAL_AUTOPSY_CLASSIFIERS[number])) return false;
   if (selection.algorithm !== "knn") return true;
   return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
@@ -557,8 +564,20 @@ export function supportsLocalFairness(selection: LocalFirstSelection): boolean {
 /** True when the synthetic shift comparison can fit within local pilot limits. */
 export function supportsLocalRobustness(selection: LocalFirstSelection): boolean {
   if (selection.family !== "classification" || !isLocalBinarySyntheticClassificationDataset(selection.datasetName)
-    || selection.nSamples < 40 || !supportsLocalFirstRun(selection)
+    || selection.nSamples < 40 || !supportsLocalDiagnosticFit(selection)
     || !LOCAL_AUTOPSY_CLASSIFIERS.includes(selection.algorithm as typeof LOCAL_AUTOPSY_CLASSIFIERS[number])) return false;
   if (selection.algorithm !== "knn") return true;
   return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
+}
+
+/** Diagnostic fits use only the measured holdout data; the visualization grid is irrelevant. */
+function supportsLocalDiagnosticFit(selection: LocalFirstSelection): boolean {
+  const { algorithm, datasetName, nSamples, hyperparameters } = selection;
+  if (!isLocalFirstCandidate(selection) || selection.family !== "classification"
+    || !isLocalSyntheticClassificationDataset(datasetName) || !Number.isInteger(nSamples)) return false;
+  const minimum = localSyntheticClassificationMinimumRows(datasetName) ?? 10;
+  const classCount = localSyntheticClassificationClassCount(datasetName) ?? 0;
+  const budget = localClassifierBudget(algorithm, "blobs");
+  if (!budget || nSamples < minimum || nSamples > budget.rows || classCount > budget.classes) return false;
+  return localClassifierParameterError(algorithm, hyperparameters, { rowCount: Math.floor(nSamples * 0.75) }) === null;
 }

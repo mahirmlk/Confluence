@@ -53,7 +53,7 @@ test("pasted CSV is strictly parsed and handed to the existing local column-mapp
   assert.match(app, /const handleInlineCsvHandoff = useCallback\([\s\S]*?setCsvHandoff\(\{ file, targetName, featureNames \}\);[\s\S]*?setDataSource\("upload"\)/);
   assert.match(app, /<InlineDataEditor onDatasetReady=\{handleCustomDatasetReady\} onLocalHandoff=\{handleInlineCsvHandoff\}/);
   assert.match(app, /Send custom points to legacy server API/);
-  assert.match(app, /This compatibility action sends the plotted points to the retained FastAPI dataset route\. It is explicit/);
+  assert.match(app, /This compatibility action sends the plotted points to the retained FastAPI dataset route\. Local classification is available/);
 });
 
 test("the app consumes local handoffs only in the upload workspace", () => {
@@ -75,13 +75,14 @@ test("mapped CSV computation requires an explicit local start, stays cancellable
   assert.match(app, /const \[localCsvMode, setLocalCsvMode\] = useState\(false\)/);
   assert.match(app, /if \(dataSource === "upload" && localCsvInput\) \{\s+if \(!localCsvMode\)[\s\S]*?Choose Run locally to start the worker; no computation or runtime download has started/u);
   assert.match(app, /const runLocalCsvPreview = useCallback\(async \(\) =>/);
-  assert.match(app, /runUploadedClassification\([\s\S]*?localRequestRef\.current = requestId/u);
-  assert.match(app, /Starting the local CSV worker…[\s\S]*?localWorkerRef\.current\?\.cancel\(localRequestRef\.current\)/u);
+  assert.match(app, /operation: "uploaded-classification"[\s\S]*?runCataloguedLocal<PredictionResponse>/u);
+  assert.match(app, /Starting the local CSV worker…[\s\S]*?cancelLocalRequest\(localRequestRef\.current\)/u);
   assert.match(app, /const startLocalCsvRun = useCallback\(\(\) =>[\s\S]*?void runLocalCsvPreview\(\)/u);
   assert.match(app, /localCsvInput \? localCsvRunEligible \? startLocalCsvRun : undefined/u);
   assert.match(app, /Mapped CSV runs require the explicit Run locally action; CSV rows are not sent to the server run API/u);
   assert.match(app, /The mapped CSV values were not sent to the server/u);
-  assert.match(app, /if \(localCsvInput \? runLocalCsvPreview : runLocalForCurrentConfig\)/);
+  assert.match(app, /localCsvInput \? runLocalCsvPreview : runLocalForCurrentConfig/);
+  assert.match(app, /runLocalCsvPreview\(\)/);
 });
 
 test("drawn points reuse the bounded Python classifier worker and keep the API handoff explicit", () => {

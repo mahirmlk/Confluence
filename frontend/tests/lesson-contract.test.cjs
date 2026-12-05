@@ -56,8 +56,10 @@ test("regression learning curves and fold metrics use bounded local worker route
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
   const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/regression.py"), "utf8");
   const foldView = fs.readFileSync(path.join(__dirname, "../src/components/metrics/RegressionCrossValidationView.tsx"), "utf8");
-  assert.match(page, /runRegressionLearningCurve/u);
-  assert.match(page, /runRegressionCrossValidation/u);
+  assert.match(page, /operation: "regression-learning-curve"/u);
+  assert.match(page, /runCataloguedLocal<LearningCurveResponse>/u);
+  assert.match(page, /operation: "regression-cross-validation"/u);
+  assert.match(page, /runCataloguedLocal<RegressionCrossValidationResponse>/u);
   assert.match(page, /Select the server run mode explicitly/u);
   assert.match(worker, /compute_regression_learning_curve_from_data/u);
   assert.match(worker, /compute_regression_cross_validation_from_data/u);
@@ -70,7 +72,8 @@ test("classification learning curves route locally only within reviewed bounds",
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
   const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
-  assert.match(page, /runClassificationLearningCurve/u);
+  assert.match(page, /operation: "classification-learning-curve"/u);
+  assert.match(page, /runCataloguedLocal<LearningCurveResponse>/u);
   assert.match(page, /localClassificationLearningCurveLimitReason/u);
   assert.match(page, /Select the server run mode explicitly to use the legacy API/u);
   assert.match(worker, /compute_classification_learning_curve_from_data/u);
@@ -82,7 +85,8 @@ test("classification cross-validation preserves measured fold surfaces and label
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
   const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
   const view = fs.readFileSync(path.join(__dirname, "../src/components/metrics/CrossValidationView.tsx"), "utf8");
-  assert.match(page, /runClassificationCrossValidation/u);
+  assert.match(page, /operation: "classification-cross-validation"/u);
+  assert.match(page, /runCataloguedLocal<ClassificationCrossValidationResponse>/u);
   assert.match(page, /localClassificationCrossValidationLimitReason/u);
   assert.match(worker, /compute_classification_cross_validation_from_data/u);
   assert.match(core, /contour_extractor=|contour_extractor\(/u);
@@ -95,7 +99,8 @@ test("classifier coefficient summaries preserve the fitted model and explain una
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
   const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
   const view = fs.readFileSync(path.join(__dirname, "../src/components/metrics/CoefficientInspector.tsx"), "utf8");
-  assert.match(page, /runClassificationCoefficients/u);
+  assert.match(page, /operation: "classification-coefficients"/u);
+  assert.match(page, /runCataloguedLocal<CoefficientResponse>/u);
   assert.match(page, /localClassificationCoefficientsLimitReason/u);
   assert.match(worker, /compute_classification_coefficients_from_data/u);
   assert.match(core, /feature_importances_/u);
@@ -119,9 +124,10 @@ test("every lesson deep link has a matching rendered anchor in the neural route"
   assert.match(page, /config: completedConfig/u, "the export must preserve the config used for the completed run");
   assert.match(page, /selected_epoch: selectedSnapshot\.epoch/u);
   assert.match(page, /disabled=\{!exportAvailable\}/u, "partial or canceled checkpoints must not be exported as completed runs");
-  assert.match(page, /bindDedicatedWorkerEvents/u, "the neural worker must consume the common correlated event contract");
+  assert.match(page, /new ComputeEngineRegistry\(\)/u, "the neural route must use the shared engine registry");
+  assert.match(page, /new TensorFlowEngine\(/u, "the neural route must use the local TensorFlow engine");
   assert.match(page, /checkpoint_kind === "epoch"/u, "the chart must consume measured checkpoint events");
-  assert.match(page, /attempt_id: attemptId, request_id: requestId/u, "worker requests must be correlated to a bounded attempt");
+  assert.match(page, /attemptId,/u, "the neural run must retain its bounded attempt identity");
 });
 
 test("malformed step values are reported instead of throwing", () => {
