@@ -209,6 +209,38 @@ export function localFirstRunLimitReason(selection: LocalFirstSelection): string
   return "This experiment does not have a local worker route yet.";
 }
 
+/** Explain the exact reviewed bounds for the synthetic held-out Autopsy worker. */
+export function localSyntheticAutopsyLimitReason(selection: LocalFirstSelection): string | null {
+  const { family, algorithm, datasetName, dataSource, hasUploadedDataset, hasCustomDataset, nSamples, noise, hyperparameters } = selection;
+  if (family !== "classification" || dataSource !== "synthetic" || hasUploadedDataset || hasCustomDataset
+    || !isLocalSyntheticClassificationDataset(datasetName)) {
+    return "Local held-out Autopsy requires one of the nine seeded synthetic classification datasets.";
+  }
+  if (!LOCAL_AUTOPSY_CLASSIFIERS.includes(algorithm as typeof LOCAL_AUTOPSY_CLASSIFIERS[number])) {
+    return "Local held-out Autopsy supports 13 bounded classifiers; Gaussian Process and MLP remain excluded.";
+  }
+  if (!Number.isInteger(nSamples) || nSamples > 1000) return "Local held-out Autopsy is limited to 1,000 rows.";
+  const classCount = localSyntheticClassificationClassCount(datasetName)!;
+  const minimumRows = Math.max(10, classCount * 4);
+  if (nSamples < minimumRows) return `${datasetName} held-out Autopsy requires at least ${minimumRows} rows for its stratified split.`;
+  if (!Number.isFinite(noise) || noise < 0 || noise > 5) return "Local held-out Autopsy noise must be between 0 and 5.";
+  if (["rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting"].includes(algorithm) && nSamples > 400) {
+    return "SVM and non-Random-Forest ensemble Autopsy fits are limited to 400 rows.";
+  }
+  if (["qda", "perceptron"].includes(algorithm) && nSamples < 12) return `${algorithm} Autopsy needs at least 12 rows for its stratified training fit.`;
+  const trainRows = nSamples - Math.ceil(nSamples * 0.25);
+  const parameterError = localClassifierParameterError(algorithm, hyperparameters, { rowCount: trainRows });
+  if (parameterError) return parameterError;
+  if (["random-forest", "extra-trees", "adaboost", "gradient-boosting"].includes(algorithm)) {
+    const trees = hyperparameters.n_estimators ?? (algorithm === "adaboost" ? 50 : 100);
+    if (trees > 100) return "Local Autopsy ensemble fits are limited to 100 estimators.";
+  }
+  if (algorithm === "knn" && (hyperparameters.n_neighbors ?? 5) >= trainRows) {
+    return "KNN neighbors must be lower than the stratified training row count.";
+  }
+  return null;
+}
+
 /** Return a reviewed reason when a legacy regression evaluation is too costly locally. */
 export function localRegressionEvaluationLimitReason(
   selection: LocalFirstSelection,
@@ -363,21 +395,7 @@ export function supportsLocalFirstRun(selection: LocalFirstSelection): boolean {
 
 /** True when the existing local Autopsy path can evaluate this bounded split. */
 export function supportsLocalHeldoutMetrics(selection: LocalFirstSelection): boolean {
-  if (selection.family !== "classification" || !isLocalFirstCandidate(selection)
-    || !isLocalSyntheticClassificationDataset(selection.datasetName)
-    || !Number.isInteger(selection.nSamples) || selection.nSamples < (localSyntheticClassificationMinimumRows(selection.datasetName) ?? 10)
-    || selection.nSamples > 1000) return false;
-  if (!LOCAL_AUTOPSY_CLASSIFIERS.includes(selection.algorithm as typeof LOCAL_AUTOPSY_CLASSIFIERS[number])) return false;
-  const classCount = localSyntheticClassificationClassCount(selection.datasetName)!;
-  const budget = localClassifierBudget(selection.algorithm, "blobs");
-  if (!budget || selection.nSamples > budget.rows || classCount > budget.classes
-    || localClassifierParameterError(selection.algorithm, selection.hyperparameters, { rowCount: Math.floor(selection.nSamples * 0.75) }) !== null) return false;
-  if (["rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting"].includes(selection.algorithm)
-    && selection.nSamples > 400) return false;
-  if (["perceptron", "qda"].includes(selection.algorithm) && selection.nSamples < 12) return false;
-  if (selection.algorithm !== "knn") return true;
-  const trainingRows = Math.floor(selection.nSamples * 0.75);
-  return (selection.hyperparameters.n_neighbors ?? 5) < trainingRows;
+  return selection.family === "classification" && localSyntheticAutopsyLimitReason(selection) === null;
 }
 
 /** Eligibility for a stratified holdout over the mapped numeric CSV rows. */

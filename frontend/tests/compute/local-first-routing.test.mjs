@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isLocalFirstCandidate, localFirstRunLimitReason, localRegressionEvaluationLimitReason, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalUploadedClassification, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedRobustness, supportsLocalUploadedPermutationImportance, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "../../src/lib/compute/local-first-routing.ts";
+import { isLocalFirstCandidate, localFirstRunLimitReason, localRegressionEvaluationLimitReason, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localSyntheticAutopsyLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalUploadedClassification, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedRobustness, supportsLocalUploadedPermutationImportance, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "../../src/lib/compute/local-first-routing.ts";
 import { LOCAL_AUTOPSY_CLASSIFIERS, LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "../../src/lib/compute/local-classifier-capabilities.ts";
 import { LOCAL_DIM_REDUCTION_DATASET_CAPABILITIES, LOCAL_DIM_REDUCTION_DATASETS, LOCAL_LDA_DATASETS, isLocalDimReductionDataset, localBuiltin2dDatasetCapability, supportsLocalLdaDataset } from "../../src/lib/compute/local-dataset-capabilities.ts";
 
@@ -204,6 +204,11 @@ test("allows local held-out metrics only when the stratified training split can 
   assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "knn", nSamples: 40, hyperparameters: { n_neighbors: 30 } })), false);
   assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "knn", nSamples: 10, hyperparameters: { n_neighbors: 8 } })), false);
   assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "linear-regression", family: "regression", datasetName: "sine", hyperparameters: {} })), false);
+  for (const algorithm of LOCAL_AUTOPSY_CLASSIFIERS) {
+    assert.equal(localSyntheticAutopsyLimitReason(selection({ algorithm, datasetName: "blobs-3class", nSamples: 120 })), null, `${algorithm} is available within the reviewed local Autopsy bounds`);
+  }
+  assert.match(localSyntheticAutopsyLimitReason(selection({ algorithm: "rbf-svm", nSamples: 401, hyperparameters: { C: 1 } })), /400 rows/u);
+  assert.match(localSyntheticAutopsyLimitReason(selection({ algorithm: "mlp", nSamples: 120 })), /13 bounded classifiers/u);
 });
 
 test("allows uploaded held-out metrics only for complete mapped rows with stratifiable classes", () => {

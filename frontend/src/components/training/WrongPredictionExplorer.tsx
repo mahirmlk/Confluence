@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, getModelAutopsy, type ModelAutopsyResponse } from "@/lib/api/client";
 import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
-import { supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
+import { localSyntheticAutopsyLimitReason, supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
 
 interface UploadedCsvAutopsyData {
   X: number[][];
@@ -270,7 +270,7 @@ export function WrongPredictionExplorer({
       } : null;
       const localRequest: LocalAutopsyRequest | LocalUploadedAutopsyRequest = uploadedRequest ?? {
         operation: "autopsy", algorithm: algorithm as LocalAutopsyRequest["algorithm"],
-        dataset_name: "blobs", hyperparameters: parameters, noise, n_samples: nSamples,
+        dataset_name: datasetName, hyperparameters: parameters, noise, n_samples: nSamples,
         test_fraction: request.test_fraction, random_state: request.random_state,
         max_cases: request.max_cases, neighbor_count: request.neighbor_count,
       };
@@ -326,6 +326,11 @@ export function WrongPredictionExplorer({
   const classLabel = (code: number) => uploadedCsv?.classNames[code]
     ? `${uploadedCsv.classNames[code]} (Class ${code})`
     : `Class ${code}`;
+  const syntheticAutopsyLimit = localSyntheticAutopsyLimitReason({
+    family: "classification", algorithm, datasetName, dataSource,
+    hasUploadedDataset: Boolean(uploadedCsv), hasCustomDataset: false,
+    nSamples, resolution: 10, noise, hyperparameters,
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
@@ -411,9 +416,9 @@ export function WrongPredictionExplorer({
               {!baseline && <div className="mt-3 flex flex-wrap gap-2">
                 {(uploadedCsv
                   ? supportsLocalUploadedHoldout({ algorithm, hyperparameters, X: uploadedCsv.X, y: uploadedCsv.y, testFraction: request.test_fraction })
-                  : dataSource === "synthetic" && datasetName === "blobs" && ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm))
+                  : syntheticAutopsyLimit === null)
                   ? <button onClick={() => runLocalAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded bg-primary text-primary-foreground text-xs disabled:opacity-50 ${focusRing}`}>{autopsyLoading ? "Running held-out fit…" : "Run locally with Pyodide"}</button>
-                  : <p className={`${label} self-center`}>{uploadedCsv ? "This classifier or mapped dataset exceeds the local held-out limits." : "Local review currently supports five bounded classifiers for this source."}</p>}
+                  : <p className={`${label} self-center`}>{uploadedCsv ? "This classifier or mapped dataset exceeds the local held-out limits." : syntheticAutopsyLimit}</p>}
                 {!uploadedCsv && <button onClick={() => runAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Use server fallback</button>}
               </div>}
               {localProgress && <p className={`${label} mt-2`} role="status">{localProgress}</p>}

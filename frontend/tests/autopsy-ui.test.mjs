@@ -37,14 +37,14 @@ test("held-out review is synthetic-only and shows the stratified refit semantics
   assert.match(explorer, /immutable baseline case/u);
 });
 
-test("supported blob classifiers expose a bounded local Pyodide Autopsy path", async () => {
+test("supported synthetic classifiers expose a bounded local Pyodide Autopsy path", async () => {
   const explorer = await readFile(explorerPath, "utf8");
   const client = await readFile(resolve(here, "../src/lib/compute/local-ml.ts"), "utf8");
   const coordinator = await readFile(resolve(here, "../src/lib/compute/pyodide-run-coordinator.ts"), "utf8");
 
   assert.match(explorer, /Run locally with Pyodide/u);
   assert.match(explorer, /Use server fallback/u);
-  assert.match(explorer, /datasetName === "blobs"/u);
+  assert.match(explorer, /dataset_name: datasetName/u);
   assert.match(explorer, /new PyodideRunCoordinator\(client\)/u);
   assert.match(explorer, /coordinator\.start<ModelAutopsyResponse>\(localRequest/u);
   assert.match(explorer, /localCoordinatorRef\.current\?\.cancel\(localRunIdRef\.current\)/u);
