@@ -562,8 +562,10 @@ export class JavaScriptEngine implements ComputeEngine {
     if (moduleId === "reinforcement-learning") return this.validGridworldRequest(request);
     if (moduleId === "forecasting") return this.validForecastRequest(request);
     if (moduleId === "text-generation") return this.validSamplingRequest(request);
-    if (moduleId === "computer-vision") return Object.keys(request).length === 3
-      && Object.hasOwn(request, "operation") && request.operation === "preview"
+    if (moduleId === "computer-vision") return Object.keys(request).length === 4
+      && ["operation", "kernel", "stride", "threshold"].every((key) => Object.hasOwn(request, key))
+      && Object.keys(request).every((key) => ["operation", "kernel", "stride", "threshold"].includes(key))
+      && request.operation === "preview"
       && Object.hasOwn(request, "kernel") && ["edge-x", "edge-y", "blur", "identity"].includes(String(request.kernel))
       && Object.hasOwn(request, "stride") && (request.stride === 1 || request.stride === 2)
       && Object.hasOwn(request, "threshold") && Number.isInteger(request.threshold)

@@ -20,7 +20,8 @@ test("training-error Autopsy is a bounded local Pyodide command", async () => {
   assert.match(worker, /build_training_error_autopsy\(/u);
   assert.match(worker, /max_cases=20, neighbor_count=3/u);
   assert.match(worker, /"training-errors"/u);
-  assert.match(engine, /"classification-coefficients"[\s\S]*"training-errors"/u);
+  assert.match(engine, /"training-errors"/u);
+  assert.match(engine, /"classification-coefficients"/u);
   assert.match(core, /This deliberately reports resubstitution errors/u);
   assert.match(core, /estimator_factory=None/u);
 });

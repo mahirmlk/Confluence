@@ -618,11 +618,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     let requestId: number | string | null = null;
     try {
       const run = runCataloguedLocal<LocalComputeResponse>({
-        operation: "visualization",
+        operation: "synthetic-classification",
         algorithm: "logistic-regression",
-        dataset_name: "blobs",
+        dataset_name: datasetName,
         hyperparameters: { C: hyperparameters.C ?? 1 },
-        noise: datasetName === "sine" ? noise : 0,
+        noise,
         n_samples: nSamples,
         resolution,
       }, setLocalProgress);
@@ -645,7 +645,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [hyperparameters.C, noise, nSamples, resolution, runCataloguedLocal]);
+  }, [datasetName, hyperparameters.C, noise, nSamples, resolution, runCataloguedLocal]);
 
   const runLocalRegressionPreview = useCallback(async () => {
     if (family !== "regression" || !["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor", "knn-regressor", "random-forest-regressor", "gradient-boosting-regressor", "gaussian-process-regressor", "mlp-regressor"].includes(algorithm) || !["sine", "diabetes", "diabetes-full"].includes(datasetName) || dataSource !== "synthetic" || uploadedDatasetId || customDatasetId) return;

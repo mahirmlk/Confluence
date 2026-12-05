@@ -210,7 +210,7 @@ function validate(request) {
         ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "n_folds"]
       : operation === "dim-reduction"
         ? ["operation", "algorithm", "dataset_name", "hyperparameters", "n_components", "noise", "n_samples"]
-      : ["algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"];
+      : ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"];
   if (requestKeys.some((key) => !allowedKeys.includes(key))) {
     throw new Error("The local preview request contains unsupported fields.");
   }

@@ -26,6 +26,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/datasets": "../src/app/datasets/page.tsx",
     "/labs/neural": "../src/app/labs/neural/page.tsx",
     "/labs/ml/logistic-regression": "../src/app/labs/ml/logistic-regression/page.tsx",
+    "/labs/ml/classical": "../src/app/labs/ml/classical/page.tsx",
     "/labs/pipelines": "../src/app/labs/pipelines/page.tsx",
     "/labs/agents": "../src/app/labs/agents/page.tsx",
     "/labs/agents/guardrails": "../src/app/labs/agents/guardrails/page.tsx",
@@ -96,7 +97,8 @@ test("the Classical ML catalog route preserves /app and routes local previews th
     "LocalFairnessResult", "LocalRobustnessResult",
   ]) assert.match(appPage, new RegExp(`runCataloguedLocal<${resultType}>`, "u"));
   assert.doesNotMatch(appPage, /\.run(?:Autopsy|PermutationImportance|Calibration|Fairness|Robustness|ClassificationMetrics|RegressionMetrics|ClassificationCrossValidation|ClassificationCoefficients|ClassificationLearningCurve|RegressionLearningCurve|RegressionCrossValidation)\(/u);
-  assert.match(appPage, /cancelLocalRequest\(runHandle\)/u);
+  assert.match(appPage, /cancelLocalRequest\(analysisRequestRef\.current\)/u);
+  assert.match(appPage, /analysisRequestRef\.current = requestId/u);
   assert.match(coordinator, /registry\.route\(experiment/u);
   assert.match(coordinator, /preference: "local-only"/u);
   assert.match(coordinator, /route\.engine\.execute\(experiment, controller\.signal\)/u);

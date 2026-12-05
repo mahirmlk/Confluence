@@ -409,7 +409,7 @@ export function WrongPredictionExplorer({
             <p className="text-xs text-muted-foreground mt-1">Inline, custom and generator data are not sent or substituted. Switch to a supported source to run a separate evaluation.</p>
           </div> : <div className="space-y-4">
             <div className={card}>
-              <p className="text-xs text-foreground">This refits the selected algorithm on a stratified training split, then inspects the untouched holdout. It is a separate experiment; it does not inspect the current visualization fit.</p>
+              <p className="text-xs text-foreground">This refits the selected algorithm on a stratified 75% training split, then inspects the untouched 25% holdout. It is a separate experiment; it does not inspect the current visualization fit.</p>
               {uploadedCsv
                 ? <p className="text-xs text-muted-foreground mt-2">Private local CSV · {uploadedCsv.X.length} complete mapped rows · {uploadedCsv.featureNames.length} features · seed 42. StandardScaler is fit only on training rows. The visualization’s PCA projection is not reused for evaluation.</p>
                 : <p className="text-xs text-muted-foreground mt-2">Built-in dataset: {datasetName} · seed 42 · computed locally or by the existing API.</p>}

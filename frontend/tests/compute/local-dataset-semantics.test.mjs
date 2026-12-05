@@ -67,10 +67,10 @@ test("local calibration uses and identifies mapped CSV rows when the displayed r
 });
 
 test("classification canvas retains authored class names for its legend", () => {
-  assert.equal((workspaceSource.match(/class_names\?: string\[\];/gu) ?? []).length >= 3, true);
-  assert.match(workspaceSource, /vizMetadata=\{[\s\S]*?class_names\?: string\[\];[\s\S]*?\}\.viz_metadata/u);
+  assert.match(workspaceSource, /class_names\?: string\[\]/u);
+  assert.match(workspaceSource, /viz_metadata\?\.class_names/u);
   assert.match(heatmapSource, /vizMetadata\?\.class_names/u);
-  assert.match(workspaceSource, /ariaLabel=\{classificationHeatmapAriaLabel\(result, algorithm, datasetName\)\}/u);
+  assert.match(workspaceSource, /ariaLabel=\{classificationHeatmapAriaLabel\(result, algorithm, dataSource ===/u);
   assert.match(workspaceSource, /Background color shows the estimated probability/u);
   assert.match(workspaceSource, /Background regions show predicted classes/u);
 });

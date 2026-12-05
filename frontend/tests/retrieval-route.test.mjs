@@ -15,7 +15,7 @@ test("retrieval lab is linked from the command palette to its implemented route"
 
   assert.match(palette, /PALETTE_PAGES/u);
   assert.deepEqual(filterPaletteItems(PALETTE_PAGES, "retrieval"), [
-    { label: "Retrieval lab", href: "/labs/retrieval", hint: "Lab" },
+    { label: "Retrieval Lab", href: "/labs/retrieval", hint: "Lab" },
   ]);
   await readFile(route, "utf8");
 });

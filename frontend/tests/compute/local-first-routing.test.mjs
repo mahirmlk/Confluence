@@ -204,8 +204,15 @@ test("allows local held-out metrics only when the stratified training split can 
   assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "knn", nSamples: 40, hyperparameters: { n_neighbors: 30 } })), false);
   assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "knn", nSamples: 10, hyperparameters: { n_neighbors: 8 } })), false);
   assert.equal(supportsLocalHeldoutMetrics(selection({ algorithm: "linear-regression", family: "regression", datasetName: "sine", hyperparameters: {} })), false);
+  const autopsyParameters = {
+    "logistic-regression": { C: 1 }, "gaussian-nb": { var_smoothing: 1e-9 }, "decision-tree": { max_depth: 5 },
+    knn: { n_neighbors: 5 }, "random-forest": { n_estimators: 100 }, "rbf-svm": { C: 1 },
+    "linear-svm": { C: 1 }, "poly-svm": { C: 1, degree: 3 }, "extra-trees": { n_estimators: 100 },
+    adaboost: { n_estimators: 50 }, "gradient-boosting": { n_estimators: 100 }, qda: { reg_param: 0.01 },
+    perceptron: { alpha: 0.0001 },
+  };
   for (const algorithm of LOCAL_AUTOPSY_CLASSIFIERS) {
-    assert.equal(localSyntheticAutopsyLimitReason(selection({ algorithm, datasetName: "blobs-3class", nSamples: 120 })), null, `${algorithm} is available within the reviewed local Autopsy bounds`);
+    assert.equal(localSyntheticAutopsyLimitReason(selection({ algorithm, datasetName: "blobs-3class", nSamples: 120, hyperparameters: autopsyParameters[algorithm] })), null, `${algorithm} is available within the reviewed local Autopsy bounds`);
   }
   assert.match(localSyntheticAutopsyLimitReason(selection({ algorithm: "rbf-svm", nSamples: 401, hyperparameters: { C: 1 } })), /400 rows/u);
   assert.match(localSyntheticAutopsyLimitReason(selection({ algorithm: "mlp", nSamples: 120 })), /13 bounded classifiers/u);

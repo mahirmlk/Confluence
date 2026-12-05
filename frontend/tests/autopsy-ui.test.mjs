@@ -28,7 +28,7 @@ test("held-out review is synthetic-only and shows the stratified refit semantics
   const explorer = await readFile(explorerPath, "utf8");
 
   assert.match(explorer, /dataSource !== "synthetic"/u);
-  assert.match(explorer, /Uploaded, inline, custom and generator data are not sent or substituted/u);
+  assert.match(explorer, /Inline, custom and generator data are not sent or substituted/u);
   assert.match(explorer, /stratified 75% training split/u);
   assert.match(explorer, /untouched 25% holdout/u);
   assert.match(explorer, /Rows are actual classes; columns are predicted classes/u);
