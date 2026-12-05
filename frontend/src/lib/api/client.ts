@@ -74,11 +74,19 @@ export interface ClusteringElbowResponse {
   silhouettes: number[];
 }
 
-export interface CrossValidationResponse {
+export interface ClassificationCrossValidationResponse {
   folds: { fold: number; accuracy: number; grid: number[][]; contour_lines: number[][][]; grid_bounds: { x_min: number; x_max: number; y_min: number; y_max: number } }[];
   mean_accuracy: number;
   std_accuracy: number;
 }
+
+export interface RegressionCrossValidationResponse {
+  folds: { fold: number; r2: number; mse: number }[];
+  mean_r2: number;
+  std_r2: number;
+}
+
+export type CrossValidationResponse = ClassificationCrossValidationResponse | RegressionCrossValidationResponse;
 
 export interface CoefficientResponse {
   coefficients: number[];
@@ -256,8 +264,8 @@ export async function getRegressionLearningCurve(
 
 export async function getRegressionCrossValidation(
   request: Omit<PredictionRequest, "resolution"> & { n_folds?: number }
-): Promise<CrossValidationResponse> {
-  const { data } = await api.post<CrossValidationResponse>("/api/regression/cross-validation", request);
+): Promise<RegressionCrossValidationResponse> {
+  const { data } = await api.post<RegressionCrossValidationResponse>("/api/regression/cross-validation", request);
   return data;
 }
 
@@ -282,8 +290,8 @@ export async function reduceDimensions(
 
 export async function getCrossValidation(
   request: Omit<PredictionRequest, "resolution"> & { n_folds?: number }
-): Promise<CrossValidationResponse> {
-  const { data } = await api.post<CrossValidationResponse>("/api/classification/cross-validation", request);
+): Promise<ClassificationCrossValidationResponse> {
+  const { data } = await api.post<ClassificationCrossValidationResponse>("/api/classification/cross-validation", request);
   return data;
 }
 

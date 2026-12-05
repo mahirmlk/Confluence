@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RunListSchema, RunManifestSchema, SyncBatchResultSchema, SyncBatchSchema, WorkspaceProjectListSchema } from "./workspace.js";
+import { LAB_MODULES } from "../../packages/module-registry/index.cjs";
 
 export const RequestIdSchema = z.uuid();
 
@@ -25,6 +26,47 @@ export const CapabilitiesSchema = z.object({
 });
 
 export const HealthSchema = z.object({ status: z.literal("ok"), requestId: RequestIdSchema });
+const ComputeEstimateSchema = z.strictObject({
+  kind: z.enum(["analytic", "bounded-local"]),
+  basis: z.literal("resourceLimits"),
+  status: z.literal("not-measured"),
+  wallClockMs: z.null(),
+  peakMemoryBytes: z.null(),
+});
+const LabCapabilitiesSchema = z.strictObject({
+  capabilitySchemaVersion: z.number().int().positive(),
+  configSchemaVersion: z.number().int().positive(),
+  defaultPresetId: z.string().min(1),
+  lessonRoute: z.string().min(1),
+  engineId: z.string().min(1),
+  deviceRequirements: z.array(z.string().min(1)),
+  exports: z.array(z.strictObject({ format: z.string().min(1), implemented: z.literal(true) })),
+  computeEstimate: ComputeEstimateSchema,
+  supportedModes: z.array(z.string().min(1)).min(1),
+  inputModalities: z.array(z.string().min(1)),
+  schemaVersion: z.number().int().positive().optional(),
+  resourceLimits: z.json(),
+  presets: z.array(z.string().min(1)).min(1),
+  visualArtifacts: z.array(z.string().min(1)),
+  evaluators: z.array(z.string().min(1)),
+  exportFormats: z.array(z.string()),
+  dataRevision: z.string().min(1),
+  modelRevision: z.string().min(1),
+});
+export const ModuleCatalogSchema = z.strictObject({
+  modules: z.array(z.strictObject({
+    id: z.string().min(1),
+    title: z.string().min(1),
+    href: z.string().startsWith("/"),
+    category: z.string().min(1),
+    description: z.string().min(1),
+    compute: z.enum(["javascript", "pyodide", "tensorflow-worker", "sandbox"]),
+    evidence: z.string().min(1),
+    learningLink: z.strictObject({ href: z.string().startsWith("/"), label: z.string().min(1) }).optional(),
+    capabilities: LabCapabilitiesSchema,
+  })).min(1).max(64),
+});
+export const MODULE_CATALOG = ModuleCatalogSchema.parse({ modules: LAB_MODULES });
 
 export const SessionSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("not-configured"), session: z.null() }),
@@ -60,6 +102,7 @@ export const OPENAPI_DOCUMENT = {
       ApiError: z.toJSONSchema(ApiErrorSchema),
       Capabilities: z.toJSONSchema(CapabilitiesSchema),
       Health: z.toJSONSchema(HealthSchema),
+      ModuleCatalog: z.toJSONSchema(ModuleCatalogSchema),
       Session: z.toJSONSchema(SessionSchema),
       AccountDeletion: z.toJSONSchema(AccountDeletionSchema),
       SyncBatch: z.toJSONSchema(SyncBatchSchema),
@@ -92,6 +135,21 @@ export const OPENAPI_DOCUMENT = {
           "200": {
             description: "Validated enabled/disabled feature capabilities.",
             content: { "application/json": { schema: { $ref: "#/components/schemas/Capabilities" } } },
+          },
+          "default": {
+            description: "A safe request error.",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } },
+          },
+        },
+      },
+    },
+    "/modules": {
+      get: {
+        operationId: "getModuleCatalog",
+        responses: {
+          "200": {
+            description: "The public browser-local lab registry, validated against the same contract used by the frontend.",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ModuleCatalog" } } },
           },
           "default": {
             description: "A safe request error.",

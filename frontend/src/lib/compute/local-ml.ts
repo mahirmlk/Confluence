@@ -1,4 +1,12 @@
-import type { ClusteringResponse, ModelAutopsyRequest, ModelAutopsyResponse, PermutationImportanceResponse, PredictionResponse, RegressionResponse } from "@/lib/api/client";
+import type { ClassificationCrossValidationResponse, ClassificationMetrics, ClusteringResponse, CoefficientResponse, DimReductionResponse, ModelAutopsyRequest, ModelAutopsyResponse, PermutationImportanceResponse, PredictionResponse, RegressionMetricsResponse, RegressionResponse } from "@/lib/api/client";
+import type { LocalAutopsyClassifier, LocalClassifierAlgorithm } from "./local-classifier-capabilities.ts";
+import type { LocalBinarySyntheticClassificationDataset, LocalSyntheticClassificationDataset } from "./local-dataset-capabilities.ts";
+import { probeLocalRuntime } from "./local-runtime-probe.ts";
+import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
+import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
+import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
+
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-4bb1046e2bc10be7aaff0d0f50913f98f9be01000730d2299c8d5eece32afd89`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -9,7 +17,16 @@ export interface LocalLogisticRequest {
   resolution: number;
 }
 
-export interface LocalKMeansRequest {
+export interface LocalClusteringRequest {
+  operation: "clustering";
+  algorithm: "kmeans" | "dbscan" | "agglomerative" | "gmm" | "spectral";
+  dataset_name: "blobs";
+  hyperparameters: { n_clusters?: number; eps?: number; min_samples?: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+export interface LocalLegacyKMeansRequest {
   algorithm: "kmeans";
   dataset_name: "blobs";
   hyperparameters: { n_clusters: number };
@@ -54,32 +71,140 @@ export interface LocalRandomForestRequest {
   resolution: number;
 }
 
-export interface LocalRegressionRequest {
-  operation: "regression";
-  algorithm: "linear-regression" | "ridge" | "lasso" | "elastic-net" | "svr-linear" | "svr-rbf" | "svr-poly" | "decision-tree-regressor";
-  dataset_name: "sine";
-  hyperparameters: { alpha?: number; l1_ratio?: number; C?: number; degree?: number; max_depth?: number };
+export interface LocalSyntheticClassificationRequest {
+  operation: "synthetic-classification";
+  algorithm: LocalClassifierAlgorithm;
+  dataset_name: LocalSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
   noise: number;
   n_samples: number;
   resolution: number;
 }
 
-export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalKMeansRequest;
+export interface LocalClassificationMetricsRequest {
+  operation: "classification-metrics";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+}
+
+export interface LocalClassificationLearningCurveRequest extends Omit<LocalClassificationMetricsRequest, "operation"> {
+  operation: "classification-learning-curve";
+}
+
+export interface LocalClassificationCrossValidationRequest extends Omit<LocalClassificationMetricsRequest, "operation"> {
+  operation: "classification-cross-validation";
+  n_folds: number;
+}
+
+export interface LocalClassificationCoefficientsRequest {
+  operation: "classification-coefficients";
+  algorithm: LocalClassifierAlgorithm;
+  dataset_name: LocalSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+}
+
+export interface LocalRegressionRequest {
+  operation: "regression";
+  algorithm: "linear-regression" | "ridge" | "lasso" | "elastic-net" | "svr-linear" | "svr-rbf" | "svr-poly" | "decision-tree-regressor" | "knn-regressor" | "random-forest-regressor" | "gradient-boosting-regressor" | "gaussian-process-regressor" | "mlp-regressor";
+  dataset_name: "sine" | "diabetes" | "diabetes-full";
+  hyperparameters: { alpha?: number; l1_ratio?: number; C?: number; degree?: number; max_depth?: number; n_neighbors?: number; n_estimators?: number; hidden_layer_sizes?: number };
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export interface LocalRegressionMetricsRequest {
+  operation: "regression-metrics";
+  algorithm: LocalRegressionRequest["algorithm"];
+  dataset_name: LocalRegressionRequest["dataset_name"];
+  hyperparameters: LocalRegressionRequest["hyperparameters"];
+  noise: number;
+  n_samples: number;
+}
+
+export interface LocalRegressionLearningCurveRequest extends Omit<LocalRegressionMetricsRequest, "operation"> {
+  operation: "regression-learning-curve";
+}
+
+export interface LocalRegressionCrossValidationRequest extends Omit<LocalRegressionMetricsRequest, "operation"> {
+  operation: "regression-cross-validation";
+  n_folds: number;
+}
+
+export interface LocalLearningCurveResponse {
+  train_sizes: number[];
+  train_scores: number[];
+  validation_scores: number[];
+}
+export type LocalRegressionLearningCurveResponse = LocalLearningCurveResponse;
+
+export interface LocalRegressionCrossValidationResponse {
+  folds: Array<{ fold: number; r2: number; mse: number }>;
+  mean_r2: number;
+  std_r2: number;
+}
+
+export interface LocalDimReductionRequest {
+  operation: "dim-reduction";
+  algorithm: "pca" | "tsne" | "umap" | "isomap" | "lda";
+  dataset_name: string;
+  hyperparameters: Record<string, number>;
+  n_components: 2 | 3;
+  noise: number;
+  n_samples: number;
+}
+
+export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalSyntheticClassificationRequest | LocalClusteringRequest | LocalLegacyKMeansRequest;
 export interface LocalUploadedClassificationRequest {
   operation: "uploaded-classification";
-  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
+  algorithm: LocalClassifierAlgorithm;
   hyperparameters: Record<string, number>;
   X: number[][];
   y: number[];
+  feature_names: string[];
   class_names: string[];
   resolution: number;
 }
 export type LocalComputeResponse = PredictionResponse | ClusteringResponse | RegressionResponse;
-export type LocalAutopsyRequest = ModelAutopsyRequest & { operation: "autopsy" };
+export type LocalAutopsyRequest = Omit<ModelAutopsyRequest, "algorithm"> & { operation: "autopsy"; algorithm: LocalAutopsyClassifier };
+export interface LocalUploadedAutopsyRequest {
+  operation: "uploaded-autopsy";
+  algorithm: LocalAutopsyClassifier;
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
+  test_fraction: number;
+  random_state: 42;
+  max_cases: number;
+  neighbor_count: number;
+}
+export interface LocalUploadedPermutationImportanceRequest {
+  operation: "uploaded-permutation";
+  algorithm: LocalAutopsyClassifier;
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
+  scoring: "accuracy" | "balanced_accuracy" | "f1_macro";
+  n_repeats: number;
+  random_state: 42;
+}
 export interface LocalPermutationImportanceRequest {
   operation: "permutation";
-  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
-  dataset_name: "blobs";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalSyntheticClassificationDataset;
   hyperparameters: Record<string, number>;
   noise: number;
   n_samples: number;
@@ -89,11 +214,24 @@ export interface LocalPermutationImportanceRequest {
 }
 export interface LocalCalibrationRequest {
   operation: "calibration";
-  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
-  dataset_name: "blobs";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalBinarySyntheticClassificationDataset;
   hyperparameters: Record<string, number>;
   noise: number;
   n_samples: number;
+  n_bins: number;
+  random_state: 42;
+}
+export interface LocalUploadedCalibrationRequest {
+  operation: "uploaded-calibration";
+  algorithm: LocalAutopsyClassifier;
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
   n_bins: number;
   random_state: 42;
 }
@@ -126,12 +264,26 @@ export interface LocalCalibrationResult {
 }
 export interface LocalFairnessRequest {
   operation: "fairness";
-  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
-  dataset_name: "blobs";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalBinarySyntheticClassificationDataset;
   hyperparameters: Record<string, number>;
   noise: number;
   n_samples: number;
   group_feature: "feature-1" | "feature-2";
+  group_quantile: number;
+  random_state: 42;
+}
+export interface LocalUploadedFairnessRequest {
+  operation: "uploaded-fairness";
+  algorithm: LocalAutopsyClassifier;
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
+  group_feature_index: number;
   group_quantile: number;
   random_state: 42;
 }
@@ -158,13 +310,29 @@ export interface LocalFairnessResult {
 }
 export interface LocalRobustnessRequest {
   operation: "robustness";
-  algorithm: "logistic-regression" | "gaussian-nb" | "decision-tree" | "knn" | "random-forest";
-  dataset_name: "blobs";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalBinarySyntheticClassificationDataset;
   hyperparameters: Record<string, number>;
   noise: number;
   n_samples: number;
   shift_kind: "covariate" | "label";
   shift_feature: "feature-1" | "feature-2";
+  shift_value: number;
+  positive_prevalence: number;
+  random_state: 42;
+}
+export interface LocalUploadedRobustnessRequest {
+  operation: "uploaded-robustness";
+  algorithm: LocalAutopsyClassifier;
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
+  shift_kind: "covariate" | "label";
+  shift_feature_index: number;
   shift_value: number;
   positive_prevalence: number;
   random_state: 42;
@@ -194,11 +362,15 @@ export interface LocalRobustnessResult {
   shift_feature_index: number;
   shift_feature: string;
   shift_value: number | null;
+  shift_scale: number | null;
+  applied_shift: number | null;
   requested_positive_prevalence: number | null;
   baseline_positive_prevalence: number;
   shifted_positive_prevalence: number;
   baseline_scores: LocalShiftHoldoutScore[];
   shifted_scores: LocalShiftHoldoutScore[];
+  baseline_row_ids: string[];
+  shifted_row_ids: string[];
   feature_distributions: LocalFeatureDistribution[];
   limitations: string[];
 }
@@ -260,37 +432,33 @@ export interface LocalPipelineResult {
   provenance: { engine: string; seed: number; class_order: number[] };
   limitations: string[];
 }
-export const LOCAL_WORKER_PROTOCOL_VERSION = 1;
-
-export interface LocalRuntimeProvenance {
-  engine: "Pyodide Web Worker";
-  pyodide_version: string;
-  python_version: string;
-  scikit_learn_version: string;
-  scikit_image_version: string | null;
-  numpy_version: string;
-  seed: number;
-  ml_core_sha256: string;
-}
-
-type WorkerMessage =
-  | { protocol_version: number; sequence: number; type: "progress"; request_id: number; message: string }
-  | {
-      protocol_version: number;
-      sequence: number;
-      type: "result";
-      request_id: number;
-      result: unknown;
-      provenance: LocalRuntimeProvenance;
-    }
-  | { protocol_version: number; sequence: number; type: "error"; request_id: number; message: string }
-  | { protocol_version: number; sequence: number; type: "canceled"; request_id: number };
+export const LOCAL_WORKER_PROTOCOL_VERSION = LOCAL_COMPUTE_PROTOCOL_VERSION;
+export type { LocalRuntimeProvenance } from "./worker-contract";
 
 interface PendingRun {
   resolve: (result: { result: unknown; provenance: LocalRuntimeProvenance }) => void;
   reject: (error: Error) => void;
   onProgress: (message: string) => void;
   lastSequence: number;
+  lastEventType: LocalWorkerEvent["type"] | null;
+  cacheKey: string | null;
+  runId: string;
+  attemptId: string;
+  phase: "preparing" | "submitted" | "queued" | "running";
+  cancelRequested: boolean;
+  onEvent?: (event: ExperimentEvent) => void;
+}
+
+export interface LocalExperimentIdentity {
+  runId: string;
+  attemptId: string;
+}
+
+function experimentIdentity(prefix: string): string {
+  const random = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+  return `${prefix}-${random}`;
 }
 
 /** Reuses one lazily-created Pyodide worker for the lifetime of the page. */
@@ -298,6 +466,7 @@ export class LocalMlWorkerClient {
   private worker: Worker | null = null;
   private nextRequestId = 1;
   private pending = new Map<number, PendingRun>();
+  private resultCache = new LocalResultCache<{ result: Record<string, unknown>; provenance: LocalRuntimeProvenance; source_run_id: string }>();
 
   run(
     request: LocalComputeRequest,
@@ -307,6 +476,19 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: LocalComputeResponse; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  /** Run a fixed worker command through the shared event protocol. This is the adapter entry point for the common engine contract. */
+  runExperiment<T extends Record<string, unknown>>(
+    request: unknown,
+    onEvent: (event: ExperimentEvent) => void,
+    identity?: LocalExperimentIdentity,
+  ): { requestId: number; promise: Promise<{ result: T; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, () => undefined, onEvent, identity);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: T; provenance: LocalRuntimeProvenance }>,
     };
   }
 
@@ -322,7 +504,7 @@ export class LocalMlWorkerClient {
   }
 
   runAutopsy(
-    request: LocalAutopsyRequest,
+    request: LocalAutopsyRequest | LocalUploadedAutopsyRequest,
     onProgress: (message: string) => void,
   ): { requestId: number; promise: Promise<{ result: ModelAutopsyResponse; provenance: LocalRuntimeProvenance }> } {
     const run = this.runRequest(request, onProgress);
@@ -333,7 +515,7 @@ export class LocalMlWorkerClient {
   }
 
   runPermutationImportance(
-    request: LocalPermutationImportanceRequest,
+    request: LocalPermutationImportanceRequest | LocalUploadedPermutationImportanceRequest,
     onProgress: (message: string) => void,
   ): { requestId: number; promise: Promise<{ result: PermutationImportanceResponse; provenance: LocalRuntimeProvenance }> } {
     const run = this.runRequest(request, onProgress);
@@ -344,7 +526,7 @@ export class LocalMlWorkerClient {
   }
 
   runCalibration(
-    request: LocalCalibrationRequest,
+    request: LocalCalibrationRequest | LocalUploadedCalibrationRequest,
     onProgress: (message: string) => void,
   ): { requestId: number; promise: Promise<{ result: LocalCalibrationResult; provenance: LocalRuntimeProvenance }> } {
     const run = this.runRequest(request, onProgress);
@@ -355,7 +537,7 @@ export class LocalMlWorkerClient {
   }
 
   runFairness(
-    request: LocalFairnessRequest,
+    request: LocalFairnessRequest | LocalUploadedFairnessRequest,
     onProgress: (message: string) => void,
   ): { requestId: number; promise: Promise<{ result: LocalFairnessResult; provenance: LocalRuntimeProvenance }> } {
     const run = this.runRequest(request, onProgress);
@@ -366,7 +548,7 @@ export class LocalMlWorkerClient {
   }
 
   runRobustness(
-    request: LocalRobustnessRequest,
+    request: LocalRobustnessRequest | LocalUploadedRobustnessRequest,
     onProgress: (message: string) => void,
   ): { requestId: number; promise: Promise<{ result: LocalRobustnessResult; provenance: LocalRuntimeProvenance }> } {
     const run = this.runRequest(request, onProgress);
@@ -398,32 +580,171 @@ export class LocalMlWorkerClient {
     };
   }
 
+  runRegressionMetrics(
+    request: LocalRegressionMetricsRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: RegressionMetricsResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: RegressionMetricsResponse; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runRegressionLearningCurve(
+    request: LocalRegressionLearningCurveRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: LocalLearningCurveResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return { requestId: run.requestId, promise: run.promise as Promise<{ result: LocalLearningCurveResponse; provenance: LocalRuntimeProvenance }> };
+  }
+
+  runRegressionCrossValidation(
+    request: LocalRegressionCrossValidationRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: LocalRegressionCrossValidationResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return { requestId: run.requestId, promise: run.promise as Promise<{ result: LocalRegressionCrossValidationResponse; provenance: LocalRuntimeProvenance }> };
+  }
+
+  runClassificationMetrics(
+    request: LocalClassificationMetricsRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: ClassificationMetrics; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: ClassificationMetrics; provenance: LocalRuntimeProvenance }> ,
+    };
+  }
+
+  runClassificationLearningCurve(
+    request: LocalClassificationLearningCurveRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: LocalLearningCurveResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return { requestId: run.requestId, promise: run.promise as Promise<{ result: LocalLearningCurveResponse; provenance: LocalRuntimeProvenance }> };
+  }
+
+  runClassificationCrossValidation(
+    request: LocalClassificationCrossValidationRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: ClassificationCrossValidationResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return { requestId: run.requestId, promise: run.promise as Promise<{ result: ClassificationCrossValidationResponse; provenance: LocalRuntimeProvenance }> };
+  }
+
+  runClassificationCoefficients(
+    request: LocalClassificationCoefficientsRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: CoefficientResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return { requestId: run.requestId, promise: run.promise as Promise<{ result: CoefficientResponse; provenance: LocalRuntimeProvenance }> };
+  }
+
+  runDimReduction(
+    request: LocalDimReductionRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: DimReductionResponse; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: DimReductionResponse; provenance: LocalRuntimeProvenance }> ,
+    };
+  }
+
   private runRequest(
     request: unknown,
     onProgress: (message: string) => void,
+    onEvent?: (event: ExperimentEvent) => void,
+    identity?: LocalExperimentIdentity,
   ): { requestId: number; promise: Promise<{ result: unknown; provenance: LocalRuntimeProvenance }> } {
     const requestId = this.nextRequestId++;
+    const runId = identity?.runId ?? experimentIdentity("run");
+    const attemptId = identity?.attemptId ?? experimentIdentity("attempt");
+    if (!/^[A-Za-z0-9._:-]{1,96}$/.test(runId) || !/^[A-Za-z0-9._:-]{1,96}$/.test(attemptId)) {
+      throw new TypeError("Local experiment identifiers must be 1–96 safe ASCII characters.");
+    }
     let rejectRun!: (error: Error) => void;
     const promise = new Promise<{
       result: unknown;
       provenance: LocalRuntimeProvenance;
     }>((resolve, reject) => {
       rejectRun = reject;
-      this.pending.set(requestId, { resolve, reject, onProgress, lastSequence: 0 });
+      this.pending.set(requestId, {
+        resolve, reject, onProgress, lastSequence: 0, lastEventType: null,
+        cacheKey: null, runId, attemptId, phase: "preparing", cancelRequested: false, onEvent,
+      });
     });
 
-    try {
-      this.getWorker().postMessage({
-        protocol_version: LOCAL_WORKER_PROTOCOL_VERSION,
-        type: "run",
-        request_id: requestId,
-        sequence: 0,
-        request,
-      });
-    } catch (error) {
-      this.pending.delete(requestId);
-      rejectRun(error instanceof Error ? error : new Error(String(error)));
-    }
+    void (async () => {
+      try {
+        const cacheKey = await localResultCacheKey(request, LOCAL_RESULT_CACHE_SCOPE);
+        const pending = this.pending.get(requestId);
+        if (!pending) return;
+        pending.cacheKey = cacheKey;
+        const cached = cacheKey ? this.resultCache.get(cacheKey) : null;
+        if (cached && cached.result.cache_hit === false) {
+          const replayResult = { ...cached.result, cache_hit: true };
+          const replayRuntimeProvenance = { ...cached.provenance, cache_hit: true };
+          onProgress("Reused an exact-request result cached in this tab. No new worker computation was started.");
+          const replayProvenance: ReplayRuntimeProvenance = {
+            engine: "ReplayEngine",
+            source_engine: "Pyodide Web Worker",
+            source_run_id: cached.source_run_id,
+            replayed_at: new Date().toISOString(),
+            source_provenance: { ...cached.provenance, cache_hit: false },
+          };
+          const replay = parseExperimentEvent({
+            schema_version: 1,
+            protocol_version: LOCAL_COMPUTE_PROTOCOL_VERSION,
+            run_id: runId,
+            attempt_id: attemptId,
+            request_id: requestId,
+            sequence: 1,
+            timestamp: replayProvenance.replayed_at,
+            source: "ReplayEngine",
+            type: "result",
+            result: replayResult,
+            provenance: replayProvenance,
+          });
+          if (!replay || replay.type !== "result") {
+            this.pending.delete(requestId);
+            rejectRun(new Error("The cached local result did not satisfy the replay event contract."));
+            return;
+          }
+          pending.onEvent?.(replay);
+          pending.resolve({ result: replayResult, provenance: replayRuntimeProvenance });
+          this.pending.delete(requestId);
+          return;
+        }
+
+        onProgress("Checking browser worker and WebAssembly support…");
+        const probe = await probeLocalRuntime();
+        if (!this.pending.has(requestId)) return;
+        onProgress(`Local worker ready; the fixed startup canary took ${probe.elapsedMs} ms (not a performance benchmark). Checking browser-managed runtime caching…`);
+        const offlineCacheReady = await prepareRuntimeAssetCache();
+        if (!this.pending.has(requestId)) return;
+        onProgress(offlineCacheReady
+          ? "Browser-managed runtime cache is ready; cached assets may support offline startup after the full runtime has been fetched."
+          : "Browser-managed runtime cache is unavailable; local computation may need network access to fetch pinned runtime assets.");
+        this.getWorker().postMessage({
+          protocol_version: LOCAL_WORKER_PROTOCOL_VERSION,
+          type: "run",
+          request_id: requestId,
+          run_id: runId,
+          attempt_id: attemptId,
+          sequence: 0,
+          request,
+        });
+        const submitted = this.pending.get(requestId);
+        if (submitted) submitted.phase = "submitted";
+      } catch (error) {
+        if (!this.pending.has(requestId)) return;
+        this.pending.delete(requestId);
+        rejectRun(error instanceof Error ? error : new Error(String(error)));
+      }
+    })();
     return { requestId, promise };
   }
 
@@ -431,14 +752,27 @@ export class LocalMlWorkerClient {
     const pending = this.pending.get(requestId);
     if (!pending) return;
 
-    // A synchronous sklearn fit cannot process a cancel message mid-call.
-    // Terminating the worker is the supported hard-cancel boundary.
+    pending.cancelRequested = true;
+    pending.onProgress("Cancellation requested; stopping the local worker safely.");
+    if (pending.phase === "preparing") {
+      this.pending.delete(requestId);
+      pending.reject(new DOMException("Local computation canceled", "AbortError"));
+      return;
+    }
+
     this.worker?.postMessage({
       protocol_version: LOCAL_WORKER_PROTOCOL_VERSION,
       type: "cancel",
       request_id: requestId,
+      run_id: pending.runId,
+      attempt_id: pending.attemptId,
       sequence: 0,
     });
+
+    if (pending.phase === "submitted" || pending.phase === "queued") return;
+
+    // Synchronous sklearn work cannot process cancellation mid-call. Hard
+    // cancellation is still the only safe boundary once this attempt starts.
     this.worker?.terminate();
     this.worker = null;
     this.pending.delete(requestId);
@@ -456,19 +790,27 @@ export class LocalMlWorkerClient {
       pending.reject(new DOMException("Local worker disposed", "AbortError"));
     }
     this.pending.clear();
+    this.resultCache.clear();
   }
 
   private getWorker(): Worker {
     if (!this.worker) {
       const worker = new Worker("/workers/ml-core.worker.js", { name: "confluence-ml-core" });
-      worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
-        const message = event.data;
-        if (!message || !Number.isInteger(message.request_id)) return;
-        const pending = this.pending.get(message.request_id);
+      worker.onmessage = (event: MessageEvent<unknown>) => {
+        const rawMessage = event.data;
+        if (typeof rawMessage !== "object" || rawMessage === null || Array.isArray(rawMessage)) return;
+        const requestId = (rawMessage as { request_id?: unknown }).request_id;
+        if (!Number.isInteger(requestId)) return;
+        const pending = this.pending.get(requestId as number);
         if (!pending) return;
 
-        if (message.protocol_version !== LOCAL_WORKER_PROTOCOL_VERSION) {
-          this.failProtocol(new Error(`Unsupported local worker protocol version: ${String(message.protocol_version)}.`));
+        const message: LocalWorkerEvent | null = parseLocalWorkerEvent(rawMessage);
+        if (!message) {
+          this.failProtocol(new Error("The local worker sent a malformed event or provenance record."));
+          return;
+        }
+        if (message.run_id !== pending.runId || message.attempt_id !== pending.attemptId) {
+          this.failProtocol(new Error("The local worker event does not match the active run attempt."));
           return;
         }
         if (!Number.isInteger(message.sequence) || message.sequence <= pending.lastSequence) return;
@@ -476,16 +818,40 @@ export class LocalMlWorkerClient {
           this.failProtocol(new Error("The local worker event sequence contains a gap."));
           return;
         }
+        if (!isValidExperimentEventTransition(pending.lastEventType, message.type, message.source)) {
+          this.failProtocol(new Error(`The local worker sent an invalid ${pending.lastEventType ?? "initial"} → ${message.type} transition.`));
+          return;
+        }
         pending.lastSequence = message.sequence;
+        pending.lastEventType = message.type;
+        pending.onEvent?.(message);
 
-        if (message.type === "progress") {
+        if (message.type === "queued") {
+          pending.phase = "queued";
+          pending.onProgress(message.message);
+        } else if (message.type === "started") {
+          pending.phase = "running";
+          pending.onProgress("Local experiment started in the Pyodide worker.");
+        } else if (message.type === "cancel_requested") {
+          pending.onProgress("Cancellation requested; stopping the local worker safely.");
+        } else if (message.type === "progress") {
           pending.onProgress(message.message);
         } else if (message.type === "result") {
+          if (pending.cancelRequested) {
+            this.pending.delete(message.request_id);
+            pending.reject(new DOMException("Local computation canceled", "AbortError"));
+            return;
+          }
+          if (pending.cacheKey && message.result.cache_hit === false) {
+            this.resultCache.set(pending.cacheKey, { result: message.result, provenance: message.provenance, source_run_id: message.run_id });
+          }
           this.pending.delete(message.request_id);
           pending.resolve({ result: message.result, provenance: message.provenance });
         } else if (message.type === "error") {
           this.pending.delete(message.request_id);
-          pending.reject(new Error(message.message));
+          pending.reject(pending.cancelRequested
+            ? new DOMException("Local computation canceled", "AbortError")
+            : new Error(message.message));
         } else if (message.type === "canceled") {
           this.pending.delete(message.request_id);
           pending.reject(new DOMException("Local computation canceled", "AbortError"));
@@ -499,6 +865,9 @@ export class LocalMlWorkerClient {
         this.pending.clear();
         worker.terminate();
         this.worker = null;
+      };
+      worker.onmessageerror = () => {
+        this.failProtocol(new Error("The local compute worker returned an unreadable structured-clone message."));
       };
       this.worker = worker;
     }

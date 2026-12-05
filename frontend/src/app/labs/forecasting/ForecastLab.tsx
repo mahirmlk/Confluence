@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useMemo, useState } from "react";
-import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "@/lib/forecast/baselines.mjs";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import type { AnomalyResult, ForecastConfig, ForecastResult } from "@/lib/forecast/baselines.mjs";
 
 const DEFAULT_CONFIG: ForecastConfig = {
   length: 96,
@@ -30,6 +33,166 @@ const SERIES_COLORS = {
   seasonalNaive: "#7c3aed",
   linearTrend: "#2563eb",
 };
+
+const FORECAST_PROVENANCE = "Deterministic local synthetic series; no external dataset or remote model.";
+const FORECAST_SOURCE = "seeded synthetic trend + sinusoid + Gaussian noise";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function sameConfig(value: unknown, expected: ForecastConfig): boolean {
+  if (!isRecord(value)) return false;
+  return ["length", "period", "trainingFraction", "seed", "level", "trendPerStep", "seasonalAmplitude", "noiseStd"]
+    .every((key) => value[key] === expected[key as keyof ForecastConfig]) && Object.keys(value).length === 8;
+}
+
+function finiteArray(value: unknown, length: number): value is number[] {
+  return Array.isArray(value) && value.length === length && Object.keys(value).length === length
+    && Object.keys(value).every((key, index) => key === String(index))
+    && value.every((entry) => typeof entry === "number" && Number.isFinite(entry));
+}
+
+function close(actual: unknown, expected: number): boolean {
+  return typeof actual === "number" && Number.isFinite(actual) && Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(expected));
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
+}
+
+function validMetrics(value: unknown, actual: number[], predictions: number[]): boolean {
+  const count = actual.length;
+  if (!isRecord(value) || Object.keys(value).length !== 5 || value.count !== count
+    || typeof value.mae !== "number" || !Number.isFinite(value.mae) || value.mae < 0
+    || typeof value.rmse !== "number" || !Number.isFinite(value.rmse) || value.rmse < 0
+    || typeof value.smapePercent !== "number" || !Number.isFinite(value.smapePercent) || value.smapePercent < 0 || value.smapePercent > 200
+    || value.smapeZeroZeroContribution !== "0% when actual and prediction are both zero") return false;
+  let absolute = 0;
+  let squared = 0;
+  let smape = 0;
+  for (let index = 0; index < count; index += 1) {
+    const error = actual[index] - predictions[index];
+    absolute += Math.abs(error);
+    squared += error * error;
+    const denominator = Math.abs(actual[index]) + Math.abs(predictions[index]);
+    smape += denominator === 0 ? 0 : 200 * Math.abs(error) / denominator;
+  }
+  return close(value.mae, absolute / count) && close(value.rmse, Math.sqrt(squared / count))
+    && close(value.smapePercent, smape / count);
+}
+
+function isForecastResult(value: unknown, config: ForecastConfig): value is ForecastResult {
+  if (!isRecord(value) || Object.keys(value).length !== 11
+    || !["config", "series", "source", "provenance", "splitIndex", "training", "actual", "predictions", "trendFit", "evaluation", "metrics"].every((key) => Object.hasOwn(value, key))
+    || !sameConfig(value.config, config) || value.source !== FORECAST_SOURCE || value.provenance !== FORECAST_PROVENANCE) return false;
+  const splitIndex = Math.floor(config.length * config.trainingFraction);
+  const horizon = config.length - splitIndex;
+  if (value.splitIndex !== splitIndex || !finiteArray(value.series, config.length)
+    || !finiteArray(value.training, splitIndex) || !finiteArray(value.actual, horizon)
+    || !isRecord(value.predictions) || Object.keys(value.predictions).length !== 3
+    || !finiteArray(value.predictions.naive, horizon) || !finiteArray(value.predictions.seasonalNaive, horizon)
+    || !finiteArray(value.predictions.linearTrend, horizon)
+    || !isRecord(value.trendFit) || !Number.isFinite(value.trendFit.slope) || !Number.isFinite(value.trendFit.intercept)
+    || value.evaluation !== "single chronological fixed-origin holdout; every baseline is fitted from training values only"
+    || !isRecord(value.metrics) || Object.keys(value.metrics).length !== 3
+    || !validMetrics(value.metrics.naive, value.actual as number[], value.predictions.naive as number[])
+    || !validMetrics(value.metrics.seasonalNaive, value.actual as number[], value.predictions.seasonalNaive as number[])
+    || !validMetrics(value.metrics.linearTrend, value.actual as number[], value.predictions.linearTrend as number[])) return false;
+  const series = value.series as number[];
+  const training = value.training as number[];
+  const actual = value.actual as number[];
+  const predictions = value.predictions as Record<string, number[]>;
+  if (!training.every((point, index) => point === series[index]) || !actual.every((point, offset) => point === series[splitIndex + offset])) return false;
+  const meanTime = (splitIndex - 1) / 2;
+  const meanValue = training.reduce((sum, point) => sum + point, 0) / splitIndex;
+  let covariance = 0;
+  let timeVariance = 0;
+  for (let index = 0; index < splitIndex; index += 1) {
+    covariance += (index - meanTime) * (training[index] - meanValue);
+    timeVariance += (index - meanTime) ** 2;
+  }
+  const slope = covariance / timeVariance;
+  const intercept = meanValue - slope * meanTime;
+  return training.every((point) => Number.isFinite(point))
+    && predictions.naive.every((point) => close(point, training[splitIndex - 1]))
+    && predictions.seasonalNaive.every((point, offset) => close(point, training[splitIndex - config.period + (offset % config.period)]))
+    && close(value.trendFit.slope, slope) && close(value.trendFit.intercept, intercept)
+    && predictions.linearTrend.every((point, offset) => close(point, intercept + slope * (splitIndex + offset)));
+}
+
+function decodeAnomalyResult(value: unknown, sourceSeries: number[], config: ForecastConfig, threshold: number, impulseMagnitude: number): AnomalyResult | null {
+  if (!isRecord(value) || Object.keys(value).length !== 12
+    || !["config", "series", "splitIndex", "period", "injectedIndex", "impulseMagnitude", "threshold", "training", "scores", "metrics", "evaluation", "scoreDefinition"].every((key) => Object.hasOwn(value, key))
+    || !sameConfig(value.config, config) || value.period !== config.period || value.impulseMagnitude !== impulseMagnitude || value.threshold !== threshold) return null;
+  const splitIndex = Math.floor(config.length * config.trainingFraction);
+  const injectedIndex = splitIndex + Math.floor((config.length - splitIndex) / 2);
+  const horizon = config.length - splitIndex;
+  const anomalyMetrics = value.metrics as Record<string, unknown>;
+  if (value.splitIndex !== splitIndex || value.injectedIndex !== injectedIndex || !finiteArray(value.series, config.length)
+    || !Array.isArray(value.scores) || value.scores.length !== horizon || !isRecord(value.training)
+    || !Array.isArray(value.training.residuals) || value.training.residuals.length !== splitIndex - config.period
+    || !value.training.residuals.every((entry) => typeof entry === "number" && Number.isFinite(entry))
+    || !Number.isFinite(value.training.median) || !Number.isFinite(value.training.mad) || (value.training.mad as number) < 0
+    || !Number.isFinite(value.training.robustScale) || (value.training.robustScale as number) < 0
+    || value.training.count !== splitIndex - config.period
+    || value.evaluation !== "single chronological holdout; robust residual center/scale and seasonal-naive baseline use training data only; holdout baseline is fixed-origin"
+    || value.scoreDefinition !== "absolute deviation from the training residual median divided by 1.4826 × training residual MAD; infinite when MAD is zero and residual differs from the median"
+    || !isRecord(anomalyMetrics) || Object.keys(anomalyMetrics).length !== 5
+    || !["truePositive", "falsePositive", "falseNegative"].every((key) => Number.isInteger(anomalyMetrics[key]) && (anomalyMetrics[key] as number) >= 0)
+    || !(anomalyMetrics.precision === null || (typeof anomalyMetrics.precision === "number" && Number.isFinite(anomalyMetrics.precision) && anomalyMetrics.precision >= 0 && anomalyMetrics.precision <= 1))
+    || !(anomalyMetrics.recall === null || (typeof anomalyMetrics.recall === "number" && Number.isFinite(anomalyMetrics.recall) && anomalyMetrics.recall >= 0 && anomalyMetrics.recall <= 1))) return null;
+  const returnedSeries = value.series as number[];
+  if (!returnedSeries.every((point, index) => point === sourceSeries[index] + (index === injectedIndex ? impulseMagnitude : 0))) return null;
+  const expectedResiduals = Array.from({ length: splitIndex - config.period }, (_, offset) => {
+    const index = config.period + offset;
+    return sourceSeries[index] - sourceSeries[index - config.period];
+  });
+  const training = value.training as Record<string, unknown>;
+  const expectedMedian = median(expectedResiduals);
+  const expectedMad = median(expectedResiduals.map((residual) => Math.abs(residual - expectedMedian)));
+  const zeroScaleTolerance = Number.EPSILON * Math.max(1, ...expectedResiduals.map(Math.abs)) * 8;
+  const expectedScale = 1.4826 * expectedMad <= zeroScaleTolerance ? 0 : 1.4826 * expectedMad;
+  if (!expectedResiduals.every((entry, index) => close((training.residuals as number[])[index], entry))
+    || !close(training.median, expectedMedian) || !close(training.mad, expectedMad)
+    || !close(training.robustScale, expectedScale)) return null;
+  const scores: AnomalyResult["scores"] = [];
+  for (let offset = 0; offset < horizon; offset += 1) {
+    const raw = value.scores[offset];
+    const index = splitIndex + offset;
+    const baselineIndex = splitIndex - config.period + (offset % config.period);
+    if (!isRecord(raw) || Object.keys(raw).length !== 7
+      || !["index", "observed", "baseline", "residual", "score", "detected", "injected"].every((key) => Object.hasOwn(raw, key))
+      || raw.index !== index || raw.observed !== returnedSeries[index] || raw.baseline !== sourceSeries[baselineIndex]
+      || raw.residual !== (raw.observed as number) - (raw.baseline as number)
+      || typeof raw.detected !== "boolean" || raw.injected !== (index === injectedIndex)) return null;
+    const infinite = raw.score === "positive-infinity";
+    if (!(infinite || (typeof raw.score === "number" && Number.isFinite(raw.score) && raw.score >= 0))
+      || raw.detected !== (infinite || (raw.score as number) >= threshold)) return null;
+    const deviation = Math.abs((raw.residual as number) - expectedMedian);
+    const expectedScore = expectedScale === 0 ? (deviation <= zeroScaleTolerance ? 0 : Number.POSITIVE_INFINITY) : deviation / expectedScale;
+    if (expectedScore === Number.POSITIVE_INFINITY ? !infinite : !close(raw.score, expectedScore)) return null;
+    scores.push({
+      index,
+      observed: raw.observed as number,
+      baseline: raw.baseline as number,
+      residual: raw.residual as number,
+      score: infinite ? Number.POSITIVE_INFINITY : raw.score as number,
+      detected: raw.detected,
+      injected: raw.injected,
+    });
+  }
+  const truePositive = scores.filter((point) => point.injected && point.detected).length;
+  const falsePositive = scores.filter((point) => !point.injected && point.detected).length;
+  const falseNegative = scores.filter((point) => point.injected && !point.detected).length;
+  const detectedCount = truePositive + falsePositive;
+  if (anomalyMetrics.truePositive !== truePositive || anomalyMetrics.falsePositive !== falsePositive || anomalyMetrics.falseNegative !== falseNegative
+    || anomalyMetrics.precision !== (detectedCount ? truePositive / detectedCount : null)
+    || anomalyMetrics.recall !== (truePositive + falseNegative ? truePositive / (truePositive + falseNegative) : null)) return null;
+  return { ...(value as unknown as Omit<AnomalyResult, "scores">), scores };
+}
 
 function pathFor(values: number[], xIndices: number[], x: (index: number) => number, y: (value: number) => number): string {
   return values.map((value, index) => `${index === 0 ? "M" : "L"}${x(xIndices[index]).toFixed(2)},${y(value).toFixed(2)}`).join(" ");
@@ -184,20 +347,126 @@ function AnomalyScoreHistogram({ result }: { result: AnomalyResult }) {
 
 export default function ForecastLab() {
   const [draft, setDraft] = useState<ForecastConfig>(DEFAULT_CONFIG);
-  const [result, setResult] = useState<ForecastResult>(() => runForecastExperiment(DEFAULT_CONFIG));
+  const [result, setResult] = useState<ForecastResult | null>(null);
   const [error, setError] = useState("");
+  const [isForecastRunning, setIsForecastRunning] = useState(false);
+  const [forecastEstimate, setForecastEstimate] = useState<ComputeEstimate | null>(null);
+  const [forecastRunMeta, setForecastRunMeta] = useState<{ runId: string; completedAt: string } | null>(null);
   const [anomalyThreshold, setAnomalyThreshold] = useState(4);
   const [impulseMagnitude, setImpulseMagnitude] = useState(12);
   const [anomalyResult, setAnomalyResult] = useState<AnomalyResult | null>(null);
   const [anomalyError, setAnomalyError] = useState("");
+  const [isAnomalyRunning, setIsAnomalyRunning] = useState(false);
+  const [anomalyRunMeta, setAnomalyRunMeta] = useState<{ runId: string; completedAt: string } | null>(null);
   const [challengeGuess, setChallengeGuess] = useState("");
   const [challengeChecked, setChallengeChecked] = useState(false);
-  const isStale = useMemo(() => JSON.stringify(draft) !== JSON.stringify(result.config), [draft, result.config]);
-  const anomalyIsStale = anomalyResult !== null && (
+  const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
+  if (!coordinatorRef.current) coordinatorRef.current = new JavaScriptRunCoordinator({
+    forecasting: () => new Worker(new URL("./forecasting.worker.ts", import.meta.url), { type: "module", name: "confluence-forecasting" }),
+  });
+  const forecastRequestRef = useRef(0);
+  const anomalyRequestRef = useRef(0);
+  const activeForecastRunRef = useRef<string | null>(null);
+  const activeAnomalyRunRef = useRef<string | null>(null);
+  const isStale = result !== null && JSON.stringify(draft) !== JSON.stringify(result.config);
+  const anomalyIsStale = anomalyResult !== null && (result === null ||
     JSON.stringify(result.config) !== JSON.stringify(anomalyResult.config)
     || anomalyResult.threshold !== anomalyThreshold
     || anomalyResult.impulseMagnitude !== impulseMagnitude
   );
+
+  const cancelForecast = useCallback(() => {
+    forecastRequestRef.current += 1;
+    if (activeForecastRunRef.current) void coordinatorRef.current?.cancel(activeForecastRunRef.current);
+    activeForecastRunRef.current = null;
+    setIsForecastRunning(false);
+  }, []);
+
+  const cancelAnomaly = useCallback(() => {
+    anomalyRequestRef.current += 1;
+    if (activeAnomalyRunRef.current) void coordinatorRef.current?.cancel(activeAnomalyRunRef.current);
+    activeAnomalyRunRef.current = null;
+    setIsAnomalyRunning(false);
+  }, []);
+
+  const startForecast = useCallback((config: ForecastConfig) => {
+    if (activeForecastRunRef.current) void coordinatorRef.current?.cancel(activeForecastRunRef.current);
+    const requestId = ++forecastRequestRef.current;
+    setIsForecastRunning(true);
+    setError("");
+    setForecastEstimate(null);
+    if (activeAnomalyRunRef.current) void coordinatorRef.current?.cancel(activeAnomalyRunRef.current);
+    activeAnomalyRunRef.current = null;
+    anomalyRequestRef.current += 1;
+    setIsAnomalyRunning(false);
+    setAnomalyResult(null);
+    setAnomalyRunMeta(null);
+    setAnomalyError("");
+    setChallengeGuess("");
+    setChallengeChecked(false);
+    const started = coordinatorRef.current!.start<ForecastResult>("forecasting", { operation: "forecast", config: { ...config } }, () => undefined, (estimate) => {
+      if (requestId === forecastRequestRef.current) setForecastEstimate(estimate);
+    });
+    activeForecastRunRef.current = started.runId;
+    void started.promise.then(({ result: returned, provenance, completedAt }) => {
+      if (requestId !== forecastRequestRef.current) return;
+      if (provenance.algorithm !== "forecasting" || provenance.seed !== config.seed || !isForecastResult(returned, config)) {
+        throw new Error("The forecasting worker returned output that does not match this configuration or its numerical result contract.");
+      }
+      setResult(returned);
+      setForecastRunMeta({ runId: started.runId, completedAt });
+      setIsForecastRunning(false);
+      activeForecastRunRef.current = null;
+    }).catch((runError: unknown) => {
+      if (requestId !== forecastRequestRef.current || (runError instanceof DOMException && runError.name === "AbortError")) return;
+      setError(runError instanceof Error ? runError.message : "Could not run this configuration.");
+      setIsForecastRunning(false);
+      activeForecastRunRef.current = null;
+    });
+  }, []);
+
+  const startAnomaly = useCallback((series: number[], config: ForecastConfig, threshold: number, magnitude: number) => {
+    if (activeAnomalyRunRef.current) void coordinatorRef.current?.cancel(activeAnomalyRunRef.current);
+    const requestId = ++anomalyRequestRef.current;
+    setIsAnomalyRunning(true);
+    setAnomalyError("");
+    const started = coordinatorRef.current!.start<unknown>("forecasting", {
+      operation: "anomaly",
+      series: [...series],
+      config: { ...config },
+      threshold,
+      impulseMagnitude: magnitude,
+    }, () => undefined, (estimate) => {
+      if (requestId === anomalyRequestRef.current) setForecastEstimate(estimate);
+    });
+    activeAnomalyRunRef.current = started.runId;
+    void started.promise.then(({ result: returned, provenance, completedAt }) => {
+      if (requestId !== anomalyRequestRef.current) return;
+      const decoded = decodeAnomalyResult(returned, series, config, threshold, magnitude);
+      if (provenance.algorithm !== "forecasting" || provenance.seed !== config.seed || !decoded) {
+        throw new Error("The anomaly worker returned output that does not match its series, configuration, or score contract.");
+      }
+      setAnomalyResult(decoded);
+      setAnomalyRunMeta({ runId: started.runId, completedAt });
+      setIsAnomalyRunning(false);
+      activeAnomalyRunRef.current = null;
+    }).catch((runError: unknown) => {
+      if (requestId !== anomalyRequestRef.current || (runError instanceof DOMException && runError.name === "AbortError")) return;
+      setAnomalyError(runError instanceof Error ? runError.message : "Could not score this anomaly experiment.");
+      setIsAnomalyRunning(false);
+      activeAnomalyRunRef.current = null;
+    });
+  }, []);
+
+  useEffect(() => {
+    startForecast(DEFAULT_CONFIG);
+    return () => {
+      forecastRequestRef.current += 1;
+      anomalyRequestRef.current += 1;
+      if (activeForecastRunRef.current) void coordinatorRef.current?.cancel(activeForecastRunRef.current);
+      if (activeAnomalyRunRef.current) void coordinatorRef.current?.cancel(activeAnomalyRunRef.current);
+    };
+  }, [startForecast]);
 
   const update = (key: keyof ForecastConfig, value: number) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -206,38 +475,20 @@ export default function ForecastLab() {
   const resetForecast = () => {
     const config = { ...DEFAULT_CONFIG };
     setDraft(config);
-    setResult(runForecastExperiment(config));
-    setAnomalyResult(null);
-    setAnomalyError("");
-    setError("");
     setAnomalyThreshold(4);
     setImpulseMagnitude(12);
-    setChallengeGuess("");
-    setChallengeChecked(false);
+    cancelAnomaly();
+    startForecast(config);
   };
 
   const run = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    try {
-      const next = runForecastExperiment(draft);
-      setResult(next);
-      setAnomalyResult(null);
-      setError("");
-      setAnomalyError("");
-      setChallengeGuess("");
-      setChallengeChecked(false);
-    } catch (runError) {
-      setError(runError instanceof Error ? runError.message : "Could not run this configuration.");
-    }
+    startForecast(draft);
   };
 
   const runAnomalyDetection = () => {
-    try {
-      setAnomalyResult(runAnomalyExperiment(result.series, result.config, { threshold: anomalyThreshold, impulseMagnitude }));
-      setAnomalyError("");
-    } catch (runError) {
-      setAnomalyError(runError instanceof Error ? runError.message : "Could not score this anomaly experiment.");
-    }
+    if (!result || isStale) return;
+    startAnomaly(result.series, result.config, anomalyThreshold, impulseMagnitude);
   };
 
   const resetAnomalyDetection = () => {
@@ -245,23 +496,18 @@ export default function ForecastLab() {
     const magnitude = 12;
     setAnomalyThreshold(threshold);
     setImpulseMagnitude(magnitude);
-    try {
-      setAnomalyResult(runAnomalyExperiment(result.series, result.config, { threshold, impulseMagnitude: magnitude }));
-      setAnomalyError("");
-    } catch (runError) {
-      setAnomalyResult(null);
-      setAnomalyError(runError instanceof Error ? runError.message : "Could not reset this anomaly experiment.");
-    }
+    if (!result || isStale) return;
+    startAnomaly(result.series, result.config, threshold, magnitude);
   };
 
-  const methods = [
+  const methods = result ? [
     { key: "naive" as const, name: "Naive", description: "Repeat the final training observation across the holdout." },
     { key: "seasonalNaive" as const, name: "Seasonal naive", description: "Repeat the final observed seasonal cycle; no holdout values are used." },
     { key: "linearTrend" as const, name: "Linear trend", description: `Ordinary least-squares line fitted on ${result.splitIndex} training observations.` },
-  ];
-  const bestMaeMethod = methods.reduce((best, method) => (
+  ] : [];
+  const bestMaeMethod = result ? methods.reduce((best, method) => (
     result.metrics[method.key].mae < result.metrics[best.key].mae ? method : best
-  ), methods[0]);
+  ), methods[0]) : null;
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -279,7 +525,7 @@ export default function ForecastLab() {
           <form onSubmit={run} className="h-fit space-y-4 rounded-xl border border-border bg-card p-5" aria-labelledby="controls-title">
             <div>
               <h2 id="controls-title" className="text-lg font-semibold">Series and split</h2>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">Changing controls marks the displayed run stale. Run again to recompute.</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">Changing controls marks the displayed run stale. Run again to compute in a local browser worker.</p>
             </div>
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Starting point</legend>
@@ -318,16 +564,21 @@ export default function ForecastLab() {
               </label>
             </div>
             {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">{error}</p>}
-            <button type="submit" className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground">Run local forecast</button>
+            {forecastEstimate && <p className="text-xs leading-5 text-muted-foreground">{forecastEstimate.explanation} Device-specific time and memory are not measured.</p>}
+            <div className="flex gap-2">
+              <button type="submit" disabled={isForecastRunning} className="flex-1 rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{isForecastRunning ? "Computing locally…" : "Run local forecast"}</button>
+              {isForecastRunning && <button type="button" onClick={cancelForecast} className="rounded-md border border-border px-4 py-2.5 text-sm">Cancel</button>}
+            </div>
           </form>
 
-          <div className="space-y-5 rounded-xl border border-border bg-card p-5 md:p-6">
+          {result && bestMaeMethod ? <div className="space-y-5 rounded-xl border border-border bg-card p-5 md:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-lg font-semibold">Observed series and holdout</h2>
                 <p className="text-xs text-muted-foreground">{result.config.length} points · {result.splitIndex} train · {result.actual.length} test · seed {result.config.seed}</p>
+                {forecastRunMeta && <p className="mt-1 break-all text-xs text-muted-foreground">JavaScript Web Worker · run {forecastRunMeta.runId} · completed {forecastRunMeta.completedAt}</p>}
               </div>
-              {isStale && <span role="status" className="rounded-full border border-amber-700/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-900 dark:text-amber-200">Displayed result is stale</span>}
+              {(isStale || isForecastRunning) && <span role="status" className="rounded-full border border-amber-700/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-900 dark:text-amber-200">{isForecastRunning ? "New run in progress · showing the last completed result" : "Displayed result is stale"}</span>}
             </div>
             <ForecastChart result={result} />
             <div className="overflow-x-auto">
@@ -358,12 +609,14 @@ export default function ForecastLab() {
                   <option value="">Choose a baseline</option>
                   {methods.map((method) => <option key={method.key} value={method.key}>{method.name}</option>)}
                 </select>
-                <button type="button" onClick={() => setChallengeChecked(true)} disabled={!challengeGuess || isStale} className="rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50">Check prediction</button>
+                <button type="button" onClick={() => setChallengeChecked(true)} disabled={!challengeGuess || isStale || isForecastRunning} className="rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50">Check prediction</button>
                 {challengeChecked && <span role="status" className="text-sm text-muted-foreground">{challengeGuess === bestMaeMethod.key ? `Correct: ${bestMaeMethod.name} has the lowest MAE in this run.` : `Not this run. ${bestMaeMethod.name} has the lowest measured MAE.`}</span>}
               </div>
               {isStale && <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">Rerun the changed experiment before answering against its metrics.</p>}
             </fieldset>
-          </div>
+          </div> : <div role={error ? "alert" : "status"} className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground md:p-6">
+            {error || (isForecastRunning ? "The local worker is generating the seeded series and computing the chronological holdout…" : "Run a forecast to inspect measured results.")}
+          </div>}
         </section>
 
         <section className="space-y-5 rounded-xl border border-border bg-card p-5 md:p-6" aria-labelledby="anomaly-title">
@@ -384,12 +637,15 @@ export default function ForecastLab() {
               <span className="block text-xs leading-5 text-muted-foreground">One known positive anomaly is added at the midpoint of the holdout for measured detection/error counts.</span>
             </label>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={runAnomalyDetection} disabled={isStale} className="rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50">Run anomaly detector</button>
-              <button type="button" onClick={resetAnomalyDetection} disabled={isStale} className="rounded-md border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50">Reset</button>
+              <button type="button" onClick={runAnomalyDetection} disabled={!result || isStale || isForecastRunning || isAnomalyRunning} className="rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{isAnomalyRunning ? "Scoring locally…" : "Run anomaly detector"}</button>
+              <button type="button" onClick={resetAnomalyDetection} disabled={!result || isStale || isForecastRunning || isAnomalyRunning} className="rounded-md border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50">Reset</button>
+              {isAnomalyRunning && <button type="button" onClick={cancelAnomaly} className="rounded-md border border-border px-4 py-2.5 text-sm">Cancel scoring</button>}
             </div>
           </div>
+          {anomalyRunMeta && <p className="break-all text-xs text-muted-foreground">JavaScript Web Worker · run {anomalyRunMeta.runId} · completed {anomalyRunMeta.completedAt}</p>}
           {isStale && <p role="status" className="text-xs text-amber-800 dark:text-amber-200">Run the forecast again before scoring changes to the underlying series configuration.</p>}
           {anomalyError && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">{anomalyError}</p>}
+          {isAnomalyRunning && <p role="status" className="text-sm text-muted-foreground">The local worker is calibrating on training residuals and scoring the fixed holdout…</p>}
           {anomalyResult ? <>
             <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
               <AnomalyTimeline result={anomalyResult} />
@@ -420,7 +676,7 @@ export default function ForecastLab() {
         </section>
 
         <section className="grid gap-4 md:grid-cols-3" aria-label="Forecasting concepts">
-          <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Chronology matters</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">The first {result.splitIndex} points train the baselines. Later points form the holdout. Training is never shuffled across time.</p></article>
+          <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Chronology matters</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{result ? `The first ${result.splitIndex} points train the baselines. Later points form the holdout.` : "The configured training window comes before every holdout time step."} Training is never shuffled across time.</p></article>
           <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Simple baselines first</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">A seasonal naive forecast repeats a cycle already observed before the holdout. A least-squares line estimates slope and intercept from training values only.</p></article>
           <article className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Error scale matters</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">MAE and RMSE use the series units. sMAPE averages symmetric percentage error; an actual/prediction pair of zero contributes zero, with no denominator epsilon.</p></article>
         </section>
@@ -432,7 +688,7 @@ export default function ForecastLab() {
         </section>
 
         <footer className="space-y-2 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
-          <p>{result.provenance} The forecasting comparison itself uses the unmodified series. The separate detector adds one explicitly labeled positive holdout impulse; no claim is made about real-world anomaly performance. Walk-forward folds, prediction intervals, and imported datasets remain out of scope.</p>
+          <p>{result ? result.provenance : "The seeded synthetic series is computed locally."} The forecasting comparison itself uses the unmodified series. The separate detector adds one explicitly labeled positive holdout impulse; no claim is made about real-world anomaly performance. Walk-forward folds, prediction intervals, and imported datasets remain out of scope.</p>
           <p>Reference: <a className="underline underline-offset-4 hover:text-foreground" href="https://scikit-learn.org/1.6/modules/generated/sklearn.model_selection.TimeSeriesSplit.html" target="_blank" rel="noreferrer">scikit-learn 1.6.1 TimeSeriesSplit documentation</a>.</p>
         </footer>
       </div>

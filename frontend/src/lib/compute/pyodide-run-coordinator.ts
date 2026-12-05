@@ -1,0 +1,83 @@
+import { probeLocalRuntime } from "./local-runtime-probe";
+import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine, type ComputeEstimate } from "./experiment-engine";
+import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "./local-ml";
+import type { ExperimentEvent } from "./worker-contract";
+
+export interface CoordinatedLocalRun<T> {
+  /** Kept as the common UI handle; legacy callers may continue using numeric worker IDs. */
+  requestId: string;
+  promise: Promise<{ result: T; provenance: LocalRuntimeProvenance }>;
+}
+
+/** Routes existing fixed Pyodide commands through the catalog and shared engine contract. */
+export class PyodideRunCoordinator {
+  readonly engine: PyodideEngine;
+  private readonly registry = new ComputeEngineRegistry();
+  private readonly activeRuns = new Map<string, AbortController>();
+
+  constructor(private readonly client: LocalMlWorkerClient) {
+    this.engine = new PyodideEngine(client);
+    this.registry.register(this.engine);
+  }
+
+  start<T>(
+    request: Record<string, unknown>,
+    onProgress: (message: string) => void,
+    moduleId = "classical-ml-workspace",
+  ): CoordinatedLocalRun<T> {
+    const runId = createLocalExperimentIdentity("run");
+    const attemptId = createLocalExperimentIdentity("attempt");
+    const controller = new AbortController();
+    this.activeRuns.set(runId, controller);
+    const promise = this.execute<T>(moduleId, request, runId, attemptId, controller, onProgress)
+      .finally(() => this.activeRuns.delete(runId));
+    return { requestId: runId, promise };
+  }
+
+  async cancel(runId: string): Promise<void> {
+    const controller = this.activeRuns.get(runId);
+    if (controller) controller.abort();
+    else await this.engine.cancel(runId);
+  }
+
+  private async execute<T>(
+    moduleId: string,
+    request: Record<string, unknown>,
+    runId: string,
+    attemptId: string,
+    controller: AbortController,
+    onProgress: (message: string) => void,
+  ): Promise<{ result: T; provenance: LocalRuntimeProvenance }> {
+    onProgress("Checking local worker and WebAssembly support…");
+    const probe = await probeLocalRuntime();
+    if (controller.signal.aborted) throw new DOMException("Local computation canceled", "AbortError");
+    const experiment = { moduleId, runId, attemptId, request, preference: "local-only" as const };
+    const route = await this.registry.route(experiment, {
+      javascript: typeof globalThis.window !== "undefined",
+      worker: typeof Worker !== "undefined" && probe.workerReady,
+      webAssembly: typeof WebAssembly !== "undefined" && probe.webassemblyReady,
+      pyodideProbePassed: true,
+    });
+    if (route.engine !== this.engine) throw new Error(route.support.reason);
+    const estimate: ComputeEstimate = await route.engine.estimate(experiment);
+    onProgress(`${estimate.explanation} Catalog-declared bounds: ${JSON.stringify(estimate.resourceLimits)}. The worker checks exact operation and data limits before scientific packages load.`);
+
+    let result: T | null = null;
+    let provenance: LocalRuntimeProvenance | null = null;
+    for await (const event of route.engine.execute(experiment, controller.signal)) {
+      if (event.type === "queued" || event.type === "progress") onProgress(event.message);
+      else if (event.type === "result") {
+        result = event.result as T;
+        if (event.source === "ReplayEngine") provenance = event.provenance.source_provenance;
+        else if (event.source === "Pyodide Web Worker") provenance = event.provenance;
+        else throw new Error("The Pyodide coordinator received provenance from an unsupported computation engine.");
+      } else if (event.type === "error") {
+        throw new Error(event.message);
+      } else if (event.type === "canceled") {
+        throw new DOMException("Local computation canceled", "AbortError");
+      }
+    }
+    if (!result || !provenance) throw new Error("The local worker ended without a verified result and provenance.");
+    return { result, provenance };
+  }
+}

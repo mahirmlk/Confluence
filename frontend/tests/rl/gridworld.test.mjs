@@ -1,4 +1,6 @@
 import test from "node:test";
+import fs from "node:fs";
+import path from "node:path";
 import assert from "node:assert/strict";
 import {
   ACTIONS,
@@ -13,6 +15,27 @@ import {
   transitionOutcomes,
   valueIteration,
 } from "../../src/lib/rl/gridworld.ts";
+
+const readRepoFile = (relative) => fs.readFileSync(path.resolve(import.meta.dirname, "../..", relative), "utf8");
+
+test("RL learning and paired comparison run through the bounded catalogued worker", () => {
+  const worker = readRepoFile("src/app/labs/reinforcement/reinforcement.worker.ts");
+  const page = readRepoFile("src/app/labs/reinforcement/page.tsx");
+  const engine = readRepoFile("src/lib/compute/experiment-engine.ts");
+  assert.match(worker, /validateGrid\(message\.config\)/);
+  assert.match(worker, /boundedNumber\(options\.interactionBudget, 0, 5_000, true\)/);
+  assert.match(worker, /compareAlgorithms\(message\.config/);
+  assert.match(worker, /algorithm: "reinforcement-learning"/);
+  assert.match(page, /new JavaScriptRunCoordinator/);
+  assert.match(page, /reinforcement\.worker\.ts/);
+  assert.match(page, /The dedicated worker was terminated and its result discarded/);
+  assert.match(page, /aria-live="polite" aria-busy=\{running\}/);
+  assert.match(page, /createRunArtifactEnvelope/);
+  assert.match(page, /execution_mode: "deterministic-simulation"/);
+  assert.match(page, /Export completed run JSON/);
+  assert.match(engine, /validGridworldRequest\(request\)/);
+  assert.match(engine, /moduleId === "reinforcement-learning"/);
+});
 
 test("value iteration solves a hand-computable deterministic MDP", () => {
   const config = {

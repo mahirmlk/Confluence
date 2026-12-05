@@ -24,6 +24,8 @@ export function MetricCard({ label, value, format = "decimal" }: MetricCardProps
 }
 
 interface MetricsDashboardProps {
+  local?: boolean;
+  datasetName?: string;
   metrics?: {
     accuracy: number;
     precision: number;
@@ -35,7 +37,7 @@ interface MetricsDashboardProps {
   };
 }
 
-export function MetricsDashboard({ metrics }: MetricsDashboardProps) {
+export function MetricsDashboard({ metrics, local = false, datasetName = "selected dataset" }: MetricsDashboardProps) {
   if (!metrics) return null;
 
   const { confusion_matrix, roc_curve } = metrics;
@@ -50,7 +52,13 @@ export function MetricsDashboard({ metrics }: MetricsDashboardProps) {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-sm font-semibold text-foreground">Metrics</h2>
+      <div>
+        <h2 className="text-sm font-semibold text-foreground">Metrics{local ? " · local" : ""}</h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          {local ? `Computed in this browser for ${datasetName}. ` : "Computed for the selected classification dataset. "}
+          Scores use stratified cross-validation with at most five folds; each prediction comes from a fold that did not train on that row. The folds are not independent datasets, and this is not an untouched final test set.
+        </p>
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <MetricCard label="Accuracy" value={metrics.accuracy} format="percent" />
         <MetricCard label="Precision" value={metrics.precision} format="percent" />

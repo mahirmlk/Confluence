@@ -5,6 +5,7 @@ import Link from "next/link";
 import { SearchPalette } from "@/components/layout/SearchPalette";
 
 const NAV_LINKS = [
+  { href: "/labs", label: "Labs" },
   { href: "/#features", label: "Features" },
   { href: "/#algorithms", label: "Algorithms" },
   { href: "/resources", label: "Resources" },

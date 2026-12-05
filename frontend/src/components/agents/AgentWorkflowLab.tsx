@@ -3,9 +3,43 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { getWorkflowDefinition, replayAt, type TraceSpan, type WorkflowResult } from "@/lib/agents/workflow";
+import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
 
 const template = getWorkflowDefinition();
 const presets = ["How do workflow traces work?", "Why are tool permissions fixed?", "How do bounded workflows stop?"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isWorkflowResult(value: unknown, runId: string): value is WorkflowResult {
+  if (!isRecord(value) || value.runId !== runId
+    || !["succeeded", "failed", "cancelled"].includes(String(value.status))
+    || typeof value.answer !== "string" || value.answer.length > 4096
+    || !Number.isFinite(value.durationMs) || (value.durationMs as number) < 0
+    || value.provenance !== "deterministic-local-simulation"
+    || !Array.isArray(value.trace) || value.trace.length > template.length) return false;
+  if (value.evidence !== null && (!isRecord(value.evidence)
+    || typeof value.evidence.id !== "string" || typeof value.evidence.title !== "string"
+    || typeof value.evidence.excerpt !== "string" || value.evidence.source !== "curated-local")) return false;
+  return value.trace.every((item, index) => {
+    if (!isRecord(item) || !isRecord(item.attributes)) return false;
+    const expected = template[index];
+    if (!expected) return false;
+    const expectedKind = expected.operation === "lookup_curated_record" ? "TOOL"
+      : expected.operation === "route_on_evidence" ? "ROUTER"
+        : expected.operation === "format_answer" ? "OUTPUT" : "CHAIN";
+    return item.schemaVersion === 1
+      && item.spanId === expected.id
+      && item.parentSpanId === expected.parent
+      && item.name === expected.operation
+      && item.spanKind === expectedKind
+      && ["ok", "error", "cancelled"].includes(String(item.status))
+      && Number.isFinite(item.startedAtMs) && Number.isFinite(item.durationMs) && (item.durationMs as number) >= 0
+      && item.attributes.sequence === index + 1
+      && (typeof item.input === "string" || isRecord(item.input));
+  });
+}
 
 export function AgentWorkflowLab() {
   const [query, setQuery] = useState(presets[0]);
@@ -13,41 +47,76 @@ export function AgentWorkflowLab() {
   const [selected, setSelected] = useState(1);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
-  const workerRef = useRef<Worker | null>(null);
+  const coordinatorRef = useRef<SandboxRunCoordinator | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
   const requestRef = useRef(0);
 
-  useEffect(() => () => workerRef.current?.terminate(), []);
+  const getCoordinator = () => coordinatorRef.current ?? (coordinatorRef.current = new SandboxRunCoordinator({
+    "agent-workflow": () => new Worker(new URL("../../lib/agents/agent.worker.ts", import.meta.url)),
+    "agent-evaluation": () => new Worker(new URL("../../lib/agents/evaluation.worker.ts", import.meta.url)),
+  }));
+
+  useEffect(() => () => {
+    requestRef.current++;
+    const runId = activeRunIdRef.current;
+    if (runId) void coordinatorRef.current?.cancel(runId);
+  }, []);
 
   const run = () => {
-    workerRef.current?.terminate();
-    const worker = new Worker(new URL("../../lib/agents/agent.worker.ts", import.meta.url));
-    workerRef.current = worker;
     const requestId = ++requestRef.current;
+    const activeRunId = activeRunIdRef.current;
+    if (activeRunId) void coordinatorRef.current?.cancel(activeRunId);
+    activeRunIdRef.current = null;
     setRunning(true);
-    setMessage("");
+    setMessage("Starting the local worker…");
     setResult(null);
-    worker.onmessage = (event: MessageEvent<{ type: string; requestId: number; result?: WorkflowResult; message?: string }>) => {
-      if (event.data.requestId !== requestRef.current) return;
-      if (event.data.type === "result" && event.data.result) {
-        setResult(event.data.result);
-        setSelected(1);
-      } else if (event.data.type === "error") setMessage(event.data.message ?? "Workflow failed safely.");
-      setRunning(false);
-      worker.terminate();
-      workerRef.current = null;
-    };
-    worker.onerror = () => {
-      setMessage("The local workflow worker could not complete this run.");
-      setRunning(false);
-      worker.terminate();
-      workerRef.current = null;
-    };
-    worker.postMessage({ type: "run", query, requestId });
+    const runner = getCoordinator();
+    const run = runner.start<{ workflow: unknown }>("agent-workflow", { query }, (received) => {
+      if (requestId !== requestRef.current) return;
+      if (received.type === "queued") {
+        setMessage(received.message);
+        return;
+      }
+      if (received.type === "started") {
+        setMessage("The fixed local workflow is running. No model or network service is used.");
+        return;
+      }
+      if (received.type === "error") {
+        setMessage(received.message);
+        return;
+      }
+    }, (estimate) => {
+      if (requestId === requestRef.current) setMessage(`${estimate.explanation} No model or network service is used.`);
+    });
+    activeRunIdRef.current = run.runId;
+    void run.promise.then(({ result: output, provenance }) => {
+      if (requestId !== requestRef.current) return;
+      const workflow = output.workflow;
+      if (!isWorkflowResult(workflow, run.runId)
+        || provenance.algorithm !== "agent-workflow"
+        || provenance.seed !== undefined) {
+        setMessage("The local workflow result did not match its validated run contract.");
+        return;
+      }
+      setResult(workflow);
+      setSelected(1);
+    }).catch((error: unknown) => {
+      if (requestId !== requestRef.current) return;
+      setMessage(error instanceof DOMException && error.name === "AbortError"
+        ? "The local workflow was canceled by terminating its dedicated worker."
+        : error instanceof Error ? error.message : "The local workflow worker could not complete this run.");
+    }).finally(() => {
+      if (requestId === requestRef.current) {
+        activeRunIdRef.current = null;
+        setRunning(false);
+      }
+    });
   };
 
   const cancel = () => {
-    workerRef.current?.terminate();
-    workerRef.current = null;
+    const runId = activeRunIdRef.current;
+    if (runId) void coordinatorRef.current?.cancel(runId);
+    activeRunIdRef.current = null;
     requestRef.current += 1;
     setRunning(false);
     setMessage("Cancelled. Terminating the dedicated worker prevents any later tool calls.");

@@ -3,16 +3,21 @@
 import React from "react";
 import type { ModelAutopsyResponse } from "@/lib/api/client";
 
-export function LocalHeldoutMetrics({ result }: { result: ModelAutopsyResponse }) {
+export function LocalHeldoutMetrics({ result, classNames }: { result: ModelAutopsyResponse; classNames?: string[] }) {
   const { metrics } = result;
-  const classes = metrics.per_class.map((row) => row.class_label);
+  const className = (code: number) => classNames?.[code]
+    ? `${classNames[code]} (Class ${code})`
+    : `Class ${code}`;
+  const classes = metrics.per_class.map((row) => className(row.class_label));
 
   return (
     <section className="space-y-4" aria-labelledby="local-heldout-metrics-title">
       <div>
         <h2 id="local-heldout-metrics-title" className="text-sm font-semibold text-foreground">Held-out metrics · local refit</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Pyodide refit on the seeded synthetic blobs dataset: stratified 75% train / 25% holdout, seed 42. This is a separate evaluation fit; it does not reuse predictions from the visualization model. Accuracy and class metrics below come from the held-out labels.
+          {classNames
+            ? `Pyodide refit on ${result.config.n_samples} complete mapped CSV rows: stratified 75% train / 25% holdout, seed 42. StandardScaler is fit on training rows only; the visualization PCA projection is not reused. Rows remain in this browser.`
+            : "Pyodide refit on the seeded synthetic blobs dataset: stratified 75% train / 25% holdout, seed 42."} This is a separate evaluation fit; it does not reuse predictions from the visualization model. Accuracy and class metrics below come from the held-out labels.
         </p>
       </div>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -38,7 +43,7 @@ export function LocalHeldoutMetrics({ result }: { result: ModelAutopsyResponse }
           <caption className="sr-only">Precision, recall, F1 and support for each held-out class.</caption>
           <thead><tr><th className="px-2 py-1 text-left">Class</th><th className="px-2 py-1 text-right">Precision</th><th className="px-2 py-1 text-right">Recall</th><th className="px-2 py-1 text-right">F1</th><th className="px-2 py-1 text-right">Support</th></tr></thead>
           <tbody>{metrics.per_class.map((row) => <tr key={row.class_label}>
-            <th scope="row" className="px-2 py-1 text-left font-medium">{row.class_label}</th>
+            <th scope="row" className="px-2 py-1 text-left font-medium">{className(row.class_label)}</th>
             <td className="px-2 py-1 text-right font-mono">{row.precision.toFixed(3)}</td>
             <td className="px-2 py-1 text-right font-mono">{row.recall.toFixed(3)}</td>
             <td className="px-2 py-1 text-right font-mono">{row.f1.toFixed(3)}</td>

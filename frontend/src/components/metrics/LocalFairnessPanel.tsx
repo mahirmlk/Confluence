@@ -12,6 +12,8 @@ function formatRate(rate: ProportionWithWilsonInterval): string {
 export function LocalFairnessPanel({
   result,
   provenance,
+  inputDescription,
+  featureNames,
   feature,
   quantile,
   loading,
@@ -24,12 +26,14 @@ export function LocalFairnessPanel({
 }: {
   result: LocalFairnessResult | null;
   provenance: LocalRuntimeProvenance | null;
-  feature: "feature-1" | "feature-2";
+  inputDescription: string;
+  featureNames: string[];
+  feature: number;
   quantile: number;
   loading: boolean;
   error: string;
   progress: string;
-  onFeatureChange: (value: "feature-1" | "feature-2") => void;
+  onFeatureChange: (value: number) => void;
   onQuantileChange: (value: number) => void;
   onRun: () => void;
   onCancel: () => void;
@@ -41,15 +45,14 @@ export function LocalFairnessPanel({
     <section className="space-y-4" aria-labelledby="local-fairness-title">
       <div>
         <h2 id="local-fairness-title" className="text-sm font-semibold text-foreground">Exploratory group metrics · local</h2>
-        <p className="mt-1 text-xs text-muted-foreground">Choose a feature and empirical cutoff to define two slices of the generated blobs data. The grouping feature is not inferred to be sensitive and is not used as a protected attribute. Model fit uses training rows; all group rates use the separate stratified holdout.</p>
+        <p className="mt-1 text-xs text-muted-foreground">Choose a feature and empirical cutoff to define two exploratory slices in {inputDescription}. The grouping feature is not inferred to be sensitive and is not used as a protected attribute. Its cutoff is determined from training rows; all group rates use the separate stratified holdout.</p>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <label className="text-xs text-muted-foreground">
           Slice by feature
-          <select value={feature} onChange={(event) => onFeatureChange(event.target.value as "feature-1" | "feature-2")} className="mt-1 min-h-9 w-full rounded-md border border-border bg-background px-2 text-foreground">
-            <option value="feature-1">Feature 1</option>
-            <option value="feature-2">Feature 2</option>
+          <select value={feature} onChange={(event) => onFeatureChange(Number(event.target.value))} className="mt-1 min-h-9 w-full rounded-md border border-border bg-background px-2 text-foreground">
+            {featureNames.map((name, index) => <option key={`${index}-${name}`} value={index}>{name}</option>)}
           </select>
         </label>
         <label className="text-xs text-muted-foreground">
@@ -65,7 +68,7 @@ export function LocalFairnessPanel({
       </button>
       {loading && <><button type="button" onClick={onCancel} className="ml-2 min-h-9 rounded-md border border-border px-3 py-2 text-xs">Cancel</button><p className="text-xs text-muted-foreground" role="status" aria-live="polite">{progress || "Fitting on training rows and measuring the holdout…"}</p></>}
       {error && <p className="text-xs text-destructive" role="alert">Local subgroup analysis failed: {error}</p>}
-      {result && (result.group_feature_index !== (feature === "feature-1" ? 0 : 1) || result.group_quantile !== quantile) && <p className="text-xs text-muted-foreground" role="status">Group controls changed. The displayed result uses {result.group_feature} at its {Math.round(result.group_quantile * 100)}th percentile; recompute to apply the current selection.</p>}
+      {result && (result.group_feature_index !== feature || result.group_quantile !== quantile) && <p className="text-xs text-muted-foreground" role="status">Group controls changed. The displayed result uses {result.group_feature} at its {Math.round(result.group_quantile * 100)}th percentile; recompute to apply the current selection.</p>}
 
       {result && summary && <>
         <dl className="grid grid-cols-2 gap-2 text-[10px]">

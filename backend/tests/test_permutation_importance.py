@@ -4,6 +4,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.datasets import make_blobs
 
 from confluence_ml.algorithms.permutation import held_out_permutation_importance
+from confluence_ml.algorithms.classification import build_autopsy_classifier
+from confluence_ml.datasets.visualization import generate_builtin_dataset
 
 
 def test_held_out_permutation_importance_is_seeded_and_uses_quarter_holdout():
@@ -39,6 +41,21 @@ def test_held_out_permutation_importance_is_seeded_and_uses_quarter_holdout():
         assert feature["importance_repeat_std"] == pytest.approx(
             np.std(feature["importance_repeats"])
         )
+
+
+@pytest.mark.parametrize("dataset_name,n_samples,class_count", [("blobs-3class", 12, 3), ("blobs-4class", 16, 4)])
+def test_held_out_permutation_importance_supports_seeded_multiclass_fixtures(dataset_name, n_samples, class_count):
+    X, y = generate_builtin_dataset(dataset_name, n_samples=n_samples, noise=0.4)
+    result = held_out_permutation_importance(
+        build_autopsy_classifier("logistic-regression", {"C": 1}), X, y,
+        ["Feature 1", "Feature 2"], scoring="f1_macro", n_repeats=2, random_state=42,
+    )
+
+    assert set(np.unique(y)) == set(range(class_count))
+    assert result["n_train"] + result["n_test"] == n_samples
+    assert result["n_test"] >= class_count
+    assert result["scoring"] == "f1_macro"
+    assert len(result["features"]) == 2
 
 
 def test_held_out_permutation_importance_rejects_holdout_too_small_for_classes():

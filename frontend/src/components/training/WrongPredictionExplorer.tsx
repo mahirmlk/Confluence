@@ -2,7 +2,17 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, getModelAutopsy, type ModelAutopsyResponse } from "@/lib/api/client";
-import { LocalMlWorkerClient } from "@/lib/compute/local-ml";
+import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@/lib/compute/local-ml";
+import { supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
+
+interface UploadedCsvAutopsyData {
+  X: number[][];
+  y: number[];
+  featureNames: string[];
+  classNames: string[];
+  sourceSha256: string;
+  rowIds: string[];
+}
 
 interface WrongPredictionExplorerProps {
   algorithm: string;
@@ -11,6 +21,7 @@ interface WrongPredictionExplorerProps {
   noise: number;
   nSamples: number;
   dataSource: string;
+  uploadedCsv?: UploadedCsvAutopsyData;
   onClose: () => void;
 }
 
@@ -54,6 +65,7 @@ export function WrongPredictionExplorer({
   noise,
   nSamples,
   dataSource,
+  uploadedCsv,
   onClose,
 }: WrongPredictionExplorerProps) {
   const [view, setView] = useState<"training" | "held-out">("training");
@@ -115,13 +127,17 @@ export function WrongPredictionExplorer({
     random_state: 42,
     max_cases: 10,
     neighbor_count: 3,
-  }), [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }), [algorithm, datasetName, hyperparameters, noise, nSamples, uploadedCsv?.X, uploadedCsv?.y, uploadedCsv?.featureNames, uploadedCsv?.classNames]);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setResult(null);
     setCurrentIndex(0);
+    if (uploadedCsv) {
+      setLoading(false);
+      return () => controller.abort();
+    }
     api.post<WrongPredictionsResult>("/wrong-predictions", {
       algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples,
     }, { signal: controller.signal })
@@ -133,7 +149,7 @@ export function WrongPredictionExplorer({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, uploadedCsv?.X, uploadedCsv?.y, uploadedCsv?.featureNames, uploadedCsv?.classNames]);
 
   useEffect(() => {
     controllerRef.current?.abort();
@@ -200,17 +216,19 @@ export function WrongPredictionExplorer({
     let requestId: number | null = null;
     try {
       const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
-      const run = client.runAutopsy({
-        operation: "autopsy",
-        algorithm,
-        dataset_name: "blobs",
-        hyperparameters: parameters,
-        noise,
-        n_samples: nSamples,
-        test_fraction: request.test_fraction,
-        random_state: request.random_state,
-        max_cases: request.max_cases,
-        neighbor_count: request.neighbor_count,
+      const uploadedRequest: LocalUploadedAutopsyRequest | null = uploadedCsv ? {
+        operation: "uploaded-autopsy", algorithm: algorithm as LocalUploadedAutopsyRequest["algorithm"],
+        hyperparameters: parameters, X: uploadedCsv.X, y: uploadedCsv.y,
+        feature_names: uploadedCsv.featureNames, class_names: uploadedCsv.classNames,
+        source_sha256: uploadedCsv.sourceSha256, row_ids: uploadedCsv.rowIds,
+        test_fraction: request.test_fraction, random_state: 42,
+        max_cases: request.max_cases, neighbor_count: request.neighbor_count,
+      } : null;
+      const run = client.runAutopsy(uploadedRequest ?? {
+        operation: "autopsy", algorithm: algorithm as LocalAutopsyRequest["algorithm"],
+        dataset_name: "blobs", hyperparameters: parameters, noise, n_samples: nSamples,
+        test_fraction: request.test_fraction, random_state: request.random_state,
+        max_cases: request.max_cases, neighbor_count: request.neighbor_count,
       }, setLocalProgress);
       localRequestIdRef.current = run.requestId;
       requestId = run.requestId;
@@ -249,6 +267,11 @@ export function WrongPredictionExplorer({
   const displayed = candidate ?? baseline;
   const failure = baseline?.failures[currentIndex];
   const baselineFailure = baseline?.failures[currentIndex];
+  const sourceRowId = baselineFailure && "source_row_id" in baselineFailure
+    && typeof baselineFailure.source_row_id === "string" ? baselineFailure.source_row_id : null;
+  const classLabel = (code: number) => uploadedCsv?.classNames[code]
+    ? `${uploadedCsv.classNames[code]} (Class ${code})`
+    : `Class ${code}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
@@ -279,7 +302,10 @@ export function WrongPredictionExplorer({
           >Held-out review</button>
         </div>
 
-        {view === "training" && (
+        {view === "training" && uploadedCsv ? <div className={card}>
+          <p className="text-sm font-medium">Training-set error details are unavailable for uploaded local runs.</p>
+          <p className="text-xs text-muted-foreground mt-1">The CSV visualization fit uses all mapped rows. This dialog does not retain that estimator; run the separate held-out fit to inspect untouched rows without sending their data to a server.</p>
+        </div> : view === "training" && (
           loading ? <p className="text-sm text-muted-foreground" role="status">Analyzing training predictions…</p>
             : !result ? <p className="text-sm text-destructive" role="alert">Training error analysis is unavailable. Check the API connection and retry.</p>
               : <>
@@ -314,18 +340,22 @@ export function WrongPredictionExplorer({
         )}
 
         {view === "held-out" && (
-          dataSource !== "synthetic" ? <div className={card}>
-            <p className="text-sm font-medium">Held-out review is limited to the built-in dataset source.</p>
-            <p className="text-xs text-muted-foreground mt-1">Uploaded, inline, custom and generator data are not sent or substituted. Switch to the built-in dataset source to run this separate evaluation.</p>
+          dataSource !== "synthetic" && !(dataSource === "upload" && uploadedCsv) ? <div className={card}>
+            <p className="text-sm font-medium">Local held-out review is unavailable for this data source.</p>
+            <p className="text-xs text-muted-foreground mt-1">Inline, custom and generator data are not sent or substituted. Switch to a supported source to run a separate evaluation.</p>
           </div> : <div className="space-y-4">
             <div className={card}>
-              <p className="text-xs text-foreground">This refits the selected algorithm on a stratified 75% training split of the built-in dataset, then inspects the untouched 25% holdout. It is a separate experiment; it does not inspect the current full-data fit.</p>
-              <p className="text-xs text-muted-foreground mt-2">Built-in dataset: {datasetName} · seed 42 · computed by the existing API.</p>
+              <p className="text-xs text-foreground">This refits the selected algorithm on a stratified training split, then inspects the untouched holdout. It is a separate experiment; it does not inspect the current visualization fit.</p>
+              {uploadedCsv
+                ? <p className="text-xs text-muted-foreground mt-2">Private local CSV · {uploadedCsv.X.length} complete mapped rows · {uploadedCsv.featureNames.length} features · seed 42. StandardScaler is fit only on training rows. The visualization’s PCA projection is not reused for evaluation.</p>
+                : <p className="text-xs text-muted-foreground mt-2">Built-in dataset: {datasetName} · seed 42 · computed locally or by the existing API.</p>}
               {!baseline && <div className="mt-3 flex flex-wrap gap-2">
-                {dataSource === "synthetic" && datasetName === "blobs" && ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm)
+                {(uploadedCsv
+                  ? supportsLocalUploadedHoldout({ algorithm, hyperparameters, X: uploadedCsv.X, y: uploadedCsv.y, testFraction: request.test_fraction })
+                  : dataSource === "synthetic" && datasetName === "blobs" && ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm))
                   ? <button onClick={() => runLocalAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded bg-primary text-primary-foreground text-xs disabled:opacity-50 ${focusRing}`}>{autopsyLoading ? "Running held-out fit…" : "Run locally with Pyodide"}</button>
-                  : <p className={`${label} self-center`}>Local review currently supports the built-in blobs dataset with five bounded classifiers.</p>}
-                <button onClick={() => runAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Use server fallback</button>
+                  : <p className={`${label} self-center`}>{uploadedCsv ? "This classifier or mapped dataset exceeds the local held-out limits." : "Local review currently supports five bounded classifiers for this source."}</p>}
+                {!uploadedCsv && <button onClick={() => runAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Use server fallback</button>}
               </div>}
               {localProgress && <p className={`${label} mt-2`} role="status">{localProgress}</p>}
               {autopsyLoading && <button onClick={cancelAutopsy} className={`mt-2 px-3 py-2 rounded border border-border text-xs ${focusRing}`}>Cancel run</button>}
@@ -349,20 +379,20 @@ export function WrongPredictionExplorer({
               <div className={card}>
                 <h3 className="font-medium mb-2">{candidate ? "Candidate confusion matrix" : "Held-out confusion matrix"}</h3>
                 <p className={`${label} mb-2`}>Rows are actual classes; columns are predicted classes.</p>
-                <div className="overflow-x-auto"><table className="w-full text-center font-mono"><thead><tr><th scope="col" className="text-left">Actual / predicted</th>{displayed.metrics.per_class.map((item) => <th scope="col" key={item.class_label}>Class {item.class_label}</th>)}</tr></thead><tbody>{displayed.metrics.confusion_matrix.map((row, rowIndex) => <tr key={displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex}><th scope="row" className="text-left">Class {displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex}</th>{row.map((count, columnIndex) => <td key={columnIndex}>{count}</td>)}</tr>)}</tbody></table></div>
+                <div className="overflow-x-auto"><table className="w-full text-center font-mono"><thead><tr><th scope="col" className="text-left">Actual / predicted</th>{displayed.metrics.per_class.map((item) => <th scope="col" key={item.class_label}>{classLabel(item.class_label)}</th>)}</tr></thead><tbody>{displayed.metrics.confusion_matrix.map((row, rowIndex) => <tr key={displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex}><th scope="row" className="text-left">{classLabel(displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex)}</th>{row.map((count, columnIndex) => <td key={columnIndex}>{count}</td>)}</tr>)}</tbody></table></div>
               </div>
               {failure ? <div className="space-y-3 text-xs">
                 {candidate && <p className={`${card} text-muted-foreground`}>Failure details below remain anchored to the immutable baseline case. The candidate comparison reports aggregate metrics on the same split; this API does not yet return per-case candidate outcomes.</p>}
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className={label}>Held-out sample #{failure.sample_id}</span>
-                  <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">Expected class {failure.expected_class}</span>
-                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300">Predicted class {failure.predicted_class}</span>
+                  <span className={label}>Held-out mapped row #{failure.sample_id}{sourceRowId ? ` · source row ${sourceRowId}` : ""}</span>
+                  <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">Expected {classLabel(failure.expected_class)}</span>
+                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300">Predicted {classLabel(failure.predicted_class)}</span>
                 </div>
                 <div className={card}>
                   <h3 className="font-medium mb-2">Measured features and training range</h3>
                     <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr className={label}><th scope="col" className="pr-2">Feature</th><th scope="col" className="pr-2">Value</th><th scope="col">Training range</th></tr></thead><tbody>{failure.features.map((feature) => <tr key={feature.name}><td className="pr-2 py-1">{feature.name}</td><td className="pr-2 font-mono">{fixed(feature.value)}</td><td className="font-mono">[{fixed(feature.train_min)}, {fixed(feature.train_max)}]{feature.inside_train_range ? "" : " · outside"}</td></tr>)}</tbody></table></div>
                 </div>
-                {failure.probabilities.length > 0 && <div className={card}><h3 className="font-medium mb-1">Model score outputs</h3><p className="text-muted-foreground mb-2">Calibration quality was not evaluated.</p><div className="space-y-1">{failure.probabilities.map((score) => <div key={score.class_label} className="flex justify-between"><span>Class {score.class_label}</span><span className="font-mono">{percent(score.probability)}</span></div>)}</div></div>}
+                {failure.probabilities.length > 0 && <div className={card}><h3 className="font-medium mb-1">Model score outputs</h3><p className="text-muted-foreground mb-2">Calibration quality was not evaluated.</p><div className="space-y-1">{failure.probabilities.map((score) => <div key={score.class_label} className="flex justify-between"><span>{classLabel(score.class_label)}</span><span className="font-mono">{percent(score.probability)}</span></div>)}</div></div>}
                 <div className={card}><h3 className="font-medium mb-1">Nearest training examples</h3><p className={`${label} mb-2`}>{failure.neighbor_distance_space}</p>{failure.neighbors.map((neighbor) => <div className="flex gap-2 py-0.5" key={neighbor.sample_id}><span>#{neighbor.sample_id}</span><span>Class {neighbor.label}</span><span className={`${label} ml-auto`}>distance {fixed(neighbor.distance)}</span></div>)}</div>
                 {failure.evidence.map((item, index) => <div className={card} key={`${item.kind}-${index}`}><h3 className="font-medium mb-1">{item.title}</h3>{item.items.length > 0 && <ul className="list-disc pl-4 space-y-1">{item.items.map((entry, itemIndex) => <li key={itemIndex} className="font-mono break-words">{entry}</li>)}</ul>}<p className={`${label} mt-2`}>{item.note}</p></div>)}
                 <div className={card}><h3 className="font-medium mb-2">Measured observations</h3>{failure.observations.map((item, index) => <p className="mb-2 last:mb-0" key={index}><strong>{item.label}:</strong> {item.detail}</p>)}<h3 className="font-medium mt-3 mb-2">Possible explanations to investigate</h3>{failure.hypotheses.map((item, index) => <div className="mb-2 last:mb-0" key={index}><p>{item.statement}</p><p className={label}>{item.basis}: {item.evidence.join("; ")}</p></div>)}</div>

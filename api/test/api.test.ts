@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { app } from "../src/index.js";
+import { LAB_MODULES } from "../../packages/module-registry/index.cjs";
 
 const env = { ALLOWED_ORIGINS: "https://confluence.example,http://localhost:3000" };
 type TestRateLimiter = { limit(input: { key: string }): Promise<{ success: boolean }> };
@@ -32,8 +33,17 @@ test("capabilities truthfully report disabled cloud operations", async () => {
     persistence: "not-configured",
     hostedAI: "disabled",
     rateLimiting: "not-configured",
-    availableOperations: ["health", "capabilities", "openapi", "session"],
+    availableOperations: ["health", "capabilities", "modules", "openapi", "session"],
   });
+});
+
+test("public module catalog is sourced from the shared registry and preserves its local contracts", async () => {
+  const response = await request("/v1/modules");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { modules: typeof LAB_MODULES };
+  assert.deepEqual(body.modules, LAB_MODULES);
+  assert.equal(new Set(body.modules.map(({ id }) => id)).size, body.modules.length);
+  assert.ok(body.modules.every(({ capabilities }) => capabilities?.computeEstimate.status === "not-measured"));
 });
 
 test("reports the approximate rate limiter only when the binding exists", async () => {
@@ -50,10 +60,11 @@ test("OpenAPI paths match all advertised routes and reference Zod schemas", asyn
     paths: Record<string, unknown>;
     components: { schemas: Record<string, { type?: string }> };
   };
-  assert.deepEqual(Object.keys(spec.paths).sort(), ["/account", "/auth/sign-in/social", "/auth/sign-out", "/capabilities", "/health", "/openapi.json", "/session", "/workspace/projects", "/workspace/runs", "/workspace/runs/{runId}", "/workspace/sync"]);
+  assert.deepEqual(Object.keys(spec.paths).sort(), ["/account", "/auth/sign-in/social", "/auth/sign-out", "/capabilities", "/health", "/modules", "/openapi.json", "/session", "/workspace/projects", "/workspace/runs", "/workspace/runs/{runId}", "/workspace/sync"]);
   assert.equal(spec.components.schemas.Capabilities.type, "object");
   assert.equal(spec.components.schemas.Health.type, "object");
   assert.equal(spec.components.schemas.ApiError.type, "object");
+  assert.equal(spec.components.schemas.ModuleCatalog.type, "object");
 });
 
 test("echoes only a well-formed request UUID", async () => {

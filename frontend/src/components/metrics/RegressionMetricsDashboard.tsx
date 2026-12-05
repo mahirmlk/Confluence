@@ -24,6 +24,8 @@ function MetricCard({ label, value, format = "decimal" }: MetricCardProps) {
 }
 
 interface RegressionMetricsDashboardProps {
+  local?: boolean;
+  datasetName?: string;
   metrics: {
     r2: number;
     mse: number;
@@ -35,10 +37,15 @@ interface RegressionMetricsDashboardProps {
   };
 }
 
-export function RegressionMetricsDashboard({ metrics }: RegressionMetricsDashboardProps) {
+export function RegressionMetricsDashboard({ metrics, local = false, datasetName = "selected dataset" }: RegressionMetricsDashboardProps) {
   return (
     <div className="space-y-4">
-      <h2 className="text-sm font-semibold text-foreground">Regression Metrics</h2>
+      <div>
+        <h2 className="text-sm font-semibold text-foreground">Regression Metrics{local ? " · local" : ""}</h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          {local ? `Computed in this browser for ${datasetName} from ${metrics.actual.length} observations.` : "Computed for the selected regression dataset."} R², MSE, RMSE and MAE use shuffled five-fold cross-validation with seed 42. Each prediction is out of fold; this is not an independent final test set, and the five folds are not five independent datasets.
+        </p>
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <MetricCard label="R²" value={metrics.r2} format="decimal" />
         <MetricCard label="MSE" value={metrics.mse} format="number" />

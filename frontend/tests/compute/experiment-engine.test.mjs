@@ -39,7 +39,7 @@ test("Pyodide estimate reports catalog bounds without inventing time or memory",
   assert.equal(estimate.wallClockMs, null);
   assert.equal(estimate.peakMemoryBytes, null);
   assert.ok(Object.keys(estimate.resourceLimits).length > 0);
-  assert.match(estimate.explanation, /worker validates/u);
+  assert.match(estimate.explanation, /Exact command limits are checked in the worker/u);
 });
 
 test("engine routing follows the catalog and never falls back to hosted scientific compute", async () => {

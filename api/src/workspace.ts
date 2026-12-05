@@ -13,18 +13,61 @@ const Finite = z.number().finite();
 const Uuid = z.uuid();
 const Point = z.tuple([Finite, Finite]);
 const Grid = z.array(z.array(Finite).max(120)).max(120);
+const UPLOADED_CLASSIFIERS = ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest", "rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting", "qda", "gp-classifier", "perceptron", "mlp"] as const;
+const SYNTHETIC_CLASS_COUNTS = {
+  blobs: 2, "blobs-3class": 3, "blobs-4class": 4,
+  moons: 2, circles: 2, spirals: 2, xor: 2, "linearly-separable": 2, checkerboard: 2,
+} as const;
 const ClassConfig = z.strictObject({
-  family: z.literal("classification"), algorithm: z.enum(["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"]),
-  dataset_name: z.literal("blobs"), hyperparameters: z.record(z.string(), Finite), noise: Finite,
+  family: z.literal("classification"), algorithm: z.enum(UPLOADED_CLASSIFIERS),
+  dataset_name: z.enum(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]), hyperparameters: z.record(z.string(), Finite), noise: Finite,
   n_samples: z.number().int(), resolution: z.number().int(), seed: z.number().int(),
 });
+const UploadedClassConfig = z.strictObject({
+  family: z.literal("classification"), algorithm: z.enum(UPLOADED_CLASSIFIERS),
+  dataset_name: z.literal("uploaded-csv"), hyperparameters: z.record(z.string(), Finite), noise: z.literal(0),
+  n_samples: z.number().int(), resolution: z.number().int(), seed: z.number().int(),
+  source_sha256: z.string().regex(/^[a-f0-9]{64}$/i),
+  source_row_count: z.number().int().min(10).max(10_000), excluded_row_count: z.number().int().min(0).max(10_000),
+  feature_names: z.array(z.string().min(1).max(128)).min(2).max(10),
+  target_name: z.string().min(1).max(128), class_names: z.array(z.string().min(1).max(128)).min(2).max(10),
+}).refine((config) => config.feature_names.every((name) => name.trim().length > 0)
+  && new Set(config.feature_names.map((name) => name.trim())).size === config.feature_names.length
+  && config.target_name.trim().length > 0
+  && !config.feature_names.some((name) => name.trim() === config.target_name.trim())
+  && config.class_names.every((name) => name.trim().length > 0)
+  && new Set(config.class_names.map((name) => name.trim())).size === config.class_names.length
+  && config.source_row_count - config.excluded_row_count === config.n_samples
+  && config.resolution >= 20);
+const CustomPointsClassConfig = z.strictObject({
+  family: z.literal("classification"), algorithm: z.enum(UPLOADED_CLASSIFIERS), dataset_name: z.literal("custom-points"),
+  hyperparameters: z.record(z.string(), Finite), noise: z.literal(0), n_samples: z.number().int().min(10).max(1000),
+  resolution: z.number().int().min(20).max(120), seed: z.literal(42),
+  source_X: z.array(Point).min(10).max(1000), source_y: z.array(z.number().int().min(0).max(1)).min(10).max(1000),
+  feature_names: z.tuple([z.literal("Feature 1"), z.literal("Feature 2")]),
+  class_names: z.tuple([z.literal("Blue class"), z.literal("Red class")]),
+}).refine((config) => config.source_X.length === config.n_samples && config.source_y.length === config.n_samples
+  && config.source_X.every((point) => point.every((value) => value >= -5 && value <= 5))
+  && config.source_y.filter((label) => label === 0).length >= 2
+  && config.source_y.filter((label) => label === 1).length >= 2);
 const RegressionConfig = z.strictObject({
-  family: z.literal("regression"), algorithm: z.enum(["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"]),
-  dataset_name: z.literal("sine"), hyperparameters: z.record(z.string(), Finite), noise: Finite,
+  family: z.literal("regression"), algorithm: z.enum(["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor", "knn-regressor", "random-forest-regressor", "gradient-boosting-regressor", "gaussian-process-regressor", "mlp-regressor"]),
+  dataset_name: z.enum(["sine", "diabetes", "diabetes-full"]), hyperparameters: z.record(z.string(), Finite), noise: Finite,
   n_samples: z.number().int(), resolution: z.number().int(), seed: z.number().int(),
 });
-const Config = z.discriminatedUnion("family", [ClassConfig, RegressionConfig]);
-const Result = z.strictObject({
+const DimReductionConfig = z.strictObject({
+  family: z.literal("dim-reduction"), algorithm: z.enum(["pca", "tsne", "umap", "isomap", "lda"]),
+  dataset_name: z.enum(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"]),
+  hyperparameters: z.record(z.string(), Finite), noise: Finite, n_samples: z.number().int(), resolution: z.number().int(),
+  seed: z.number().int(), n_components: z.literal(2),
+});
+const ClusteringConfig = z.strictObject({
+  family: z.literal("clustering"), algorithm: z.enum(["kmeans", "dbscan", "agglomerative", "gmm", "spectral"]), dataset_name: z.literal("blobs"),
+  hyperparameters: z.record(z.string(), Finite), noise: Finite, n_samples: z.number().int(),
+  resolution: z.number().int(), seed: z.number().int(),
+});
+const Config = z.union([ClassConfig, UploadedClassConfig, CustomPointsClassConfig, RegressionConfig, DimReductionConfig, ClusteringConfig]);
+const GridResult = z.strictObject({
   grid: Grid,
   algorithm: z.string().min(1).max(80),
   cache_hit: z.boolean(),
@@ -33,18 +76,52 @@ const Result = z.strictObject({
   viz_metadata: z.strictObject({
     original_features: z.number().int().positive(), displayed_dimensions: z.number().int().positive(), scaled: z.boolean(),
     pca_applied: z.boolean(), explained_variance_ratio: z.array(Finite).max(32).nullable(),
-    total_variance_explained: Finite.nullable(), class_names: z.array(z.string().max(80)).max(32).optional(),
+    total_variance_explained: Finite.nullable(), feature_names: z.array(z.string().max(128)).max(10).optional(), class_names: z.array(z.string().max(128)).max(32).optional(),
   }).nullable().optional(),
   contour_lines: z.array(z.array(Point).max(5000)).max(5000).optional(),
   uncertainty_grid: Grid.nullable().optional(),
 });
+const EmbeddingInfo = z.union([
+  z.strictObject({ explained_variance: z.array(Finite).max(2), components: z.array(z.array(Finite).max(2)).max(2) }),
+  z.strictObject({ kl_divergence: Finite }),
+  z.strictObject({ fallback: z.literal("PCA (UMAP not installed)").optional() }),
+  z.strictObject({ reconstruction_error: Finite }),
+  z.strictObject({ explained_variance: z.array(Finite).max(2) }),
+]);
+const EmbeddingResult = z.strictObject({
+  embedding: z.array(Point).min(10).max(1000), algorithm: z.enum(["pca", "tsne", "umap", "isomap", "lda"]), cache_hit: z.boolean(),
+  points: z.strictObject({ X: z.array(Point).min(10).max(1000), y: z.array(Finite).min(10).max(1000) }),
+  info: EmbeddingInfo,
+});
+const ClusteringResult = z.strictObject({
+  label_grid: z.array(z.array(z.number().int().min(-1).max(999)).max(120)).max(120), algorithm: z.enum(["kmeans", "dbscan", "agglomerative", "gmm", "spectral"]), cache_hit: z.boolean(),
+  points: z.strictObject({ X: z.array(Point).max(1000), y: z.array(Finite).max(1000) }),
+  metrics: z.strictObject({
+    grid_assignment: z.enum(["estimator predict()", "5-nearest-neighbor surrogate; DBSCAN noise is treated as a label", "5-nearest-neighbor surrogate for a model without predict()"]), sample_cluster_labels: z.array(z.number().int().min(-1).max(999)).max(1000),
+    silhouette: Finite.optional(), davies_bouldin: Finite.optional(), calinski_harabasz: Finite.optional(), inertia: Finite.optional(),
+  }),
+  grid_bounds: z.strictObject({ x_min: Finite, x_max: Finite, y_min: Finite, y_max: Finite }),
+  viz_metadata: z.strictObject({
+    original_features: z.literal(2), displayed_dimensions: z.literal(2), scaled: z.boolean(),
+    pca_applied: z.literal(false), explained_variance_ratio: z.null(), total_variance_explained: z.null(),
+    class_names: z.array(z.string().max(128)).max(32).optional(),
+  }),
+});
+const Result = z.union([GridResult, EmbeddingResult, ClusteringResult]);
+const CsvSourceData = z.strictObject({
+  X: z.array(z.array(Finite).min(2).max(10)).min(10).max(1000), y: z.array(z.number().int().min(0).max(9)).min(10).max(1000),
+  row_ids: z.array(z.string().min(1).max(80)).min(10).max(1000),
+});
 const Snapshot = z.strictObject({
   schema_version: z.literal(1), id: Uuid, created_at: z.iso.datetime(), title: z.string().trim().min(1).max(80),
   config: Config, result: Result,
+  source_data: CsvSourceData.optional(),
   provenance: z.strictObject({
     engine: z.literal("Pyodide Web Worker"), pyodide_version: z.string().min(1).max(40), python_version: z.string().min(1).max(40),
     scikit_learn_version: z.string().min(1).max(40), scikit_image_version: z.string().max(40).nullable(),
     numpy_version: z.string().min(1).max(40), seed: z.number().int(), ml_core_sha256: z.string().regex(/^[a-f0-9]{64}$/i),
+    cache_hit: z.boolean().optional(),
+    worker_elapsed_ms: z.number().int().min(0).max(86_400_000).optional(),
   }), byte_length: z.number().int().positive().max(MAX_SYNC_RUN_BYTES),
 });
 
@@ -81,6 +158,7 @@ export class WorkspaceError extends Error {
 
 function verifyRun(run: WorkspaceRun): void {
   const { config, result, provenance } = run;
+  const customPointsConfig = config.family === "classification" && config.dataset_name === "custom-points" ? config : null;
   if (run.byte_length > MAX_SYNC_RUN_BYTES || JSON.stringify(run).length > MAX_SYNC_RUN_BYTES) {
     throw new WorkspaceError(413, "RUN_TOO_LARGE", "A run snapshot exceeds the 2 MiB limit.");
   }
@@ -88,17 +166,115 @@ function verifyRun(run: WorkspaceRun): void {
     || config.noise < 0 || config.noise > 5 || config.seed !== 42) {
     throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The run configuration is outside the supported local preview limits.");
   }
+  if (config.family === "dim-reduction") {
+    const { algorithm, dataset_name, hyperparameters: dimParams } = config;
+    const allowed = algorithm === "tsne" ? ["perplexity"] : ["umap", "isomap"].includes(algorithm) ? ["n_neighbors"] : [];
+    const unexpected = Object.keys(dimParams).some((key) => !allowed.includes(key));
+    const perplexity = dimParams.perplexity ?? 30;
+    const neighbors = dimParams.n_neighbors ?? (algorithm === "umap" ? 15 : 5);
+    if (unexpected
+      || (["tsne", "isomap"].includes(algorithm) && config.n_samples > 400)
+      || (algorithm === "tsne" && (!Number.isInteger(perplexity) || perplexity < 1 || perplexity > Math.min(50, config.n_samples - 1)))
+      || (["umap", "isomap"].includes(algorithm) && (!Number.isInteger(neighbors) || neighbors < 2 || neighbors > Math.min(50, config.n_samples - 1)))
+      || (algorithm === "lda" && !["blobs-3class", "blobs-4class", "iris", "wine"].includes(dataset_name))) {
+      throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The dimensionality-reduction configuration exceeds its reviewed local limits.");
+    }
+    if (run.source_data !== undefined || !("embedding" in result) || result.algorithm !== algorithm
+      || result.points.X.length !== result.points.y.length || result.embedding.length !== result.points.X.length
+      || result.points.X.length > config.n_samples
+      || result.points.X.some((point) => point.length !== 2)
+      || result.points.y.some((label) => !Number.isInteger(label) || label < 0 || label > 3)
+      || provenance.seed !== config.seed) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "Embedding rows, labels, output dimensions, and provenance do not match.");
+    }
+    const allowedInfo = algorithm === "pca" ? ["explained_variance", "components"]
+      : algorithm === "tsne" ? ["kl_divergence"]
+        : algorithm === "umap" ? ["fallback"]
+          : algorithm === "isomap" ? ["reconstruction_error"] : ["explained_variance"];
+    if (Object.keys(result.info).some((key) => !allowedInfo.includes(key))) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "Embedding metadata does not match the selected reducer.");
+    }
+    if ((algorithm === "pca" && (!("explained_variance" in result.info) || !Array.isArray(result.info.explained_variance) || !("components" in result.info) || !Array.isArray(result.info.components)))
+      || (algorithm === "tsne" && (!("kl_divergence" in result.info) || typeof result.info.kl_divergence !== "number"))
+      || (algorithm === "isomap" && (!("reconstruction_error" in result.info) || typeof result.info.reconstruction_error !== "number"))
+      || (algorithm === "lda" && (!("explained_variance" in result.info) || !Array.isArray(result.info.explained_variance)))) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "Embedding metadata is incomplete for the selected reducer.");
+    }
+    const varianceRatios = "explained_variance" in result.info ? result.info.explained_variance : null;
+    const components = "components" in result.info ? result.info.components : null;
+    if ((algorithm === "pca" && (!varianceRatios || varianceRatios.length !== 2))
+      || (algorithm === "lda" && (!varianceRatios || varianceRatios.length < 1 || varianceRatios.length > 2))
+      || (varianceRatios !== null && (varianceRatios.some((value) => value < 0 || value > 1 + 1e-6)
+        || varianceRatios.reduce((sum, value) => sum + value, 0) > 1 + 1e-6))) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "Explained-variance ratios must be finite, nonnegative, and sum to at most one.");
+    }
+    if (algorithm === "pca" && (!components || components.length !== 2
+      || components.some((row) => row.length !== 2)
+      || components.some((row) => Math.abs(row.reduce((sum, value) => sum + value * value, 0) - 1) > 1e-3)
+      || Math.abs(components[0].reduce((sum, value, index) => sum + value * components[1][index], 0)) > 1e-3)) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "PCA components must be two finite orthonormal vectors for the saved 2D input.");
+    }
+    if ((algorithm === "tsne" && "kl_divergence" in result.info && result.info.kl_divergence < 0)
+      || (algorithm === "isomap" && "reconstruction_error" in result.info && result.info.reconstruction_error < 0)) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "Reducer diagnostic values must be nonnegative.");
+    }
+    return;
+  }
+  if (config.family === "clustering") {
+    const dbscan = config.algorithm === "dbscan";
+    const clusters = config.hyperparameters.n_clusters;
+    const maxLabel = dbscan ? config.n_samples - 1 : (clusters ?? 3) - 1;
+    const minLabel = dbscan ? -1 : 0;
+    const expectedAssignment = ["kmeans", "gmm"].includes(config.algorithm) ? "estimator predict()"
+      : dbscan ? "5-nearest-neighbor surrogate; DBSCAN noise is treated as a label"
+        : "5-nearest-neighbor surrogate for a model without predict()";
+    const paramsValid = dbscan
+      ? Object.keys(config.hyperparameters).every((key) => ["eps", "min_samples"].includes(key))
+        && Number.isFinite(config.hyperparameters.eps ?? 0.5) && (config.hyperparameters.eps ?? 0.5) >= 0.1 && (config.hyperparameters.eps ?? 0.5) <= 5
+        && Number.isInteger(config.hyperparameters.min_samples ?? 5) && (config.hyperparameters.min_samples ?? 5) >= 1 && (config.hyperparameters.min_samples ?? 5) <= 20
+        && config.n_samples <= 500 && config.n_samples * config.resolution * config.resolution <= 2_000_000
+      : Object.keys(config.hyperparameters).every((key) => key === "n_clusters")
+        && Number.isInteger(clusters) && (clusters ?? 0) >= 2 && (clusters ?? 11) <= 10 && (clusters ?? config.n_samples) < config.n_samples
+        && (config.algorithm === "kmeans" || config.n_samples <= 500)
+        && (config.algorithm !== "spectral" || config.n_samples <= 250);
+    if (!paramsValid || !("label_grid" in result) || result.algorithm !== config.algorithm
+      || run.source_data !== undefined || result.points.X.length !== config.n_samples || result.points.y.length !== config.n_samples
+      || result.metrics.sample_cluster_labels.length !== config.n_samples
+      || result.label_grid.length !== config.resolution || result.label_grid.some((row) => row.length !== config.resolution)
+      || result.label_grid.some((row) => row.some((label) => !Number.isInteger(label) || label < minLabel || label > maxLabel))
+      || result.points.y.some((label) => !Number.isInteger(label) || label < 0 || label > 1)
+      || result.metrics.grid_assignment !== expectedAssignment
+      || result.metrics.sample_cluster_labels.some((label) => label < minLabel || label > maxLabel)
+      || result.viz_metadata.original_features !== 2 || result.viz_metadata.displayed_dimensions !== 2
+      || result.viz_metadata.pca_applied
+      || (result.metrics.silhouette !== undefined && (result.metrics.silhouette < -1 || result.metrics.silhouette > 1))
+      || [result.metrics.davies_bouldin, result.metrics.calinski_harabasz, result.metrics.inertia]
+        .some((metric) => metric !== undefined && metric < 0)
+      || result.grid_bounds.x_min >= result.grid_bounds.x_max || result.grid_bounds.y_min >= result.grid_bounds.y_max
+      || provenance.seed !== config.seed) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "Clustering labels, prediction grid, inputs, and provenance do not match.");
+    }
+    return;
+  }
+  if (!("grid" in result)) throw new WorkspaceError(422, "RUN_INCONSISTENT", "The run does not include a supported prediction grid.");
   const h = config.hyperparameters;
+  const classifierParameterKeys: Record<string, string[]> = {
+    "logistic-regression": ["C"], "gaussian-nb": ["var_smoothing"], "decision-tree": ["max_depth"],
+    knn: ["n_neighbors"], "random-forest": ["n_estimators"], "extra-trees": ["n_estimators"],
+    adaboost: ["n_estimators"], "gradient-boosting": ["n_estimators"],
+    "rbf-svm": ["C"], "linear-svm": ["C"], "poly-svm": ["C", "degree"],
+    qda: ["reg_param"], "gp-classifier": ["length_scale"], perceptron: ["alpha"], mlp: ["hidden_layer_sizes"],
+  };
   const allowed = config.family === "classification"
-    ? config.algorithm === "logistic-regression" ? ["C"]
-      : config.algorithm === "gaussian-nb" ? ["var_smoothing"]
-        : config.algorithm === "decision-tree" ? ["max_depth"]
-          : config.algorithm === "knn" ? ["n_neighbors"] : ["n_estimators"]
-    : config.algorithm === "ridge" || config.algorithm === "lasso" ? ["alpha"]
+    ? classifierParameterKeys[config.algorithm]
+    : config.algorithm === "ridge" || config.algorithm === "lasso" || config.algorithm === "gaussian-process-regressor" ? ["alpha"]
+      : config.algorithm === "mlp-regressor" ? ["hidden_layer_sizes"]
       : config.algorithm === "elastic-net" ? ["alpha", "l1_ratio"]
         : config.algorithm === "svr-poly" ? ["C", "degree"]
           : config.algorithm === "decision-tree-regressor" ? ["max_depth"]
-            : ["svr-linear", "svr-rbf"].includes(config.algorithm) ? ["C"] : [];
+            : config.algorithm === "knn-regressor" ? ["n_neighbors"]
+              : ["random-forest-regressor", "gradient-boosting-regressor"].includes(config.algorithm) ? ["n_estimators"]
+              : ["svr-linear", "svr-rbf"].includes(config.algorithm) ? ["C"] : [];
   if (Object.keys(h).some((key) => !allowed.includes(key))) throw new WorkspaceError(422, "INVALID_HYPERPARAMETERS", "Run hyperparameters do not match the selected algorithm.");
   const inRange = (key: string, min: number, max: number, integer = false) => {
     const value = h[key];
@@ -106,20 +282,90 @@ function verifyRun(run: WorkspaceRun): void {
   };
   const badParameters = config.family === "classification"
     ? config.algorithm === "logistic-regression" ? !inRange("C", Number.EPSILON, 10_000)
-      : config.algorithm === "gaussian-nb" ? !inRange("var_smoothing", 0, 1)
-        : config.algorithm === "decision-tree" ? !inRange("max_depth", 1, 20, true)
-          : config.algorithm === "knn" ? !inRange("n_neighbors", 1, Math.min(30, config.n_samples - 1), true)
-            : !inRange("n_estimators", 1, 100, true)
+      : config.algorithm === "poly-svm" ? !inRange("C", Number.EPSILON, 100) || !inRange("degree", 2, 5, true)
+        : ["rbf-svm", "linear-svm"].includes(config.algorithm) ? !inRange("C", Number.EPSILON, 100)
+          : config.algorithm === "gaussian-nb" ? !inRange("var_smoothing", 0, 1)
+            : config.algorithm === "qda" ? !inRange("reg_param", 0, 1)
+              : config.algorithm === "gp-classifier" ? !inRange("length_scale", 0.1, 10)
+                : config.algorithm === "perceptron" ? !inRange("alpha", 0.0001, 1)
+                  : config.algorithm === "mlp" ? !inRange("hidden_layer_sizes", 1, 100, true)
+                    : config.algorithm === "decision-tree" ? !inRange("max_depth", 1, 20, true)
+                      : config.algorithm === "knn" ? !inRange("n_neighbors", 1, Math.min(30, config.n_samples - 1), true)
+                        : !inRange("n_estimators", 1, 100, true)
     : config.algorithm === "ridge" ? !inRange("alpha", Number.EPSILON, 100)
       : config.algorithm === "lasso" ? !inRange("alpha", 0.01, 100)
         : config.algorithm === "elastic-net" ? !inRange("alpha", 0.01, 100) || !inRange("l1_ratio", 0, 1)
           : config.algorithm === "svr-poly" ? !inRange("C", 0.01, 100) || !inRange("degree", 2, 5, true)
             : config.algorithm === "svr-linear" || config.algorithm === "svr-rbf" ? !inRange("C", 0.01, 100)
-              : !inRange("max_depth", 1, 20, true);
+              : config.algorithm === "knn-regressor" ? !inRange("n_neighbors", 1, Math.min(30, config.n_samples), true)
+                : config.algorithm === "gaussian-process-regressor" ? !inRange("alpha", 0.0001, 1)
+                : config.algorithm === "mlp-regressor" ? !inRange("hidden_layer_sizes", 1, 100, true)
+                : ["random-forest-regressor", "gradient-boosting-regressor"].includes(config.algorithm) ? !inRange("n_estimators", 1, 100, true)
+                : config.algorithm === "decision-tree-regressor" ? !inRange("max_depth", 1, 20, true)
+                  : false;
   if (badParameters) throw new WorkspaceError(422, "INVALID_HYPERPARAMETERS", "Run hyperparameters are outside the supported bounds.");
+  if (config.family === "classification" && (config.dataset_name === "uploaded-csv" || config.dataset_name === "custom-points")) {
+    const expensiveGrid = ["rbf-svm", "linear-svm", "poly-svm"].includes(config.algorithm);
+    const ensemble = ["random-forest", "extra-trees", "adaboost", "gradient-boosting"].includes(config.algorithm);
+    const limits = config.algorithm === "gp-classifier" ? { rows: 30, grid: 20, classes: 2 }
+      : config.algorithm === "mlp" ? { rows: 250, grid: 40, classes: 10 }
+        : expensiveGrid ? { rows: 400, grid: 60, classes: 10 }
+          : ensemble ? { rows: 400, grid: 60, classes: 10 }
+            : { rows: 1000, grid: 120, classes: 10 };
+    const classCount = config.dataset_name === "uploaded-csv" ? config.class_names.length : 2;
+    if (config.n_samples > limits.rows || config.resolution > limits.grid || classCount > limits.classes) {
+      throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The uploaded classifier exceeds its reviewed local compute limits.");
+    }
+    const estimators = config.hyperparameters.n_estimators ?? (config.algorithm === "adaboost" ? 50 : 100);
+    if ((config.algorithm === "knn" && config.n_samples * config.resolution * config.resolution * 2 > 15_000_000)
+      || (ensemble && config.n_samples * config.resolution * config.resolution * estimators > 150_000_000)) {
+      throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The uploaded classifier exceeds its reviewed prediction-work limit.");
+    }
+  }
+  if (config.family === "classification" && Object.hasOwn(SYNTHETIC_CLASS_COUNTS, config.dataset_name)) {
+    const supportVector = ["rbf-svm", "linear-svm", "poly-svm"].includes(config.algorithm);
+    const ensemble = ["extra-trees", "adaboost", "gradient-boosting"].includes(config.algorithm);
+    const limits = config.algorithm === "gp-classifier" ? { rows: 30, grid: 20 }
+      : config.algorithm === "mlp" ? { rows: 250, grid: 40 }
+        : supportVector || ensemble ? { rows: 400, grid: 60 }
+          : { rows: 1000, grid: 120 };
+    const estimators = config.hyperparameters.n_estimators ?? (config.algorithm === "adaboost" ? 50 : 100);
+    const classCount = SYNTHETIC_CLASS_COUNTS[config.dataset_name as keyof typeof SYNTHETIC_CLASS_COUNTS];
+    if (config.n_samples < Math.max(10, classCount * 4)
+      || config.n_samples > limits.rows || config.resolution > limits.grid
+      || (config.algorithm === "knn" && config.n_samples * config.resolution * config.resolution * 2 > 15_000_000)
+      || (["extra-trees", "adaboost", "gradient-boosting"].includes(config.algorithm)
+        && config.n_samples * config.resolution * config.resolution * estimators > 150_000_000)) {
+      throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The synthetic classifier exceeds its reviewed local compute limits.");
+    }
+  }
   if (config.family === "regression" && ["svr-linear", "svr-rbf", "svr-poly"].includes(config.algorithm)
     && config.n_samples * config.resolution * config.resolution * 2 > 15_000_000) {
     throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The saved SVR preview exceeds its validated prediction-work limit.");
+  }
+  if (config.family === "regression" && config.algorithm === "knn-regressor"
+    && config.n_samples * config.resolution * config.resolution * 2 > 15_000_000) {
+    throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The saved KNN regression preview exceeds its validated prediction-work limit.");
+  }
+  if (config.family === "regression" && config.algorithm === "gaussian-process-regressor"
+    && (config.n_samples > 200 || config.resolution > 60
+      || config.n_samples ** 3 + config.resolution ** 2 * config.n_samples ** 2 > 150_000_000)) {
+    throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The saved Gaussian Process regression preview exceeds its cubic-fit and posterior-grid limits.");
+  }
+  if (config.family === "regression" && config.dataset_name !== "sine" && config.n_samples > 442) {
+    throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The saved sklearn Diabetes preview exceeds the bundled 442-row dataset.");
+  }
+  if (config.family === "regression" && config.dataset_name !== "sine" && config.noise !== 0) {
+    throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "Noise applies only to the synthetic sine regression dataset; Diabetes observations are unchanged.");
+  }
+  if (config.family === "regression" && config.algorithm === "mlp-regressor"
+    && (config.n_samples > 250 || config.resolution > 60
+      || 3 * (config.n_samples * config.hyperparameters.hidden_layer_sizes! * 500 + config.resolution ** 2 * config.hyperparameters.hidden_layer_sizes!) > 30_000_000)) {
+    throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The saved MLP regression preview exceeds its validated training and prediction-work limit.");
+  }
+  if (config.family === "regression" && ["random-forest-regressor", "gradient-boosting-regressor"].includes(config.algorithm)
+    && config.n_samples * config.resolution * config.resolution * config.hyperparameters.n_estimators! > 150_000_000) {
+    throw new WorkspaceError(422, "RUN_OUT_OF_BOUNDS", "The saved tree ensemble regression preview exceeds its validated prediction-work limit.");
   }
   if (result.algorithm !== config.algorithm || result.grid.length !== config.resolution
     || result.grid.some((row) => row.length !== config.resolution)
@@ -128,17 +374,106 @@ function verifyRun(run: WorkspaceRun): void {
     || provenance.seed !== config.seed) {
     throw new WorkspaceError(422, "RUN_INCONSISTENT", "Run inputs, output shapes, and provenance do not match.");
   }
+  const uploadedCsvConfig = config.family === "classification" && config.dataset_name === "uploaded-csv" ? config : null;
+  if (Boolean(uploadedCsvConfig) !== Boolean(run.source_data)) {
+    throw new WorkspaceError(422, "RUN_INCONSISTENT", "Uploaded CSV runs must include their bounded mapped source rows, and other runs cannot include them.");
+  }
+  if (uploadedCsvConfig && run.source_data) {
+    const source = run.source_data;
+    const metadata = result.viz_metadata;
+    if (source.X.length !== config.n_samples || source.y.length !== config.n_samples || source.row_ids.length !== config.n_samples
+      || source.y.some((label) => label >= uploadedCsvConfig.class_names.length)
+      || new Set(source.y).size !== uploadedCsvConfig.class_names.length
+      || source.y.some((label, index) => label !== result.points.y[index])
+      || new Set(source.row_ids).size !== config.n_samples
+      || source.row_ids.some((rowId) => {
+        const prefix = `${uploadedCsvConfig.source_sha256}:`;
+        if (!rowId.startsWith(prefix)) return true;
+        const sourceRowIndex = rowId.slice(prefix.length);
+        return !/^\d+$/.test(sourceRowIndex) || Number(sourceRowIndex) >= uploadedCsvConfig.source_row_count;
+      })
+      || source.X.some((row) => row.length !== uploadedCsvConfig.feature_names.length)
+      || metadata?.original_features !== uploadedCsvConfig.feature_names.length
+      || metadata?.displayed_dimensions !== 2
+      || !metadata?.scaled
+      || metadata?.pca_applied !== (uploadedCsvConfig.feature_names.length > 2)
+      || (metadata?.pca_applied && (!metadata.explained_variance_ratio || metadata.explained_variance_ratio.length !== 2
+        || metadata.explained_variance_ratio.some((value) => value < 0 || value > 1)
+        || metadata.total_variance_explained === null
+        || metadata.total_variance_explained < 0 || metadata.total_variance_explained > 1 + 1e-8
+        || Math.abs(metadata.total_variance_explained - metadata.explained_variance_ratio.reduce((sum, value) => sum + value, 0)) > 1e-8))
+      || (!metadata?.pca_applied && (metadata.explained_variance_ratio !== null || metadata.total_variance_explained !== null))
+      || JSON.stringify(metadata?.feature_names) !== JSON.stringify(uploadedCsvConfig.feature_names)
+      || JSON.stringify(metadata?.class_names) !== JSON.stringify(uploadedCsvConfig.class_names)) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "Mapped source data, plotted feature axes, stable row IDs, and encoded target classes do not match the CSV run manifest.");
+    }
+  }
+  const customPointMeans = customPointsConfig ? [0, 1].map((column) => customPointsConfig.source_X.reduce((sum, point) => sum + point[column], 0) / customPointsConfig.n_samples) : null;
+  const customPointScales = customPointsConfig && customPointMeans ? [0, 1].map((column) => {
+    const variance = customPointsConfig.source_X.reduce((sum, point) => sum + (point[column] - customPointMeans[column]) ** 2, 0) / customPointsConfig.n_samples;
+    return Math.sqrt(variance) || 1;
+  }) : null;
+  if (customPointsConfig && (run.source_data !== undefined
+    || customPointsConfig.source_y.some((label, index) => label !== result.points.y[index])
+    || result.points.X.length !== customPointsConfig.n_samples
+    || result.points.X.some((point, index) => point.length !== 2 || point.some((value, column) =>
+      Math.abs(value - (customPointsConfig.source_X[index][column] - customPointMeans![column]) / customPointScales![column]) > 1e-5))
+    || result.viz_metadata?.original_features !== 2
+    || result.viz_metadata?.displayed_dimensions !== 2
+    || !result.viz_metadata?.scaled
+    || result.viz_metadata?.pca_applied !== false
+    || result.viz_metadata?.explained_variance_ratio !== null
+    || result.viz_metadata?.total_variance_explained !== null
+    || JSON.stringify(result.viz_metadata?.feature_names) !== JSON.stringify(customPointsConfig.feature_names)
+    || JSON.stringify(result.viz_metadata?.class_names) !== JSON.stringify(customPointsConfig.class_names))) {
+    throw new WorkspaceError(422, "RUN_INCONSISTENT", "Custom point input, transformed feature metadata, and encoded labels do not match the saved run.");
+  }
   if ((config.family === "classification") !== Array.isArray(result.contour_lines)
     || (config.family === "regression" && result.contour_lines !== undefined)
-    || (config.family === "classification" && result.uncertainty_grid !== undefined)) {
+    || (config.family === "classification" && result.uncertainty_grid !== undefined)
+    || (config.family === "regression" && (Array.isArray(result.uncertainty_grid) !== (config.algorithm === "gaussian-process-regressor")))) {
     throw new WorkspaceError(422, "RUN_INCONSISTENT", "The result representation does not match its task family.");
   }
+  const syntheticClassCount = config.family === "classification" && Object.hasOwn(SYNTHETIC_CLASS_COUNTS, config.dataset_name)
+    ? SYNTHETIC_CLASS_COUNTS[config.dataset_name as keyof typeof SYNTHETIC_CLASS_COUNTS]
+    : null;
+  const classificationClassCount = uploadedCsvConfig?.class_names.length ?? syntheticClassCount;
   if (config.family === "classification"
-    ? result.grid.some((row) => row.some((value) => value < 0 || value > 1)) || result.points.y.some((value) => value !== 0 && value !== 1)
+    ? classificationClassCount !== null && classificationClassCount > 2
+      ? result.grid.some((row) => row.some((value) => !Number.isInteger(value) || value < 0 || value >= classificationClassCount))
+        || result.points.y.some((value) => !Number.isInteger(value) || value < 0 || value >= classificationClassCount)
+      : result.grid.some((row) => row.some((value) => value < 0 || value > 1)) || result.points.y.some((value) => value !== 0 && value !== 1)
     : result.points.y.some((value) => !Number.isFinite(value))
       || (result.uncertainty_grid != null && (result.uncertainty_grid.length !== config.resolution
-        || result.uncertainty_grid.some((row) => row.length !== config.resolution)))) {
+        || result.uncertainty_grid.some((row) => row.some((value) => value < 0) || row.length !== config.resolution)))) {
     throw new WorkspaceError(422, "RUN_INVALID_VALUES", "The run contains values outside its supported scientific output range.");
+  }
+  if (config.family === "regression" && config.dataset_name !== "sine") {
+    const metadata = result.viz_metadata;
+    const usesPca = config.dataset_name === "diabetes-full";
+    const expectedFeatureNames = usesPca
+      ? ["Principal component 1", "Principal component 2"]
+      : ["BMI (standardized)", "S5 (standardized)"];
+    if (!metadata || metadata.original_features !== (usesPca ? 10 : 2) || metadata.displayed_dimensions !== 2
+      || !metadata.scaled || metadata.pca_applied !== usesPca
+      || JSON.stringify(metadata.feature_names) !== JSON.stringify(expectedFeatureNames)
+      || (usesPca
+        ? !metadata.explained_variance_ratio || metadata.explained_variance_ratio.length !== 2
+          || metadata.explained_variance_ratio.some((value) => value < 0 || value > 1)
+          || typeof metadata.total_variance_explained !== "number" || !Number.isFinite(metadata.total_variance_explained)
+          || metadata.total_variance_explained < 0 || metadata.total_variance_explained > 1 + 1e-8
+          || Math.abs(metadata.total_variance_explained - metadata.explained_variance_ratio.reduce((sum, value) => sum + value, 0)) > 1e-8
+        : metadata.explained_variance_ratio !== null || metadata.total_variance_explained !== null)) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "Diabetes preview metadata must describe its two-feature standardized view or measured all-feature PCA projection.");
+    }
+  }
+  if (syntheticClassCount !== null && syntheticClassCount > 2) {
+    const expectedNames = Array.from({ length: syntheticClassCount }, (_, index) => `Class ${index}`);
+    if (JSON.stringify(result.viz_metadata?.class_names) !== JSON.stringify(expectedNames)
+      || result.points.y.some((value) => !Number.isInteger(value) || value < 0 || value >= syntheticClassCount)
+      || new Set(result.points.y).size !== syntheticClassCount) {
+      throw new WorkspaceError(422, "RUN_INCONSISTENT", "Synthetic multi-class labels must match the fixed encoded class order.");
+    }
   }
 }
 

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { ALGORITHMS, HYPERPARAMETER_CONFIGS, type AlgorithmFamily } from "@/lib/store";
+import { AnalyticsConsentControl } from "@/components/privacy/AnalyticsConsentControl";
 
 type HelpSection = "quickstart" | "data" | "visualizations" | "analysis" | "algorithms" | "examples";
 
@@ -84,7 +85,7 @@ function QuickStartGuide() {
             <strong className="text-foreground block mb-1">Adjust Settings & Run</strong>
             <p>Use the sliders to control:</p>
             <ul className="mt-2 space-y-1 ml-2">
-              <li><strong className="text-foreground">Noise</strong> — How much random overlap between classes. 0 = clean separation, higher = more overlap.</li>
+              <li><strong className="text-foreground">Noise / generator scale</strong> — A dataset-specific generation parameter. It may change class spread, coordinate jitter, angular perturbation, or feature-scaled noise; it does not always mean class overlap.</li>
               <li><strong className="text-foreground">Samples</strong> — How many data points to generate. More = smoother boundaries but slower.</li>
               <li><strong className="text-foreground">Hyperparameters</strong> — Algorithm-specific settings (e.g., number of neighbors for KNN, tree depth for Decision Tree).</li>
             </ul>
@@ -564,7 +565,7 @@ function ExamplesGuide() {
         "Reset noise to 0.5, increase Samples to 1500 and Run — the boundary becomes smoother with more data",
         "Decrease Samples to 50 and Run — the boundary becomes jagged and unreliable with less data",
       ],
-      takeaway: "Noise controls how much classes overlap. More samples give the model more information, producing smoother and more reliable boundaries.",
+      takeaway: "For seeded blobs, this slider sets each class's Gaussian spread, which can increase overlap. Other fixtures use the documented dataset-specific perturbation. More samples give the model more information, though they do not guarantee a better boundary.",
     },
     {
       title: "Reading the Regression Heatmap",
@@ -677,13 +678,39 @@ function ExamplesGuide() {
       steps: [
         "Switch to Regression family, select Gaussian Process",
         "Set dataset to sine, noise 0.1, click Run",
-        "The heatmap shows the mean prediction — the GP&apos;s best guess",
-        "Click 3D to see the uncertainty surface — the height shows prediction confidence",
-        "Notice wider uncertainty bands far from training data points — the GP is honest about what it doesn&apos;t know",
-        "Increase alpha (noise) to 0.5 — uncertainty bands widen everywhere",
+        "The prediction heatmap shows the posterior mean — the model&apos;s central estimate",
+        "Read the separate posterior standard-deviation heatmap; its numeric range is in target units",
+        "Compare variation near and far from observed points; the displayed standard deviation is a model-based latent-function estimate",
+        "Change alpha to adjust observation-noise regularization in the training covariance, then run again and compare the measured surfaces",
         "Compare with Ridge regression in 3D — Ridge has no uncertainty estimate",
       ],
-      takeaway: "Gaussian Processes uniquely provide uncertainty estimates. They are confident near training data and uncertain far away. This makes them ideal for safety-critical applications.",
+      takeaway: "This fixed Constant×RBF Gaussian Process reports a posterior mean and latent-function standard deviation. The standard deviation depends on the kernel, training data and alpha; it is not a calibrated coverage guarantee or an observation-noise interval.",
+    },
+    {
+      title: "MLP Regressor: Hidden Width",
+      category: "intermediate",
+      setup: "Family: Regression | Algorithm: MLP Regressor | Dataset: sine",
+      steps: [
+        "Select Regression, MLP Regressor, and the seeded sine dataset",
+        "Run the local preview and inspect the measured prediction surface",
+        "Change hidden_layer_sizes and run again to compare the learned surface",
+        "Keep sample count, noise, and seed fixed so hidden width is the changed factor",
+        "The local preview uses one hidden layer, a fixed seed, and at most 500 optimizer iterations",
+      ],
+      takeaway: "Hidden width controls the number of units in this one-hidden-layer network. The surface is an estimator output, not a guarantee that training converged to a global optimum.",
+    },
+    {
+      title: "Diabetes Regression: Feature Projection",
+      category: "intermediate",
+      setup: "Family: Regression | Dataset: Diabetes or Diabetes (10 features)",
+      steps: [
+        "Select Diabetes to view BMI and S5, or Diabetes (10 features) to view a two-component PCA projection",
+        "Keep sample count and algorithm fixed while switching between the two presets",
+        "Read the target as the dataset's quantitative progression measure; BMI/S5 are standardized input features",
+        "Compare the measured prediction surfaces while remembering that a 10-feature run fits on PCA coordinates",
+        "Noise is not added to these bundled real observations",
+      ],
+      takeaway: "The plotted axes are transformed feature coordinates, and the target is an educational dataset outcome. This regression surface describes model fit to these rows; it does not establish causal effects or provide a diagnosis.",
     },
     {
       title: "KNN: Effect of K (Neighbors)",
@@ -957,6 +984,7 @@ export function HelpPanel() {
         {activeSection === "algorithms" && <AlgorithmGuide />}
         {activeSection === "examples" && <ExamplesGuide />}
       </div>
+      <AnalyticsConsentControl />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { AccountDeletionSchema, ApiErrorSchema, CapabilitiesSchema, HealthSchema, OPENAPI_DOCUMENT, RequestIdSchema, SessionSchema } from "./contracts.js";
+import { AccountDeletionSchema, ApiErrorSchema, CapabilitiesSchema, HealthSchema, MODULE_CATALOG, OPENAPI_DOCUMENT, RequestIdSchema, SessionSchema } from "./contracts.js";
 import { createAuth, isAuthConfigured, type AuthEnvironment } from "./auth.js";
 import { deletePrivateAccount, deleteRun, getRun, listProjects, listRuns, MAX_SYNC_BATCH_BYTES, parseSyncBatch, syncBatch, WorkspaceError } from "./workspace.js";
 
@@ -229,10 +229,12 @@ app.get("/v1/capabilities", (c) => {
     persistence: persistenceConfigured ? "configured-private-runs" : "not-configured",
     hostedAI: "disabled",
     rateLimiting: c.env.RATE_LIMITER ? "configured-approximate" : "not-configured",
-    availableOperations: ["health", "capabilities", "openapi", "session", ...(identityConfigured ? ["auth"] : []), ...(persistenceConfigured ? ["private-run-sync", "private-account-delete"] : [])],
+    availableOperations: ["health", "capabilities", "modules", "openapi", "session", ...(identityConfigured ? ["auth"] : []), ...(persistenceConfigured ? ["private-run-sync", "private-account-delete"] : [])],
   });
   return c.json(capabilities);
 });
+
+app.get("/v1/modules", (c) => c.json(MODULE_CATALOG));
 
 app.get("/v1/session", async (c) => {
   const auth = createAuth(c.env);

@@ -47,7 +47,7 @@ function eventBase(identity: RunIdentity, sequence: number) {
     sequence,
     timestamp: new Date().toISOString(),
     source: "JavaScript Web Worker" as const,
-  };
+  } as const;
 }
 
 function safeIdentity(value: unknown): RunIdentity | null {

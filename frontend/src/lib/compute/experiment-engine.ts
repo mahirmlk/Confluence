@@ -1,9 +1,9 @@
 import { LAB_MODULES, type LabModule } from "./lab-registry.cjs";
-import { LocalMlWorkerClient, type LocalExperimentIdentity } from "./local-ml";
-import { resolveLabRouteReadiness, type BrowserComputeCapabilities, type LabRouteReadiness } from "./lab-route-capability";
-import { bindDedicatedWorkerEvents } from "./dedicated-worker-events";
-import type { ExperimentEvent } from "./worker-contract";
-import { validateGrid, type GridConfig } from "../rl/gridworld";
+import { LocalMlWorkerClient, type LocalExperimentIdentity } from "./local-ml.ts";
+import { resolveLabRouteReadiness, type BrowserComputeCapabilities, type LabRouteReadiness } from "./lab-route-capability.ts";
+import { bindDedicatedWorkerEvents } from "./dedicated-worker-events.ts";
+import type { ExperimentEvent } from "./worker-contract.ts";
+import { validateGrid, type GridConfig } from "../rl/gridworld.ts";
 
 export interface ComputeExperiment {
   moduleId: string;
@@ -56,7 +56,7 @@ const PYODIDE_OPERATIONS = new Set([
   "clustering", "clustering-elbow", "decision-path", "dim-reduction",
 ]);
 
-const moduleFor = (id: string): LabModule | undefined => LAB_MODULES.find((module) => module.id === id);
+const moduleFor = (id: string): LabModule | undefined => LAB_MODULES.find((labModule) => labModule.id === id);
 
 export function createLocalExperimentIdentity(prefix: "run" | "attempt" | "pipeline" | "logistic"): string {
   const random = typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.randomUUID === "function"
@@ -65,7 +65,7 @@ export function createLocalExperimentIdentity(prefix: "run" | "attempt" | "pipel
   return `${prefix}-${random}`;
 }
 
-/** Resolve only the engine named by the shared module catalog; never try an unrequested remote compute fallback. */
+/** Resolve only the engine named by the shared lab module catalog; never try an unrequested remote compute fallback. */
 export class ComputeEngineRegistry {
   private readonly engines = new Map<string, ComputeEngine>();
 
@@ -78,13 +78,13 @@ export class ComputeEngineRegistry {
   }
 
   async route(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<EngineRoute> {
-    const module = moduleFor(experiment.moduleId);
-    if (!module || !module.capabilities) {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || !labModule.capabilities) {
       return { engine: null, support: { supported: false, status: "unsupported", reason: "The experiment has no shared engine capability record.", engineId: "none", commandValidation: "not-applicable" } };
     }
-    const engine = this.engines.get(module.capabilities.engineId) ?? null;
+    const engine = this.engines.get(labModule.capabilities.engineId) ?? null;
     if (!engine) {
-      return { engine: null, support: { supported: false, status: "unsupported", reason: `The catalog requires ${module.capabilities.engineId}, but that adapter is not registered in this browser.`, engineId: module.capabilities.engineId, commandValidation: "not-applicable" } };
+      return { engine: null, support: { supported: false, status: "unsupported", reason: `The catalog requires ${labModule.capabilities.engineId}, but that adapter is not registered in this browser.`, engineId: labModule.capabilities.engineId, commandValidation: "not-applicable" } };
     }
     const support = await engine.supports(experiment, caps);
     return { engine: support.supported ? engine : null, support };
@@ -104,19 +104,20 @@ function isSafeIdentity(identity: LocalExperimentIdentity): boolean {
 /**
  * Common engine adapter for the fixed-command Pyodide worker. The worker stays
  * responsible for validating exact request schemas and resource budgets; this
- * layer selects the engine from the shared module catalog and forwards the
+ * layer selects the engine from the shared lab module catalog and forwards the
  * validated, correlated event stream without inventing timing or results.
  */
 export class PyodideEngine implements ComputeEngine {
   readonly id = "PyodideEngine";
   private readonly activeRuns = new Map<string, number>();
+  private readonly client: LocalMlWorkerClient;
 
-  constructor(private readonly client: LocalMlWorkerClient) {}
+  constructor(client: LocalMlWorkerClient) { this.client = client; }
 
   async supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult> {
-    const module = moduleFor(experiment.moduleId);
-    if (!module) return this.unsupported("The experiment is not listed in the shared lab catalog.");
-    if (module.compute !== "pyodide") return this.unsupported(`The ${module.title} route uses ${module.capabilities?.engineId ?? module.compute}, not Pyodide.`);
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule) return this.unsupported("The experiment is not listed in the shared lab catalog.");
+    if (labModule.compute !== "pyodide") return this.unsupported(`The ${labModule.title} route uses ${labModule.capabilities?.engineId ?? labModule.compute}, not Pyodide.`);
     if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
       return this.unsupported("Pyodide runs only under an explicit local-first or local-only preference.");
     }
@@ -137,18 +138,18 @@ export class PyodideEngine implements ComputeEngine {
   }
 
   async estimate(experiment: ComputeExperiment): Promise<ComputeEstimate> {
-    const module = moduleFor(experiment.moduleId);
-    if (!module || module.compute !== "pyodide" || !module.capabilities) {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "pyodide" || !labModule.capabilities) {
       throw new Error("A catalogued Pyodide module is required for a local compute estimate.");
     }
-    const declared = module.capabilities.computeEstimate;
+    const declared = labModule.capabilities.computeEstimate;
     return {
       kind: declared.kind,
       basis: declared.basis,
       status: "not-measured",
       wallClockMs: null,
       peakMemoryBytes: null,
-      resourceLimits: module.capabilities.resourceLimits,
+      resourceLimits: labModule.capabilities.resourceLimits,
       explanation: "This is a bounded local route, not a device-specific performance estimate. Exact command limits are checked in the worker before runtime initialization.",
     };
   }
@@ -157,9 +158,9 @@ export class PyodideEngine implements ComputeEngine {
     if (!isSafeIdentity(experiment)) throw new TypeError("Run and attempt IDs must be 1–96 safe ASCII characters.");
     if (this.activeRuns.has(experiment.runId)) throw new Error("This run ID already has an active local attempt.");
     if (signal.aborted) throw new DOMException("Local computation canceled", "AbortError");
-    const module = moduleFor(experiment.moduleId);
+    const labModule = moduleFor(experiment.moduleId);
     const operation = requestOperation(experiment.request);
-    if (!module || module.compute !== "pyodide" || !operation || !PYODIDE_OPERATIONS.has(operation)
+    if (!labModule || labModule.compute !== "pyodide" || !operation || !PYODIDE_OPERATIONS.has(operation)
       || !["automatic-local-first", "local-only"].includes(experiment.preference)) {
       throw new Error("The experiment is not eligible for a fixed Pyodide worker command.");
     }
@@ -220,12 +221,13 @@ let nextSandboxRequestId = 0;
 export class SandboxAgentEngine implements ComputeEngine {
   readonly id = "SandboxAgentEngine";
   private readonly activeRuns = new Map<string, { worker: Worker; abort: () => void }>();
+  private readonly workers: Readonly<Record<"agent-workflow" | "agent-evaluation", SandboxWorkerFactory>>;
 
-  constructor(private readonly workers: Readonly<Record<"agent-workflow" | "agent-evaluation", SandboxWorkerFactory>>) {}
+  constructor(workers: Readonly<Record<"agent-workflow" | "agent-evaluation", SandboxWorkerFactory>>) { this.workers = workers; }
 
   async supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult> {
-    const module = moduleFor(experiment.moduleId);
-    if (!module || module.compute !== "sandbox" || !Object.hasOwn(this.workers, experiment.moduleId)) {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "sandbox" || !Object.hasOwn(this.workers, experiment.moduleId)) {
       return this.unsupported("The experiment is not one of the catalogued fixed agent workers.");
     }
     if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
@@ -247,8 +249,8 @@ export class SandboxAgentEngine implements ComputeEngine {
   }
 
   async estimate(experiment: ComputeExperiment): Promise<ComputeEstimate> {
-    const module = moduleFor(experiment.moduleId);
-    if (!module || module.compute !== "sandbox" || !module.capabilities) {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "sandbox" || !labModule.capabilities) {
       throw new Error("A catalogued sandbox module is required for a local estimate.");
     }
     return {
@@ -257,7 +259,7 @@ export class SandboxAgentEngine implements ComputeEngine {
       status: "not-measured",
       wallClockMs: null,
       peakMemoryBytes: null,
-      resourceLimits: module.capabilities.resourceLimits,
+      resourceLimits: labModule.capabilities.resourceLimits,
       explanation: "This is the catalog's request and workflow bound; execution time and peak memory are not measured estimates.",
     };
   }
@@ -365,12 +367,13 @@ export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModule
 export class JavaScriptEngine implements ComputeEngine {
   readonly id = "JavaScriptEngine";
   private readonly activeRuns = new Map<string, { worker: Worker; abort: () => void }>();
+  private readonly workers: JavaScriptWorkerFactories;
 
-  constructor(private readonly workers: JavaScriptWorkerFactories) {}
+  constructor(workers: JavaScriptWorkerFactories) { this.workers = workers; }
 
   async supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult> {
-    const module = moduleFor(experiment.moduleId);
-    if (!module || module.compute !== "javascript" || !Object.hasOwn(this.workers, experiment.moduleId)) {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "javascript" || !Object.hasOwn(this.workers, experiment.moduleId)) {
       return this.unsupported("This JavaScript adapter supports only its catalogued fixed workers.");
     }
     if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
@@ -406,9 +409,9 @@ export class JavaScriptEngine implements ComputeEngine {
   }
 
   async estimate(experiment: ComputeExperiment): Promise<ComputeEstimate> {
-    const module = moduleFor(experiment.moduleId);
-    if (!module || module.compute !== "javascript" || !Object.hasOwn(this.workers, module.id) || !module.capabilities) {
-      throw new Error("A catalogued fixed JavaScript module is required for a local estimate.");
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "javascript" || !Object.hasOwn(this.workers, labModule.id) || !labModule.capabilities) {
+      throw new Error("A catalogued fixed JavaScript labModule is required for a local estimate.");
     }
     return {
       kind: "bounded-local",
@@ -416,14 +419,14 @@ export class JavaScriptEngine implements ComputeEngine {
       status: "not-measured",
       wallClockMs: null,
       peakMemoryBytes: null,
-      resourceLimits: module.capabilities.resourceLimits,
-      explanation: module.id === "generative-diffusion"
+      resourceLimits: labModule.capabilities.resourceLimits,
+      explanation: labModule.id === "generative-diffusion"
         ? "This is the diffusion lab's declared sample, step, and seed bound; execution time and memory are not estimated for this device."
-        : module.id === "vectors"
+        : labModule.id === "vectors"
           ? "This is the vector lesson's declared two-dimensional input bound; execution time and memory are not estimated for this device."
-          : module.id === "forecasting"
+          : labModule.id === "forecasting"
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
-            : module.id === "reinforcement-learning"
+            : labModule.id === "reinforcement-learning"
               ? "This is the gridworld module's declared state and interaction bound; execution time and memory are not estimated for this device."
               : "This is the sampling module's declared prompt, context, and token budget; execution time and memory are not estimated for this device.",
     };
@@ -644,8 +647,9 @@ let nextTensorFlowRequestId = 0;
 export class TensorFlowEngine implements ComputeEngine {
   readonly id = "TensorFlowEngine";
   private readonly activeRuns = new Map<string, { worker: Worker; requestId: number; attemptId: string }>();
+  private readonly createWorker: DedicatedWorkerFactory;
 
-  constructor(private readonly createWorker: DedicatedWorkerFactory) {}
+  constructor(createWorker: DedicatedWorkerFactory) { this.createWorker = createWorker; }
 
   async probeRuntime(signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) throw new DOMException("TensorFlow.js runtime probe canceled", "AbortError");
@@ -687,8 +691,8 @@ export class TensorFlowEngine implements ComputeEngine {
   }
 
   async supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult> {
-    const module = moduleFor(experiment.moduleId);
-    if (!module || module.compute !== "tensorflow-worker") return this.unsupported("The experiment is not a catalogued TensorFlow.js worker module.");
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "tensorflow-worker") return this.unsupported("The experiment is not a catalogued TensorFlow.js worker module.");
     if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
       return this.unsupported("TensorFlow.js runs only under an explicit local-first or local-only preference.");
     }
@@ -708,18 +712,18 @@ export class TensorFlowEngine implements ComputeEngine {
   }
 
   async estimate(experiment: ComputeExperiment): Promise<ComputeEstimate> {
-    const module = moduleFor(experiment.moduleId);
-    if (!module || module.compute !== "tensorflow-worker" || !module.capabilities) {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "tensorflow-worker" || !labModule.capabilities) {
       throw new Error("A catalogued TensorFlow.js module is required for a local compute estimate.");
     }
-    const declared = module.capabilities.computeEstimate;
+    const declared = labModule.capabilities.computeEstimate;
     return {
       kind: declared.kind,
       basis: declared.basis,
       status: "not-measured",
       wallClockMs: null,
       peakMemoryBytes: null,
-      resourceLimits: module.capabilities.resourceLimits,
+      resourceLimits: labModule.capabilities.resourceLimits,
       explanation: "This reports the lab's declared input bounds. Training time and peak memory are not estimated for this device.",
     };
   }
@@ -728,8 +732,8 @@ export class TensorFlowEngine implements ComputeEngine {
     if (!isSafeIdentity(experiment)) throw new TypeError("Run and attempt IDs must be 1–96 safe ASCII characters.");
     if (this.activeRuns.has(experiment.runId)) throw new Error("This run ID already has an active TensorFlow.js attempt.");
     if (signal.aborted) throw new DOMException("Local computation canceled", "AbortError");
-    const module = moduleFor(experiment.moduleId);
-    if (!module || module.compute !== "tensorflow-worker" || !("config" in experiment.request)
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "tensorflow-worker" || !("config" in experiment.request)
       || !["automatic-local-first", "local-only"].includes(experiment.preference)) {
       throw new Error("The experiment is not eligible for the fixed TensorFlow.js worker.");
     }

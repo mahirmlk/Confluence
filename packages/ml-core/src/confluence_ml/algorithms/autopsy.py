@@ -178,9 +178,31 @@ def _class_probabilities(
     )
 
 
+def _final_estimator(estimator: Any) -> Any:
+    steps = getattr(estimator, "steps", None)
+    return steps[-1][1] if steps and len(steps) >= 2 else estimator
+
+
+def _model_and_transformed_point(
+    estimator: Any, point: np.ndarray
+) -> tuple[Any, np.ndarray]:
+    """Expose a final sklearn estimator and transform a point through its pipeline.
+
+    Autopsy normally receives a bare estimator. Local uploaded-data experiments
+    use a Pipeline so fitted preprocessing stays inside the training split.
+    """
+    steps = getattr(estimator, "steps", None)
+    if not steps or len(steps) < 2:
+        return estimator, np.asarray(point)
+    transformed = estimator[:-1].transform(np.asarray(point).reshape(1, -1))[0]
+    return _final_estimator(estimator), np.asarray(transformed)
+
+
 def _decision_path(
     estimator: Any, point: np.ndarray, feature_names: list[str]
 ) -> list[str]:
+    uses_pipeline = bool(getattr(estimator, "steps", None))
+    estimator, point = _model_and_transformed_point(estimator, point)
     tree = getattr(estimator, "tree_", None)
     if tree is None:
         return []
@@ -191,6 +213,8 @@ def _decision_path(
         feature = int(tree.feature[node])
         threshold = float(tree.threshold[node])
         name = feature_names[feature] if feature < len(feature_names) else f"f{feature}"
+        if uses_pipeline:
+            name = f"{name} (training-fold scaled)"
         direction = "left" if point[feature] <= threshold else "right"
         steps.append(
             f"{name} {'≤' if direction == 'left' else '>'} {threshold:.4f} → {direction}"
@@ -213,6 +237,7 @@ def _effective_hyperparameters(
     follow-up tests must start from the fitted value, not from an unapplied
     request value.
     """
+    estimator = _final_estimator(estimator)
     effective = dict(requested)
     if algorithm == "knn":
         effective["n_neighbors"] = int(
@@ -242,6 +267,7 @@ def _effective_hyperparameters(
 def _linear_contributions(
     estimator: Any, point: np.ndarray, predicted_class: int, feature_names: list[str]
 ) -> list[dict[str, Any]]:
+    estimator, point = _model_and_transformed_point(estimator, point)
     coefficients = getattr(estimator, "coef_", None)
     if coefficients is None:
         return []
@@ -284,6 +310,7 @@ def _linear_contributions(
 def _neighbor_vote(
     estimator: Any, point: np.ndarray, y_train: np.ndarray
 ) -> dict[str, Any] | None:
+    estimator, point = _model_and_transformed_point(estimator, point)
     if not hasattr(estimator, "kneighbors"):
         return None
     try:
@@ -664,6 +691,7 @@ def build_failure_autopsy(
                 }
             )
         if contributions:
+            has_preprocessing = bool(getattr(estimator, "steps", None))
             evidence.append(
                 {
                     "kind": "linear_contribution",
@@ -674,7 +702,9 @@ def build_failure_autopsy(
                     ],
                     "note": (
                         "Contribution is coefficient × feature value for the predicted "
-                        "class in raw feature units. It is not a causal effect."
+                        "class in the fitted model input space. Uploaded local runs use "
+                        + ("training-fold standardized features; " if has_preprocessing else "raw feature units; ")
+                        + "this is not a causal effect."
                     ),
                 }
             )
@@ -828,7 +858,7 @@ def build_failure_autopsy(
         "schema_version": 1,
         "provenance": {
             "engine": engine,
-            "model_class": type(estimator).__name__,
+            "model_class": type(_final_estimator(estimator)).__name__,
             "python_version": platform.python_version(),
             "numpy_version": np.__version__,
             "scikit_learn_version": sklearn.__version__,

@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { createRunArtifactEnvelope, unwrapRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { guestRunSvg } from "@/lib/workspace/guest-run-svg";
+import { LocalStorageStatus } from "./LocalStorageStatus";
 import { beginGitHubSignIn, deleteCloudAccount, deleteCloudRun, downloadCloudRun, getCloudCapabilities, getCloudSession, isCloudSyncAvailable, listCloudProjects, listCloudRuns, signOutCloud, syncCloudRuns, type CloudProjectManifest, type CloudRunManifest, type CloudSession } from "@/lib/workspace/cloud-sync";
 import {
   clearGuestRuns,
@@ -34,10 +37,12 @@ import {
   setGuestBaselineRun,
   setGuestRunProject,
   type GuestRunAnnotation,
+  type GuestCsvSourceData,
   type GuestRunConfig,
   type GuestRunDraft,
   type GuestRunResult,
   type GuestRunSnapshot,
+  type CreateGuestRunInput,
   type GuestProject,
   type GuestRunLineage,
   type GuestSyncOutboxEntry,
@@ -47,16 +52,24 @@ interface GuestRunWorkspaceProps {
   result: GuestRunResult | null;
   config: GuestRunConfig | null;
   provenance: LocalRuntimeProvenance | null;
+  sourceData: GuestCsvSourceData | null;
   onReplay: (run: GuestRunSnapshot) => void;
   onRestoreConfig: (config: GuestRunConfig) => void;
 }
 
-function downloadJson(run: GuestRunSnapshot, parentRunId: string | null): void {
-  downloadText(
-    JSON.stringify({ ...run, lineage: { parent_run_id: parentRunId } }, null, 2),
-    `confluence-run-${run.created_at.slice(0, 10)}-${run.id.slice(0, 8)}.json`,
-    "application/json",
-  );
+async function downloadJson(run: GuestRunSnapshot, parentRunId: string | null): Promise<void> {
+  const payload = { ...run, lineage: { parent_run_id: parentRunId } };
+  const envelope = await createRunArtifactEnvelope({
+    run_id: run.id,
+    module_id: "classical-ml",
+    execution_mode: "live-local",
+    created_at: run.created_at,
+    engine_id: "PyodideEngine",
+    provenance: run.provenance as unknown as Record<string, unknown>,
+    config_field: "config",
+    payload,
+  });
+  downloadText(JSON.stringify(envelope), `confluence-run-${run.created_at.slice(0, 10)}-${run.id.slice(0, 8)}.json`, "application/json");
 }
 
 function downloadText(contents: string, filename: string, mediaType: string): void {
@@ -69,6 +82,13 @@ function downloadText(contents: string, filename: string, mediaType: string): vo
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const IMPORT_FILE_BYTES_LIMIT = 4 * 1024 * 1024;
+const RUN_SNAPSHOT_FIELDS = ["schema_version", "id", "created_at", "title", "config", "result", "provenance", "source_data", "byte_length"] as const;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 }
 
 function runLineageLabel(runId: string, runs: GuestRunSnapshot[], lineage: Record<string, GuestRunLineage>): string | null {
@@ -122,7 +142,7 @@ function orderRunsParentFirst(runs: GuestRunSnapshot[], lineage: Record<string, 
   return ordered;
 }
 
-export function GuestRunWorkspace({ result, config, provenance, onReplay, onRestoreConfig }: GuestRunWorkspaceProps) {
+export function GuestRunWorkspace({ result, config, provenance, sourceData, onReplay, onRestoreConfig }: GuestRunWorkspaceProps) {
   const [runs, setRuns] = useState<GuestRunSnapshot[]>([]);
   const [projects, setProjects] = useState<GuestProject[]>([]);
   const [projectId, setProjectId] = useState(DEFAULT_GUEST_PROJECT_ID);
@@ -251,7 +271,8 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
         config,
         result,
         provenance,
-      }, projectId, branchParentId || null, activeDraftId || null);
+        source_data: sourceData ?? undefined,
+      } as unknown as CreateGuestRunInput, projectId, branchParentId || null, activeDraftId || null);
       setTitle("");
       await refresh();
       setOpened(true);
@@ -364,6 +385,58 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
       await refresh();
     } catch (importError) { setCloudError(importError instanceof Error ? importError.message : String(importError)); }
     finally { setBusy(false); }
+  };
+
+  const importLocalRunFile = async (file: File) => {
+    if (file.size <= 0 || file.size > IMPORT_FILE_BYTES_LIMIT) {
+      setError("Choose a non-empty Confluence run JSON file up to 4 MiB.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      let parsed: unknown = JSON.parse(await file.text());
+      if (isPlainRecord(parsed) && parsed.artifact_type === "confluence.experiment-run") {
+        const { envelope, payload } = await unwrapRunArtifactEnvelope(parsed);
+        if (envelope.module_id !== "classical-ml" || envelope.execution_mode !== "live-local"
+          || payload.id !== envelope.run_id || payload.created_at !== envelope.created_at
+          || !isPlainRecord(payload.provenance) || payload.provenance.engine !== "Pyodide Web Worker"
+          || JSON.stringify(payload.provenance) !== JSON.stringify(envelope.provenance)
+          || envelope.engine_id !== "PyodideEngine" || envelope.provenance.engine !== "Pyodide Web Worker" || envelope.config_field !== "config") {
+          throw new Error("The artifact manifest does not match this local ML run payload.");
+        }
+        parsed = payload;
+      }
+      if (!isPlainRecord(parsed)) throw new Error("The selected JSON file must contain one run snapshot object.");
+      const allowedKeys = new Set([...RUN_SNAPSHOT_FIELDS, "lineage"]);
+      if (Object.keys(parsed).some((key) => !allowedKeys.has(key))) throw new Error("The JSON file contains unsupported top-level fields.");
+
+      let parentRunId: string | null = null;
+      if (Object.hasOwn(parsed, "lineage")) {
+        if (!isPlainRecord(parsed.lineage) || Object.keys(parsed.lineage).some((key) => key !== "parent_run_id")) {
+          throw new Error("The run lineage metadata is malformed.");
+        }
+        const candidate = parsed.lineage.parent_run_id;
+        if (candidate !== null && (typeof candidate !== "string" || !/^[0-9a-f-]{36}$/i.test(candidate))) {
+          throw new Error("The run parent ID is invalid.");
+        }
+        parentRunId = candidate;
+      }
+
+      const snapshot: GuestRunSnapshot = Object.fromEntries(
+        RUN_SNAPSHOT_FIELDS.filter((key) => Object.hasOwn(parsed, key)).map((key) => [key, parsed[key]]),
+      ) as unknown as GuestRunSnapshot;
+      const destination = projectId === DEFAULT_GUEST_PROJECT_ID ? undefined : projects.find((project) => project.id === projectId);
+      if (projectId !== DEFAULT_GUEST_PROJECT_ID && !destination) throw new Error("The selected local project is unavailable. Refresh the workspace and retry.");
+      await importGuestRunSnapshot(snapshot, parentRunId, destination);
+      await refresh();
+      setOpened(true);
+      setError("");
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : "The local run JSON could not be imported.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const removeCloudRun = async (manifest: CloudRunManifest) => {
@@ -587,7 +660,7 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
         <input id="guest-project-name" value={projectName} maxLength={60} onChange={(event) => setProjectName(event.target.value)} placeholder="New project" className="w-28 rounded-md border border-border bg-background px-2 py-1.5 text-xs" />
         <button type="button" onClick={() => void createProject()} disabled={busy || !projectName.trim() || projects.length > GUEST_PROJECT_LIMIT} className="rounded-md border border-border px-2 py-1.5 text-xs hover:bg-accent disabled:opacity-50">Create project</button>
         {projectId !== DEFAULT_GUEST_PROJECT_ID && <button type="button" onClick={() => void removeProject()} disabled={busy || projectRuns.length > 0 || projectDrafts.length > 0} className="rounded-md border border-border px-2 py-1.5 text-xs text-destructive hover:bg-accent disabled:opacity-50">Delete empty project</button>}
-        <p className="text-[10px] text-muted-foreground">Local runs remain primary. Notes, tags and drafts stay in this browser; cloud sync uploads saved run snapshots only after you choose Sync.</p>
+        <p className="text-[10px] text-muted-foreground">Local runs remain primary. Notes, tags and drafts stay in this browser; cloud sync uploads saved snapshots only after you choose Sync. Uploaded CSV snapshots include the mapped feature values and encoded target labels.</p>
       </div>
 
       <div className="mt-2 rounded border border-border bg-background/60 p-2" aria-label="Optional private cloud sync">
@@ -597,8 +670,8 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
             <span className="text-muted-foreground">No upload occurs until you sign in and press Sync project runs.</span>
             <button type="button" onClick={() => void signIn()} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50">Sign in with GitHub</button>
           </> : <>
-            <span className="text-muted-foreground">Signed in as {cloudSession.session.user.email}</span>
-            {cloudSession.session.user.emailVerified ? <button type="button" onClick={() => void syncProject()} disabled={busy || projectRuns.length === 0} className="rounded bg-primary px-2 py-1 font-medium text-primary-foreground disabled:opacity-50">{busy ? "Working…" : `Sync ${projectRuns.length} saved runs in this project`}</button> : <span className="text-amber-800 dark:text-amber-200">Verify this GitHub email to use private sync. Account deletion remains available.</span>}
+            <span className="text-muted-foreground">Signed in as {cloudSession.session?.user.email ?? "GitHub account"}</span>
+            {cloudSession.session?.user.emailVerified ? <button type="button" onClick={() => void syncProject()} disabled={busy || projectRuns.length === 0} className="rounded bg-primary px-2 py-1 font-medium text-primary-foreground disabled:opacity-50">{busy ? "Working…" : `Sync ${projectRuns.length} saved runs in this project`}</button> : <span className="text-amber-800 dark:text-amber-200">Verify this GitHub email to use private sync. Account deletion remains available.</span>}
             <button type="button" onClick={() => void signOut()} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50">Sign out</button>
             <button type="button" onClick={() => void removeCloudAccount()} disabled={busy} className="rounded border border-destructive/50 px-2 py-1 text-destructive hover:bg-accent disabled:opacity-50">Delete account and cloud copies</button>
           </>}
@@ -628,6 +701,25 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
         <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-2">
             <h2 className="text-sm font-semibold">Immutable local snapshots</h2>
+            <LocalStorageStatus />
+            <div className="rounded border border-border bg-background/60 p-2">
+              <label htmlFor="guest-run-import" className={`inline-flex cursor-pointer rounded border border-border px-2 py-1.5 text-xs hover:bg-accent ${busy ? "pointer-events-none opacity-50" : ""}`}>
+                Import run JSON into this project
+              </label>
+              <input
+                id="guest-run-import"
+                type="file"
+                accept=".json,application/json"
+                disabled={busy}
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void importLocalRunFile(file);
+                }}
+              />
+              <p className="mt-1 text-[10px] leading-4 text-muted-foreground">Validates and restores one exported snapshot locally. It does not rerun the experiment or upload the file.</p>
+            </div>
             {activeDraftId && <div className="rounded border border-primary/40 bg-primary/5 p-2 text-xs">
               <p>Local draft from <strong>{runs.find((run) => run.id === branchParentId)?.title ?? "saved run"}</strong>. Restored settings do not include a computed result. Run the model locally to create a child snapshot.</p>
               <label className="mt-2 block text-[10px] text-muted-foreground" htmlFor="guest-draft-title">Draft title</label>
@@ -660,18 +752,19 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
                   <li key={run.id} style={{ marginInlineStart: `${Math.min(depth, 6) * 12}px` }} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2 text-xs">
                     <div className="min-w-0">
                       <p className="truncate font-medium">{run.title}</p>
-                      <p className="text-muted-foreground">{new Date(run.created_at).toLocaleString()} · {run.config.family === "classification" ? "classification" : "regression"} · {run.config.algorithm} · {Object.entries(run.config.hyperparameters).map(([name, value]) => `${name}=${value}`).join(", ") || "default parameters"} · noise={run.config.noise} · {Math.ceil(run.byte_length / 1024)} KB</p>
+                      <p className="text-muted-foreground">{new Date(run.created_at).toLocaleString()} · {run.config.family === "classification" ? "classification" : run.config.family === "regression" ? "regression" : run.config.family === "clustering" ? "clustering" : "dimensionality reduction"} · {run.config.algorithm} · {Object.entries(run.config.hyperparameters).map(([name, value]) => `${name}=${value}`).join(", ") || "default parameters"} · noise={run.config.noise} · {Math.ceil(run.byte_length / 1024)} KB</p>
                       {runLineageLabel(run.id, runs, lineage) && <p className="text-muted-foreground">{runLineageLabel(run.id, runs, lineage)}</p>}
                     </div>
                     <div className="flex flex-wrap gap-1">
                       <button type="button" onClick={() => onReplay(run)} className="rounded border border-border px-2 py-1 hover:bg-accent">Replay</button>
                       <button type="button" onClick={() => { setProjectId(annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID); setActiveDraftId(""); setBranchParentId(""); setDraftTitle(""); onRestoreConfig(run.config); }} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Restore settings from ${run.title}`}>Restore settings</button>
                       <button type="button" onClick={() => void startBranch(run)} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50" aria-label={`Fork a new local run from ${run.title}`}>Fork</button>
-                      <button type="button" onClick={() => downloadJson(run, lineage[run.id]?.parent_run_id ?? null)} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as JSON`}>JSON</button>
+                      <button type="button" onClick={() => { void downloadJson(run, lineage[run.id]?.parent_run_id ?? null).catch((exportError: unknown) => setError(exportError instanceof Error ? exportError.message : "The run artifact could not be exported.")); }} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as JSON`}>JSON</button>
+                      <button type="button" onClick={() => downloadText(guestRunSvg(run), `confluence-run-${run.id.slice(0, 8)}.svg`, "image/svg+xml")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} visualization as SVG`}>SVG</button>
                       <button type="button" onClick={() => downloadText(guestRunPythonSource(run), `confluence-run-${run.id.slice(0, 8)}.py`, "text/x-python")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as Python`}>.py</button>
                       <button type="button" onClick={() => downloadText(guestRunNotebook(run), `confluence-run-${run.id.slice(0, 8)}.ipynb`, "application/x-ipynb+json")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as a Python notebook`}>.ipynb</button>
                       <button type="button" onClick={() => downloadText(guestRunRowsCsv(run), `confluence-run-${run.id.slice(0, 8)}-rows.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} sample rows as CSV`}>Rows CSV</button>
-                      <button type="button" onClick={() => downloadText(guestRunGridCsv(run), `confluence-run-${run.id.slice(0, 8)}-grid.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} grid as CSV`}>Grid CSV</button>
+                      <button type="button" onClick={() => downloadText(guestRunGridCsv(run), `confluence-run-${run.id.slice(0, 8)}-${run.config.family === "dim-reduction" ? "embedding" : run.config.family === "clustering" ? "cluster-labels" : "grid"}.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} ${run.config.family === "dim-reduction" ? "embedding coordinates" : run.config.family === "clustering" ? "cluster labels" : "grid"} as CSV`}>{run.config.family === "dim-reduction" ? "Embedding CSV" : run.config.family === "clustering" ? "Cluster CSV" : "Grid CSV"}</button>
                       <button type="button" onClick={() => downloadText(guestRunRequirements(run), `confluence-run-${run.id.slice(0, 8)}.requirements.txt`, "text/plain")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} dependencies`}>Deps</button>
                     </div>
                     <div className="flex w-full items-center gap-2 border-t border-border pt-2">
@@ -728,7 +821,13 @@ export function GuestRunWorkspace({ result, config, provenance, onReplay, onRest
                 </label>
                 {comparison && <div className="sm:col-span-2 rounded border border-border p-2 text-xs">
                   {comparison.compatible ? <>
-                    <p>Mean absolute {comparison.grid_change_label} change: <strong>{comparison.mean_absolute_grid_change?.toFixed(5) ?? "unavailable"}</strong>. This describes a difference between stored outputs; it is not a quality or accuracy score.</p>
+                    {comparison.grid_change_label === "embedding-distance-rank-correlation"
+                      ? <p>Pairwise embedding-distance rank correlation: <strong>{comparison.embedding_distance_rank_correlation?.toFixed(5) ?? "unavailable"}</strong>. This measures how consistently the two embeddings order pairwise distances; it is not an accuracy or embedding-quality score.</p>
+                      : comparison.grid_change_label === "adjusted-rand-index"
+                        ? <p>Adjusted Rand index: <strong>{comparison.adjusted_rand_index?.toFixed(5) ?? "unavailable"}</strong>. This measures sample-cluster partition agreement after allowing cluster IDs to permute; it is not a clustering quality score.</p>
+                      : comparison.grid_change_label === "class-grid"
+                        ? <p>Prediction-grid cells assigned a different class: <strong>{comparison.class_grid_disagreement_fraction === null || comparison.class_grid_disagreement_fraction === undefined ? "unavailable" : `${(comparison.class_grid_disagreement_fraction * 100).toFixed(2)}%`}</strong>. Class labels are categorical; this reports disagreement without treating their codes as ordered values.</p>
+                        : <p>Mean absolute {comparison.grid_change_label} change: <strong>{comparison.mean_absolute_grid_change?.toFixed(5) ?? "unavailable"}</strong>. This describes a difference between stored outputs; it is not a quality or accuracy score.</p>}
                     <p className="mt-1">Changed parameters: {comparison.changed_parameters.length ? comparison.changed_parameters.map((change) => `${change.name}: ${String(change.baseline)} → ${String(change.candidate)}`).join("; ") : "none"}</p>
                   </> : <p>{comparison.reason} Changed parameters: {comparison.changed_parameters.map((change) => change.name).join(", ") || "none"}.</p>}
                 </div>}

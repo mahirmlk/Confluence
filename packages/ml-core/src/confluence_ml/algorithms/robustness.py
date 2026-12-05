@@ -75,17 +75,22 @@ def held_out_shift_diagnostics(
     y: np.ndarray,
     feature_names: list[str],
     *,
+    row_ids: list[str] | None = None,
     shift_kind: str = "covariate",
     shift_feature_index: int = 0,
     shift_value: float = 1.0,
+    standardized_shift: bool = False,
     positive_prevalence: float = 0.7,
     random_state: int = 42,
 ) -> dict:
     """Fit on a label-stratified training set and compare a held-out shift.
 
     Covariate shift adds a bounded constant to one held-out feature while
-    retaining labels. Label shift bootstraps the held-out rows by class to a
-    requested prevalence, retaining the sampled within-class feature values.
+    retaining labels. With ``standardized_shift=True``, the constant is the
+    requested multiple of that feature's standard deviation measured on the
+    training rows only. Label shift bootstraps held-out rows by class to a
+    requested prevalence, retaining sampled within-class feature values.
+    Optional row IDs keep returned score rows traceable to their source rows.
     Neither operation is a claim about a real deployment distribution.
     """
     X = np.asarray(X, dtype=np.float64)
@@ -104,6 +109,14 @@ def held_out_shift_diagnostics(
         not isinstance(name, str) or not name.strip() for name in feature_names
     ):
         raise ValueError("feature_names must name every feature")
+    if row_ids is not None and (
+        not isinstance(row_ids, (list, tuple)) or len(row_ids) != len(X)
+        or any(not isinstance(row_id, str) or not row_id.strip() for row_id in row_ids)
+        or len(set(row_ids)) != len(row_ids)
+    ):
+        raise ValueError("row_ids must uniquely identify every input row")
+    if not isinstance(standardized_shift, bool):
+        raise ValueError("standardized_shift must be a boolean")
     if shift_kind not in {"covariate", "label"}:
         raise ValueError("shift_kind must be covariate or label")
     if isinstance(shift_feature_index, bool) or not isinstance(shift_feature_index, int) \
@@ -136,10 +149,17 @@ def held_out_shift_diagnostics(
 
     if shift_kind == "covariate":
         shifted_X = X_test.copy()
-        shifted_X[:, shift_feature_index] += float(shift_value)
+        shift_scale = float(np.std(X_train[:, shift_feature_index])) if standardized_shift else 1.0
+        if not np.isfinite(shift_scale) or (shift_scale <= np.finfo(np.float64).eps and shift_value != 0):
+            raise ValueError("The selected training feature has no measurable variation for a standardized shift")
+        if shift_scale <= np.finfo(np.float64).eps:
+            shift_scale = 0.0
+        applied_shift = float(shift_value) * shift_scale
+        shifted_X[:, shift_feature_index] += applied_shift
         if not np.isfinite(shifted_X).all():
             raise ValueError("The selected feature perturbation produced non-finite values")
         shifted_y = y_test.copy()
+        shifted_source_indices = test_indices
         shifted_probabilities = _probabilities(estimator, shifted_X, classes)
         feature_distributions = _feature_shift_summary(
             X_train, X_test, shifted_X, feature_names
@@ -147,6 +167,8 @@ def held_out_shift_diagnostics(
         observed_shifted_prevalence = float(np.mean(shifted_y == classes[1]))
         requested_positive_prevalence = None
     else:
+        shift_scale = 1.0
+        applied_shift = None
         desired_positive = int(round(len(y_test) * positive_prevalence))
         desired_positive = min(max(desired_positive, 1), len(y_test) - 1)
         counts_by_class = {classes[0]: len(y_test) - desired_positive, classes[1]: desired_positive}
@@ -157,6 +179,7 @@ def held_out_shift_diagnostics(
         ])
         rng.shuffle(shifted_indices)
         shifted_X, shifted_y = X_test[shifted_indices], y_test[shifted_indices]
+        shifted_source_indices = test_indices[shifted_indices]
         shifted_probabilities = _probabilities(estimator, shifted_X, classes)
         feature_distributions = []
         observed_shifted_prevalence = float(np.mean(shifted_y == classes[1]))
@@ -175,11 +198,15 @@ def held_out_shift_diagnostics(
         "shift_feature_index": shift_feature_index,
         "shift_feature": feature_names[shift_feature_index],
         "shift_value": float(shift_value) if shift_kind == "covariate" else None,
+        "shift_scale": shift_scale if shift_kind == "covariate" else None,
+        "applied_shift": applied_shift,
         "requested_positive_prevalence": requested_positive_prevalence,
         "baseline_positive_prevalence": baseline_prevalence,
         "shifted_positive_prevalence": observed_shifted_prevalence,
         "baseline_scores": _score_rows(baseline_probabilities, y_test, positive_class),
         "shifted_scores": _score_rows(shifted_probabilities, shifted_y, positive_class),
+        "baseline_row_ids": [row_ids[index] for index in test_indices] if row_ids is not None else [],
+        "shifted_row_ids": [row_ids[index] for index in shifted_source_indices] if row_ids is not None else [],
         "feature_distributions": feature_distributions,
         "limitations": [
             "The model is fit once on the seeded training split; both score sets are measured by that same fitted estimator.",

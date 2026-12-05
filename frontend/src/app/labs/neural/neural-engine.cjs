@@ -240,6 +240,28 @@ async function trainXor(config, emit = () => {}, shouldCancel = () => false) {
   }
 }
 
+async function probeRuntime() {
+  await tf.setBackend("cpu");
+  await tf.ready();
+  const backend = tf.getBackend();
+  const input = tf.tensor1d([1, 2, 3]);
+  let checksum;
+  try {
+    const output = input.square().sum();
+    try {
+      checksum = output.dataSync()[0];
+    } finally {
+      output.dispose();
+    }
+  } finally {
+    input.dispose();
+  }
+  if (backend !== "cpu" || checksum !== 14) {
+    throw new Error("TensorFlow.js CPU startup canary returned an unexpected result.");
+  }
+  return { backend, version: tf.version.tfjs, checksum };
+}
+
 module.exports = {
   binaryMetrics,
   createRandom,
@@ -248,4 +270,5 @@ module.exports = {
   makeXorDataset,
   stratifiedSplit,
   trainXor,
+  probeRuntime,
 };

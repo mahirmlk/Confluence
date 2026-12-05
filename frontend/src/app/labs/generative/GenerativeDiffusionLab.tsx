@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import type { JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
 import {
   DEFAULT_MIXTURE,
   posteriorComponentProbabilities,
@@ -16,10 +20,6 @@ import {
   SIGNAL_PRESERVATION_PRESET,
   type DiffusionPreset,
 } from "./diffusion-ui.mjs";
-
-type WorkerResponse =
-  | { type: "result"; requestId: number; result: DiffusionResult }
-  | { type: "error"; requestId: number; message: string };
 
 function HistogramChart({ result, timestep }: { result: DiffusionResult; timestep: number }) {
   const noisy = result.forwardSamplesByT[timestep];
@@ -159,14 +159,21 @@ export default function GenerativeDiffusionLab() {
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [result, setResult] = useState<DiffusionResult | null>(null);
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
+  const [runtimeProvenance, setRuntimeProvenance] = useState<JavaScriptRuntimeProvenance | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [completedAt, setCompletedAt] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [wasCancelled, setWasCancelled] = useState(false);
   const [error, setError] = useState("");
-  const workerRef = useRef<Worker | null>(null);
+  const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
   const requestRef = useRef(0);
+
+  const getCoordinator = () => coordinatorRef.current ?? (coordinatorRef.current = new JavaScriptRunCoordinator({
+    "generative-diffusion": () => new Worker(new URL("./diffusion.worker.ts", import.meta.url), { type: "module", name: "confluence-diffusion" }),
+  }));
 
   const selectedPathValue = result?.selectedForwardPath[timestep] ?? 0;
   const selectedPreviousEstimate = result && timestep > 0
@@ -204,6 +211,7 @@ export default function GenerativeDiffusionLab() {
     cancelRun(false);
     applyPreset(DEFAULT_DIFFUSION_PRESET);
     setResult(null);
+    setRuntimeProvenance(null);
     setRunId(null);
     setCompletedAt(null);
     setTimestep(0);
@@ -212,28 +220,43 @@ export default function GenerativeDiffusionLab() {
     setError("");
   };
 
-  const exportRun = () => {
-    if (!result) return;
+  const exportRun = async () => {
+    if (!result || !runtimeProvenance) return;
     const artifact = createDiffusionRunArtifact(result, new Date().toISOString(), {
       runId: runId ?? undefined,
       completedAt: completedAt ?? undefined,
     });
-    const url = URL.createObjectURL(new Blob([JSON.stringify(artifact, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `confluence-gen01-diffusion-seed-${result.seed}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    try {
+      const envelope = await createRunArtifactEnvelope({
+        run_id: runId ?? `diffusion-seed-${result.seed}`,
+        module_id: "generative-diffusion",
+        execution_mode: "deterministic-simulation",
+        created_at: artifact.createdAt,
+        engine_id: "JavaScriptEngine",
+        provenance: runtimeProvenance as unknown as Record<string, unknown>,
+        config_field: "configuration",
+        payload: artifact as unknown as Record<string, unknown>,
+      });
+      const url = URL.createObjectURL(new Blob([JSON.stringify(envelope)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `confluence-gen01-diffusion-seed-${result.seed}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : "The diffusion artifact could not be exported.");
+    }
   };
 
   const cancelRun = (markCancelled = true) => {
-    const hadActiveRun = workerRef.current !== null;
-    workerRef.current?.terminate();
-    workerRef.current = null;
+    const runId = activeRunIdRef.current;
+    if (runId) void coordinatorRef.current?.cancel(runId);
+    activeRunIdRef.current = null;
+    requestRef.current++;
     setIsRunning(false);
-    if (markCancelled && hadActiveRun) setWasCancelled(true);
+    if (markCancelled && runId) setWasCancelled(true);
   };
 
   const run = () => {
@@ -242,38 +265,44 @@ export default function GenerativeDiffusionLab() {
     setWasCancelled(false);
     setIsPlaying(false);
     setIsRunning(true);
+    setComputeEstimate(null);
     const requestId = ++requestRef.current;
-    try {
-      const worker = new Worker(new URL("./diffusion.worker.ts", import.meta.url), { type: "module" });
-      workerRef.current = worker;
-      worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
-        if (event.data.requestId !== requestId) return;
-        worker.terminate();
-        workerRef.current = null;
+    const runner = getCoordinator();
+    const started = runner.start<DiffusionResult>("generative-diffusion", {
+      options: { steps, betaStart: 0.02, betaEnd, sampleCount, seed },
+    }, () => undefined, (estimate) => {
+      if (requestId === requestRef.current) setComputeEstimate(estimate);
+    });
+    activeRunIdRef.current = started.runId;
+    void started.promise.then(({ result: returnedResult, provenance, completedAt }) => {
+      if (requestId !== requestRef.current) return;
+      if (provenance.algorithm !== "generative-diffusion" || provenance.seed !== seed) {
+        throw new Error("The diffusion worker result provenance does not match this run.");
+      }
+      try {
+        createDiffusionRunArtifact(returnedResult, completedAt, { runId: started.runId, completedAt });
+      } catch (validationError) {
+        throw new Error(validationError instanceof Error ? validationError.message : "The diffusion worker returned an invalid result.");
+      }
+      if (returnedResult.seed !== seed || returnedResult.sampleCount !== sampleCount || returnedResult.schedule.steps !== steps
+        || Math.abs(returnedResult.schedule.beta[steps] - betaEnd) > 1e-10) {
+        throw new Error("The diffusion worker result does not match the submitted configuration.");
+      }
+      setResult(returnedResult);
+      setRuntimeProvenance(provenance);
+      setRunId(started.runId);
+      setCompletedAt(completedAt);
+      setWasCancelled(false);
+      setTimestep(0);
+    }).catch((runError: unknown) => {
+      if (requestId !== requestRef.current) return;
+      setError(runError instanceof Error ? runError.message : "The local diffusion worker could not complete this run.");
+    }).finally(() => {
+      if (requestId === requestRef.current) {
+        activeRunIdRef.current = null;
         setIsRunning(false);
-        if (event.data.type === "error") {
-          setError(event.data.message);
-          return;
-        }
-        setResult(event.data.result);
-        setRunId("local-" + requestId);
-        setCompletedAt(new Date().toISOString());
-        setWasCancelled(false);
-        setTimestep(0);
-      };
-      worker.onerror = () => {
-        worker.terminate();
-        workerRef.current = null;
-        setIsRunning(false);
-        setError("The local diffusion worker stopped unexpectedly. Retry with fewer samples or steps.");
-      };
-      worker.postMessage({ type: "run", requestId, options: { steps, betaStart: 0.02, betaEnd, sampleCount, seed } });
-    } catch {
-      workerRef.current?.terminate();
-      workerRef.current = null;
-      setIsRunning(false);
-      setError("The browser could not start the local computation worker. Check worker support and retry.");
-    }
+      }
+    });
   };
 
   useEffect(() => {
@@ -307,7 +336,11 @@ export default function GenerativeDiffusionLab() {
     return () => document.removeEventListener("visibilitychange", stopWhenHidden);
   }, [isPlaying]);
 
-  useEffect(() => () => workerRef.current?.terminate(), []);
+  useEffect(() => () => {
+    requestRef.current++;
+    const activeRunId = activeRunIdRef.current;
+    if (activeRunId) void coordinatorRef.current?.cancel(activeRunId);
+  }, []);
 
   return (
     <main id="main" className="min-h-screen bg-background text-foreground">
@@ -375,6 +408,7 @@ export default function GenerativeDiffusionLab() {
               <p role="status" aria-live="polite" className="mt-3 min-h-5 text-xs text-muted-foreground">
                 {isRunning ? "Running bounded local sampling in a dedicated Web Worker." : wasCancelled ? (result ? "Run cancelled. The previous completed run remains visible with its original configuration." : "Run cancelled. No result was committed.") : result ? (isStale ? "Controls changed. Charts still show the previous completed run." : "Computed locally · " + (runId ?? "local run") + " · " + (completedAt ?? "completion time unavailable") + " · seed " + result.seed + " · " + result.sampleCount + " samples · " + result.schedule.steps + " steps.") : "No run yet. Starting a run does not upload data or use a model service."}
               </p>
+              {computeEstimate && <p role="note" className="mt-2 text-xs leading-5 text-muted-foreground">{computeEstimate.explanation} Declared limits: {JSON.stringify(computeEstimate.resourceLimits)} Device-specific wall time and peak memory are not measured.</p>}
               {error && <p role="alert" className="mt-2 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
             </section>
 

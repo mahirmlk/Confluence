@@ -125,10 +125,10 @@ function matchRecord(query: string): Evidence | null {
 
 export async function runAgentWorkflow(
   rawQuery: unknown,
-  options: { signal?: AbortSignal; now?: () => number; onToolCall?: (toolId: string) => void } = {},
+  options: { signal?: AbortSignal; now?: () => number; onToolCall?: (toolId: string) => void; runId?: string } = {},
 ): Promise<WorkflowResult> {
   const started = options.now?.() ?? performance.now();
-  const runId = `local-${Date.now().toString(36)}`;
+  const runId = options.runId ?? `local-${Date.now().toString(36)}`;
   const now = options.now ?? (() => performance.now());
   const query = validateQuery(rawQuery);
   validateWorkflow();

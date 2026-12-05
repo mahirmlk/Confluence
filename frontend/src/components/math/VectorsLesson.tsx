@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { formatVector, inspectVectors, VECTOR_LIMITS } from "@/lib/math/vector-core.mjs";
+import { useEffect, useRef, useState } from "react";
+import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { formatVector, VECTOR_LIMITS, type VectorInspection } from "@/lib/math/vector-core.mjs";
 
 type Preset = "projection" | "orthogonal" | "opposite";
 
@@ -19,6 +21,50 @@ const CENTER_Y = HEIGHT / 2;
 const SCALE = 29;
 const toX = (value: number) => CENTER_X + value * SCALE;
 const toY = (value: number) => CENTER_Y - value * SCALE;
+
+function isVectorInspection(value: unknown, a: [number, number], b: [number, number]): value is VectorInspection {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const result = value as Record<string, unknown>;
+  const keys = ["vectorA", "vectorB", "dot", "normA", "normB", "cosineSimilarity", "angleRadians", "angleDegrees", "distance", "projectionScale", "projectionOnB", "rejectionFromB"];
+  if (Object.keys(result).length !== keys.length || keys.some((key) => !Object.hasOwn(result, key))) return false;
+  const matches = (vector: unknown, expected: [number, number]) => Array.isArray(vector) && vector.length === 2
+    && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index))
+    && vector.every((component, index) => component === expected[index]);
+  const finite = (number: unknown) => typeof number === "number" && Number.isFinite(number);
+  const nullableFinite = (number: unknown) => number === null || finite(number);
+  const nullableVector = (vector: unknown) => vector === null || (Array.isArray(vector) && vector.length === 2
+    && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.every(finite));
+  if (!matches(result.vectorA, a) || !matches(result.vectorB, b)
+    || ![result.dot, result.normA, result.normB, result.distance].every(finite)
+    || (result.normA as number) < 0 || (result.normB as number) < 0 || (result.distance as number) < 0
+    || !nullableFinite(result.cosineSimilarity)
+    || !nullableFinite(result.angleRadians) || !nullableFinite(result.angleDegrees) || !nullableFinite(result.projectionScale)
+    || !nullableVector(result.projectionOnB) || !nullableVector(result.rejectionFromB)) return false;
+
+  const close = (actual: unknown, expected: number) => finite(actual)
+    && Math.abs((actual as number) - expected) <= 1e-10 * Math.max(1, Math.abs(expected));
+  const dot = a[0] * b[0] + a[1] * b[1];
+  const normA = Math.hypot(...a);
+  const normB = Math.hypot(...b);
+  const cosine = normA <= 1e-12 || normB <= 1e-12 ? null : Math.max(-1, Math.min(1, dot / (normA * normB)));
+  const angle = cosine === null ? null : Math.acos(cosine);
+  const projectionScale = normB <= 1e-12 ? null : dot / (normB * normB);
+  const projection = projectionScale === null ? null : [projectionScale * b[0], projectionScale * b[1]];
+  const rejection = projection === null ? null : [a[0] - projection[0], a[1] - projection[1]];
+  const matchesNullableNumber = (actual: unknown, expected: number | null) => expected === null ? actual === null : close(actual, expected);
+  const matchesNullableVector = (actual: unknown, expected: number[] | null) => expected === null
+    ? actual === null
+    : Array.isArray(actual) && actual.length === 2 && Object.keys(actual).length === 2
+      && Object.keys(actual).every((key, index) => key === String(index)) && close(actual[0], expected[0]) && close(actual[1], expected[1]);
+  return close(result.dot, dot) && close(result.normA, normA) && close(result.normB, normB)
+    && close(result.distance, Math.hypot(a[0] - b[0], a[1] - b[1]))
+    && matchesNullableNumber(result.cosineSimilarity, cosine)
+    && matchesNullableNumber(result.angleRadians, angle)
+    && matchesNullableNumber(result.angleDegrees, angle === null ? null : angle * 180 / Math.PI)
+    && matchesNullableNumber(result.projectionScale, projectionScale)
+    && matchesNullableVector(result.projectionOnB, projection)
+    && matchesNullableVector(result.rejectionFromB, rejection);
+}
 
 function NumberMetric({ label, value, description }: { label: string; value: string; description: string }) {
   return (
@@ -86,8 +132,57 @@ export function VectorsLesson() {
   const [a, setA] = useState<[number, number]>(PRESETS.projection.a);
   const [b, setB] = useState<[number, number]>(PRESETS.projection.b);
   const [challengeChecked, setChallengeChecked] = useState(false);
-  const result = useMemo(() => inspectVectors(a, b), [a, b]);
-  const challengePassed = result.normA > 0 && result.normB > 0 && Math.abs(result.dot) <= 0.1;
+  const [computedResult, setComputedResult] = useState<VectorInspection | null>(null);
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
+  const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
+  const [computeError, setComputeError] = useState("");
+  const [isComputing, setIsComputing] = useState(true);
+  const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
+  if (!coordinatorRef.current) coordinatorRef.current = new JavaScriptRunCoordinator({
+    vectors: () => new Worker(new URL("./vectors.worker.ts", import.meta.url), { type: "module", name: "confluence-vectors" }),
+  });
+  const result = computedResult && computedResult.vectorA[0] === a[0] && computedResult.vectorA[1] === a[1]
+    && computedResult.vectorB[0] === b[0] && computedResult.vectorB[1] === b[1] ? computedResult : null;
+
+  useEffect(() => {
+    let runId: string | null = null;
+    let disposed = false;
+    setComputedResult(null);
+    setComputeEstimate(null);
+    setRunMeta(null);
+    setComputeError("");
+    setIsComputing(true);
+    const timer = window.setTimeout(() => {
+      if (disposed) return;
+      const runner = coordinatorRef.current!;
+      const requestA: [number, number] = [...a];
+      const requestB: [number, number] = [...b];
+      const started = runner.start<VectorInspection>("vectors", { vectorA: requestA, vectorB: requestB }, () => undefined, (estimate) => {
+        if (!disposed) setComputeEstimate(estimate);
+      });
+      runId = started.runId;
+      void started.promise.then(({ result: returned, provenance, completedAt }) => {
+        if (disposed) return;
+        if (provenance.algorithm !== "vectors" || !isVectorInspection(returned, requestA, requestB)) {
+          throw new Error("The local vector worker returned a result that does not match these coordinates.");
+        }
+        setComputedResult(returned);
+        setRunMeta({ runId: started.runId, completedAt, source: provenance.engine });
+        setIsComputing(false);
+      }).catch((error: unknown) => {
+        if (disposed || (error instanceof DOMException && error.name === "AbortError")) return;
+        setComputeError(error instanceof Error ? error.message : "The local vector calculation failed.");
+        setIsComputing(false);
+      });
+    }, 80);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      if (runId) void coordinatorRef.current?.cancel(runId);
+    };
+  }, [a, b]);
+
+  const challengePassed = Boolean(result && result.normA > 0 && result.normB > 0 && Math.abs(result.dot) <= 0.1);
   const setComponent = (which: "a" | "b", index: 0 | 1, value: number) => {
     const normalized = Math.max(-VECTOR_LIMITS.componentMagnitude, Math.min(VECTOR_LIMITS.componentMagnitude, value));
     if (which === "a") setA((current) => index === 0 ? [normalized, current[1]] : [current[0], normalized]);
@@ -120,7 +215,7 @@ export function VectorsLesson() {
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <section className="rounded-xl border border-border bg-card p-5 sm:p-6" aria-labelledby="experiment-title">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div><h2 id="experiment-title" className="text-xl font-semibold">Change the vectors</h2><p className="mt-1 text-sm text-muted-foreground">All values recalculate locally in this browser.</p></div>
+            <div><h2 id="experiment-title" className="text-xl font-semibold">Change the vectors</h2><p className="mt-1 text-sm text-muted-foreground">All values recalculate in a local browser worker.</p>{computeEstimate && <p className="mt-1 text-xs text-muted-foreground">{computeEstimate.explanation} Device-specific time and memory are not measured.</p>}</div>
             <button type="button" onClick={() => choosePreset("projection")} className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Reset</button>
           </div>
 
@@ -156,7 +251,9 @@ export function VectorsLesson() {
           <div className="mt-5 rounded-lg bg-secondary/60 p-4 text-sm leading-6">
             <h3 className="font-semibold">What to notice</h3>
             <p className="mt-1 text-muted-foreground">
-              {result.cosineSimilarity === null
+              {!result
+                ? isComputing ? "Computing these coordinates in a local browser worker…" : computeError || "Waiting for a local result."
+                : result.cosineSimilarity === null
                 ? "At least one vector has zero length. Direction and cosine similarity are undefined, even though the dot product and distance still have values."
                 : result.dot > 0
                   ? `The positive dot product (${result.dot.toFixed(2)}) means these vectors point partly in the same direction.`
@@ -172,6 +269,8 @@ export function VectorsLesson() {
           <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <h2 id="evidence-title" className="text-xl font-semibold">Computed geometry</h2>
             <p className="mt-1 text-sm text-muted-foreground">Live local computation · exact current coordinates are shown in the table.</p>
+            {result && runMeta && <p className="mt-1 break-all text-xs text-muted-foreground">{runMeta.source} · run {runMeta.runId} · completed {runMeta.completedAt}</p>}
+            {result ? <>
             <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(220px,0.9fr)] lg:items-center">
               <VectorPlot a={a} b={b} projection={result.projectionOnB} />
               <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
@@ -195,14 +294,17 @@ export function VectorsLesson() {
                 </tbody>
               </table>
             </div>
+            </> : <p role={computeError ? "alert" : "status"} className="mt-4 text-sm text-muted-foreground">
+              {isComputing ? "Computing the current coordinates in a local browser worker…" : computeError || "Waiting for a local result."}
+            </p>}
           </div>
 
           <section className="rounded-xl border border-border bg-card p-5 sm:p-6" aria-labelledby="challenge-title">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Try it · computed challenge</p>
             <h2 id="challenge-title" className="mt-1 text-lg font-semibold">Make a and b perpendicular</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">Predict which vector you will change. Then adjust the components until the measured dot product is within 0.1 of zero; both vectors must have nonzero length.</p>
-            <button type="button" onClick={() => setChallengeChecked(true)} className="mt-4 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Check current vectors</button>
-            {challengeChecked && <p role="status" className="mt-3 text-sm">{challengePassed ? `Solved: the measured dot product is ${result.dot.toFixed(4)}, and both vectors have nonzero length.` : `Not yet: the measured dot product is ${result.dot.toFixed(4)}. Choose a nonzero perpendicular vector and check again.`}</p>}
+            <button type="button" onClick={() => setChallengeChecked(true)} disabled={!result} className="mt-4 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50">Check current vectors</button>
+            {challengeChecked && result && <p role="status" className="mt-3 text-sm">{challengePassed ? `Solved: the measured dot product is ${result.dot.toFixed(4)}, and both vectors have nonzero length.` : `Not yet: the measured dot product is ${result.dot.toFixed(4)}. Choose a nonzero perpendicular vector and check again.`}</p>}
           </section>
 
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">

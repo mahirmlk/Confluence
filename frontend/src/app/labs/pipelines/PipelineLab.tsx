@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { LocalMlWorkerClient, type LocalPipelineRequest, type LocalPipelineResult, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { LocalMlWorkerClient, type LocalPipelineRequest, type LocalPipelineResult } from "@/lib/compute/local-ml";
+import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine } from "@/lib/compute/experiment-engine";
+import { probeLocalRuntime } from "@/lib/compute/local-runtime-probe";
+import type { LocalRuntimeProvenance, ReplayRuntimeProvenance } from "@/lib/compute/worker-contract";
 import { compareShiftHoldouts } from "@/lib/compute/robustness-metrics";
 
 type Draft = Omit<LocalPipelineRequest, "operation" | "random_state">;
@@ -68,18 +71,20 @@ function ConfusionMatrix({ label, matrix }: { label: string; matrix: number[][] 
 export default function PipelineLab() {
   const [draft, setDraft] = useState<Draft>(DEFAULT);
   const [result, setResult] = useState<LocalPipelineResult | null>(null);
-  const [provenance, setProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [provenance, setProvenance] = useState<LocalRuntimeProvenance | ReplayRuntimeProvenance | null>(null);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [threshold, setThreshold] = useState(0.5);
   const worker = useRef<LocalMlWorkerClient | null>(null);
-  const requestRef = useRef<number | null>(null);
+  const engineRef = useRef<PyodideEngine | null>(null);
+  const runIdRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const generationRef = useRef(0);
   const stale = Boolean(result && JSON.stringify(result.config) !== JSON.stringify({ ...draft, random_state: 42 }));
   const rates = result ? compareShiftHoldouts(result.train_metrics.scores, result.test_metrics.scores, threshold) : null;
 
-  useEffect(() => () => { generationRef.current++; worker.current?.dispose(); }, []);
+  useEffect(() => () => { generationRef.current++; abortRef.current?.abort(); worker.current?.dispose(); }, []);
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => {
     const next: Draft = { ...current, [key]: value };
     if (key === "select_features") next.pca_components = Math.min(current.pca_components, value as number);
@@ -96,32 +101,80 @@ export default function PipelineLab() {
     if (loading) return;
     const generation = ++generationRef.current;
     setResult(null); setProvenance(null); setError(""); setLoading(true); setProgress("Preparing the local pipeline…");
-    let requestId: number | null = null;
+    let runId: string | null = null;
+    let controller: AbortController | null = null;
     try {
       const client = worker.current ?? (worker.current = new LocalMlWorkerClient());
+      const engine = new PyodideEngine(client);
+      engineRef.current = engine;
+      const registry = new ComputeEngineRegistry();
+      registry.register(engine);
       const request: LocalPipelineRequest = { operation: "pipeline", ...draft, random_state: 42 };
-      const task = client.runPipeline(request, (message) => { if (generation === generationRef.current) setProgress(message); });
-      requestId = task.requestId; requestRef.current = requestId;
-      const output = await task.promise;
+      runId = createLocalExperimentIdentity("pipeline");
+      runIdRef.current = runId;
+      const attemptId = createLocalExperimentIdentity("attempt");
+      controller = new AbortController();
+      abortRef.current = controller;
+      const experiment = {
+        moduleId: "pipeline-engineering",
+        runId,
+        attemptId,
+        request: request as unknown as Record<string, unknown>,
+        preference: "local-only" as const,
+      };
+      const probe = await probeLocalRuntime();
+      const route = await registry.route(experiment, {
+        javascript: typeof window !== "undefined",
+        worker: typeof Worker !== "undefined" && probe.workerReady,
+        webAssembly: typeof WebAssembly !== "undefined" && probe.webassemblyReady,
+        pyodideProbePassed: true,
+      });
+      if (!route.engine) throw new Error(route.support.reason);
+      const estimate = await route.engine.estimate(experiment);
       if (generation === generationRef.current) {
-        setResult(output.result); setProvenance(output.provenance); setProgress("Measured locally. Fitted rows and transformed examples are shown below.");
+        setProgress(`The worker will enforce local command bounds; runtime and memory are not measured. ${estimate.explanation}`);
+      }
+      let outputResult: LocalPipelineResult | null = null;
+      let outputProvenance: LocalRuntimeProvenance | ReplayRuntimeProvenance | null = null;
+      for await (const event of route.engine.execute(experiment, controller.signal)) {
+        if (generation !== generationRef.current) continue;
+        if (event.type === "queued" || event.type === "progress") setProgress(event.message);
+        if (event.type === "result") {
+          outputResult = event.result as unknown as LocalPipelineResult;
+          if (event.source === "ReplayEngine" || event.source === "Pyodide Web Worker") outputProvenance = event.provenance;
+          else throw new Error(`Pipeline Engine returned unexpected provenance from ${event.source}.`);
+          setProgress(event.source === "ReplayEngine"
+            ? "Replayed the exact result from an earlier local run; no new Pyodide scientific computation ran."
+            : "Measured locally. Fitted rows and transformed examples are shown below.");
+        }
+        if (event.type === "error") throw new Error(event.message);
+        if (event.type === "canceled") throw new DOMException("Local computation canceled", "AbortError");
+      }
+      if (!outputResult || !outputProvenance) throw new Error("The local engine finished without a pipeline result event.");
+      if (generation === generationRef.current) {
+        setResult(outputResult); setProvenance(outputProvenance);
       }
     } catch (runError) {
       if (!(runError instanceof DOMException && runError.name === "AbortError") && generation === generationRef.current) setError(runError instanceof Error ? runError.message : String(runError));
     } finally {
-      if (requestId === null || requestRef.current === requestId) requestRef.current = null;
+      if (runId === null || runIdRef.current === runId) runIdRef.current = null;
+      if (abortRef.current === controller) abortRef.current = null;
       if (generation === generationRef.current) setLoading(false);
     }
   };
 
   const cancel = () => {
     generationRef.current++;
-    if (requestRef.current !== null) worker.current?.cancel(requestRef.current);
-    requestRef.current = null; setLoading(false); setProgress("Canceled locally; the worker was terminated.");
+    const runId = runIdRef.current;
+    abortRef.current?.abort();
+    if (runId !== null) void engineRef.current?.cancel(runId);
+    runIdRef.current = null; abortRef.current = null; setLoading(false); setProgress("Canceled locally; the active local worker was stopped.");
   };
   const reset = () => {
-    if (requestRef.current !== null) worker.current?.cancel(requestRef.current);
-    generationRef.current++; requestRef.current = null; setDraft(DEFAULT); setResult(null); setProvenance(null); setError(""); setProgress(""); setLoading(false); setThreshold(0.5);
+    const runId = runIdRef.current;
+    abortRef.current?.abort();
+    if (runId !== null) void engineRef.current?.cancel(runId);
+    generationRef.current++; runIdRef.current = null; abortRef.current = null; setDraft(DEFAULT); setResult(null); setProvenance(null); setError(""); setProgress(""); setLoading(false); setThreshold(0.5);
   };
   const downloadCode = () => {
     if (!result) return;
@@ -190,7 +243,7 @@ export default function PipelineLab() {
           <details className="rounded-lg border border-border p-3"><summary className="cursor-pointer text-xs font-semibold">Inspect preprocessed examples before feature selection</summary><div className="mt-2"><SampleTable columns={result.preprocessed_preview_columns} rows={result.preprocessed_preview} title="Preprocessed held-out examples" /></div></details>
           <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={downloadCode} className="min-h-9 rounded-md border border-primary/50 px-3 text-xs font-medium hover:bg-accent">Download reproducible Python script</button><p className="max-w-xl text-[10px] text-muted-foreground">The script regenerates the seeded mixed table and uses the displayed sklearn steps and parameters. It records the runtime package versions; use those versions for the closest numerical match. No server endpoint or credentials are included.</p></div>
           {result.leakage_warning && <div className="rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-xs leading-5 text-red-900 dark:text-red-100"><strong>Why the apparent score is invalid:</strong> preprocessing used rows later scored as holdout, and SelectKBest saw their labels. No independent estimate remains for this split. Turn off leakage and rerun for a training-only fit.</div>}
-          <details className="rounded-lg border border-border px-3 py-2 text-xs"><summary className="cursor-pointer font-semibold">Interpretation limits and runtime provenance</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-muted-foreground">{result.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul><p className="mt-3 text-[10px] text-muted-foreground">Pyodide {provenance?.pyodide_version} · Python {provenance?.python_version} · scikit-learn {provenance?.scikit_learn_version} · core SHA-256 {provenance?.ml_core_sha256}. Computed in this browser worker.</p></details>
+          <details className="rounded-lg border border-border px-3 py-2 text-xs"><summary className="cursor-pointer font-semibold">Interpretation limits and runtime provenance</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-muted-foreground">{result.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul><p className="mt-3 text-[10px] text-muted-foreground">Pyodide {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.pyodide_version : provenance?.pyodide_version} · Python {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.python_version : provenance?.python_version} · scikit-learn {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.scikit_learn_version : provenance?.scikit_learn_version} · core SHA-256 {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.ml_core_sha256 : provenance?.ml_core_sha256}. {provenance?.engine === "ReplayEngine" ? `Replayed from ${provenance.source_run_id ?? "a prior local run"} at ${provenance.replayed_at}; no computation was rerun.` : "Computed in this browser worker."}</p></details>
         </section>}
 
         <section className="rounded-xl border border-border bg-muted/20 p-4 text-xs leading-5 text-muted-foreground"><h2 className="text-sm font-semibold text-foreground">What makes preprocessing leakage?</h2><p className="mt-2">A learned transformation has state: medians, category vocabulary, scaling statistics, selected columns, or principal components. Fit that state on training rows only, then apply the frozen transform to validation and test rows. In cross-validation, refit the whole pipeline inside each fold.</p><p className="mt-2">The unsafe mode deliberately fits transforms and selection before the split. Its score is the measured output of the wrong procedure, not a corrected performance estimate.</p></section>

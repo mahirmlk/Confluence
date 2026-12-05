@@ -25,30 +25,9 @@ def build_autopsy_classifier(algorithm: str, params: dict | None = None):
     Kept separate from the legacy server registry so importing the browser
     worker does not load unrelated estimators or FastAPI modules.
     """
-    params = sanitize_params(params if isinstance(params, dict) else {})
-    if algorithm == "logistic-regression":
-        return build_logistic_regression(params)
-    if algorithm == "gaussian-nb":
-        from sklearn.naive_bayes import GaussianNB
-
-        return GaussianNB(var_smoothing=params.get("var_smoothing", 1e-9))
-    if algorithm == "decision-tree":
-        from sklearn.tree import DecisionTreeClassifier
-
-        return DecisionTreeClassifier(
-            max_depth=int(params.get("max_depth", 5)), random_state=42
-        )
-    if algorithm == "knn":
-        from sklearn.neighbors import KNeighborsClassifier
-
-        return KNeighborsClassifier(n_neighbors=int(params.get("n_neighbors", 5)))
-    if algorithm == "random-forest":
-        from sklearn.ensemble import RandomForestClassifier
-
-        return RandomForestClassifier(
-            n_estimators=int(params.get("n_estimators", 100)), random_state=42
-        )
-    raise ValueError(f"Model autopsy does not support algorithm: {algorithm}")
+    if algorithm not in AUTOPSY_CLASSIFIER_NAMES:
+        raise ValueError(f"Model autopsy does not support algorithm: {algorithm}")
+    return build_classification_estimator(algorithm, params)
 
 
 def build_logistic_regression(params: dict | None = None) -> LogisticRegression:
@@ -59,6 +38,71 @@ def build_logistic_regression(params: dict | None = None) -> LogisticRegression:
         max_iter=1000,
         random_state=42,
     )
+
+
+CLASSIFICATION_ALGORITHM_NAMES = (
+    "logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm",
+    "poly-svm", "random-forest", "extra-trees", "adaboost",
+    "gradient-boosting", "gaussian-nb", "qda", "gp-classifier",
+    "perceptron", "mlp",
+)
+AUTOPSY_CLASSIFIER_NAMES = tuple(
+    name for name in CLASSIFICATION_ALGORITHM_NAMES if name not in {"gp-classifier", "mlp"}
+)
+SYNTHETIC_SCALE_SENSITIVE_CLASSIFIERS = frozenset({
+    "logistic-regression", "linear-svm", "rbf-svm", "poly-svm", "knn",
+    "mlp", "perceptron", "gp-classifier",
+})
+
+
+def build_classification_estimator(algorithm: str, params: dict | None = None):
+    """Construct one of the existing classifier registry estimators.
+
+    Defaults and seeds intentionally match the FastAPI registry. Imports stay
+    lazy so the lightweight logistic worker path does not load every estimator.
+    """
+    values = sanitize_params(params if isinstance(params, dict) else {})
+    if algorithm == "logistic-regression":
+        return build_logistic_regression(values)
+    if algorithm == "knn":
+        from sklearn.neighbors import KNeighborsClassifier
+        return KNeighborsClassifier(n_neighbors=int(values.get("n_neighbors", 5)))
+    if algorithm == "decision-tree":
+        from sklearn.tree import DecisionTreeClassifier
+        return DecisionTreeClassifier(max_depth=int(values.get("max_depth", 5)), random_state=42)
+    if algorithm in {"rbf-svm", "linear-svm", "poly-svm"}:
+        from sklearn.svm import SVC
+        kernel = {"rbf-svm": "rbf", "linear-svm": "linear", "poly-svm": "poly"}[algorithm]
+        return SVC(C=values.get("C", 1.0), kernel=kernel,
+                   degree=int(values.get("degree", 3)), probability=True, random_state=42)
+    if algorithm in {"random-forest", "extra-trees", "adaboost", "gradient-boosting"}:
+        from sklearn.ensemble import AdaBoostClassifier, ExtraTreesClassifier, GradientBoostingClassifier, RandomForestClassifier
+        estimators = {
+            "random-forest": RandomForestClassifier,
+            "extra-trees": ExtraTreesClassifier,
+            "adaboost": AdaBoostClassifier,
+            "gradient-boosting": GradientBoostingClassifier,
+        }
+        default_estimators = 50 if algorithm == "adaboost" else 100
+        return estimators[algorithm](n_estimators=int(values.get("n_estimators", default_estimators)), random_state=42)
+    if algorithm == "gaussian-nb":
+        from sklearn.naive_bayes import GaussianNB
+        return GaussianNB(var_smoothing=values.get("var_smoothing", 1e-9))
+    if algorithm == "qda":
+        from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
+        return QuadraticDiscriminantAnalysis(reg_param=values.get("reg_param", 0.01))
+    if algorithm == "gp-classifier":
+        from sklearn.gaussian_process import GaussianProcessClassifier
+        from sklearn.gaussian_process.kernels import RBF
+        return GaussianProcessClassifier(kernel=RBF(values.get("length_scale", 1.0)), random_state=42, max_iter_predict=200)
+    if algorithm == "perceptron":
+        from sklearn.calibration import CalibratedClassifierCV
+        from sklearn.linear_model import Perceptron
+        return CalibratedClassifierCV(Perceptron(alpha=values.get("alpha", 0.0001), max_iter=1000, random_state=42), cv=3)
+    if algorithm == "mlp":
+        from sklearn.neural_network import MLPClassifier
+        return MLPClassifier(hidden_layer_sizes=(int(values.get("hidden_layer_sizes", 100)),), max_iter=500, random_state=42)
+    raise ValueError(f"Unknown classification algorithm: {algorithm}")
 
 
 def fit_logistic_probability_grid(
@@ -100,53 +144,88 @@ def run_uploaded_classification_visualization(
     algorithm: str,
     params: dict | None = None,
     resolution: int = 80,
+    minimum_resolution: int = 20,
+    apply_algorithm_scaling: bool = False,
 ) -> dict:
-    """Run the existing two-feature classifier on explicitly mapped CSV data.
+    """Run the existing classifier on explicitly mapped CSV data with a 2D view.
 
-    This is a visualization run over all selected, complete rows, matching the
-    legacy prediction surface semantics. It does not produce a holdout score.
+    For more than two selected features, standardization and PCA create a
+    descriptive two-dimensional projection fitted on all selected rows. This
+    visualization does not produce a holdout score.
     """
     from confluence_ml.grid import compute_grid_bounds, generate_meshgrid
 
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y)
-    if X.ndim != 2 or X.shape[1] != 2 or len(X) < 10 or len(X) > 1_000:
-        raise ValueError("Uploaded local classification requires 10 to 1,000 rows and exactly two selected numeric features.")
-    if y.ndim != 1 or len(y) != len(X) or len(np.unique(y)) < 2 or len(np.unique(y)) > 10:
-        raise ValueError("The selected target must contain 2 to 10 classes and match the selected feature rows.")
-    if algorithm == "gaussian-nb" and len(np.unique(y)) != 2:
-        raise ValueError("The extracted Gaussian Naive Bayes visualization currently supports binary targets only.")
+    if X.ndim != 2 or X.shape[1] < 2 or X.shape[1] > 10 or len(X) < 10 or len(X) > 1_000:
+        raise ValueError("Uploaded local classification requires 10 to 1,000 rows and 2 to 10 selected numeric features.")
+    class_labels = np.unique(y)
+    if (y.ndim != 1 or len(y) != len(X) or len(class_labels) < 2 or len(class_labels) > 10
+            or not np.array_equal(class_labels, np.arange(len(class_labels)))):
+        raise ValueError("The selected target must contain 2 to 10 classes with contiguous integer codes aligned with the feature rows.")
     if not np.isfinite(X).all() or not np.issubdtype(y.dtype, np.integer):
         raise ValueError("Mapped feature values must be finite and target labels must be integer class codes.")
-    if not isinstance(resolution, int) or isinstance(resolution, bool) or not 20 <= resolution <= 120:
-        raise ValueError("Uploaded local grid resolution must be between 20 and 120.")
+    if (not isinstance(minimum_resolution, int) or isinstance(minimum_resolution, bool)
+            or minimum_resolution not in {10, 20}):
+        raise ValueError("Local classification minimum grid resolution must be 10 or 20.")
+    if not isinstance(resolution, int) or isinstance(resolution, bool) or not minimum_resolution <= resolution <= 120:
+        raise ValueError(f"Local classification grid resolution must be between {minimum_resolution} and 120.")
 
     params = params if isinstance(params, dict) else {}
+    projection_metadata = {
+        "original_features": int(X.shape[1]),
+        "displayed_dimensions": 2,
+        "scaled": True,
+        "pca_applied": X.shape[1] > 2,
+        "explained_variance_ratio": None,
+        "total_variance_explained": None,
+    }
+    if X.shape[1] == 2:
+        if algorithm == "logistic-regression":
+            X_display = prepare_logistic_visualization_features(X)
+        else:
+            from sklearn.preprocessing import StandardScaler
+            X_display = StandardScaler().fit_transform(X)
+            if apply_algorithm_scaling:
+                X_display = StandardScaler().fit_transform(X_display)
+    else:
+        from sklearn.decomposition import PCA
+        from sklearn.preprocessing import StandardScaler
+        scaled = StandardScaler().fit_transform(X)
+        reducer = PCA(n_components=2, random_state=42)
+        X_display = reducer.fit_transform(scaled)
+        ratios = [float(value) for value in reducer.explained_variance_ratio_]
+        projection_metadata["explained_variance_ratio"] = ratios
+        projection_metadata["total_variance_explained"] = float(sum(ratios))
+
     if algorithm == "logistic-regression":
-        X_display = prepare_logistic_visualization_features(X)
         fit = fit_logistic_probability_grid
     elif algorithm == "gaussian-nb":
-        from sklearn.preprocessing import StandardScaler
-        X_display = StandardScaler().fit_transform(X)
         fit = fit_gaussian_nb_probability_grid
     elif algorithm == "decision-tree":
-        from sklearn.preprocessing import StandardScaler
-        X_display = StandardScaler().fit_transform(X)
         fit = fit_decision_tree_probability_grid
     elif algorithm == "knn":
-        from sklearn.preprocessing import StandardScaler
-        X_display = StandardScaler().fit_transform(X)
         fit = fit_knn_probability_grid
     elif algorithm == "random-forest":
-        from sklearn.preprocessing import StandardScaler
-        X_display = StandardScaler().fit_transform(X)
         fit = fit_random_forest_probability_grid
+    elif algorithm in CLASSIFICATION_ALGORITHM_NAMES:
+        fit = None
     else:
-        raise ValueError("The local uploaded-data pilot supports five reviewed classifiers.")
+        raise ValueError(f"Unknown uploaded classification algorithm: {algorithm}")
 
     bounds = compute_grid_bounds(X_display)
     xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), resolution)
-    grid, _model = fit(params, X_display, y, xx, yy)
+    if fit is None:
+        model = build_classification_estimator(algorithm, params)
+        model.fit(X_display, y)
+        grid_points = np.column_stack([xx.ravel(), yy.ravel()])
+        probabilities = model.predict_proba(grid_points)
+        if probabilities.shape[1] == 2:
+            grid = probabilities[:, 1].reshape(xx.shape)
+        else:
+            grid = model.classes_[np.argmax(probabilities, axis=1)].reshape(xx.shape)
+    else:
+        grid, _model = fit(params, X_display, y, xx, yy)
     grid = np.asarray(grid, dtype=np.float64)
     if grid.shape != xx.shape or not np.isfinite(grid).all():
         raise ValueError("The fitted classifier returned a malformed or non-finite decision surface.")
@@ -160,8 +239,53 @@ def run_uploaded_classification_visualization(
         "points_x": X_display.tolist(),
         "points_y": y.astype(np.float64).tolist(),
         "grid_bounds": {"x_min": float(bounds[0]), "x_max": float(bounds[1]), "y_min": float(bounds[2]), "y_max": float(bounds[3])},
-        "viz_metadata": {"original_features": 2, "displayed_dimensions": 2, "scaled": True, "pca_applied": False, "explained_variance_ratio": None, "total_variance_explained": None},
+        "viz_metadata": projection_metadata,
     }
+
+
+def run_synthetic_classification_visualization(
+    n_samples: int,
+    noise: float,
+    algorithm: str,
+    params: dict | None = None,
+    resolution: int = 80,
+) -> dict:
+    """Run a seeded two-class blobs visualization with a shared classifier.
+
+    The estimator and visualization preprocessing are shared with the mapped
+    CSV path. This preserves the legacy two-dimensional scaling conventions
+    while allowing the synthetic Run flow to use the extracted 15-model core.
+    """
+    from confluence_ml.datasets.synthetic import make_blobs_dataset
+
+    if not isinstance(n_samples, int) or isinstance(n_samples, bool) or not 10 <= n_samples <= 1_000:
+        raise ValueError("Synthetic local classification requires 10 to 1,000 samples.")
+    if not np.isfinite(noise) or noise < 0 or noise > 5:
+        raise ValueError("Synthetic local classification noise must be between 0 and 5.")
+    if algorithm not in CLASSIFICATION_ALGORITHM_NAMES:
+        raise ValueError(f"Unknown synthetic classification algorithm: {algorithm}")
+    support_vector = algorithm in {"rbf-svm", "linear-svm", "poly-svm"}
+    ensemble = algorithm in {"random-forest", "extra-trees", "adaboost", "gradient-boosting"}
+    costly_ensemble = algorithm in {"extra-trees", "adaboost", "gradient-boosting"}
+    budget = ((30, 20) if algorithm == "gp-classifier" else (250, 40) if algorithm == "mlp"
+              else (400, 60) if support_vector or costly_ensemble else (1_000, 120))
+    if n_samples > budget[0] or resolution > budget[1]:
+        raise ValueError(f"{algorithm} synthetic local limits are {budget[0]} rows and grid {budget[1]}.")
+    values = params if isinstance(params, dict) else {}
+    if algorithm == "knn" and n_samples * resolution * resolution * 2 > 15_000_000:
+        raise ValueError("KNN synthetic local distance work exceeds the reviewed limit.")
+    estimators = int(values.get("n_estimators", 50 if algorithm == "adaboost" else 100))
+    if algorithm == "random-forest" and (not 1 <= estimators <= 100 or estimators * resolution * resolution > 1_500_000):
+        raise ValueError("Random Forest synthetic local prediction work exceeds the reviewed limit.")
+    if ensemble and algorithm != "random-forest" and n_samples * resolution * resolution * estimators > 150_000_000:
+        raise ValueError("Synthetic local ensemble prediction work exceeds the reviewed limit.")
+    X, y = make_blobs_dataset(n_samples=n_samples, noise=noise, n_classes=2)
+    output = run_uploaded_classification_visualization(
+        X, y, algorithm, params, resolution, minimum_resolution=10,
+        apply_algorithm_scaling=algorithm in SYNTHETIC_SCALE_SENSITIVE_CLASSIFIERS,
+    )
+    output["viz_metadata"]["class_names"] = ["Class 0", "Class 1"]
+    return output
 
 
 def fit_gaussian_nb_probability_grid(
@@ -193,9 +317,13 @@ def fit_gaussian_nb_probability_grid(
     model.fit(X_train, y_train)
     grid_points = np.column_stack([xx.ravel(), yy.ravel()])
     probabilities = model.predict_proba(grid_points)
-    if probabilities.shape[1] != 2:
-        raise ValueError("Gaussian Naive Bayes preview currently requires exactly two classes.")
-    return probabilities[:, 1].reshape(xx.shape), model
+    if probabilities.shape[1] == 2:
+        grid = probabilities[:, 1]
+    else:
+        # Multiclass surfaces are encoded predicted classes. Preserve the
+        # fitted estimator's class ordering rather than probability-column IDs.
+        grid = model.classes_[np.argmax(probabilities, axis=1)]
+    return np.asarray(grid, dtype=float).reshape(xx.shape), model
 
 
 def fit_decision_tree_probability_grid(

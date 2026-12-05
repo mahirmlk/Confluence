@@ -36,6 +36,73 @@ test("contract reports all missing learning sections in one pass", () => {
   assert.equal(issues.length >= 4, true);
 });
 
+test("regression metrics explain the out-of-fold evaluation boundary", () => {
+  const metrics = fs.readFileSync(path.join(__dirname, "../src/components/metrics/RegressionMetricsDashboard.tsx"), "utf8");
+  assert.match(metrics, /Regression Metrics\{local \? " · local" : ""\}/u);
+  assert.match(metrics, /Each prediction is out of fold; this is not an independent final test set/u);
+  assert.match(metrics, /five folds are not five independent datasets/u);
+});
+
+test("classification metrics explain cross-validation and keep unsupported local cases on-device", () => {
+  const metrics = fs.readFileSync(path.join(__dirname, "../src/components/metrics/MetricsDashboard.tsx"), "utf8");
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  assert.match(metrics, /at most five folds; each prediction comes from a fold that did not train on that row/u);
+  assert.match(metrics, /not an untouched final test set/u);
+  assert.match(page, /Local classification metrics support the nine seeded synthetic datasets and 13 bounded classifiers\. Select Run with server explicitly/u);
+});
+
+test("regression learning curves and fold metrics use bounded local worker routes", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+  const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/regression.py"), "utf8");
+  const foldView = fs.readFileSync(path.join(__dirname, "../src/components/metrics/RegressionCrossValidationView.tsx"), "utf8");
+  assert.match(page, /runRegressionLearningCurve/u);
+  assert.match(page, /runRegressionCrossValidation/u);
+  assert.match(page, /Select the server run mode explicitly/u);
+  assert.match(worker, /compute_regression_learning_curve_from_data/u);
+  assert.match(worker, /compute_regression_cross_validation_from_data/u);
+  assert.match(core, /KFold\(n_splits=int\(n_folds\), shuffle=True, random_state=int\(random_state\)\)/u);
+  assert.match(foldView, /folds overlap in training data and are not independent datasets/u);
+  assert.match(foldView, /mean squared error/i);
+});
+
+test("classification learning curves route locally only within reviewed bounds", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+  const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
+  assert.match(page, /runClassificationLearningCurve/u);
+  assert.match(page, /localClassificationLearningCurveLimitReason/u);
+  assert.match(page, /Select the server run mode explicitly to use the legacy API/u);
+  assert.match(worker, /compute_classification_learning_curve_from_data/u);
+  assert.match(core, /StratifiedKFold\(n_splits=split_count, shuffle=True, random_state=42\)/u);
+});
+
+test("classification cross-validation preserves measured fold surfaces and labels local results", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+  const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
+  const view = fs.readFileSync(path.join(__dirname, "../src/components/metrics/CrossValidationView.tsx"), "utf8");
+  assert.match(page, /runClassificationCrossValidation/u);
+  assert.match(page, /localClassificationCrossValidationLimitReason/u);
+  assert.match(worker, /compute_classification_cross_validation_from_data/u);
+  assert.match(core, /contour_extractor=|contour_extractor\(/u);
+  assert.match(view, /Each accuracy uses only its held-out fold/u);
+  assert.match(view, /Cross-Validation\{local \? " · local" : ""\}/u);
+});
+
+test("classifier coefficient summaries preserve the fitted model and explain unavailable terms", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+  const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
+  const view = fs.readFileSync(path.join(__dirname, "../src/components/metrics/CoefficientInspector.tsx"), "utf8");
+  assert.match(page, /runClassificationCoefficients/u);
+  assert.match(page, /localClassificationCoefficientsLimitReason/u);
+  assert.match(worker, /compute_classification_coefficients_from_data/u);
+  assert.match(core, /feature_importances_/u);
+  assert.match(view, /does not expose coefficients or impurity-based feature importances/u);
+  assert.match(view, /local \? " · local" : ""/u);
+});
+
 test("contract catches links that point at no rendered experiment view", () => {
   const invalidLink = structuredClone(lesson);
   invalidLink.links[0].view = "future-placeholder";
@@ -47,6 +114,14 @@ test("every lesson deep link has a matching rendered anchor in the neural route"
   const page = fs.readFileSync(path.join(__dirname, "../src/app/labs/neural/NeuralLab.tsx"), "utf8");
   const renderedIds = [...page.matchAll(/id="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(validateLessonManifest(lesson, { viewIds: renderedIds }), []);
+  assert.match(page, /createRunArtifactEnvelope/u);
+  assert.match(page, /module_id: "neural-network"/u);
+  assert.match(page, /config: completedConfig/u, "the export must preserve the config used for the completed run");
+  assert.match(page, /selected_epoch: selectedSnapshot\.epoch/u);
+  assert.match(page, /disabled=\{!exportAvailable\}/u, "partial or canceled checkpoints must not be exported as completed runs");
+  assert.match(page, /bindDedicatedWorkerEvents/u, "the neural worker must consume the common correlated event contract");
+  assert.match(page, /checkpoint_kind === "epoch"/u, "the chart must consume measured checkpoint events");
+  assert.match(page, /attempt_id: attemptId, request_id: requestId/u, "worker requests must be correlated to a bounded attempt");
 });
 
 test("malformed step values are reported instead of throwing", () => {
@@ -83,4 +158,24 @@ test("logistic lesson is wired to the existing fixed Pyodide worker and shared P
   assert.match(worker, /prepare_logistic_visualization_features/);
   assert.match(pythonDataset, /random_state=42/);
   assert.match(pythonEstimator, /LogisticRegression\(/);
+});
+
+test("Gaussian Process uncertainty lesson describes and displays measured posterior standard deviation", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const help = fs.readFileSync(path.join(__dirname, "../src/components/controls/HelpPanel.tsx"), "utf8");
+  assert.match(page, /grid=\{result\.uncertainty_grid\}/u);
+  assert.match(page, /Measured standard deviation range/u);
+  assert.match(page, /not a calibrated coverage guarantee or observation-noise interval/u);
+  assert.match(help, /latent-function standard deviation/u);
+  assert.match(help, /not a calibrated coverage guarantee/u);
+});
+
+test("MLP regression lesson exposes the existing seeded estimator and local caps", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const help = fs.readFileSync(path.join(__dirname, "../src/components/controls/HelpPanel.tsx"), "utf8");
+  const guestRuns = fs.readFileSync(path.join(__dirname, "../src/lib/workspace/guest-runs.ts"), "utf8");
+  assert.match(guestRuns, /MLPRegressor\(hidden_layer_sizes=\(\$\{h\.hidden_layer_sizes\},\), max_iter=500, random_state=42\)/u);
+  assert.match(page, /MLP Regressor learns a one-hidden-layer nonlinear mapping over 500 iterations/u);
+  assert.match(help, /MLP Regressor: Hidden Width/u);
+  assert.match(help, /not a guarantee that training converged to a global optimum/u);
 });

@@ -78,12 +78,12 @@ export function createAuth(env: AuthEnvironment) {
     databaseHooks: {
       account: {
         create: {
-          before(account) {
+          async before(account) {
             return { data: { ...account, accessToken: null, refreshToken: null, idToken: null } };
           },
         },
         update: {
-          before(account) {
+          async before(account) {
             return { data: { ...account, accessToken: null, refreshToken: null, idToken: null } };
           },
         },

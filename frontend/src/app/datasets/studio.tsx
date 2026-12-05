@@ -6,12 +6,13 @@ import { AppNavbar } from "@/components/layout/AppNavbar";
 import { DatasetInfoPanel } from "@/components/controls/DatasetInfoPanel";
 import { getDatasetDetailV2, listDatasetsV2, type DatasetDetailV2Response, type DatasetMetaV2 } from "@/lib/api/client";
 import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
+import { clearCsvHandoff, saveCsvHandoff } from "@/lib/datasets/csv-handoff";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_CSV_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain"]);
 const formatBytes = (size: number) => `${new Intl.NumberFormat().format(size)} bytes`;
 
-type LocalDataset = ParsedCsv & { fileName: string; fileSize: number; sha256: string };
+type LocalDataset = ParsedCsv & { fileName: string; fileSize: number; sha256: string; sourceFile: File };
 type Task = "unsupervised" | "classification" | "regression";
 type CsvWorkerMessage =
   | { request_id: number; ok: true; file_size: number; sha256: string; parsed: ParsedCsv }
@@ -42,6 +43,7 @@ export function DatasetStudio() {
   const [localError, setLocalError] = useState("");
   const [task, setTask] = useState<Task>("unsupervised");
   const [target, setTarget] = useState("");
+  const [selectedFeatures, setSelectedFeatures] = useState<string[]>([]);
   const [publisher, setPublisher] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [licenseDeclaration, setLicenseDeclaration] = useState("");
@@ -51,6 +53,7 @@ export function DatasetStudio() {
   const fileRequestRef = useRef(0);
   const fileWorkerRef = useRef<Worker | null>(null);
   const [profiling, setProfiling] = useState(false);
+  const [handoffPending, setHandoffPending] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -88,6 +91,7 @@ export function DatasetStudio() {
   };
 
   const resetLocalDataset = () => {
+    void clearCsvHandoff().catch(() => setLocalError("The pending local handoff could not be removed from browser storage."));
     fileRequestRef.current += 1;
     fileWorkerRef.current?.terminate();
     fileWorkerRef.current = null;
@@ -96,6 +100,7 @@ export function DatasetStudio() {
     setLocalError("");
     setTask("unsupervised");
     setTarget("");
+    setSelectedFeatures([]);
     setPublisher("");
     setSourceUrl("");
     setLicenseDeclaration("");
@@ -105,6 +110,7 @@ export function DatasetStudio() {
   };
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    void clearCsvHandoff().catch(() => setLocalError("The previous local handoff could not be removed from browser storage."));
     const file = event.currentTarget.files?.[0];
     const requestId = ++fileRequestRef.current;
     fileWorkerRef.current?.terminate();
@@ -112,6 +118,7 @@ export function DatasetStudio() {
     setLocalDataset(null);
     setLocalError("");
     setTarget("");
+    setSelectedFeatures([]);
     setProfiling(Boolean(file));
     if (!file) return;
     try {
@@ -131,7 +138,8 @@ export function DatasetStudio() {
         if (fileWorkerRef.current === worker) fileWorkerRef.current = null;
         setProfiling(false);
         if (message.data.ok) {
-          setLocalDataset({ ...message.data.parsed, fileName: file.name, fileSize: message.data.file_size, sha256: message.data.sha256 });
+          setLocalDataset({ ...message.data.parsed, fileName: file.name, fileSize: message.data.file_size, sha256: message.data.sha256, sourceFile: file });
+          setSelectedFeatures(message.data.parsed.profile.columns.filter((column) => column.inferred_type === "numeric").slice(0, 2).map((column) => column.name));
         } else {
           setLocalError(message.data.error);
         }
@@ -156,12 +164,65 @@ export function DatasetStudio() {
   };
 
   const targetIndex = localDataset && target ? localDataset.columns.indexOf(target) : -1;
+  const numericFeatureNames = localDataset?.profile.columns.filter((column) => column.inferred_type === "numeric" && column.name !== target).map((column) => column.name) ?? [];
   const catalogSampleFeatureCount = selectedDataset?.sample.length
     ? Math.max(...selectedDataset.sample.map((row) => row.length)) - 1
     : 0;
   const classBalance = useMemo(() => localDataset && task === "classification" && target
     ? countTargetValues(localDataset, target)
     : [], [localDataset, task, target]);
+  const mappingProfile = useMemo(() => {
+    if (!localDataset || task !== "classification" || !target || selectedFeatures.length < 2) return { completeRows: 0, classNames: [] as string[] };
+    const featureIndexes = selectedFeatures.map((name) => localDataset.columns.indexOf(name));
+    const targetColumn = localDataset.columns.indexOf(target);
+    const labels = new Set<string>();
+    let completeRows = 0;
+    for (const row of localDataset.rows) {
+      const values = featureIndexes.map((index) => row[index]?.trim() ?? "");
+      const label = row[targetColumn]?.trim() ?? "";
+      if (values.some((value) => !value || !Number.isFinite(Number(value))) || !label) continue;
+      completeRows += 1;
+      labels.add(label);
+    }
+    return { completeRows, classNames: [...labels].sort((left, right) => left < right ? -1 : left > right ? 1 : 0) };
+  }, [localDataset, task, target, selectedFeatures]);
+  const targetCopyFeatures = useMemo(() => {
+    if (!localDataset || task !== "classification" || !target || targetIndex < 0) return [];
+    return selectedFeatures.filter((featureName) => {
+      const featureIndex = localDataset.columns.indexOf(featureName);
+      let comparableRows = 0;
+      let exactMatches = 0;
+      localDataset.rows.forEach((row) => {
+        const feature = row[featureIndex]?.trim() ?? "";
+        const label = row[targetIndex]?.trim() ?? "";
+        if (!feature || !label) return;
+        comparableRows += 1;
+        if (feature === label) exactMatches += 1;
+      });
+      return comparableRows > 0 && exactMatches === comparableRows;
+    });
+  }, [localDataset, task, target, targetIndex, selectedFeatures]);
+  const mappingLimitReason = task !== "classification" ? "Choose Classification to hand off a supervised mapping."
+    : !target ? "Choose a target column."
+      : selectedFeatures.length < 2 || selectedFeatures.length > 10 ? "Choose 2–10 numeric feature columns."
+        : mappingProfile.completeRows < 10 || mappingProfile.completeRows > 1000 ? `The selected mapping has ${mappingProfile.completeRows} complete rows; local visualization requires 10–1,000. No rows are silently sampled.`
+          : mappingProfile.classNames.length < 2 || mappingProfile.classNames.length > 10 ? `The selected target has ${mappingProfile.classNames.length} nonblank classes; local visualization supports 2–10.`
+            : [...selectedFeatures, target, ...mappingProfile.classNames].some((value) => value.length > 128) ? "Feature names, target name and class labels must be at most 128 characters."
+              : null;
+
+  const chooseTarget = (nextTarget: string) => {
+    setTarget(nextTarget);
+    if (!localDataset) return;
+    setSelectedFeatures((current) => {
+      const eligible = localDataset.profile.columns.filter((column) => column.inferred_type === "numeric" && column.name !== nextTarget).map((column) => column.name);
+      const next = current.filter((name) => eligible.includes(name)).slice(0, 10);
+      for (const name of eligible) {
+        if (next.length >= 2) break;
+        if (!next.includes(name)) next.push(name);
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
@@ -170,7 +231,7 @@ export function DatasetStudio() {
         <header className="mb-7 border-b border-border pb-6">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Data / inspect before compute</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight md:text-4xl">Dataset Studio</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Review registered datasets and profile a bounded CSV in this browser tab. Registered license strings are declarations with explicit evidence status. Local file contents are never sent to the catalog API, saved to storage, or transferred to a model provider by this page.</p>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Review registered datasets and profile a bounded CSV in this browser tab. Registered license strings are declarations with explicit evidence status. Local file contents are never sent to the catalog API or a model provider. They remain in memory unless you explicitly hand the CSV to the ML lab.</p>
           <p className="mt-2 text-xs text-muted-foreground">The existing synthetic generator and modeling workflow remain available in the <a href="/app" className="underline underline-offset-2">ML visualizer</a>.</p>
         </header>
 
@@ -213,7 +274,7 @@ export function DatasetStudio() {
 
             <label className="mt-4 flex items-start gap-2 rounded border border-border p-3 text-xs leading-5">
               <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5" />
-              <span><strong>Use the selected file locally in this tab.</strong> It is not uploaded, persisted, or sent to providers by this feature. Clearing the profile removes its in-page references.</span>
+              <span><strong>Use the selected file locally in Dataset Studio.</strong> It is not uploaded or sent to providers. Clearing the profile removes in-page references. If you choose the ML handoff, the CSV is valid for 15 minutes in same-origin IndexedDB; it is deleted when consumed, replaced, or cleared, and an expired transfer is rejected and deleted when next checked.</span>
             </label>
             <label className="mt-3 block text-xs font-medium">Select a CSV file
               <input ref={fileInputRef} type="file" accept=".csv,text/csv,application/csv,text/plain,application/vnd.ms-excel" disabled={!consent} onChange={handleFile} className="mt-1.5 block w-full rounded border border-border bg-card p-2 text-xs disabled:opacity-50" />
@@ -233,9 +294,15 @@ export function DatasetStudio() {
                   <select value={task} onChange={(event) => { const nextTask = event.target.value as Task; setTask(nextTask); if (nextTask === "unsupervised") setTarget(""); }} className="mt-1 block w-full rounded border border-border bg-card px-2 py-1.5"><option value="unsupervised">Unsupervised · no target</option><option value="classification">Classification</option><option value="regression">Regression</option></select>
                 </label>
                   {task !== "unsupervised" && <label className="mt-2 block text-xs">Target column
-                    <select value={target} onChange={(event) => setTarget(event.target.value)} className="mt-1 block w-full rounded border border-border bg-card px-2 py-1.5"><option value="">Select a target column</option>{localDataset.columns.map((column) => <option key={column} value={column}>{column}</option>)}</select>
+                    <select value={target} onChange={(event) => chooseTarget(event.target.value)} className="mt-1 block w-full rounded border border-border bg-card px-2 py-1.5"><option value="">Select a target column</option>{localDataset.columns.map((column) => <option key={column} value={column}>{column}</option>)}</select>
                   </label>}
                   {task === "regression" && target && localDataset.profile.columns[targetIndex]?.inferred_type !== "numeric" && <p className="mt-2 text-[10px] text-muted-foreground">The selected regression target is not inferred as numeric. No model is run here; review encoding and task compatibility before using it in a lab.</p>}
+                  {task === "classification" && <fieldset className="mt-3 rounded border border-border p-2">
+                    <legend className="px-1 text-[11px] font-medium">Numeric feature mapping · {selectedFeatures.length} selected</legend>
+                    <p className="mb-2 text-[10px] leading-4 text-muted-foreground">Choose 2–10 numeric input columns. The ML lab will revalidate this mapping before a run.</p>
+                    <div className="grid max-h-32 gap-1 overflow-y-auto sm:grid-cols-2">{numericFeatureNames.map((name) => <label key={name} className="flex min-w-0 items-center gap-2 rounded px-1 py-1 text-[10px] text-muted-foreground hover:bg-accent/50"><input type="checkbox" checked={selectedFeatures.includes(name)} disabled={!selectedFeatures.includes(name) && selectedFeatures.length >= 10} onChange={(event) => setSelectedFeatures((current) => event.target.checked ? [...current, name] : current.filter((feature) => feature !== name))} /><span className="truncate">{name}</span></label>)}</div>
+                    {numericFeatureNames.length < 2 && <p className="mt-1 text-[10px] text-amber-800 dark:text-amber-200">At least two numeric columns besides the target are needed for this local classifier path.</p>}
+                  </fieldset>}
                 </div>
               </div>
 
@@ -263,13 +330,35 @@ export function DatasetStudio() {
                 <div className="mt-2 overflow-x-auto rounded border border-border">
                   <table className="w-full min-w-[500px] border-collapse text-left text-xs">
                     <thead><tr className="bg-muted/30 text-muted-foreground"><th className="px-2 py-2">Column</th><th className="px-2 py-2">Inferred type</th><th className="px-2 py-2">Role</th><th className="px-2 py-2">Missing</th><th className="px-2 py-2">Unique</th></tr></thead>
-                    <tbody>{localDataset.profile.columns.map((column, index) => <tr key={column.name} className="border-t border-border/70"><th scope="row" className="px-2 py-2 font-mono font-medium">{column.name}</th><td className="px-2 py-2">{column.inferred_type}</td><td className="px-2 py-2">{targetIndex === index ? "Target" : "Feature"}</td><td className="px-2 py-2 font-mono">{column.missing_count} / {localDataset.rows.length}</td><td className="px-2 py-2 font-mono">{column.unique_count}</td></tr>)}</tbody>
+                    <tbody>{localDataset.profile.columns.map((column, index) => <tr key={column.name} className="border-t border-border/70"><th scope="row" className="px-2 py-2 font-mono font-medium">{column.name}</th><td className="px-2 py-2">{column.inferred_type}</td><td className="px-2 py-2">{targetIndex === index ? "Target" : selectedFeatures.includes(column.name) ? "Selected feature" : "Available"}</td><td className="px-2 py-2 font-mono">{column.missing_count} / {localDataset.rows.length}</td><td className="px-2 py-2 font-mono">{column.unique_count}</td></tr>)}</tbody>
                   </table>
                 </div>
                 <p className="mt-2 text-[10px] text-muted-foreground">Type inference recognizes only finite decimal/scientific-notation numbers. Target assignment is your choice; the parser does not infer semantic roles.</p>
               </div>
 
               {task === "classification" && target && <section aria-label="Target class balance"><h3 className="text-sm font-semibold">Target class balance · {target}</h3><ul className="mt-2 flex flex-wrap gap-2">{classBalance.slice(0, 20).map(([value, count]) => <li key={value} className="rounded border border-border px-2 py-1 text-xs"><span className="font-mono">{value}</span><span className="ml-2 text-muted-foreground">{count} · {(count / localDataset.rows.length * 100).toFixed(1)}%</span></li>)}</ul>{classBalance.length > 20 && <p className="mt-1 text-[10px] text-muted-foreground">Showing the 20 most frequent values of {classBalance.length} observed classes.</p>}</section>}
+
+              {targetCopyFeatures.length > 0 && <section className="rounded border border-amber-700/30 p-3 text-xs leading-5 text-muted-foreground" aria-label="Direct target-copy review">
+                <h3 className="font-semibold text-foreground">Review a possible direct target copy</h3>
+                <p className="mt-1">Selected feature columns {targetCopyFeatures.join(", ")} exactly match the target text on every comparable nonblank row. This can indicate a copied target or an intentionally equivalent feature. It is a review signal, not proof of leakage; the profile does not detect indirect target proxies or establish split safety.</p>
+              </section>}
+
+              {task === "classification" && target && <section className="rounded border border-border p-3" aria-label="Local modeling handoff">
+                <h3 className="text-sm font-semibold">Continue with local classification</h3>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">Current mapping: {selectedFeatures.join(", ")} → {target} · {mappingProfile.completeRows} complete rows · {mappingProfile.classNames.length} nonblank classes. The original CSV and selected mapping move through a one-time same-origin IndexedDB handoff, expire after 15 minutes, and are deleted when the ML lab reads them. Model execution remains a separate explicit action.</p>
+                {mappingLimitReason && <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">{mappingLimitReason}</p>}
+                <button type="button" disabled={handoffPending || Boolean(mappingLimitReason)} onClick={async () => {
+                  setHandoffPending(true);
+                  setLocalError("");
+                  try {
+                    await saveCsvHandoff(localDataset.sourceFile, target, selectedFeatures);
+                    window.location.assign("/app?localCsvHandoff=1");
+                  } catch (cause) {
+                    setLocalError(cause instanceof Error ? cause.message : "The local dataset could not be handed to the ML lab.");
+                    setHandoffPending(false);
+                  }
+                }} className="mt-3 rounded bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50">{handoffPending ? "Preparing local handoff…" : "Use this CSV in the ML lab"}</button>
+              </section>}
 
               <div>
                 <h3 className="text-sm font-semibold">Numeric feature distributions</h3>
@@ -297,8 +386,14 @@ export function DatasetStudio() {
 
               <div className="rounded border border-amber-700/30 p-3 text-xs leading-5 text-muted-foreground">
                 <h3 className="font-semibold text-foreground">Split and leakage status</h3>
-                <p className="mt-1">No train/validation/test split has been created. This page performs descriptive profiling only. Leakage checks, duplicate detection, schema-to-domain validation, and target proxy review have not been run; do not treat this preview as a modeling-ready validation.</p>
+                <p className="mt-1">No train/validation/test split has been created. This page performs descriptive profiling only. Schema-to-domain checks and target-proxy review have not been run; do not treat this preview as modeling-ready validation.</p>
               </div>
+
+              <section className="rounded border border-border p-3" aria-label="Exact duplicate row profile">
+                <h3 className="text-sm font-semibold">Exact duplicate rows</h3>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{localDataset.duplicate_rows.duplicate_row_count.toLocaleString()} repeated row occurrences across {localDataset.duplicate_rows.duplicate_group_count.toLocaleString()} repeated row values. This compares parsed cell strings exactly; repeated observations may be intentional and are not, by themselves, evidence of train/test leakage or non-independent samples.</p>
+                {localDataset.duplicate_rows.sample_row_numbers.length > 0 && <p className="mt-1 text-[10px] text-muted-foreground">First repeated occurrences · data row numbers (header excluded): {localDataset.duplicate_rows.sample_row_numbers.join(", ")}</p>}
+              </section>
             </div>}
           </section>
         </section>

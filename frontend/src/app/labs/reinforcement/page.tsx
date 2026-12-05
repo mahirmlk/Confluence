@@ -1,12 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ACTIONS,
   DEFAULT_GRID,
-  compareAlgorithms,
   evaluateGreedy,
-  trainTd,
   transitionOutcomes,
   valueIteration,
   type Action,
@@ -14,9 +12,24 @@ import {
   type GridConfig,
   type TrainingResult,
 } from "@/lib/rl/gridworld";
+import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 
 const arrows: Record<Action, string> = { up: "↑", right: "→", down: "↓", left: "←" };
 const cellLabel = (state: number, width: number) => `row ${Math.floor(state / width) + 1}, column ${state % width + 1}`;
+type ComparisonResult = Array<{
+  algorithm: Algorithm;
+  seed: number;
+  training: { interactions: number };
+  evaluation: ReturnType<typeof evaluateGreedy>;
+}>;
+type CompletedGridRun = {
+  runId: string;
+  createdAt: string;
+  provenance: JavaScriptRuntimeProvenance;
+  payload: Record<string, unknown>;
+};
 
 export default function ReinforcementLabPage() {
   const [config, setConfig] = useState<GridConfig>({ ...DEFAULT_GRID, obstacles: [...DEFAULT_GRID.obstacles] });
@@ -28,9 +41,34 @@ export default function ReinforcementLabPage() {
   const [epsilon, setEpsilon] = useState(0.15);
   const [budget, setBudget] = useState(5000);
   const [training, setTraining] = useState<TrainingResult | null>(null);
-  const [comparison, setComparison] = useState<ReturnType<typeof compareAlgorithms> | null>(null);
+  const [comparison, setComparison] = useState<ComparisonResult | null>(null);
   const [traceIndex, setTraceIndex] = useState(0);
   const [error, setError] = useState("");
+  const [running, setRunning] = useState(false);
+  const [runStatus, setRunStatus] = useState("");
+  const [completedRun, setCompletedRun] = useState<CompletedGridRun | null>(null);
+  const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
+  const activeRunRef = useRef<string | null>(null);
+  const generationRef = useRef(0);
+
+  function coordinator() {
+    return coordinatorRef.current ?? (coordinatorRef.current = new JavaScriptRunCoordinator({
+      "reinforcement-learning": () => new Worker(new URL("./reinforcement.worker.ts", import.meta.url), { type: "module", name: "confluence-reinforcement-lab" }),
+    }));
+  }
+
+  function cancelActiveRun() {
+    generationRef.current++;
+    const runId = activeRunRef.current;
+    activeRunRef.current = null;
+    if (runId) void coordinatorRef.current?.cancel(runId);
+    setRunning(false);
+  }
+
+  useEffect(() => () => {
+    generationRef.current++;
+    if (activeRunRef.current) void coordinatorRef.current?.cancel(activeRunRef.current);
+  }, []);
 
   const plan = useMemo(() => valueIteration(config), [config]);
   const currentTrace = training?.finalEpisodeTrace ?? [];
@@ -39,9 +77,11 @@ export default function ReinforcementLabPage() {
   const evaluation = training ? evaluateGreedy(config, training.q, { episodes: 30, seed: seed ^ 0x5f3759df }) : null;
 
   function changeConfig(update: (current: GridConfig) => GridConfig) {
+    cancelActiveRun();
     setConfig((current) => update(current));
     setTraining(null);
     setComparison(null);
+    setCompletedRun(null);
     setTraceIndex(0);
     setError("");
   }
@@ -65,33 +105,131 @@ export default function ReinforcementLabPage() {
   }
 
   function runTraining() {
-    try {
-      const result = trainTd(config, algorithm, { seed, interactionBudget: budget, alpha, epsilon, maxEpisodeSteps: 100 });
-      setTraining(result);
+    cancelActiveRun();
+    const generation = generationRef.current;
+    setTraining(null);
+    setComparison(null);
+    setCompletedRun(null);
+    setError("");
+    setRunning(true);
+    setRunStatus("Starting the bounded gridworld worker…");
+    const run = coordinator().start<{ operation: "train"; value: TrainingResult }>("reinforcement-learning", {
+      operation: "train", config: { ...config, obstacles: [...config.obstacles] }, algorithm,
+      options: { seed, interactionBudget: budget, alpha, epsilon, maxEpisodeSteps: 100 },
+    }, (event: ExperimentEvent) => {
+      if (generation !== generationRef.current) return;
+      if (event.type === "queued") setRunStatus(event.message);
+      if (event.type === "started") setRunStatus("The seeded tabular learner is running in a dedicated local worker.");
+    }, (estimate) => {
+      if (generation === generationRef.current) setRunStatus(`${estimate.explanation} Declared bounds: ${JSON.stringify(estimate.resourceLimits)}`);
+    });
+    activeRunRef.current = run.runId;
+    void run.promise.then(({ result, provenance, completedAt }) => {
+      if (generation !== generationRef.current) return;
+      const value = result?.value;
+      if (result?.operation !== "train" || !value || value.algorithm !== algorithm || value.seed !== seed
+        || value.interactionBudget !== budget || !Array.isArray(value.q) || value.q.length !== config.width * config.height
+        || value.q.some((row) => !Array.isArray(row) || row.length !== ACTIONS.length || row.some((item) => !Number.isFinite(item)))
+        || !Array.isArray(value.episodes) || value.interactions !== budget
+        || !Array.isArray(value.finalEpisodeTrace)) throw new Error("The local worker returned an invalid Q-learning result.");
+      setTraining(value);
       setComparison(null);
+      setCompletedRun({
+        runId: run.runId,
+        createdAt: completedAt,
+        provenance: { ...provenance },
+        payload: { config: { ...config, obstacles: [...config.obstacles] }, operation: "train", algorithm, options: { seed, interactionBudget: budget, alpha, epsilon, maxEpisodeSteps: 100 }, result: value },
+      });
       setTraceIndex(0);
-      setError("");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The experiment could not run.");
-    }
+      setRunStatus(`Local worker completed the requested interaction budget${provenance.worker_elapsed_ms !== undefined ? ` in ${provenance.worker_elapsed_ms} ms` : ""}.`);
+    }).catch((caught: unknown) => {
+      if (generation === generationRef.current && !(caught instanceof DOMException && caught.name === "AbortError")) {
+        setError(caught instanceof Error ? caught.message : "The experiment could not run.");
+      }
+    }).finally(() => {
+      if (generation === generationRef.current) { activeRunRef.current = null; setRunning(false); }
+    });
   }
 
   function runComparison() {
-    try {
-      setComparison(compareAlgorithms(config, {
-        seeds: [seed, seed + 1, seed + 2, seed + 3], interactionBudget: budget, alpha, epsilon,
-      }));
-      setError("");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The comparison could not run.");
-    }
+    cancelActiveRun();
+    const generation = generationRef.current;
+    setTraining(null);
+    setComparison(null);
+    setCompletedRun(null);
+    setError("");
+    setRunning(true);
+    setRunStatus("Starting the matched-seed comparison worker…");
+    const run = coordinator().start<{ operation: "compare"; value: ComparisonResult }>("reinforcement-learning", {
+      operation: "compare", config: { ...config, obstacles: [...config.obstacles] },
+      options: { seeds: [seed, seed + 1, seed + 2, seed + 3], interactionBudget: budget, alpha, epsilon, evaluationEpisodes: 30, maxEpisodeSteps: 100 },
+    }, (event: ExperimentEvent) => {
+      if (generation !== generationRef.current) return;
+      if (event.type === "queued") setRunStatus(event.message);
+      if (event.type === "started") setRunStatus("Two algorithms are running over four paired seeds in a dedicated local worker.");
+    }, (estimate) => {
+      if (generation === generationRef.current) setRunStatus(`${estimate.explanation} Declared bounds: ${JSON.stringify(estimate.resourceLimits)}`);
+    });
+    activeRunRef.current = run.runId;
+    void run.promise.then(({ result, provenance, completedAt }) => {
+      if (generation !== generationRef.current) return;
+      const value = result?.value;
+      if (result?.operation !== "compare" || !Array.isArray(value) || value.length !== 8
+        || value.some((row) => !["q-learning", "sarsa"].includes(row.algorithm) || !Number.isInteger(row.seed)
+          || !Number.isFinite(row.evaluation.taskSuccessRate) || !Number.isFinite(row.evaluation.meanShapedReturn)
+          || !Number.isInteger(row.training.interactions) || row.training.interactions < 0 || row.training.interactions > budget)) {
+        throw new Error("The local worker returned an invalid paired comparison result.");
+      }
+      setComparison(value);
+      setTraining(null);
+      setCompletedRun({
+        runId: run.runId,
+        createdAt: completedAt,
+        provenance,
+        payload: { config: { ...config, obstacles: [...config.obstacles] }, operation: "compare", options: { seeds: [seed, seed + 1, seed + 2, seed + 3], interactionBudget: budget, alpha, epsilon, evaluationEpisodes: 30, maxEpisodeSteps: 100 }, result: value },
+      });
+      setRunStatus(`Local worker completed the eight paired runs${provenance.worker_elapsed_ms !== undefined ? ` in ${provenance.worker_elapsed_ms} ms` : ""}.`);
+    }).catch((caught: unknown) => {
+      if (generation === generationRef.current && !(caught instanceof DOMException && caught.name === "AbortError")) {
+        setError(caught instanceof Error ? caught.message : "The comparison could not run.");
+      }
+    }).finally(() => {
+      if (generation === generationRef.current) { activeRunRef.current = null; setRunning(false); }
+    });
   }
 
   function reset() {
+    cancelActiveRun();
     setTraining(null);
     setComparison(null);
+    setCompletedRun(null);
     setTraceIndex(0);
     setError("");
+  }
+
+  async function exportCompletedRun() {
+    if (!completedRun) return;
+    try {
+      const envelope = await createRunArtifactEnvelope({
+        run_id: completedRun.runId,
+        module_id: "reinforcement-learning",
+        execution_mode: "deterministic-simulation",
+        created_at: completedRun.createdAt,
+        engine_id: "JavaScriptEngine",
+        config_field: "config",
+        provenance: { ...completedRun.provenance },
+        payload: completedRun.payload,
+      });
+      const url = URL.createObjectURL(new Blob([JSON.stringify(envelope, null, 2)], { type: "application/json" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `confluence-gridworld-${completedRun.runId}.json`;
+      anchor.click();
+      globalThis.setTimeout(() => URL.revokeObjectURL(url), 0);
+      setRunStatus("Portable run artifact downloaded with SHA-256 checksums. It contains the exact grid, settings, result and worker provenance.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The run artifact could not be created.");
+    }
   }
 
   const obstacles = new Set(config.obstacles);
@@ -113,7 +251,7 @@ export default function ReinforcementLabPage() {
             </div>
             <div className="mt-4 flex flex-wrap gap-2" aria-label="Grid editing mode">
               {(["inspect", "obstacle", "start", "goal"] as const).map((mode) => (
-                <button key={mode} onClick={() => setEditMode(mode)} aria-pressed={editMode === mode} className={`rounded-lg px-3 py-2 text-sm capitalize ${editMode === mode ? "bg-emerald-800 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}>{mode}</button>
+                <button key={mode} onClick={() => setEditMode(mode)} disabled={running} aria-pressed={editMode === mode} className={`rounded-lg px-3 py-2 text-sm capitalize disabled:opacity-50 ${editMode === mode ? "bg-emerald-800 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}>{mode}</button>
               ))}
             </div>
             <p className="mt-2 text-xs text-slate-500">Select a tool, then choose a cell. Start, goal and obstacles cannot overlap.</p>
@@ -124,15 +262,15 @@ export default function ReinforcementLabPage() {
                 const isStart = state === config.start;
                 const traceAt = activeTransition && state === activeTransition.state;
                 const text = isWall ? "■" : isGoal ? "G" : isStart ? "S" : plan.policy[state] ? arrows[plan.policy[state]!] : "·";
-                return <button key={state} onClick={() => editCell(state)} aria-label={`${cellLabel(state, config.width)}${isStart ? ", start" : ""}${isGoal ? ", terminal goal" : ""}${isWall ? ", obstacle" : ""}; value ${plan.values[state].toFixed(3)}`} aria-pressed={selectedState === state} className={`aspect-square rounded-lg border text-xl font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${isWall ? "border-slate-700 bg-slate-700 text-white" : isGoal ? "border-emerald-800 bg-emerald-800 text-white" : isStart ? "border-emerald-500 bg-emerald-50 text-emerald-900" : traceAt ? "border-amber-500 bg-amber-100 text-amber-950" : selectedState === state ? "border-emerald-700 bg-emerald-50 text-slate-900" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}`}>{text}<span className="block text-[10px] font-normal opacity-75">{plan.values[state].toFixed(2)}</span></button>;
+                return <button key={state} onClick={() => editCell(state)} disabled={running} aria-label={`${cellLabel(state, config.width)}${isStart ? ", start" : ""}${isGoal ? ", terminal goal" : ""}${isWall ? ", obstacle" : ""}; value ${plan.values[state].toFixed(3)}`} aria-pressed={selectedState === state} className={`aspect-square rounded-lg border text-xl font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-70 ${isWall ? "border-slate-700 bg-slate-700 text-white" : isGoal ? "border-emerald-800 bg-emerald-800 text-white" : isStart ? "border-emerald-500 bg-emerald-50 text-emerald-900" : traceAt ? "border-amber-500 bg-amber-100 text-amber-950" : selectedState === state ? "border-emerald-700 bg-emerald-50 text-slate-900" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}`}>{text}<span className="block text-[10px] font-normal opacity-75">{plan.values[state].toFixed(2)}</span></button>;
               })}
             </div>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600"><span>S start</span><span>G terminal</span><span>■ blocked</span><span>Arrow greedy action</span><span>Number V(s)</span></div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="text-sm">Slip probability <span className="font-mono">{config.slipProbability.toFixed(2)}</span><input className="mt-2 block w-full accent-emerald-800" type="range" min="0" max="0.6" step="0.05" value={config.slipProbability} onChange={(event) => changeConfig((current) => ({ ...current, slipProbability: Number(event.target.value) }))} /></label>
-              <label className="text-sm">Discount γ <span className="font-mono">{config.discount.toFixed(2)}</span><input className="mt-2 block w-full accent-emerald-800" type="range" min="0" max="1" step="0.01" value={config.discount} onChange={(event) => changeConfig((current) => ({ ...current, discount: Number(event.target.value) }))} /></label>
-              <label className="text-sm">Step reward<input className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" type="number" min="-1" max="1" step="0.01" value={config.stepReward} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) changeConfig((current) => ({ ...current, stepReward: Math.max(-1, Math.min(1, value)) })); }} /></label>
-              <label className="text-sm">Goal reward<input className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" type="number" min="-1" max="10" step="0.1" value={config.goalReward} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) changeConfig((current) => ({ ...current, goalReward: Math.max(-1, Math.min(10, value)) })); }} /></label>
+              <label className="text-sm">Slip probability <span className="font-mono">{config.slipProbability.toFixed(2)}</span><input disabled={running} className="mt-2 block w-full accent-emerald-800" type="range" min="0" max="0.6" step="0.05" value={config.slipProbability} onChange={(event) => changeConfig((current) => ({ ...current, slipProbability: Number(event.target.value) }))} /></label>
+              <label className="text-sm">Discount γ <span className="font-mono">{config.discount.toFixed(2)}</span><input disabled={running} className="mt-2 block w-full accent-emerald-800" type="range" min="0" max="1" step="0.01" value={config.discount} onChange={(event) => changeConfig((current) => ({ ...current, discount: Number(event.target.value) }))} /></label>
+              <label className="text-sm">Step reward<input disabled={running} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" type="number" min="-1" max="1" step="0.01" value={config.stepReward} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) changeConfig((current) => ({ ...current, stepReward: Math.max(-1, Math.min(1, value)) })); }} /></label>
+              <label className="text-sm">Goal reward<input disabled={running} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" type="number" min="-1" max="10" step="0.1" value={config.goalReward} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) changeConfig((current) => ({ ...current, goalReward: Math.max(-1, Math.min(10, value)) })); }} /></label>
             </div>
             <div className="mt-5 rounded-xl bg-[#f4f7f4] p-4 text-sm leading-6 text-slate-700">
               <h3 className="font-semibold text-slate-900">MDP semantics</h3>
@@ -158,14 +296,16 @@ export default function ReinforcementLabPage() {
               <h2 id="learning-title" className="mt-1 text-xl font-semibold">Learn a Q table</h2>
               <p className="mt-2 text-sm text-slate-600">Q-learning is off-policy: its target uses maxₐ′ Q(s′,a′). SARSA is on-policy: it uses the next action actually sampled by ε-greedy behavior.</p>
               <div className="mt-4 grid grid-cols-2 gap-3">
-                <label className="text-sm">Algorithm<select value={algorithm} onChange={(event) => { setAlgorithm(event.target.value as Algorithm); reset(); }} className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2"><option value="q-learning">Q-learning</option><option value="sarsa">SARSA</option></select></label>
-                <label className="text-sm">Seed<input value={seed} onChange={(event) => { setSeed(Number(event.target.value)); reset(); }} type="number" className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2" /></label>
-                <label className="text-sm">α learning rate<input value={alpha} onChange={(event) => setAlpha(Number(event.target.value))} type="number" min="0.01" max="1" step="0.01" className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2" /></label>
-                <label className="text-sm">ε exploration<input value={epsilon} onChange={(event) => setEpsilon(Number(event.target.value))} type="number" min="0" max="1" step="0.01" className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2" /></label>
-                <label className="col-span-2 text-sm">Environment interactions<input value={budget} onChange={(event) => setBudget(Math.max(0, Math.min(50_000, Math.floor(Number(event.target.value) || 0))))} type="number" min="0" max="50000" step="100" className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2" /></label>
+                <label className="text-sm">Algorithm<select disabled={running} value={algorithm} onChange={(event) => { setAlgorithm(event.target.value as Algorithm); reset(); }} className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2"><option value="q-learning">Q-learning</option><option value="sarsa">SARSA</option></select></label>
+                <label className="text-sm">Seed<input disabled={running} value={seed} onChange={(event) => { setSeed(Number(event.target.value)); reset(); }} type="number" min="0" max="2147483644" className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2" /></label>
+                <label className="text-sm">α learning rate<input disabled={running} value={alpha} onChange={(event) => setAlpha(Number(event.target.value))} type="number" min="0.01" max="1" step="0.01" className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2" /></label>
+                <label className="text-sm">ε exploration<input disabled={running} value={epsilon} onChange={(event) => setEpsilon(Number(event.target.value))} type="number" min="0" max="1" step="0.01" className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2" /></label>
+                <label className="col-span-2 text-sm">Environment interactions<input disabled={running} value={budget} onChange={(event) => setBudget(Math.max(0, Math.min(5_000, Math.floor(Number(event.target.value) || 0))))} type="number" min="0" max="5000" step="100" className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2" /></label>
               </div>
-              <div className="mt-4 flex flex-wrap gap-2"><button onClick={runTraining} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900">Train locally</button><button onClick={runComparison} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50">Compare 4 paired seeds</button><button onClick={reset} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50">Clear results</button></div>
-              <p className="mt-2 text-xs text-slate-500">A run uses a fixed interaction budget (max 50,000 transitions); each episode is capped at 100 steps. Greedy evaluation below has ε = 0 and a 100-step cap.</p>
+              <div className="mt-4 flex flex-wrap gap-2"><button onClick={runTraining} disabled={running} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">Train locally</button><button onClick={runComparison} disabled={running} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">Compare 4 paired seeds</button>{running && <button onClick={() => { cancelActiveRun(); setRunStatus("The dedicated worker was terminated and its result discarded."); }} className="rounded-lg border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-800">Cancel run</button>}<button onClick={reset} disabled={running} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">Clear results</button></div>
+              <p role="status" aria-live="polite" aria-busy={running} className="mt-2 text-xs text-slate-600">{runStatus || "Training and comparison run only after an explicit action."}</p>
+              {completedRun && <button type="button" onClick={() => void exportCompletedRun()} className="mt-3 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium hover:bg-slate-50">Export completed run JSON</button>}
+              <p className="mt-2 text-xs text-slate-500">Local worker runs are bounded to 5,000 environment interactions and 100 steps per episode so results stay responsive and within the shared event size budget. Greedy evaluation below has ε = 0 and a 100-step cap.</p>
               {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
               {training && <div className="mt-5 border-t border-slate-100 pt-4">
                 <h3 className="font-semibold">Seed {training.seed} · {training.interactions.toLocaleString()} / {training.interactionBudget.toLocaleString()} transitions</h3>

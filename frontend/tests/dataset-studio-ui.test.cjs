@@ -20,12 +20,19 @@ test("local CSV intake requires consent and profiles bytes in-browser without in
   assert.match(worker, /new TextDecoder\("utf-8", \{ fatal: true \}\)/);
   assert.match(worker, /subtle\.digest\("SHA-256", bytes\)/);
   assert.doesNotMatch(source, /uploadCsv|uploadDataset|api\.post\(/i);
-  assert.match(source, /not uploaded, persisted, or sent to providers/);
+  assert.match(source, /never sent to the catalog API or a model provider/);
+  assert.match(source, /saveCsvHandoff\(localDataset\.sourceFile, target, selectedFeatures\)/);
+  assert.match(source, /Use this CSV in the ML lab/);
 });
 
 test("the local profile exposes target/feature roles and explicitly leaves splits and leakage unverified", () => {
-  assert.match(source, /targetIndex === index \? "Target" : "Feature"/);
+  assert.match(source, /targetIndex === index \? "Target" : selectedFeatures\.includes\(column\.name\) \? "Selected feature" : "Available"/);
+  assert.match(source, /Numeric feature mapping/);
+  assert.match(source, /Selected feature columns \{targetCopyFeatures\.join\(", "\)\} exactly match the target text/);
+  assert.match(source, /mappingProfile\.completeRows/);
+  assert.match(source, /Exact duplicate rows/);
+  assert.match(source, /not, by themselves, evidence of train\/test leakage/);
   assert.match(source, /No train\/validation\/test split has been created/);
-  assert.match(source, /Leakage checks, duplicate detection/);
+  assert.match(source, /target-proxy review have not been run/);
   assert.match(source, /Provenance status: unverified/);
 });
