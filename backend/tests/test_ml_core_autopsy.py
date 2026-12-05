@@ -168,3 +168,8 @@ def test_algorithm_recommendations_are_deterministic_qualitative_rules():
 def test_algorithm_recommendations_reject_misaligned_measured_counts():
     with pytest.raises(ValueError, match="sum to the observed sample count"):
         recommend_algorithms("blobs", 100, 2, [40, 40])
+
+
+def test_algorithm_recommendations_count_observed_classes_not_label_gaps():
+    recommendations = recommend_algorithms("unknown-fixture", 1000, 2, [500, 0, 500])
+    assert "gradient-boosting" not in [item["name"] for item in recommendations]

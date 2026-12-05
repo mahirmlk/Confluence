@@ -77,6 +77,6 @@ def recommend_algorithms(
             add("random-forest", "Random Forest", "Class imbalance detected — inspect per-class metrics and thresholds")
     if n_features > 10:
         add("random-forest", "Random Forest", "Many features — compare an ensemble and inspect supported feature importance")
-    if len(class_counts) > 2:
+    if sum(count > 0 for count in class_counts) > 2:
         add("gradient-boosting", "Gradient Boosting", "Multiple classes — compare a multiclass-capable estimator")
     return recommendations[:limit]

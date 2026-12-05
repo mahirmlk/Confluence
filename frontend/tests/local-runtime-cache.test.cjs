@@ -11,7 +11,7 @@ const cacheHelper = read("../src/lib/compute/runtime-asset-cache.ts");
 
 test("runtime asset cache is pinned to Pyodide and the versioned shared core wheel", () => {
   assert.match(serviceWorker, /PYODIDE_VERSION = "0\.27\.7"/);
-  assert.match(serviceWorker, /CORE_WHEEL_PATH = "\/ml-core\/v0\.1\.44\/confluence_ml_core-0\.1\.44-py3-none-any\.whl"/);
+  assert.match(serviceWorker, /CORE_WHEEL_PATH = "\/ml-core\/v0\.1\.45\/confluence_ml_core-0\.1\.45-py3-none-any\.whl"/);
   assert.match(serviceWorker, /requestUrl\.origin !== self\.location\.origin/);
   assert.match(serviceWorker, /ASSET_PATH = \//);
   assert.match(serviceWorker, /if \(cached\) return cached/);
@@ -20,7 +20,7 @@ test("runtime asset cache is pinned to Pyodide and the versioned shared core whe
   assert.match(serviceWorker, /cache\.put\(event\.request, response\.clone\(\)\)/);
   assert.match(serviceWorker, /Cache Storage can be denied or exhausted/);
   assert.match(serviceWorker, /if \(cache\) await cache\.put/);
-  assert.match(serviceWorker, /confluence-local-runtime-pyodide-\$\{PYODIDE_VERSION\}-core-0\.1\.44/);
+  assert.match(serviceWorker, /confluence-local-runtime-pyodide-\$\{PYODIDE_VERSION\}-core-0\.1\.45/);
   assert.match(serviceWorker, /name\.startsWith\("confluence-local-runtime-"\)/);
   assert.match(serviceWorker, /response\.type === "opaque"/);
   assert.match(serviceWorker, /isCoreWheel\s*\? await fetch\(upstreamUrl, \{ credentials: "same-origin", cache: "force-cache" \}\)/);

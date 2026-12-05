@@ -2,8 +2,8 @@
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = new URL(`/pyodide/v${PYODIDE_VERSION}/full/`, self.location.origin).href;
 const UPSTREAM_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.44/confluence_ml_core-0.1.44-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "00ce2aba7125475fda48aa0c7d6ec629e1416a99873c0c8bc72c4b2a660cfdb6";
+const CORE_WHEEL_URL = "/ml-core/v0.1.45/confluence_ml_core-0.1.45-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
