@@ -39,6 +39,7 @@
     "test:vision": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/vision/image-ops.test.mjs",
     "test:vision-worker-route": "node --test tests/vision/worker-route.test.mjs",
     "test:autopsy-worker-route": "node --test tests/autopsy-worker-route.test.mjs",
+    "test:recommendation-worker-route": "node --test tests/recommendation-worker-route.test.mjs",
     "test:diffusion": "node --test tests/generative/diffusion-core.test.mjs",
     "test:text-generation": "node --test tests/transformer/sampling.test.mjs tests/llm/sampling-controls.test.mjs",
     "test:text-generation-route": "node --test tests/text-generation/worker-route.test.mjs",

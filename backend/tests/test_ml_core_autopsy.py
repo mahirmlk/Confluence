@@ -7,6 +7,7 @@ from sklearn.preprocessing import StandardScaler
 from confluence_ml.algorithms.autopsy import build_failure_autopsy
 from confluence_ml.algorithms.classification import AUTOPSY_CLASSIFIER_NAMES, build_autopsy_classifier
 from confluence_ml.algorithms.training_errors import build_training_error_autopsy
+from confluence_ml.algorithms.recommendations import recommend_algorithms
 from confluence_ml.datasets.visualization import generate_builtin_dataset
 from confluence_ml.datasets.synthetic import make_blobs_dataset
 from app.algorithms.classification import CLASSIFICATION_ALGORITHMS
@@ -154,3 +155,16 @@ def test_training_error_autopsy_rejects_invalid_inputs_before_fit():
         build_training_error_autopsy("knn", np.full_like(X, np.nan), y)
     with pytest.raises(ValueError, match="at least two integer classes"):
         build_training_error_autopsy("knn", X, np.zeros(len(y)))
+
+
+def test_algorithm_recommendations_are_deterministic_qualitative_rules():
+    recommendations = recommend_algorithms("blobs-3class", 300, 2, [100, 100, 100])
+    assert [item["name"] for item in recommendations] == ["knn", "gaussian-nb", "gradient-boosting"]
+    assert all(item["confidence"] is None for item in recommendations)
+    assert all(item["reason"] for item in recommendations)
+    assert recommend_algorithms("iris", 150, 4, [50, 50, 50])[0]["name"] == "knn"
+
+
+def test_algorithm_recommendations_reject_misaligned_measured_counts():
+    with pytest.raises(ValueError, match="sum to the observed sample count"):
+        recommend_algorithms("blobs", 100, 2, [40, 40])
