@@ -360,7 +360,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation";
+export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -402,7 +402,9 @@ export class JavaScriptEngine implements ComputeEngine {
             ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
             : experiment.moduleId === "reinforcement-learning"
               ? "The bounded gridworld worker is available; it reuses the validated seeded tabular RL implementation."
-              : "The bounded sampling worker runs the existing fixed-weight teaching transformer and seeded decoding implementation.",
+              : experiment.moduleId === "text-generation"
+                ? "The bounded sampling worker runs the existing fixed-weight teaching transformer and seeded decoding implementation."
+                : "The bounded vision worker reuses the existing convolution, pooling, segmentation, and connected-component kernels on its fixed synthetic image.",
       engineId: this.id,
       commandValidation: "worker-boundary",
     };
@@ -428,7 +430,9 @@ export class JavaScriptEngine implements ComputeEngine {
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
             : labModule.id === "reinforcement-learning"
               ? "This is the gridworld module's declared state and interaction bound; execution time and memory are not estimated for this device."
-              : "This is the sampling module's declared prompt, context, and token budget; execution time and memory are not estimated for this device.",
+              : labModule.id === "text-generation"
+                ? "This is the sampling module's declared prompt, context, and token budget; execution time and memory are not estimated for this device."
+                : "This is the vision module's declared image pixel and threshold bound; execution time and memory are not estimated for this device.",
     };
   }
 
@@ -558,6 +562,12 @@ export class JavaScriptEngine implements ComputeEngine {
     if (moduleId === "reinforcement-learning") return this.validGridworldRequest(request);
     if (moduleId === "forecasting") return this.validForecastRequest(request);
     if (moduleId === "text-generation") return this.validSamplingRequest(request);
+    if (moduleId === "computer-vision") return Object.keys(request).length === 3
+      && Object.hasOwn(request, "operation") && request.operation === "preview"
+      && Object.hasOwn(request, "kernel") && ["edge-x", "edge-y", "blur", "identity"].includes(String(request.kernel))
+      && Object.hasOwn(request, "stride") && (request.stride === 1 || request.stride === 2)
+      && Object.hasOwn(request, "threshold") && Number.isInteger(request.threshold)
+      && (request.threshold as number) >= 0 && (request.threshold as number) <= 255;
     return false;
   }
 

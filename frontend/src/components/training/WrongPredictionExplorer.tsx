@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, getModelAutopsy, type ModelAutopsyResponse } from "@/lib/api/client";
 import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@/lib/compute/local-ml";
+import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import { supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
 
 interface UploadedCsvAutopsyData {
@@ -79,7 +80,8 @@ export function WrongPredictionExplorer({
   const [localProgress, setLocalProgress] = useState("");
   const controllerRef = useRef<AbortController | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
-  const localRequestIdRef = useRef<number | null>(null);
+  const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
+  const localRunIdRef = useRef<string | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
 
@@ -154,9 +156,9 @@ export function WrongPredictionExplorer({
   useEffect(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
-    if (localRequestIdRef.current !== null) {
-      localClientRef.current?.cancel(localRequestIdRef.current);
-      localRequestIdRef.current = null;
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
     }
     setBaseline(null);
     setCandidate(null);
@@ -167,16 +169,19 @@ export function WrongPredictionExplorer({
   }, [request]);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
-  useEffect(() => () => localClientRef.current?.dispose(), []);
+  useEffect(() => () => {
+    if (localRunIdRef.current !== null) void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+    localClientRef.current?.dispose();
+  }, []);
 
   const runAutopsy = async (
     parameters: Record<string, number>,
     asCandidate: boolean,
   ) => {
     controllerRef.current?.abort();
-    if (localRequestIdRef.current !== null) {
-      localClientRef.current?.cancel(localRequestIdRef.current);
-      localRequestIdRef.current = null;
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
     }
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -206,16 +211,17 @@ export function WrongPredictionExplorer({
   const runLocalAutopsy = async (parameters: Record<string, number>, asCandidate: boolean) => {
     controllerRef.current?.abort();
     controllerRef.current = null;
-    if (localRequestIdRef.current !== null) {
-      localClientRef.current?.cancel(localRequestIdRef.current);
-      localRequestIdRef.current = null;
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
     }
     setAutopsyLoading(true);
     setAutopsyError(null);
     setLocalProgress("Starting local worker…");
-    let requestId: number | null = null;
+    let runId: string | null = null;
     try {
       const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
+      const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
       const uploadedRequest: LocalUploadedAutopsyRequest | null = uploadedCsv ? {
         operation: "uploaded-autopsy", algorithm: algorithm as LocalUploadedAutopsyRequest["algorithm"],
         hyperparameters: parameters, X: uploadedCsv.X, y: uploadedCsv.y,
@@ -224,14 +230,15 @@ export function WrongPredictionExplorer({
         test_fraction: request.test_fraction, random_state: 42,
         max_cases: request.max_cases, neighbor_count: request.neighbor_count,
       } : null;
-      const run = client.runAutopsy(uploadedRequest ?? {
+      const localRequest: LocalAutopsyRequest | LocalUploadedAutopsyRequest = uploadedRequest ?? {
         operation: "autopsy", algorithm: algorithm as LocalAutopsyRequest["algorithm"],
         dataset_name: "blobs", hyperparameters: parameters, noise, n_samples: nSamples,
         test_fraction: request.test_fraction, random_state: request.random_state,
         max_cases: request.max_cases, neighbor_count: request.neighbor_count,
-      }, setLocalProgress);
-      localRequestIdRef.current = run.requestId;
-      requestId = run.requestId;
+      };
+      const run = coordinator.start<ModelAutopsyResponse>(localRequest as unknown as Record<string, unknown>, setLocalProgress);
+      localRunIdRef.current = run.requestId;
+      runId = run.requestId;
       const output = await run.promise;
       if (asCandidate) setCandidate(output.result);
       else {
@@ -239,14 +246,14 @@ export function WrongPredictionExplorer({
         setCandidate(null);
         setCurrentIndex(0);
       }
-      setLocalProgress("Local Pyodide fit completed; metrics use the untouched holdout.");
+      setLocalProgress(`Local Pyodide fit completed; metrics use the untouched holdout. ${output.provenance.scikit_learn_version ? `scikit-learn ${output.provenance.scikit_learn_version}.` : ""}`);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
         setAutopsyError(error instanceof Error ? error.message : String(error));
       }
     } finally {
-      if (requestId !== null && localRequestIdRef.current === requestId) {
-        localRequestIdRef.current = null;
+      if (runId !== null && localRunIdRef.current === runId) {
+        localRunIdRef.current = null;
         setAutopsyLoading(false);
       }
     }
@@ -255,9 +262,9 @@ export function WrongPredictionExplorer({
   const cancelAutopsy = () => {
     controllerRef.current?.abort();
     controllerRef.current = null;
-    if (localRequestIdRef.current !== null) {
-      localClientRef.current?.cancel(localRequestIdRef.current);
-      localRequestIdRef.current = null;
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
     }
     setAutopsyLoading(false);
     setLocalProgress("Run canceled.");

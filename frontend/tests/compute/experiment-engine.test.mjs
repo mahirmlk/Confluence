@@ -219,6 +219,18 @@ test("JavaScript engine accepts only the catalogued bounded module schemas", asy
   assert.equal(samplingEstimate.status, "not-measured");
   assert.equal(samplingEstimate.wallClockMs, null);
   assert.equal(samplingEstimate.peakMemoryBytes, null);
+
+  const visionEngine = new JavaScriptEngine({ "computer-vision": noWorker });
+  const vision = experiment({ moduleId: "computer-vision", request: { operation: "preview", kernel: "edge-x", stride: 1, threshold: 128 } });
+  assert.equal((await visionEngine.supports(vision, ready)).supported, true);
+  assert.equal((await visionEngine.supports({ ...vision, preference: "hosted-ai" }, ready)).supported, false);
+  assert.equal((await visionEngine.supports({ ...vision, request: { ...vision.request, threshold: 256 } }, ready)).supported, false);
+  assert.equal((await visionEngine.supports({ ...vision, request: { ...vision.request, kernel: "learned-cnn" } }, ready)).supported, false);
+  const visionEstimate = await visionEngine.estimate(vision);
+  assert.equal(visionEstimate.status, "not-measured");
+  assert.equal(visionEstimate.wallClockMs, null);
+  assert.equal(visionEstimate.peakMemoryBytes, null);
+  assert.deepEqual(visionEstimate.resourceLimits, { imageEdgePixels: { max: 64 }, imagePixels: { max: 4096 }, threshold: { min: 0, max: 255 } });
 });
 
 test("JavaScript engine cancellation terminates the diffusion worker", async () => {
