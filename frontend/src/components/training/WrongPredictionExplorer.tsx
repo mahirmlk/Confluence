@@ -365,6 +365,7 @@ export function WrongPredictionExplorer({
             className={`px-3 py-1.5 rounded text-xs border border-border ${focusRing} ${view === "held-out" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
           >Held-out review</button>
         </div>
+        {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
 
         {view === "training" && uploadedCsv ? <div className={card}>
           <p className="text-sm font-medium">Training-set error details are unavailable for uploaded local runs.</p>
@@ -379,7 +380,6 @@ export function WrongPredictionExplorer({
               : <>
                 <p className="text-xs text-muted-foreground mb-3">This is training-set resubstitution: the same rows fit and evaluate the model, so this error rate is descriptive and is not a generalization estimate.</p>
                 {localProgress && <p className="text-xs text-muted-foreground mb-3" role="status">{localProgress}</p>}
-                {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
                 <div className="flex flex-wrap gap-4 text-xs mb-4">
                   <span className={label}>Training errors: <strong className="font-mono text-foreground">{result.total_wrong}</strong></span>
                   <span className={label}>Error rate: <strong className="font-mono text-foreground">{percent(result.error_rate)}</strong></span>

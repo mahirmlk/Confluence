@@ -107,6 +107,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
 
   const startBuild = () => {
     localResultConfigKeyRef.current = null;
+    setComputeEstimate(null);
     setSteps([]);
     setCurrentStep(0);
     connect();
