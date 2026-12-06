@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useAppStore, ALGORITHMS } from "@/lib/store";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import { ClusteringCanvas } from "@/components/canvas/ClusteringCanvas";
@@ -17,15 +17,25 @@ import {
   type ClusteringResponse,
   type DimReductionResponse,
 } from "@/lib/api/client";
+import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
+import { localClassifierParameterKeys } from "@/lib/compute/local-classifier-capabilities";
+
+interface ComparisonModeProps {
+  runLocalExperiment: <T>(request: Record<string, unknown>, onProgress: (message: string) => void) => CoordinatedLocalRun<T>;
+  cancelLocalExperiment: (runHandle: number | string | null) => void;
+}
 
 interface ComparisonSlot {
   algorithm: string;
   family: string;
   result: PredictionResponse | RegressionResponse | ClusteringResponse | DimReductionResponse | null;
   loading: boolean;
+  error?: string;
+  runHandle?: number | string | null;
+  status?: string;
 }
 
-export function ComparisonMode() {
+export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: ComparisonModeProps) {
   const { datasetName, hyperparameters, resolution, noise, nSamples } = useAppStore();
   const [slots, setSlots] = useState<ComparisonSlot[]>([
     { algorithm: "logistic-regression", family: "classification", result: null, loading: false },
@@ -34,35 +44,72 @@ export function ComparisonMode() {
   const [overlayMode, setOverlayMode] = useState(false);
   const [syncZoom, setSyncZoom] = useState(true);
   const [transform, setTransform] = useState<Transform>({ offsetX: 0, offsetY: 0, scale: 1 });
+  const activeRuns = useRef(new Set<number | string>());
+  useEffect(() => () => {
+    for (const runHandle of activeRuns.current) cancelLocalExperiment(runHandle);
+    activeRuns.current.clear();
+  }, [cancelLocalExperiment]);
 
   const updateSlot = (index: number, updates: Partial<ComparisonSlot>) => {
     setSlots((prev) => prev.map((s, i) => (i === index ? { ...s, ...updates } : s)));
   };
 
-  const fetchSlot = useCallback(async (index: number) => {
+  const fetchSlot = useCallback(async (index: number, execution: "local" | "server" = "local") => {
     const slot = slots[index];
-    updateSlot(index, { loading: true });
+    updateSlot(index, { loading: true, error: undefined, status: execution === "local" ? "Preparing local worker…" : "Using server route…" });
     try {
       const base = { algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples };
-      let result;
-      if (slot.family === "classification") {
-        result = await predictClassification({ ...base, resolution });
-      } else if (slot.family === "regression") {
-        result = await predictRegression({ ...base, resolution });
-      } else if (slot.family === "clustering") {
-        result = await predictClustering({ ...base, resolution });
+      let result: ComparisonSlot["result"] = null;
+      if (execution === "local") {
+        const pickParameters = (keys: readonly string[]) => Object.fromEntries(keys
+          .map((key) => [key, hyperparameters[key]])
+          .filter((entry): entry is [string, number] => typeof entry[1] === "number"));
+        const regressionKeys: Record<string, string[]> = {
+          ridge: ["alpha"], lasso: ["alpha"], "elastic-net": ["alpha", "l1_ratio"],
+          "gaussian-process-regressor": ["alpha"], "mlp-regressor": ["hidden_layer_sizes"],
+          "svr-linear": ["C"], "svr-rbf": ["C"], "svr-poly": ["C", "degree"],
+          "decision-tree-regressor": ["max_depth"], "knn-regressor": ["n_neighbors"],
+          "random-forest-regressor": ["n_estimators"], "gradient-boosting-regressor": ["n_estimators"],
+        };
+        const clusterKeys = slot.algorithm === "dbscan" ? ["eps", "min_samples"] : ["n_clusters"];
+        const request = slot.family === "classification"
+          ? { operation: "synthetic-classification", algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters: pickParameters(localClassifierParameterKeys(slot.algorithm) ?? []), noise, n_samples: nSamples, resolution }
+          : slot.family === "regression"
+            ? { operation: "regression", algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters: pickParameters(regressionKeys[slot.algorithm] ?? []), noise, n_samples: nSamples, resolution }
+            : slot.family === "clustering"
+              ? { operation: "clustering", algorithm: slot.algorithm, dataset_name: "blobs", hyperparameters: pickParameters(clusterKeys), noise, n_samples: nSamples, resolution }
+              : { operation: "dim-reduction", algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters: pickParameters(["perplexity", "n_neighbors"]), noise, n_samples: nSamples, n_components: 2 };
+        const run = runLocalExperiment<ComparisonSlot["result"]>(request as unknown as Record<string, unknown>, (status) => updateSlot(index, { status }));
+        activeRuns.current.add(run.requestId);
+        updateSlot(index, { runHandle: run.requestId });
+        try {
+          const output = await run.promise;
+          result = output.result;
+          updateSlot(index, { status: `Local Pyodide · seed ${output.provenance.seed}` });
+        } finally {
+          activeRuns.current.delete(run.requestId);
+        }
       } else {
-        result = await reduceDimensions({ ...base, n_components: 2 });
+        if (slot.family === "classification") result = await predictClassification({ ...base, resolution });
+        else if (slot.family === "regression") result = await predictRegression({ ...base, resolution });
+        else if (slot.family === "clustering") result = await predictClustering({ ...base, resolution });
+        else result = await reduceDimensions({ ...base, n_components: 2 });
+        updateSlot(index, { status: "Existing server route selected explicitly." });
       }
-      updateSlot(index, { result, loading: false });
-    } catch {
-      updateSlot(index, { loading: false });
+      updateSlot(index, { result, loading: false, runHandle: null });
+    } catch (cause) {
+      updateSlot(index, {
+        loading: false,
+        runHandle: null,
+        error: cause instanceof DOMException && cause.name === "AbortError" ? undefined : cause instanceof Error ? cause.message : "This comparison did not complete.",
+        status: cause instanceof DOMException && cause.name === "AbortError" ? "Local run canceled; no result was saved." : undefined,
+      });
     }
-  }, [slots, datasetName, hyperparameters, resolution, noise, nSamples]);
+  }, [slots, datasetName, hyperparameters, resolution, noise, nSamples, runLocalExperiment]);
 
-  const runAll = useCallback(async () => {
+  const runAll = useCallback(async (execution: "local" | "server") => {
     for (let i = 0; i < slots.length; i++) {
-      await fetchSlot(i);
+      await fetchSlot(i, execution);
     }
   }, [slots.length, fetchSlot]);
 
@@ -118,10 +165,18 @@ export function ComparisonMode() {
             {overlayMode ? "Overlay On" : "Overlay Off"}
           </button>
           <button
-            onClick={runAll}
+            onClick={() => void runAll("local")}
+            disabled={slots.some((slot) => slot.loading)}
             className="px-3 py-1.5 rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
           >
-            Run All
+            Run All Locally
+          </button>
+          <button
+            onClick={() => void runAll("server")}
+            disabled={slots.some((slot) => slot.loading)}
+            className="px-3 py-1.5 rounded-md text-xs font-medium border border-border text-foreground hover:bg-accent transition-colors"
+          >
+            Use Server for All
           </button>
           {slots.length < 4 && (
             <button
@@ -231,6 +286,7 @@ export function ComparisonMode() {
                   <span className="text-xs font-medium text-foreground">{algoConfig?.label ?? slot.algorithm}</span>
                   <button
                     onClick={() => removeSlot(index)}
+                    disabled={slot.loading}
                     className="text-xs text-muted-foreground hover:text-destructive"
                   >
                     x
@@ -240,6 +296,7 @@ export function ComparisonMode() {
                   <select
                     value={slot.family}
                     onChange={(e) => updateSlot(index, { family: e.target.value, algorithm: "" })}
+                    disabled={slot.loading}
                     className="flex-1 rounded border border-border bg-background px-1 py-0.5 max-md:min-h-[44px] max-md:text-[16px] text-[10px] text-foreground"
                   >
                     {families.map((f) => (
@@ -249,6 +306,7 @@ export function ComparisonMode() {
                   <select
                     value={slot.algorithm}
                     onChange={(e) => updateSlot(index, { algorithm: e.target.value })}
+                    disabled={slot.loading}
                     className="flex-1 rounded border border-border bg-background px-1 py-0.5 max-md:min-h-[44px] max-md:text-[16px] text-[10px] text-foreground"
                   >
                     {filteredAlgos.map((a) => (
@@ -260,8 +318,9 @@ export function ComparisonMode() {
                     disabled={slot.loading}
                     className="px-2 py-0.5 max-md:px-3 max-md:py-2 max-md:min-h-[44px] max-md:flex-1 rounded bg-primary text-primary-foreground text-[10px] max-md:text-[12px] disabled:opacity-50"
                   >
-                    {slot.loading ? "..." : "Run"}
+                    {slot.loading ? "Running…" : "Run locally"}
                   </button>
+                  {slot.loading && slot.runHandle != null && <button onClick={() => { cancelLocalExperiment(slot.runHandle ?? null); activeRuns.current.delete(slot.runHandle!); updateSlot(index, { loading: false, runHandle: null, status: "Local run canceled; no result was saved." }); }} className="px-2 py-0.5 rounded border border-border text-[10px]">Cancel</button>}
                 </div>
                 {syncZoom ? (
                   <div className="max-w-full overflow-x-auto flex justify-center">
@@ -270,6 +329,8 @@ export function ComparisonMode() {
                     </InteractiveCanvas>
                   </div>
                 ) : canvasContent}
+                {slot.error && <p className="text-[10px] text-red-500" role="alert">{slot.error}</p>}
+                {slot.status && <p className="text-[10px] text-muted-foreground" role="status">{slot.status}</p>}
               </div>
             );
           })}

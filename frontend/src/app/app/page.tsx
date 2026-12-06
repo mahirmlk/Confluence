@@ -3584,7 +3584,7 @@ function AppContent() {
           {tab === "taxonomy" && <div className="p-4 md:p-8"><TaxonomyExplorer /></div>}
           {tab === "compare" && (
             <div className="p-4 md:p-8 space-y-6 md:space-y-8">
-              <ComparisonMode />
+              <ComparisonMode runLocalExperiment={runCataloguedLocal} cancelLocalExperiment={cancelLocalRequest} />
               <div className="border-t border-border pt-6 md:pt-8">
                 <HyperparameterComparison
                   algorithm={algorithm}
