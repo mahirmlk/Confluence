@@ -3603,7 +3603,7 @@ function AppContent() {
           {tab === "stream" && (
             <div className="flex items-center justify-center p-4 max-md:p-3 md:p-8">
               <div className="w-full max-w-[600px]">
-                <StreamingViz algorithm={algorithm} datasetName={datasetName} hyperparameters={hyperparameters} resolution={resolution} noise={noise} nSamples={nSamples} width={streamSize} height={streamSize} />
+                <StreamingViz algorithm={algorithm} datasetName={datasetName} hyperparameters={hyperparameters} resolution={resolution} noise={noise} nSamples={nSamples} width={streamSize} height={streamSize} localFirstMode={localFirstMode} />
               </div>
             </div>
           )}

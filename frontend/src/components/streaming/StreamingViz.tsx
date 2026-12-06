@@ -2,6 +2,8 @@
 
 import React, { useRef, useEffect, useCallback, useState } from "react";
 import { WS_URL } from "@/lib/config";
+import { LocalMlWorkerClient, type LocalTrainingPlaygroundRequest, type LocalTrainingPlaygroundResult } from "@/lib/compute/local-ml";
+import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 
 interface ScrubberTimelineProps {
   currentStep: number;
@@ -57,8 +59,15 @@ interface StreamingVizProps {
   resolution: number;
   noise?: number;
   nSamples?: number;
+  localFirstMode?: boolean;
   width?: number;
   height?: number;
+}
+
+interface StreamFrame {
+  grid: number[][];
+  grid_kind?: "probability" | "predicted-class";
+  class_count?: number;
 }
 
 export function StreamingViz({
@@ -68,18 +77,24 @@ export function StreamingViz({
   resolution,
   noise = 0.5,
   nSamples = 300,
+  localFirstMode = false,
   width = 600,
   height = 600,
 }: StreamingVizProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const framesRef = useRef<number[][][]>([]);
+  const framesRef = useRef<StreamFrame[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
   const [totalSteps, setTotalSteps] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [connected, setConnected] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [localMessage, setLocalMessage] = useState("");
+  const [localRunning, setLocalRunning] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const localClientRef = useRef<LocalMlWorkerClient | null>(null);
+  const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
+  const localRequestRef = useRef<number | string | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const playbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reducedMotionRef = useRef(false);
@@ -95,7 +110,7 @@ export function StreamingViz({
     return () => query.removeEventListener("change", updatePreference);
   }, []);
 
-  const drawGrid = useCallback((grid: number[][]) => {
+  const drawGrid = useCallback((grid: number[][], gridKind: StreamFrame["grid_kind"] = "probability", classCount = 2) => {
     const canvas = canvasRef.current;
     if (!canvas || !grid.length) return;
     const ctx = canvas.getContext("2d");
@@ -106,11 +121,20 @@ export function StreamingViz({
     const imageData = ctx.createImageData(cols, rows);
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
-        const v = Math.max(0, Math.min(1, grid[rows - 1 - y][x]));
+        const raw = grid[rows - 1 - y][x];
         const idx = (y * cols + x) * 4;
-        imageData.data[idx] = Math.round(59 + 196 * (1 - v));
-        imageData.data[idx + 1] = Math.round(130 + 125 * (1 - v));
-        imageData.data[idx + 2] = Math.round(246 - 100 * (1 - v));
+        if (gridKind === "predicted-class" && Number.isInteger(raw) && raw >= 0 && raw < classCount) {
+          const palette = [[59, 130, 246], [239, 68, 68], [34, 197, 94], [168, 85, 247], [245, 158, 11], [20, 184, 166], [236, 72, 153], [100, 116, 139]];
+          const color = palette[raw % palette.length];
+          imageData.data[idx] = color[0];
+          imageData.data[idx + 1] = color[1];
+          imageData.data[idx + 2] = color[2];
+        } else {
+          const v = Math.max(0, Math.min(1, raw));
+          imageData.data[idx] = Math.round(59 + 196 * (1 - v));
+          imageData.data[idx + 1] = Math.round(130 + 125 * (1 - v));
+          imageData.data[idx + 2] = Math.round(246 - 100 * (1 - v));
+        }
         imageData.data[idx + 3] = 220;
       }
     }
@@ -127,6 +151,9 @@ export function StreamingViz({
   }, [width, height]);
 
   const startStream = useCallback(() => {
+    if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
+    localRequestRef.current = null;
+    setLocalRunning(false);
     if (wsRef.current) wsRef.current.close();
     setStreamError(null);
 
@@ -151,15 +178,17 @@ export function StreamingViz({
     ws.onmessage = (event) => {
       const msg = JSON.parse(event.data);
       if (msg.type === "frame") {
-        framesRef.current.push(msg.grid);
+        const frame: StreamFrame = { grid: msg.grid, grid_kind: msg.grid_kind, class_count: msg.class_count };
+        framesRef.current.push(frame);
         setTotalSteps(msg.total_steps);
         setCurrentStep(msg.step);
         // A reduced-motion user can inspect frames after the stream completes
         // and step through them manually without a rapidly changing canvas.
-        if (!reducedMotionRef.current) drawGrid(msg.grid);
+        if (!reducedMotionRef.current) drawGrid(frame.grid, frame.grid_kind, frame.class_count);
       } else if (msg.type === "done") {
         if (reducedMotionRef.current && framesRef.current.length > 0) {
-          drawGrid(framesRef.current[framesRef.current.length - 1]);
+          const frame = framesRef.current[framesRef.current.length - 1];
+          drawGrid(frame.grid, frame.grid_kind, frame.class_count);
         }
         setConnected(false);
         setIsPlaying(false);
@@ -172,6 +201,72 @@ export function StreamingViz({
     ws.onclose = () => setConnected(false);
   }, [algorithm, hyperparameters, datasetName, resolution, noise, nSamples, drawGrid]);
 
+  const startLocalStream = useCallback(async () => {
+    const datasets = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]);
+    const algorithms = new Set(["sgd", "mlp", "decision-tree", "adaboost", "gradient-boosting", "random-forest"]);
+    if (!algorithms.has(algorithm) || !datasets.has(datasetName) || nSamples < 20 || nSamples > 250) {
+      setStreamError("Local playback supports the six existing algorithms on nine seeded datasets, with 20–250 rows. Choose the explicit server fallback for this configuration.");
+      return;
+    }
+    if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
+    wsRef.current?.close();
+    setConnected(false);
+    setIsPlaying(false);
+    setStreamError(null);
+    framesRef.current = [];
+    setCurrentStep(0);
+    setTotalSteps(0);
+    setLocalMessage("Starting local Pyodide worker…");
+    setLocalRunning(true);
+    let requestId: number | string | null = null;
+    try {
+      const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
+      const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
+      const localAlgorithm = algorithm === "sgd" ? "logistic-regression" : algorithm;
+      const modelParameters = algorithm === "sgd"
+        ? { n_epochs: Math.min(hyperparameters.n_epochs ?? 20, 100) }
+        : localAlgorithm === "mlp"
+        ? { max_epochs: Math.min(hyperparameters.max_epochs ?? 50, 100), hidden_layer_sizes: Math.min(hyperparameters.hidden_layer_sizes ?? 100, 100) }
+        : localAlgorithm === "decision-tree" ? { max_depth: Math.min(hyperparameters.max_depth ?? 10, 20) }
+          : { n_estimators: Math.min(hyperparameters.n_estimators ?? 50, 100) };
+      const request: LocalTrainingPlaygroundRequest = {
+        operation: "training-playground", algorithm: localAlgorithm as LocalTrainingPlaygroundRequest["algorithm"],
+        dataset_name: datasetName as LocalTrainingPlaygroundRequest["dataset_name"],
+        hyperparameters: modelParameters, noise, n_samples: nSamples, resolution: 40,
+      };
+      const run = coordinator.start<LocalTrainingPlaygroundResult>(request as unknown as Record<string, unknown>, setLocalMessage);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (localRequestRef.current !== requestId) return;
+      const frames = output.result.frames;
+      if (!Array.isArray(frames) || frames.length < 1 || frames.length > 100
+        || frames.some((frame) => !Array.isArray(frame.grid) || frame.grid.length !== output.result.resolution
+          || frame.grid.some((row) => row.length !== output.result.resolution || row.some((value) => !Number.isFinite(value))))) {
+        throw new Error("The local worker returned invalid streaming frames.");
+      }
+      framesRef.current = frames;
+      setTotalSteps(frames.length);
+      setCurrentStep(1);
+      drawGrid(frames[0].grid, frames[0].grid_kind, frames[0].class_count);
+      setLocalMessage(`Computed fitted-estimator frames locally · ${datasetName} · ${nSamples} rows · seed ${output.provenance.seed} · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}.`);
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === "AbortError")) setStreamError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalRunning(false);
+      }
+    }
+  }, [algorithm, datasetName, hyperparameters, nSamples, resolution, noise, drawGrid]);
+
+  const cancelLocalStream = () => {
+    if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
+    localRequestRef.current = null;
+    setLocalRunning(false);
+    setLocalMessage("Local computation canceled.");
+  };
+
   useEffect(() => {
     if (reducedMotion && isPlaying) {
       // If the OS preference changes during playback, stop the timed sequence.
@@ -182,7 +277,8 @@ export function StreamingViz({
       let frameIdx = 0;
       const play = () => {
         if (frameIdx < framesRef.current.length) {
-          drawGrid(framesRef.current[frameIdx]);
+          const frame = framesRef.current[frameIdx];
+          drawGrid(frame.grid, frame.grid_kind, frame.class_count);
           setCurrentStep(frameIdx + 1);
           frameIdx++;
           animFrameRef.current = requestAnimationFrame(() => {
@@ -201,13 +297,18 @@ export function StreamingViz({
   }, [isPlaying, reducedMotion, drawGrid]);
 
   useEffect(() => {
-    return () => { wsRef.current?.close(); };
+    return () => {
+      wsRef.current?.close();
+      if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
+      localClientRef.current?.dispose();
+    };
   }, []);
 
   const handleStepChange = (step: number) => {
     setCurrentStep(step);
     if (framesRef.current[step - 1]) {
-      drawGrid(framesRef.current[step - 1]);
+      const frame = framesRef.current[step - 1];
+      drawGrid(frame.grid, frame.grid_kind, frame.class_count);
     }
   };
 
@@ -215,14 +316,16 @@ export function StreamingViz({
     <div className="space-y-3 max-md:space-y-4">
       <div className="flex items-center gap-2 flex-wrap">
         <button
-          onClick={startStream}
-          disabled={connected}
+          onClick={() => localFirstMode ? void startLocalStream() : startStream()}
+          disabled={connected || localRunning}
           className="px-3 py-1.5 max-md:px-4 max-md:py-2.5 max-md:min-h-[44px] rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
         >
-          {connected ? "Streaming..." : "Start Training Animation"}
+          {connected || localRunning ? localFirstMode ? "Computing locally…" : "Streaming..." : "Start Training Animation"}
         </button>
+        {localFirstMode && <button onClick={startStream} disabled={connected || localRunning} className="px-3 py-1.5 max-md:px-4 max-md:py-2.5 max-md:min-h-[44px] rounded-md text-xs font-medium border border-border hover:bg-secondary">Use server fallback</button>}
+        {localRunning && <button onClick={cancelLocalStream} className="px-3 py-1.5 max-md:px-4 max-md:py-2.5 max-md:min-h-[44px] rounded-md text-xs font-medium border border-border hover:bg-secondary">Cancel local run</button>}
         <span className="text-xs text-muted-foreground">
-          {connected ? reducedMotion ? "Training; final frame appears when complete" : `Frame ${currentStep}/${totalSteps}` : "Ready"}
+          {connected ? reducedMotion ? "Training; final frame appears when complete" : `Frame ${currentStep}/${totalSteps}` : localRunning ? localMessage || "Computing in browser" : "Ready"}
         </span>
       </div>
       {streamError && (

@@ -5,6 +5,7 @@ import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from ..algorithms.datasets import generate_dataset
 from ..grid import generate_meshgrid, compute_grid_bounds
+from confluence_ml.algorithms.training_playground import iter_training_playground_frames
 
 logger = logging.getLogger(__name__)
 
@@ -183,10 +184,41 @@ async def stream_training(websocket: WebSocket):
 
         stream_fn = STAGED_ALGORITHMS.get(algorithm)
         if stream_fn:
-            if stream_fn is stream_boosting_frames:
-                await stream_fn(websocket, algorithm, params, dataset_name, resolution, noise, n_samples)
+            # Keep the legacy WebSocket contract while using the same measured
+            # estimator implementation as the browser's local playback route.
+            playback_algorithm = "logistic-regression" if algorithm == "sgd" else algorithm
+            playback_params = dict(params)
+            if algorithm == "sgd":
+                playback_params["n_epochs"] = params["n_epochs"]
+            if algorithm == "mlp":
+                playback_params["hidden_layer_sizes"] = min(
+                    int(params.get("hidden_layer_sizes", 100)), 100
+                )
+            X, y = await asyncio.to_thread(
+                generate_dataset, dataset_name, n_samples=n_samples, noise=noise
+            )
+            frames = iter_training_playground_frames(
+                playback_algorithm, X, y, playback_params, resolution
+            )
+            n_estimators = int(params.get("n_estimators", 50))
+            ensemble_step = max(1, n_estimators // 25)
+            total_steps = (
+                len(range(1, n_estimators + 1, ensemble_step))
+                if algorithm in {"adaboost", "gradient-boosting", "random-forest"}
+                else int(params.get("n_epochs", 20)) if algorithm == "sgd"
+                else int(params.get("max_epochs", 50)) if algorithm == "mlp"
+                else int(params.get("max_depth", 10)) if algorithm == "decision-tree"
+                else min(int(params.get("max_k", 15)), n_samples)
+            )
+            for step, frame in enumerate(frames, start=1):
+                await websocket.send_json({
+                    "type": "frame", "step": step, "total_steps": total_steps,
+                    "grid": frame["grid"], "grid_kind": frame["grid_kind"],
+                    "class_count": frame["class_count"],
+                })
+                await asyncio.sleep(0.1)
             else:
-                await stream_fn(websocket, params, dataset_name, resolution, noise, n_samples)
+                await websocket.send_json({"type": "done"})
         else:
             await websocket.send_json({
                 "type": "error",

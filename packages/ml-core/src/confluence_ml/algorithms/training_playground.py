@@ -48,8 +48,8 @@ def iter_training_playground_frames(
         raise ValueError("Training playground input must contain matching rows with exactly two displayed features.")
     if not np.isfinite(X).all() or not np.isfinite(y).all():
         raise ValueError("Training playground input must contain only finite values.")
-    if not isinstance(resolution, int) or not 10 <= resolution <= 120:
-        raise ValueError("Training playground resolution must be between 10 and 120.")
+    if not isinstance(resolution, int) or not 10 <= resolution <= 200:
+        raise ValueError("Training playback resolution must be between 10 and 200.")
 
     bounds = compute_grid_bounds(X)
     xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), resolution)
