@@ -307,6 +307,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   }, []);
   const runCataloguedLocal = useCallback(<T,>(request: Record<string, unknown>, onProgress: (message: string) => void = setLocalProgress) =>
     getLocalRunCoordinator().start<T>(request, onProgress), [getLocalRunCoordinator]);
+  const runPcaExploreLocal = useCallback((request: Record<string, unknown>, onProgress: (message: string) => void) =>
+    getLocalRunCoordinator().start<PCAResponse>(request, onProgress), [getLocalRunCoordinator]);
   const cancelLocalRequest = useCallback((runHandle: number | string | null) => {
     if (runHandle === null) return;
     if (typeof runHandle === "number") localWorkerRef.current?.cancel(runHandle);
@@ -3618,7 +3620,8 @@ function AppContent() {
           )}
           {tab === "tools" && (
             <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6 md:space-y-8">
-              <PCAExplorer datasetName={datasetName} noise={noise} nSamples={nSamples} />
+              <PCAExplorer datasetName={datasetName} noise={noise} nSamples={nSamples}
+                runLocal={runPcaExploreLocal} cancelLocal={cancelLocalRequest} />
               <div className="border-t border-border pt-6 md:pt-8">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
                   <div>

@@ -101,6 +101,12 @@ DATASET_GENERATORS = {
     "breast-cancer": lambda n=300, noise=0.0: _load_breast_cancer_2d(n_samples=n, noise=noise),
 }
 
+BUILTIN_FEATURE_NAMES = {
+    "iris": ["petal_length", "petal_width"],
+    "wine": ["alcohol", "proline"],
+    "breast-cancer": ["radius", "texture"],
+}
+
 
 def generate_builtin_dataset(name: str, n_samples: int = 300, noise: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
     """Generate one of the existing fixed dataset IDs without backend services."""
@@ -108,3 +114,11 @@ def generate_builtin_dataset(name: str, n_samples: int = 300, noise: float = 0.5
         return DATASET_GENERATORS[name](n=n_samples, noise=noise)
     except KeyError as exc:
         raise ValueError(f"Unknown built-in dataset: {name}") from exc
+
+
+def builtin_feature_names(name: str, n_features: int = 2) -> list[str]:
+    """Return names matching the exact two-feature built-in generator output."""
+    names = BUILTIN_FEATURE_NAMES.get(name)
+    if names is None or len(names) != n_features:
+        return [f"Feature {index + 1}" for index in range(n_features)]
+    return list(names)

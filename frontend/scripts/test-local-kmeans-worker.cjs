@@ -6,7 +6,7 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
-const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.45/confluence_ml_core-0.1.45-py3-none-any.whl");
+const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.46/confluence_ml_core-0.1.46-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
@@ -78,19 +78,19 @@ function createHarness() {
             confusion_matrix: [[40, 10], [10, 30]],
             roc_curve: { fpr: [0, 0.2, 1], tpr: [0, 0.8, 1], average: "binary" },
           },
-          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52" },
+          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
         } : request.operation === "regression-metrics" ? {
           r2: 0.8, mse: 0.4, rmse: Math.sqrt(0.4), mae: 0.3,
           residuals: [0.1, -0.2], predicted: [1.9, 2.2], actual: [2.0, 2.0],
         } : request.operation === "classification-learning-curve" ? {
           result: { train_sizes: [10, 20], train_scores: [0.9, 0.95], validation_scores: [0.7, 0.8] },
-          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52" },
+          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
         } : request.operation === "classification-cross-validation" ? {
           result: { folds: [{ fold: 1, accuracy: 0.8, grid: [[0.2, 0.8]], contour_lines: [], grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 } }], mean_accuracy: 0.8, std_accuracy: 0 },
-          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52" },
+          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
         } : request.operation === "classification-coefficients" ? {
           result: { coefficients: [0.25, -0.5], intercept: 0.1, feature_names: ["Feature 1", "Feature 2"], model_type: "linear" },
-          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52" },
+          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
         } : request.operation === "regression-learning-curve" ? {
           train_sizes: [10, 20], train_scores: [0.5, 0.8], validation_scores: [0.2, 0.6],
         } : request.operation === "regression-cross-validation" ? {
@@ -146,16 +146,16 @@ function createHarness() {
               explained_variance_ratio: null, total_variance_explained: null,
               class_names: Array.from({ length: classCount }, (_, index) => `Class ${index}`) },
           },
-          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52" },
+          provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
         });
       }
       if (request.operation === "clustering-elbow") return JSON.stringify({
         result: { k_values: [2, 3, 4, 5, 6, 7, 8, 9, 10], inertias: [9, 8, 7, 6, 5, 4, 3, 2, 1], silhouettes: [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1] },
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
       });
       if (request.operation === "decision-path") return JSON.stringify({
         result: { path: ["Feature 1 <= 0.500 → left", "Leaf: class 0"], prediction: 0, model_type: "tree" },
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
       });
       if (request.operation === "clustering") return JSON.stringify({
         result: {
@@ -165,7 +165,7 @@ function createHarness() {
           grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
           viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: false, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null },
         },
-        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52" },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
       });
       if (request.operation === "uploaded-classification") return JSON.stringify({
         grid: request.class_names.length > 2 ? [[0, 1], [2, 0]] : [[0.2, 0.8], [0.1, 0.9]], contour_lines: request.class_names.length > 2 ? [] : [[[0.5, 0.5]], [[1.5, 0.5]]],
@@ -192,11 +192,19 @@ function createHarness() {
         provenance: { engine: "shared scikit-learn Pipeline", seed: 42, class_order: [0, 1] },
         limitations: ["Synthetic teaching fixture."],
       };
+      if (request.operation === "pca-explore") return JSON.stringify({
+        result: {
+          embedding: [[-1, 0], [1, 0]], labels: [0, 1], feature_names: ["Feature 1", "Feature 2"], n_components: 2,
+          total_variance_explained: 1, variance_per_component: [0.9, 0.1], cumulative_variance: [0.9, 1],
+          all_variance: [0.9, 0.1], feature_contributions: [], cache_hit: false,
+        },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
+      });
       if (request.operation === "uploaded-permutation") return JSON.stringify({ result, scikit_learn_version: "1.6.1" });
-      if (["autopsy", "uploaded-autopsy", "permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "regression", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "dim-reduction"].includes(request.operation)) return JSON.stringify(result);
+      if (["autopsy", "uploaded-autopsy", "permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "regression", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "dim-reduction", "pca-explore"].includes(request.operation)) return JSON.stringify(result);
       return JSON.stringify({
         result,
-      provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "recommendations", "training-errors", "permutation", "uploaded-permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "regression", "classification-metrics", "classification-learning-curve", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "dim-reduction"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52" },
+      provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: request.algorithm === "kmeans" || ["autopsy", "recommendations", "training-errors", "permutation", "uploaded-permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "regression", "classification-metrics", "classification-learning-curve", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "dim-reduction", "pca-explore"].includes(request.operation) ? null : "0.25.0", numpy_version: "2.0.2", seed: 42, ml_core_sha256: "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284" },
       });
     },
   };
@@ -266,7 +274,7 @@ test("K-Means request reaches the shared Python core and returns the clustering 
   assert.equal(result.result.algorithm, "kmeans");
   assert.equal(result.result.label_grid.length, 2);
   assert.equal(result.result.metrics.grid_assignment, "estimator predict()");
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.equal(harness.fetchCount, 1);
   assert.equal(harness.importCount, 1);
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
@@ -285,7 +293,7 @@ test("local clustering Elbow delegates its bounded series to the extracted core"
   assert.ok(result);
   assert.deepEqual(result.result.k_values, [2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.deepEqual(result.result.inertias, [9, 8, 7, 6, 5, 4, 3, 2, 1]);
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("compute_clustering_elbow"));
   assert.ok(computeCode, "worker dispatches to the reusable Elbow kernel");
@@ -401,7 +409,7 @@ test("local calibration diagnostics delegate to shared raw-probability Python im
   assert.equal(result.result.score_semantics, "raw_model_probabilities_uncalibrated");
   assert.equal(result.result.calibrator_fitted, false);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("held_out_calibration_diagnostics"));
   assert.ok(computeCode, "worker dispatches to shared Python calibration diagnostics");
@@ -563,7 +571,7 @@ test("local subgroup diagnostics delegate to shared Python and return measured h
   assert.equal(result.result.holdout_scores[0].group_code, 0);
   assert.equal(result.result.holdout_scores[1].group_code, 1);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("held_out_group_diagnostics"));
   assert.ok(computeCode, "worker dispatches to the shared Python subgroup diagnostic");
@@ -745,7 +753,7 @@ test("uploaded classification uses bounded mapped rows through the shared Python
   assert.deepEqual(result.result.points.y, y);
   assert.deepEqual(result.result.viz_metadata.class_names, ["control", "case"]);
   assert.equal(result.provenance.scikit_image_version, "0.25.0");
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   assert.ok(harness.pythonRuns.some((code) => code.includes("run_uploaded_classification_visualization")));
 });
@@ -912,7 +920,7 @@ test("uploaded CSV Autopsy uses the shared core and train-only preprocessing", a
   } });
   const result = harness.messages.find((message) => message.request_id === 183 && message.type === "result");
   assert.ok(result);
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.ok(harness.pythonRuns.some((code) => code.includes("build_failure_autopsy")));
   assert.ok(harness.pythonRuns.some((code) => code.includes("StandardScaler")));
   assert.ok(harness.pythonRuns.some((code) => code.includes("source_row_id")));
@@ -1003,7 +1011,7 @@ test("local pipeline operation delegates the bounded mixed-data experiment to sh
   assert.equal(result.result.nodes[0].fit_scope, "training rows only");
   assert.equal(result.result.test_metrics.accuracy, 0.75);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("run_pipeline_experiment"));
   assert.ok(computeCode, "worker delegates preprocessing/model fit to the shared Python core");
@@ -1049,7 +1057,7 @@ test("bounded local regression uses shared sine data and sklearn core without co
   assert.equal(result.result.uncertainty_grid, null);
   assert.equal(result.result.grid.length, 2);
   assert.equal(result.provenance.scikit_image_version, null);
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_regression_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable sklearn regression core");
@@ -1589,7 +1597,7 @@ test("bounded local Model Autopsy dispatches the extracted core and reports loca
   assert.ok(result);
   assert.equal(result.result.provenance.engine, "Pyodide Web Worker");
   assert.equal(result.result.split.test_size, 25);
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("build_failure_autopsy"));
   assert.ok(computeCode, "worker runs the shared Python autopsy implementation");
@@ -1859,7 +1867,7 @@ test("GaussianNB preview uses the shared core and returns a bounded probability 
   assert.ok(result);
   assert.equal(result.result.algorithm, "gaussian-nb");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_gaussian_nb_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable GaussianNB core");
@@ -1912,7 +1920,7 @@ test("Random Forest preview reaches the extracted sklearn core with a bounded tr
   assert.ok(result);
   assert.equal(result.result.algorithm, "random-forest");
   assert.equal(result.result.grid.length, 2);
-  assert.equal(result.provenance.ml_core_sha256, "ef1397e03be2046b8cf6b08894e7ddf4adce5f84c4fa166e29bc472c8794ac52");
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
   assert.deepEqual(harness.packageLoads, [["scikit-learn", "scikit-image"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("fit_random_forest_probability_grid"));
   assert.ok(computeCode, "worker dispatches to the reusable RandomForestClassifier core");
@@ -1950,6 +1958,29 @@ test("dimensionality reducers dispatch to the extracted Python core without cont
     assert.ok(computeCode, "worker dispatches to confluence_ml.algorithms.dim_reduction");
     assert.match(computeCode, /generate_builtin_dataset/u);
   }
+});
+
+test("PCA Explorer uses the shared unscaled analysis and enforces local limits before loading assets", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 82, request: {
+    operation: "pca-explore", dataset_name: "iris", n_components: 3, noise: 0.25, n_samples: 120,
+  } });
+  const result = harness.messages.find((message) => message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.n_components, 2);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("explore_pca"));
+  assert.ok(computeCode, "worker dispatches PCA Explorer to confluence_ml.algorithms.pca_explorer");
+  assert.match(computeCode, /builtin_feature_names/u);
+  assert.equal(result.provenance.ml_core_sha256, "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284");
+
+  const oversized = createHarness();
+  await oversized.dispatch({ type: "run", request_id: 83, request: {
+    operation: "pca-explore", dataset_name: "iris", n_components: 2, noise: 0.25, n_samples: 1001,
+  } });
+  assert.equal(oversized.messages.at(-1).type, "error");
+  assert.match(oversized.messages.at(-1).message, /10–1,000 rows/u);
+  assert.equal(oversized.fetchCount, 0);
 });
 
 test("dimensionality-reduction work limits reject expensive requests before runtime loading", async () => {

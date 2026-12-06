@@ -2,28 +2,100 @@
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { pcaExplore, type PCAResponse } from "@/lib/api/client";
+import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { localBuiltin2dDatasetCapability } from "@/lib/compute/local-dataset-capabilities";
+
+interface PCAExploreRequest extends Record<string, unknown> {
+  operation: "pca-explore";
+  dataset_name: string;
+  n_components: number;
+  noise: number;
+  n_samples: number;
+}
+
+interface LocalRun {
+  requestId: string;
+  promise: Promise<{ result: PCAResponse; provenance: LocalRuntimeProvenance }>;
+}
 
 interface PCAExplorerProps {
   datasetName: string;
   noise: number;
   nSamples: number;
+  runLocal: (request: PCAExploreRequest, onProgress: (message: string) => void) => LocalRun;
+  cancelLocal: (requestId: string) => void;
 }
 
-export function PCAExplorer({ datasetName, noise, nSamples }: PCAExplorerProps) {
+export function PCAExplorer({ datasetName, noise, nSamples, runLocal, cancelLocal }: PCAExplorerProps) {
   const [result, setResult] = useState<PCAResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [mode, setMode] = useState<"local" | "server">("local");
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const [provenance, setProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [nComponents, setNComponents] = useState(2);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const screeRef = useRef<HTMLCanvasElement>(null);
+  const activeRunRef = useRef<string | null>(null);
+  const generationRef = useRef(0);
+  const capability = localBuiltin2dDatasetCapability(datasetName);
+  const localSupported = capability !== null && nSamples <= 1000;
+
+  useEffect(() => () => {
+    generationRef.current++;
+    if (activeRunRef.current) cancelLocal(activeRunRef.current);
+  }, [cancelLocal]);
+
+  useEffect(() => {
+    generationRef.current++;
+    if (activeRunRef.current) cancelLocal(activeRunRef.current);
+    activeRunRef.current = null;
+    setLoading(false);
+    setResult(null);
+    setProvenance(null);
+    setError("");
+    setProgress("");
+  }, [datasetName, noise, nSamples, nComponents, cancelLocal]);
 
   const runPCA = useCallback(async () => {
+    const generation = ++generationRef.current;
     setLoading(true);
+    setError("");
+    setProvenance(null);
+    activeRunRef.current = null;
     try {
-      const data = await pcaExplore({ dataset_name: datasetName, n_components: nComponents, noise, n_samples: nSamples });
-      setResult(data);
-    } catch { /* */ }
+      if (mode === "local") {
+        if (!localSupported) throw new Error("Local PCA supports the 12 built-in two-feature datasets with at most 1,000 rows. Choose the retained server mode for this dataset or sample count.");
+        const run = runLocal({
+          operation: "pca-explore", dataset_name: datasetName, n_components: nComponents, noise, n_samples: nSamples,
+        }, setProgress);
+        activeRunRef.current = run.requestId;
+        const output = await run.promise;
+        if (generation !== generationRef.current) return;
+        setResult(output.result);
+        setProvenance(output.provenance);
+      } else {
+        const data = await pcaExplore({ dataset_name: datasetName, n_components: nComponents, noise, n_samples: nSamples });
+        if (generation !== generationRef.current) return;
+        setResult(data);
+      }
+    } catch (cause) {
+      if (generation === generationRef.current) setError(cause instanceof Error ? cause.message : "PCA could not be computed.");
+    } finally {
+      if (generation === generationRef.current) {
+        activeRunRef.current = null;
+        setLoading(false);
+      }
+    }
+  }, [datasetName, localSupported, mode, nComponents, noise, nSamples, runLocal]);
+
+  const cancelRun = useCallback(() => {
+    generationRef.current++;
+    if (activeRunRef.current) cancelLocal(activeRunRef.current);
+    activeRunRef.current = null;
     setLoading(false);
-  }, [datasetName, nComponents, noise, nSamples]);
+    setProgress("Local PCA canceled. No result was saved.");
+  }, [cancelLocal]);
 
   // Draw projection
   useEffect(() => {
@@ -116,11 +188,34 @@ export function PCAExplorer({ datasetName, noise, nSamples }: PCAExplorerProps) 
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-foreground">PCA Explorer</h3>
-        <button onClick={runPCA} disabled={loading}
-          className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50">
-          {loading ? "Computing..." : "Run PCA"}
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" aria-pressed={mode === "local"} disabled={loading} onClick={() => setMode("local")}
+            className={`px-2 py-1 rounded text-[10px] font-medium ${mode === "local" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+            Browser (Pyodide)
+          </button>
+          <button type="button" aria-pressed={mode === "server"} disabled={loading} onClick={() => setMode("server")}
+            className={`px-2 py-1 rounded text-[10px] font-medium ${mode === "server" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+            Server (legacy)
+          </button>
+          {loading && mode === "local" && <button type="button" onClick={cancelRun} className="px-2 py-1 rounded border border-border text-xs">Cancel</button>}
+          <button onClick={runPCA} disabled={loading || (mode === "local" && !localSupported)}
+            className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50">
+            {loading ? "Computing..." : "Run PCA"}
+          </button>
+        </div>
       </div>
+
+      {mode === "local" && capability && <p className="text-[11px] text-muted-foreground">
+        Local input: {capability.source}. {capability.generatorParameter} Up to 1,000 rows run in this browser; the selected dataset is generated with the shared seed 42.
+      </p>}
+      <p className="text-[11px] text-muted-foreground">
+        PCA centers the columns but does not standardize them, so original feature scales affect variance and loadings.
+      </p>
+      {mode === "local" && !localSupported && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+        This dataset or sample count exceeds the local worker's reviewed limits. Choose Server (legacy) to retain the existing path.
+      </p>}
+      {progress && mode === "local" && <p role="status" aria-live="polite" className="text-[11px] text-muted-foreground">{progress}</p>}
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
 
       <div className="flex items-center gap-2 text-xs">
         <span className="text-muted-foreground">Components:</span>
@@ -134,6 +229,9 @@ export function PCAExplorer({ datasetName, noise, nSamples }: PCAExplorerProps) 
 
       {result && (
         <>
+          {provenance && <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+            Computed in this browser with Pyodide {provenance.pyodide_version}, Python {provenance.python_version}, scikit-learn {provenance.scikit_learn_version}. The server route remains available for unsupported inputs.
+          </p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="border border-border rounded-lg p-2">
               <div className="text-[10px] text-muted-foreground mb-1">PCA Projection</div>
