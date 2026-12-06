@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { getWorkflowDefinition, replayAt, type TraceSpan, type WorkflowResult } from "@/lib/agents/workflow";
 import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 
 const template = getWorkflowDefinition();
 const presets = ["How do workflow traces work?", "Why are tool permissions fixed?", "How do bounded workflows stop?"];
@@ -47,6 +49,7 @@ export function AgentWorkflowLab() {
   const [selected, setSelected] = useState(1);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const coordinatorRef = useRef<SandboxRunCoordinator | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const requestRef = useRef(0);
@@ -69,6 +72,7 @@ export function AgentWorkflowLab() {
     activeRunIdRef.current = null;
     setRunning(true);
     setMessage("Starting the local worker…");
+    setComputeEstimate(null);
     setResult(null);
     const runner = getCoordinator();
     const run = runner.start<{ workflow: unknown }>("agent-workflow", { query }, (received) => {
@@ -86,7 +90,7 @@ export function AgentWorkflowLab() {
         return;
       }
     }, (estimate) => {
-      if (requestId === requestRef.current) setMessage(`${estimate.explanation} No model or network service is used.`);
+      if (requestId === requestRef.current) setComputeEstimate(estimate);
     });
     activeRunIdRef.current = run.runId;
     void run.promise.then(({ result: output, provenance }) => {
@@ -153,6 +157,7 @@ export function AgentWorkflowLab() {
             {running && <button type="button" onClick={cancel} className="rounded-md border border-border px-4 py-2 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">Cancel</button>}
           </div>
           {message && <p role="status" className="mt-3 text-sm text-muted-foreground">{message}</p>}
+          {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
           {result && <div className="mt-5 rounded-md bg-surface p-4" aria-live="polite">
             <div className="text-xs uppercase tracking-wide text-muted-foreground">Observed output · {result.status}</div>
             <p className="mt-2 text-sm leading-6">{result.answer}</p>

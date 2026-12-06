@@ -8,6 +8,8 @@ import {
 } from "@/lib/agents/evaluation";
 import { getWorkflowDefinition } from "@/lib/agents/workflow";
 import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 
 const workflowTemplate = getWorkflowDefinition();
 
@@ -79,6 +81,7 @@ export function AgentEvaluationLab() {
   const [result, setResult] = useState<AgentEvaluationResult | null>(null);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const coordinatorRef = useRef<SandboxRunCoordinator | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const requestRef = useRef(0);
@@ -101,6 +104,7 @@ export function AgentEvaluationLab() {
     activeRunIdRef.current = null;
     setRunning(true);
     setMessage("Starting the local evaluation worker…");
+    setComputeEstimate(null);
     setResult(null);
     const runner = getCoordinator();
     const run = runner.start<{ evaluation: unknown }>("agent-evaluation", {}, (received) => {
@@ -118,7 +122,7 @@ export function AgentEvaluationLab() {
         return;
       }
     }, (estimate) => {
-      if (requestId === requestRef.current) setMessage(`${estimate.explanation} Evaluation timing is observed from the worker, not estimated for this device.`);
+      if (requestId === requestRef.current) setComputeEstimate(estimate);
     });
     activeRunIdRef.current = run.runId;
     void run.promise.then(({ result: output, provenance }) => {
@@ -193,6 +197,7 @@ export function AgentEvaluationLab() {
           })}
         </ol>
         {message && <p role="status" className="mt-3 text-sm text-muted-foreground">{message}</p>}
+        {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
       </section>
 
       {result && <>

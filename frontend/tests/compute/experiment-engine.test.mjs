@@ -59,6 +59,8 @@ test("local compute bounds are presented accessibly without implying a measured 
     "../../src/app/labs/reinforcement/page.tsx",
     "../../src/app/labs/text-generation/TextGenerationLab.tsx",
     "../../src/components/retrieval/RetrievalLab.tsx",
+    "../../src/components/agents/AgentWorkflowLab.tsx",
+    "../../src/components/agents/AgentEvaluationLab.tsx",
     "../../src/components/math/VectorsLesson.tsx",
     "../../src/app/labs/generative/GenerativeDiffusionLab.tsx",
     "../../src/app/labs/forecasting/ForecastLab.tsx",
