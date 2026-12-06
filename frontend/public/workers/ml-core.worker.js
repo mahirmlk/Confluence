@@ -2,8 +2,8 @@
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = new URL(`/pyodide/v${PYODIDE_VERSION}/full/`, self.location.origin).href;
 const UPSTREAM_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.46/confluence_ml_core-0.1.46-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284";
+const CORE_WHEEL_URL = "/ml-core/v0.1.47/confluence_ml_core-0.1.47-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "306a0260262967be4e95736818dd3eb4e559cd11ba7b4a945ad5e4f10e364f10";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -182,6 +182,8 @@ function validate(request) {
     ? ["operation", "dataset_name", "noise", "n_samples"]
     : operation === "training-errors"
     ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples"]
+    : operation === "training-playground"
+    ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"]
     : operation === "autopsy"
     ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "test_fraction", "random_state", "max_cases", "neighbor_count"]
     : operation === "permutation"
@@ -693,6 +695,43 @@ function validate(request) {
     if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype) throw new Error("Training-error parameters must be a plain object.");
     validateSyntheticDiagnosticClassifier(request);
     return { ...request, operation, hyperparameters: { ...request.hyperparameters } };
+  }
+  if (operation === "training-playground") {
+    const algorithms = ["logistic-regression", "mlp", "decision-tree", "knn", "adaboost", "gradient-boosting", "random-forest"];
+    const datasets = Object.keys(LOCAL_SYNTHETIC_CLASS_COUNTS);
+    if (!algorithms.includes(request.algorithm) || !datasets.includes(request.dataset_name)) {
+      throw new Error("Local training playback supports the seven existing classifiers on nine seeded synthetic datasets.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 20 || request.n_samples > 250
+      || !Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5
+      || !Number.isInteger(request.resolution) || request.resolution < 10 || request.resolution > 48) {
+      throw new Error("Local training playback supports 20–250 rows, noise from 0 to 5, and a 10–48 grid resolution.");
+    }
+    const keys = request.algorithm === "logistic-regression" ? ["n_epochs"]
+      : request.algorithm === "mlp" ? ["max_epochs", "hidden_layer_sizes"]
+        : request.algorithm === "decision-tree" ? ["max_depth"]
+          : request.algorithm === "knn" ? ["max_k"] : ["n_estimators"];
+    const h = request.hyperparameters;
+    if (!h || Object.getPrototypeOf(h) !== Object.prototype || Object.keys(h).some((key) => !keys.includes(key))) {
+      throw new Error("Training playback contains unsupported algorithm parameters.");
+    }
+    const value = (key, fallback) => h[key] ?? fallback;
+    const nGrid = request.resolution ** 2;
+    const levels = request.algorithm === "decision-tree" ? value("max_depth", 10)
+      : request.algorithm === "knn" ? value("max_k", 15)
+        : request.algorithm === "logistic-regression" ? value("n_epochs", 50)
+          : request.algorithm === "mlp" ? value("max_epochs", 50)
+            : Math.ceil(value("n_estimators", request.algorithm === "adaboost" ? 50 : 50) / Math.max(1, Math.floor(value("n_estimators", 50) / 25))) * value("n_estimators", 50) / 2;
+    const predictionWork = request.n_samples * nGrid * levels;
+    const allowedWork = request.algorithm === "mlp" ? 45_000_000 : 35_000_000;
+    if (predictionWork > allowedWork) throw new Error("Training playback exceeds the local frame-generation budget; reduce rows, grid resolution, or iteration count.");
+    if (request.algorithm === "knn" && value("max_k", 15) > request.n_samples) throw new Error("K cannot exceed the number of training rows.");
+    if (request.algorithm === "decision-tree" && (!Number.isInteger(value("max_depth", 10)) || value("max_depth", 10) < 1 || value("max_depth", 10) > 20)) throw new Error("Tree depth must be between 1 and 20.");
+    if (request.algorithm === "mlp" && (!Number.isInteger(value("max_epochs", 50)) || value("max_epochs", 50) < 1 || value("max_epochs", 50) > 100 || !Number.isInteger(value("hidden_layer_sizes", 50)) || value("hidden_layer_sizes", 50) < 1 || value("hidden_layer_sizes", 50) > 100)) throw new Error("MLP playback supports 1–100 epochs and 1–100 hidden units.");
+    if (request.algorithm === "logistic-regression" && (!Number.isInteger(value("n_epochs", 50)) || value("n_epochs", 50) < 1 || value("n_epochs", 50) > 100)) throw new Error("Logistic-regression playback supports 1–100 iterations.");
+    if (["adaboost", "gradient-boosting", "random-forest"].includes(request.algorithm) && (!Number.isInteger(value("n_estimators", 50)) || value("n_estimators", 50) < 1 || value("n_estimators", 50) > 100)) throw new Error("Ensemble playback supports 1–100 estimators within the local work budget.");
+    if (request.algorithm === "knn" && (!Number.isInteger(value("max_k", 15)) || value("max_k", 15) < 1 || value("max_k", 15) > 30)) throw new Error("KNN playback supports K values from 1 to 30.");
+    return { ...request, operation, hyperparameters: { ...h } };
   }
   if (operation === "recommendations") {
     if (!Object.hasOwn(LOCAL_SYNTHETIC_CLASS_COUNTS, request.dataset_name)) throw new Error("Local algorithm suggestions support the nine seeded synthetic classification datasets.");
@@ -1228,7 +1267,7 @@ async function getRuntime(requestId) {
 }
 
 async function ensurePackages(pyodide, requestId, algorithm) {
-  const required = ["kmeans", "clustering", "clustering-elbow", "decision-path", "autopsy", "training-errors", "recommendations", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression", "dim-reduction", "pca-explore"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
+  const required = ["kmeans", "clustering", "clustering-elbow", "decision-path", "autopsy", "training-errors", "training-playground", "recommendations", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression", "dim-reduction", "pca-explore"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
   const missing = required.filter((name) => !loadedPackages.has(name));
   if (!missing.length) return;
   sendProgress(requestId, `Loading required local packages: ${missing.join(", ")}…`);
@@ -1239,7 +1278,7 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "recommendations", "uploaded-autopsy", "permutation", "uploaded-permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
+  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "training-playground", "recommendations", "uploaded-autopsy", "permutation", "uploaded-permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
   if (request.operation === "recommendations") {
     sendProgress(requestId, "Measuring the seeded dataset shape and applying transparent local baseline rules…");
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
@@ -1291,6 +1330,34 @@ json.dumps({
         "python_version": __import__("sys").version.split()[0],
         "scikit_learn_version": sklearn.__version__, "numpy_version": np.__version__,
         "seed": 42, "ml_core_sha256": "${CORE_WHEEL_SHA256}"
+    }
+})
+`);
+    pyodide.globals.delete("confluence_request_json");
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", JSON.parse(resultJson));
+    return;
+  }
+  if (request.operation === "training-playground") {
+    sendProgress(requestId, `Generating the selected seeded dataset and computing ${request.algorithm} model states locally…`);
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+import numpy as np
+import sklearn
+from confluence_ml.datasets.visualization import generate_builtin_dataset
+from confluence_ml.algorithms.training_playground import build_training_playground_frames
+
+request = json.loads(confluence_request_json)
+X, y = generate_builtin_dataset(request["dataset_name"], n_samples=request["n_samples"], noise=request["noise"])
+frames = build_training_playground_frames(request["algorithm"], X, y, request["hyperparameters"], request["resolution"])
+json.dumps({
+    "result": {"frames": frames, "resolution": request["resolution"], "seed": 42},
+    "provenance": {
+        "engine": "Pyodide Web Worker", "pyodide_version": "${PYODIDE_VERSION}",
+        "python_version": __import__("sys").version.split()[0], "scikit_learn_version": sklearn.__version__,
+        "numpy_version": np.__version__, "scikit_image_version": None, "seed": 42,
+        "ml_core_sha256": "${CORE_WHEEL_SHA256}"
     }
 })
 `);

@@ -3615,6 +3615,7 @@ function AppContent() {
                 hyperparameters={hyperparameters}
                 noise={noise}
                 nSamples={nSamples}
+                localFirstMode={localFirstMode}
               />
             </div>
           )}

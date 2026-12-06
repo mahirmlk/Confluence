@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-e9b7dfd7e3f2a5b4c2b5fe79865c171a9189749b1d30c5f62220f38e57aea284`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-306a0260262967be4e95736818dd3eb4e559cd11ba7b4a945ad5e4f10e364f10`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -157,6 +157,43 @@ export interface LocalDimReductionRequest {
   n_components: 2 | 3;
   noise: number;
   n_samples: number;
+}
+
+export interface LocalTrainingPlaygroundRequest {
+  operation: "training-playground";
+  algorithm: "logistic-regression" | "mlp" | "decision-tree" | "knn" | "adaboost" | "gradient-boosting" | "random-forest";
+  dataset_name: LocalSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export interface LocalTrainingPlaygroundResult {
+  frames: Array<{
+    type: "frame";
+    grid: number[][];
+    grid_kind: "probability" | "predicted-class";
+    class_count: number;
+    grid_bounds: { x_min: number; x_max: number; y_min: number; y_max: number };
+    loss?: number;
+    loss_history?: number[];
+    train_accuracy?: number;
+    weights?: Record<string, unknown>;
+    epoch?: number;
+    total_epochs?: number;
+    depth?: number;
+    max_depth?: number;
+    k?: number;
+    max_k?: number;
+    n_trees?: number;
+    total_trees?: number;
+    n_leaves?: number;
+    n_nodes?: number;
+    accuracy_history?: number[];
+  }>;
+  resolution: number;
+  seed: 42;
 }
 
 export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalSyntheticClassificationRequest | LocalClusteringRequest | LocalLegacyKMeansRequest;

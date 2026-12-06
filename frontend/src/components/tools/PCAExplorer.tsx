@@ -212,7 +212,7 @@ export function PCAExplorer({ datasetName, noise, nSamples, runLocal, cancelLoca
         PCA centers the columns but does not standardize them, so original feature scales affect variance and loadings.
       </p>
       {mode === "local" && !localSupported && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
-        This dataset or sample count exceeds the local worker's reviewed limits. Choose Server (legacy) to retain the existing path.
+        This dataset or sample count exceeds the local worker&apos;s reviewed limits. Choose Server (legacy) to retain the existing path.
       </p>}
       {progress && mode === "local" && <p role="status" aria-live="polite" className="text-[11px] text-muted-foreground">{progress}</p>}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
