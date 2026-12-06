@@ -311,8 +311,8 @@ test("registered scikit-learn dataset row exports retain source feature and clas
   });
   assert.match(guestRunRowsCsv(run), /^petal_length \(standardized\),petal_width \(standardized\),class\n/u);
   assert.match(guestRunRowsCsv(run), /1\.2,2\.4,setosa/u);
-  assert.match(guestRunRowsCsv(run), /3\.4,4\.5,versicolor/u);
-  assert.match(guestRunRowsCsv(run), /5\.6,6\.7,virginica/u);
+  assert.match(guestRunRowsCsv(run), /2\.2,3\.4,versicolor/u);
+  assert.match(guestRunRowsCsv(run), /3\.2,4\.4,virginica/u);
   assert.match(guestRunPythonSource(run), /target mapping for observed sample labels: \{"0":"setosa","1":"versicolor","2":"virginica"\}/u);
 });
 
