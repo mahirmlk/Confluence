@@ -19,6 +19,16 @@ import {
 } from "@/lib/api/client";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 import { localClassifierParameterKeys } from "@/lib/compute/local-classifier-capabilities";
+import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
+
+interface ComparisonArtifactContext {
+  runId: string;
+  createdAt: string;
+  config: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+  engineId: "PyodideEngine" | "ReplayEngine";
+  executionMode: "live-local" | "recorded-replay";
+}
 
 interface ComparisonModeProps {
   runLocalExperiment: <T>(request: Record<string, unknown>, onProgress: (message: string) => void) => CoordinatedLocalRun<T>;
@@ -33,6 +43,7 @@ interface ComparisonSlot {
   error?: string;
   runHandle?: number | string | null;
   status?: string;
+  artifact?: ComparisonArtifactContext;
 }
 
 export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: ComparisonModeProps) {
@@ -50,16 +61,17 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
     activeRuns.current.clear();
   }, [cancelLocalExperiment]);
 
-  const updateSlot = (index: number, updates: Partial<ComparisonSlot>) => {
+  const updateSlot = useCallback((index: number, updates: Partial<ComparisonSlot>) => {
     setSlots((prev) => prev.map((s, i) => (i === index ? { ...s, ...updates } : s)));
-  };
+  }, []);
 
   const fetchSlot = useCallback(async (index: number, execution: "local" | "server" = "local") => {
     const slot = slots[index];
-    updateSlot(index, { loading: true, error: undefined, status: execution === "local" ? "Preparing local worker…" : "Using server route…" });
+    updateSlot(index, { loading: true, error: undefined, result: null, artifact: undefined, status: execution === "local" ? "Preparing local worker…" : "Using server route…" });
     try {
       const base = { algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples };
       let result: ComparisonSlot["result"] = null;
+      let artifact: ComparisonArtifactContext | undefined;
       if (execution === "local") {
         const pickParameters = (keys: readonly string[]) => Object.fromEntries(keys
           .map((key) => [key, hyperparameters[key]])
@@ -85,7 +97,17 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
         try {
           const output = await run.promise;
           result = output.result;
-          updateSlot(index, { status: `Local Pyodide · seed ${output.provenance.seed}` });
+          artifact = {
+            runId: run.requestId,
+            createdAt: new Date().toISOString(),
+            config: { ...request },
+            provenance: output.artifactProvenance,
+            engineId: output.engineId,
+            executionMode: output.executionMode,
+          };
+          updateSlot(index, { status: output.executionMode === "recorded-replay"
+            ? `Replay of ${output.artifactProvenance.source_run_id} · original seed ${output.provenance.seed} · no fit ran.`
+            : `Local Pyodide · seed ${output.provenance.seed}` });
         } finally {
           activeRuns.current.delete(run.requestId);
         }
@@ -96,7 +118,7 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
         else result = await reduceDimensions({ ...base, n_components: 2 });
         updateSlot(index, { status: "Existing server route selected explicitly." });
       }
-      updateSlot(index, { result, loading: false, runHandle: null });
+      updateSlot(index, { result, loading: false, runHandle: null, artifact });
     } catch (cause) {
       updateSlot(index, {
         loading: false,
@@ -105,7 +127,31 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
         status: cause instanceof DOMException && cause.name === "AbortError" ? "Local run canceled; no result was saved." : undefined,
       });
     }
-  }, [slots, datasetName, hyperparameters, resolution, noise, nSamples, runLocalExperiment]);
+  }, [slots, datasetName, hyperparameters, resolution, noise, nSamples, runLocalExperiment, updateSlot]);
+
+  const exportSlot = useCallback(async (index: number) => {
+    const slot = slots[index];
+    if (!slot?.artifact || !slot.result) return;
+    try {
+      const context = slot.artifact;
+      const envelope = await createRunArtifactEnvelope({
+        run_id: context.runId,
+        module_id: "classical-ml-workspace",
+        execution_mode: context.executionMode,
+        created_at: context.createdAt,
+        engine_id: context.engineId,
+        config_field: "config",
+        provenance: context.provenance,
+        payload: { config: context.config, result: slot.result },
+      });
+      downloadRunArtifactJson(`confluence-comparison-${slot.algorithm}-${context.runId}.json`, envelope);
+      updateSlot(index, { status: context.executionMode === "recorded-replay"
+        ? "Checksummed comparison replay artifact downloaded with source-run provenance."
+        : "Checksummed local comparison artifact downloaded with exact configuration and worker provenance." });
+    } catch (cause) {
+      updateSlot(index, { error: cause instanceof Error ? cause.message : "The comparison artifact could not be exported." });
+    }
+  }, [slots, updateSlot]);
 
   const runAll = useCallback(async (execution: "local" | "server") => {
     for (let i = 0; i < slots.length; i++) {
@@ -284,18 +330,22 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
               <div key={index} className="rounded-lg border border-border bg-card p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-foreground">{algoConfig?.label ?? slot.algorithm}</span>
-                  <button
-                    onClick={() => removeSlot(index)}
-                    disabled={slot.loading}
-                    className="text-xs text-muted-foreground hover:text-destructive"
-                  >
-                    x
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {slot.artifact && <button type="button" onClick={() => void exportSlot(index)} className="text-[10px] text-muted-foreground underline">Export run JSON</button>}
+                    <button
+                      onClick={() => removeSlot(index)}
+                      disabled={slot.loading}
+                      aria-label={`Remove ${algoConfig?.label ?? slot.algorithm} comparison`}
+                      className="text-xs text-muted-foreground hover:text-destructive"
+                    >
+                      x
+                    </button>
+                  </div>
                 </div>
                 <div className="flex gap-1 max-md:flex-wrap">
                   <select
                     value={slot.family}
-                    onChange={(e) => updateSlot(index, { family: e.target.value, algorithm: "" })}
+                    onChange={(e) => updateSlot(index, { family: e.target.value, algorithm: "", result: null, artifact: undefined, status: undefined })}
                     disabled={slot.loading}
                     className="flex-1 rounded border border-border bg-background px-1 py-0.5 max-md:min-h-[44px] max-md:text-[16px] text-[10px] text-foreground"
                   >
@@ -305,7 +355,7 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
                   </select>
                   <select
                     value={slot.algorithm}
-                    onChange={(e) => updateSlot(index, { algorithm: e.target.value })}
+                    onChange={(e) => updateSlot(index, { algorithm: e.target.value, result: null, artifact: undefined, status: undefined })}
                     disabled={slot.loading}
                     className="flex-1 rounded border border-border bg-background px-1 py-0.5 max-md:min-h-[44px] max-md:text-[16px] text-[10px] text-foreground"
                   >
