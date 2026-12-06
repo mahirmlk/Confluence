@@ -15,7 +15,7 @@ const experiment = (overrides = {}) => ({
   moduleId: "logistic-regression",
   runId: "run-engine-contract",
   attemptId: "attempt-engine-contract",
-  request: { operation: "classification-metrics", algorithm: "logistic-regression" },
+  request: { algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, noise: 0.5, n_samples: 240, resolution: 60 },
   preference: "local-only",
   ...overrides,
 });
@@ -70,7 +70,7 @@ test("Pyodide engine support is catalogued, probe-gated, and fixed-command only"
   assert.equal((await engine.supports(experiment({ preference: "hosted" }), ready)).supported, false);
   assert.equal((await engine.supports(experiment({ moduleId: "neural-network" }), ready)).supported, false);
   assert.equal((await engine.supports(experiment({ request: { operation: "arbitrary-python" } }), ready)).supported, false);
-  assert.equal((await engine.supports(experiment({ request: { algorithm: "logistic-regression" } }), ready)).supported, true);
+  assert.equal((await engine.supports(experiment({ request: { algorithm: "logistic-regression" } }), ready)).supported, false, "catalogued executable schemas reject incomplete local requests");
   assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "clustering-elbow" } }), ready)).supported, true);
   assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "decision-path" } }), ready)).supported, true);
   assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "prediction-explanation" } }), ready)).supported, true);
