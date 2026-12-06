@@ -98,12 +98,18 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
 
   const algoScores: Record<string, number> = {};
   const algoTimes: Record<string, number> = {};
+  const algoScoreCounts: Record<string, number> = {};
   for (const r of results) {
-    if (!algoScores[r.algorithm]) { algoScores[r.algorithm] = 0; algoTimes[r.algorithm] = 0; }
-    algoScores[r.algorithm] += r.accuracy ?? 0;
+    if (!(r.algorithm in algoScores)) { algoScores[r.algorithm] = 0; algoTimes[r.algorithm] = 0; algoScoreCounts[r.algorithm] = 0; }
+    if (r.accuracy !== null) {
+      algoScores[r.algorithm] += r.accuracy;
+      algoScoreCounts[r.algorithm] += 1;
+    }
     algoTimes[r.algorithm] += r.train_time ?? 0;
   }
-  const rankedAlgos = Object.keys(algoScores).sort((a, b) => algoScores[b] - algoScores[a]);
+  const averageScore = (algorithm: string) => algoScoreCounts[algorithm] ? algoScores[algorithm] / algoScoreCounts[algorithm] : -1;
+  const rankedAlgos = Object.keys(algoScores).sort((a, b) => averageScore(b) - averageScore(a));
+  const speedRankedAlgos = [...rankedAlgos].sort((a, b) => algoTimes[a] - algoTimes[b]);
 
   return (
     <div className="space-y-4">
@@ -167,7 +173,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
               </thead>
               <tbody>
                 {rankedAlgos.map((algo) => {
-                  const avg = algoScores[algo] / selectedDatasets.length;
+                  const avg = averageScore(algo);
                   return (
                     <tr key={algo}>
                       <td className="px-2 py-1 font-semibold">{algoLabels[algo]}</td>
@@ -176,13 +182,13 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
                         const acc = r?.accuracy ?? 0;
                         const intensity = acc;
                         return (
-                          <td key={ds} className="px-2 py-1 text-center"
+                          <td key={ds} title={r?.error ?? undefined} aria-label={r?.error ? `${algo} on ${ds} failed: ${r.error}` : undefined} className="px-2 py-1 text-center"
                             style={{ backgroundColor: `rgba(59, 130, 246, ${intensity * 0.5})` }}>
                             {r?.error ? "Error" : r?.accuracy != null ? `${(acc * 100).toFixed(0)}%` : "-"}
                           </td>
                         );
                       })}
-                      <td className="px-2 py-1 font-semibold">{(avg * 100).toFixed(1)}%</td>
+                      <td className="px-2 py-1 font-semibold">{avg < 0 ? "—" : `${(avg * 100).toFixed(1)}%`}</td>
                     </tr>
                   );
                 })}
@@ -194,7 +200,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
           <div className="border border-border rounded-lg p-3 text-xs">
             <div className="text-muted-foreground mb-2">Speed Ranking (train time):</div>
             <div className="space-y-1">
-              {rankedAlgos.sort((a, b) => algoTimes[a] - algoTimes[b]).map((algo, i) => (
+              {speedRankedAlgos.map((algo, i) => (
                 <div key={algo} className="flex items-center gap-2">
                   <span className="w-4 text-muted-foreground">{i + 1}.</span>
                   <span className="w-12 font-mono">{algoLabels[algo]}</span>
@@ -212,17 +218,17 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
           <div className="border border-border rounded-lg p-3 text-xs">
             <div className="text-muted-foreground mb-2">Overall Leaderboard (by avg accuracy):</div>
             <div className="space-y-1">
-              {rankedAlgos.sort((a, b) => algoScores[b] - algoScores[a]).map((algo, i) => {
-                const avg = algoScores[algo] / selectedDatasets.length;
+              {rankedAlgos.map((algo, i) => {
+                const avg = averageScore(algo);
                 return (
                   <div key={algo} className={`flex items-center gap-2 px-2 py-1 rounded ${i === 0 ? "bg-primary/5" : ""}`}>
                     <span className="w-4 font-semibold">{i + 1}.</span>
                     <span className="w-12 font-mono font-semibold">{algoLabels[algo]}</span>
                     <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
                       <div className={`h-full rounded-full ${i === 0 ? "bg-primary" : "bg-muted-foreground/30"}`}
-                        style={{ width: `${avg * 100}%` }} />
+                        style={{ width: `${Math.max(0, avg) * 100}%` }} />
                     </div>
-                    <span className="font-mono w-14 text-right">{(avg * 100).toFixed(1)}%</span>
+                    <span className="font-mono w-14 text-right">{avg < 0 ? "—" : `${(avg * 100).toFixed(1)}%`}</span>
                     <span className="font-mono w-14 text-right text-muted-foreground">{algoTimes[algo].toFixed(3)}s</span>
                   </div>
                 );
