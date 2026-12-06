@@ -1038,7 +1038,7 @@ export function guestRunRowsCsv(run: GuestRunSnapshot): string {
   }
   if (run.config.family === "classification" && isLocalBuiltinClassificationDataset(run.config.dataset_name)) {
     const capability = localBuiltinClassificationCapability(run.config.dataset_name)!;
-    const classNames = run.result.viz_metadata?.class_names;
+    const classNames = "viz_metadata" in run.result ? run.result.viz_metadata?.class_names : undefined;
     if (!Array.isArray(classNames) || classNames.some((name) => typeof name !== "string")) {
       throw new Error("The registered dataset run is missing its validated source class names.");
     }
