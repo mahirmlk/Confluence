@@ -105,7 +105,9 @@ function isBoundedResult(value: unknown): value is Record<string, unknown> {
     }
     if (current.value === null || typeof current.value === "boolean") continue;
     if (typeof current.value === "bigint") {
-      if (current.value.toString(10).length > MAX_RESULT_TEXT) return false;
+      const decimalLength = current.value.toString(10).length;
+      textCount += decimalLength;
+      if (decimalLength > MAX_RESULT_TEXT || textCount > MAX_RESULT_TEXT_TOTAL) return false;
       continue;
     }
     if (typeof current.value === "number") {

@@ -378,7 +378,7 @@ export class JavaScriptEngine implements ComputeEngine {
       return this.unsupported("This JavaScript adapter supports only its catalogued fixed workers.");
     }
     if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
-      return this.unsupported("The diffusion worker requires an explicit local-first or local-only preference.");
+      return this.unsupported("This JavaScript lab requires an explicit local-first or local-only preference.");
     }
     if (!this.validRequest(experiment.moduleId, experiment.request)) {
       return this.unsupported("The request does not match the selected worker's bounded input schema.");
