@@ -949,7 +949,7 @@ test("local experiment records are bounded, project-scoped, branchable, and incl
 });
 
 test("experiment manifests preserve scientific metadata while excluding local notes, sample values, and result tensors", () => {
-  const experiment = createGuestExperiment("default", "Regularization study");
+  const experiment = createGuestExperiment("default", "private experiment title");
   const run = makeRun({ title: "private run title" });
   const annotation = createGuestRunAnnotation(run.id, {
     notes: "private run note", tags: ["private-tag"], project_id: "default", experiment_id: experiment.id,
@@ -966,7 +966,7 @@ test("experiment manifests preserve scientific metadata while excluding local no
   assert.deepEqual(plainJson(manifest.runs[0].output.shape), [10, 10]);
   assert.equal(manifest.runs[0].parent_run_id, parentId);
   const serialized = JSON.stringify(manifest);
-  for (const privateValue of ["private run title", "private run note", "private-tag", "private experiment note", "private-experiment-tag"]) {
+  for (const privateValue of ["private run title", "private run note", "private-tag", "private experiment title", "private experiment note", "private-experiment-tag"]) {
     assert.equal(serialized.includes(privateValue), false);
   }
   assert.equal(Object.hasOwn(manifest.runs[0], "result"), false);
@@ -979,6 +979,7 @@ test("experiment manifests preserve scientific metadata while excluding local no
   });
   const uploadedManifest = createGuestExperimentManifest(experiment, [uploaded], { [uploaded.id]: uploadedAnnotation }, {});
   const uploadedSerialized = JSON.stringify(uploadedManifest);
+  assert.equal(uploadedSerialized.includes("private experiment title"), false);
   assert.equal(uploadedSerialized.includes("b".repeat(64)), false);
   assert.equal(uploadedSerialized.includes("private upload feature"), false);
   assert.equal(uploadedSerialized.includes('"X"'), false);

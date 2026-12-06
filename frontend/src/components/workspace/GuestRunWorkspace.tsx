@@ -828,7 +828,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
                 </label>
                 <button type="button" onClick={() => void saveExperimentMetadata(activeExperiment)} disabled={busy} className="rounded border border-border px-2 py-1 text-xs hover:bg-accent disabled:opacity-50">Save experiment notes</button>
                 <button type="button" onClick={() => downloadExperimentManifest(activeExperiment, runs, annotations, lineage)} className="rounded border border-border px-2 py-1 text-xs hover:bg-accent">Export manifest</button>
-                <p className="text-[10px] text-muted-foreground sm:col-span-3">The manifest includes configuration, lineage, output shapes, and runtime provenance. It excludes notes, tags, uploaded rows, point coordinates, and result tensors; export individual runs for those artifacts.</p>
+                <p className="text-[10px] text-muted-foreground sm:col-span-3">The manifest includes configuration, lineage, output shapes, and runtime provenance. It excludes free-text titles, notes, tags, uploaded rows, point coordinates, and result tensors; export individual runs for those artifacts.</p>
                 <p className="text-[10px] text-muted-foreground sm:col-span-3">The experiment groups immutable run snapshots. Editing its notes, tags, or baseline never changes recorded results.</p>
               </div>
               {!projectRuns.some((run) => annotations[run.id]?.experiment_id === activeExperiment.id)

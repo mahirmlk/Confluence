@@ -231,7 +231,7 @@ export interface GuestExperimentManifest {
   schema_version: 1;
   artifact_type: "confluence-experiment-manifest";
   exported_at: string;
-  experiment: Pick<GuestExperiment, "id" | "project_id" | "title" | "baseline_run_id" | "parent_experiment_id" | "created_at" | "updated_at">;
+  experiment: Pick<GuestExperiment, "id" | "project_id" | "baseline_run_id" | "parent_experiment_id" | "created_at" | "updated_at">;
   runs: Array<{
     run_id: string;
     created_at: string;
@@ -1753,7 +1753,7 @@ export function createGuestExperiment(projectId: string, title: string, parentEx
   };
 }
 
-/** Export experiment structure without private notes/tags, sample rows, or result tensors. */
+/** Export experiment structure without free-text titles, notes/tags, sample rows, or result tensors. */
 export function createGuestExperimentManifest(
   experiment: GuestExperiment,
   runs: GuestRunSnapshot[],
@@ -1763,7 +1763,6 @@ export function createGuestExperimentManifest(
   const experimentMetadata = {
     id: experiment.id,
     project_id: experiment.project_id,
-    title: experiment.title,
     baseline_run_id: experiment.baseline_run_id,
     parent_experiment_id: experiment.parent_experiment_id,
     created_at: experiment.created_at,
