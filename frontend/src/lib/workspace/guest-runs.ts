@@ -1333,6 +1333,9 @@ export function guestRunPythonSource(run: GuestRunSnapshot): string {
       ...(uploadedCsvConfig.algorithm === "logistic-regression" && uploadedCsvConfig.feature_names.length === 2 ? ["# Logistic visualization preserves the existing two-pass StandardScaler behavior."] : []),
     ] : []),
     ...(customPointsConfig ? [`# Custom point editor classes: ${JSON.stringify(customPointsConfig.class_names)} | source points retained: ${customPointsConfig.n_samples}.`] : []),
+    ...(builtinCapability && result.viz_metadata?.class_names
+      ? [`# Registered scikit-learn ${config.dataset_name} target mapping for observed sample labels: ${JSON.stringify(Object.fromEntries(result.viz_metadata.class_names.map((name, label) => [label, name])))}.`]
+      : []),
     `# NumPy: ${run.provenance.numpy_version} | scikit-learn: ${run.provenance.scikit_learn_version} | ml-core SHA-256: ${run.provenance.ml_core_sha256}`,
     "import numpy as np",
     imports,
