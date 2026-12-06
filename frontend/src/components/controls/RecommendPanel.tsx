@@ -54,6 +54,7 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
   const analyzeLocally = async () => {
     if (requestIdRef.current) void coordinatorRef.current?.cancel(requestIdRef.current);
     setLoading(true);
+    setRecommendations([]);
     setError(null);
     setComputeEstimate(null);
     setMessage("Starting local analysis…");
@@ -77,6 +78,9 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
 
   const fetchRecommendations = async () => {
     setLoading(true);
+    setRecommendations([]);
+    setMessage("");
+    setError(null);
     setComputeEstimate(null);
     try {
       const res = await fetch(`${API_URL}/api/datasets/recommend`, {
@@ -109,6 +113,9 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
           </button>
         </div>
       </div>
+      <p className="text-[10px] text-muted-foreground">
+        Local analysis is the default. The retained server path runs only when selected; a local error never switches paths automatically.
+      </p>
       {recommendations.length === 0 && !loading && <p className="text-[10px] text-muted-foreground" role="status">
         No shape-based suggestions yet. Analyze the selected data to generate qualitative baselines.
       </p>}

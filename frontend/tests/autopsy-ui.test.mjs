@@ -44,6 +44,10 @@ test("supported synthetic classifiers expose a bounded local Pyodide Autopsy pat
 
   assert.match(explorer, /Run locally with Pyodide/u);
   assert.match(explorer, /Use server fallback/u);
+  const serverAutopsy = explorer.slice(explorer.indexOf("const runAutopsy = async"), explorer.indexOf("const runLocalAutopsy = async"));
+  const localAutopsy = explorer.slice(explorer.indexOf("const runLocalAutopsy = async"), explorer.indexOf("const cancelAutopsy ="));
+  assert.match(serverAutopsy, /getModelAutopsy\(/u);
+  assert.doesNotMatch(localAutopsy, /getModelAutopsy|api\.post/u);
   assert.match(explorer, /dataset_name: datasetName/u);
   assert.match(explorer, /new PyodideRunCoordinator\(client\)/u);
   assert.match(explorer, /coordinator\.start<ModelAutopsyResponse>\(localRequest/u);

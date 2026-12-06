@@ -53,7 +53,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
   const startBenchmark = useCallback(async () => {
     if (selectedAlgos.length < 2 || selectedAlgos.length > 6 || selectedDatasets.length < 1 || selectedDatasets.length > 4
       || selectedAlgos.some((algo) => !LOCAL_ALGORITHMS.has(algo)) || selectedDatasets.some((dataset) => !LOCAL_DATASETS.has(dataset))) {
-      setError("Local Benchmark supports two to six bounded classifiers across one to four bundled datasets. Use the explicit server option for other selections.");
+      setError("Local Benchmark supports two to six bounded classifiers across one to four bundled datasets. Select the legacy FastAPI option explicitly for other selections.");
       return;
     }
     setLoading(true);
@@ -110,7 +110,9 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
   const startServerBenchmark = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setResults([]);
     setArtifactContext(null);
+    setLocalMessage("Running the explicitly selected legacy FastAPI benchmark…");
     try {
       const data = await runServerBenchmark({ algorithms: selectedAlgos, datasets: selectedDatasets, n_samples: 300, noise: 0.5 });
       setResults(data.results);
@@ -197,15 +199,16 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
       <div className="flex flex-wrap gap-2">
       <button onClick={startBenchmark} disabled={loading || selectedAlgos.length < 2 || selectedDatasets.length === 0}
         className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50">
-        {loading ? "Running locally…" : "Run locally"}
+        {loading ? "Running in Pyodide…" : "Run in browser (Pyodide)"}
       </button>
       <button onClick={startServerBenchmark} disabled={loading || selectedAlgos.length === 0 || selectedDatasets.length === 0}
-        className="px-3 py-1.5 rounded-md border border-border text-xs font-medium hover:bg-accent disabled:opacity-50">Use server benchmark</button>
+        className="px-3 py-1.5 rounded-md border border-border text-xs font-medium hover:bg-accent disabled:opacity-50">Run legacy FastAPI benchmark</button>
       {artifactContext && <button type="button" onClick={() => void exportRun()} className="px-3 py-1.5 rounded-md border border-border text-xs font-medium hover:bg-accent">Export local run JSON</button>}
       {runHandle !== null && <button onClick={() => { cancelLocalExperiment(runHandle); setRunHandle(null); setLoading(false); }} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel local run</button>}
       </div>
 
       {error && <div className="text-xs text-red-500">{error}</div>}
+      <p className="text-[10px] text-muted-foreground">Browser runs execute through Pyodide. The legacy FastAPI request runs only when selected; a local failure never switches to the server.</p>
       {localMessage && <div className="text-[10px] text-muted-foreground">{localMessage}</div>}
 
       {results.length > 0 && (

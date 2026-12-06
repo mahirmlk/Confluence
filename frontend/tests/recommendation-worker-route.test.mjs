@@ -23,6 +23,10 @@ test("dataset recommendations use measured local shape and preserve an explicit 
   assert.match(panel, /operation: "recommendations"/u);
   assert.match(panel, /Analyze locally/u);
   assert.match(panel, /Server fallback/u);
+  assert.match(panel, /Local analysis is the default/u);
+  assert.match(panel, /a local error never switches paths automatically/u);
+  const localHandler = panel.slice(panel.indexOf("const analyzeLocally"), panel.indexOf("const fetchRecommendations"));
+  assert.doesNotMatch(localHandler, /fetchRecommendations|API_URL|fetch\(/u);
   assert.match(panel, /No shape-based suggestions yet/u);
   assert.doesNotMatch(panel, /DEFAULT_RECOMMENDATIONS/u);
   assert.match(core, /not fitted,\s+scored,\s+ranked by\s+validation accuracy, or probabilities of success/u);

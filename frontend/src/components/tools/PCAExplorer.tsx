@@ -60,6 +60,7 @@ export function PCAExplorer({ datasetName, noise, nSamples, runLocal, cancelLoca
   const runPCA = useCallback(async () => {
     const generation = ++generationRef.current;
     setLoading(true);
+    setResult(null);
     setError("");
     setProvenance(null);
     activeRunRef.current = null;
@@ -204,6 +205,10 @@ export function PCAExplorer({ datasetName, noise, nSamples, runLocal, cancelLoca
           </button>
         </div>
       </div>
+
+      <p className="text-[11px] text-muted-foreground">
+        Browser computation is the default. The retained server path runs only when selected; local failures never switch paths automatically.
+      </p>
 
       {mode === "local" && capability && <p className="text-[11px] text-muted-foreground">
         Local input: {capability.source}. {capability.generatorParameter} Up to 1,000 rows run in this browser; the selected dataset is generated with the shared seed 42.

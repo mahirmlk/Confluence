@@ -18,6 +18,9 @@ test("PCA Explorer uses a catalogued local command and retains the server route"
   assert.match(component, /cancelLocal\(activeRunRef\.current\)/u);
   assert.match(component, /Local input: \{capability\.source\}/u);
   assert.match(component, /provenance\.pyodide_version/u);
+  assert.match(component, /Browser computation is the default/u);
+  assert.match(component, /local failures never switch paths automatically/u);
+  assert.match(component, /if \(mode === "local"\)[\s\S]*?\} else \{\s*const data = await pcaExplore/u);
   assert.match(app, /<PCAExplorer[\s\S]*runLocal=\{runCataloguedLocal\}/u);
 });
 
