@@ -197,7 +197,7 @@ test("does not route uploaded, custom, unrelated or over-budget experiments to t
   assert.match(localFirstRunLimitReason(overBudgetSvr), /SVR prediction work/u);
   assert.match(localFirstRunLimitReason(selection({ algorithm: "random-forest", hyperparameters: { n_estimators: 120 } })), /1 and 100 trees/u);
   assert.equal(localFirstRunLimitReason(selection()), null);
-  assert.match(localFirstRunLimitReason(selection({ datasetName: "iris" })), /does not have a local worker route yet/u);
+  assert.match(localFirstRunLimitReason(selection({ datasetName: "iris" })), /bundled scikit-learn iris dataset has 150 rows/u);
 });
 
 test("allows local held-out metrics only when the stratified training split can fit the selected classifier", () => {
