@@ -23,6 +23,8 @@ test("dataset recommendations use measured local shape and preserve an explicit 
   assert.match(panel, /operation: "recommendations"/u);
   assert.match(panel, /Analyze locally/u);
   assert.match(panel, /Server fallback/u);
+  assert.match(panel, /No shape-based suggestions yet/u);
+  assert.doesNotMatch(panel, /DEFAULT_RECOMMENDATIONS/u);
   assert.match(core, /not fitted,\s+scored,\s+ranked by\s+validation accuracy, or probabilities of success/u);
   assert.match(router, /recommend_from_shape\(/u);
 });

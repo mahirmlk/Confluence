@@ -17,12 +17,6 @@ interface Recommendation {
   reason: string;
 }
 
-const DEFAULT_RECOMMENDATIONS: Recommendation[] = [
-  { name: "random-forest", label: "Random Forest", reason: "A useful nonlinear baseline to compare" },
-  { name: "gradient-boosting", label: "Gradient Boosting", reason: "Compare a sequential tree ensemble on this data" },
-  { name: "logistic-regression", label: "Logistic Regression", reason: "A fast, interpretable baseline" },
-];
-
 function parseRecommendations(value: unknown): Recommendation[] {
   if (!Array.isArray(value) || value.length > 5) throw new Error("The recommendation result is not a bounded list.");
   return value.map((item) => {
@@ -41,7 +35,7 @@ function parseRecommendations(value: unknown): Recommendation[] {
 
 export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
   const { datasetName, noise, nSamples } = useAppStore();
-  const [recommendations, setRecommendations] = React.useState<Recommendation[]>(DEFAULT_RECOMMENDATIONS);
+  const [recommendations, setRecommendations] = React.useState<Recommendation[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [message, setMessage] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -102,14 +96,17 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-medium text-foreground">Recommended</h3>
         <div className="flex gap-2">
-          <button onClick={analyzeLocally} disabled={loading} className="text-[10px] text-muted-foreground hover:text-foreground">
+          <button type="button" onClick={analyzeLocally} disabled={loading} className="rounded-md bg-primary px-2 py-1 text-[10px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
             {loading ? "Analyzing…" : "Analyze locally"}
           </button>
-          <button onClick={fetchRecommendations} disabled={loading} className="text-[10px] text-muted-foreground hover:text-foreground">
+          <button type="button" onClick={fetchRecommendations} disabled={loading} className="text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-50">
             Server fallback
           </button>
         </div>
       </div>
+      {recommendations.length === 0 && !loading && <p className="text-[10px] text-muted-foreground" role="status">
+        No shape-based suggestions yet. Analyze the selected data to generate qualitative baselines.
+      </p>}
       {message && <p className="text-[10px] text-muted-foreground" role="status">{message}</p>}
       {error && <p className="text-[10px] text-destructive" role="alert">{error}</p>}
       <div className="space-y-2">
