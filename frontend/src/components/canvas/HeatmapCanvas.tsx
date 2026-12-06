@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useRef, useEffect, useCallback, forwardRef } from "react";
+import { CLASS_COLORS, CLASS_COLOR_HEX, regressionColormap } from "@/lib/visualization/colors";
+export { regressionColormap } from "@/lib/visualization/colors";
 
 interface VizMetadata {
   original_features: number;
@@ -9,6 +11,7 @@ interface VizMetadata {
   pca_applied: boolean;
   explained_variance_ratio: number[] | null;
   total_variance_explained: number | null;
+  feature_names?: string[];
   class_names?: string[];
 }
 
@@ -24,18 +27,6 @@ interface HeatmapCanvasProps {
   ariaLabel?: string;
 }
 
-const CLASS_COLORS: [number, number, number][] = [
-  [59, 130, 246],
-  [239, 68, 68],
-  [16, 185, 129],
-  [245, 158, 11],
-  [139, 92, 246],
-  [236, 72, 153],
-  [6, 182, 212],
-];
-
-const CLASS_COLOR_HEX = ["#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#06b6d4"];
-
 const defaultColormap = (value: number): [number, number, number] => {
   const rounded = Math.round(value);
   if (Math.abs(value - rounded) < 0.01 && rounded >= 0 && rounded < CLASS_COLORS.length) {
@@ -45,14 +36,6 @@ const defaultColormap = (value: number): [number, number, number] => {
   const r = Math.round(59 + 196 * (1 - clamped));
   const g = Math.round(130 + 125 * (1 - clamped));
   const b = Math.round(246 - 100 * (1 - clamped));
-  return [r, g, b];
-};
-
-export const regressionColormap = (value: number): [number, number, number] => {
-  const clamped = Math.max(0, Math.min(1, value));
-  const r = Math.round(68 + 187 * clamped);
-  const g = Math.round(1 + 207 * (clamped < 0.5 ? clamped * 2 : 1));
-  const b = Math.round(84 + 161 * (clamped < 0.5 ? 1 : (1 - clamped) * 2));
   return [r, g, b];
 };
 
@@ -120,27 +103,31 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     ctx.save();
 
     // X-axis label
-    let xLabel = "Feature 1";
+    let xLabel = vizMetadata?.scaled ? "Scaled Feature 1" : "Feature 1";
     if (vizMetadata?.pca_applied && vizMetadata.explained_variance_ratio) {
       const pct = (vizMetadata.explained_variance_ratio[0] * 100).toFixed(1);
       xLabel = `PC1 (${pct}%)`;
+    } else if (vizMetadata?.feature_names?.length === 2) {
+      xLabel = `${vizMetadata.feature_names[0]} · scaled`;
     }
     ctx.font = "11px monospace";
     ctx.fillStyle = "#6b7280";
     ctx.textAlign = "center";
-    ctx.fillText(xLabel, PAD_LEFT + plotW / 2, height - 6);
+    ctx.fillText(xLabel, PAD_LEFT + plotW / 2, height - 6, plotW);
 
     // Y-axis label
-    let yLabel = "Feature 2";
+    let yLabel = vizMetadata?.scaled ? "Scaled Feature 2" : "Feature 2";
     if (vizMetadata?.pca_applied && vizMetadata.explained_variance_ratio) {
       const pct = (vizMetadata.explained_variance_ratio[1] * 100).toFixed(1);
       yLabel = `PC2 (${pct}%)`;
+    } else if (vizMetadata?.feature_names?.length === 2) {
+      yLabel = `${vizMetadata.feature_names[1]} · scaled`;
     }
     ctx.save();
     ctx.translate(14, PAD_TOP + plotH / 2);
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = "center";
-    ctx.fillText(yLabel, 0, 0);
+    ctx.fillText(yLabel, 0, 0, plotH);
     ctx.restore();
 
     // Axis tick marks
@@ -189,7 +176,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     // Class items
     ctx.font = "10px sans-serif";
     uniqueLabels.forEach((label) => {
-      const color = CLASS_COLOR_HEX[label % CLASS_COLOR_HEX.length];
+      const color = CLASS_COLOR_HEX[label] ?? CLASS_COLOR_HEX[label % CLASS_COLOR_HEX.length];
       const name = classNamesList[label] ?? `Class ${label}`;
 
       ctx.beginPath();
@@ -203,7 +190,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
       ctx.stroke();
 
       ctx.fillStyle = "#1f2937";
-      ctx.fillText(name, legendX + 16, legendY);
+      ctx.fillText(name.length > 18 ? `${name.slice(0, 17)}…` : name, legendX + 16, legendY, 104);
       legendY += itemHeight;
     });
 
@@ -352,7 +339,11 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
       width={width}
       height={height}
       role="img"
-      aria-label={ariaLabel ?? "Scientific heatmap visualization; see nearby explanation for meaning."}
+      aria-label={ariaLabel ?? (vizMetadata?.pca_applied
+        ? `Scientific heatmap projected from ${vizMetadata.original_features} scaled features onto principal components one and two.`
+        : vizMetadata?.feature_names?.length === 2
+          ? `Scientific heatmap using scaled ${vizMetadata.feature_names[0]} horizontally and scaled ${vizMetadata.feature_names[1]} vertically.`
+          : "Scientific heatmap visualization; see nearby explanation for meaning.")}
       className="rounded-lg border border-border block"
       style={{ imageRendering: "auto" }}
     />

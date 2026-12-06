@@ -175,6 +175,26 @@ function profileColumns(columns, rows) {
   return { columns: columnProfiles, correlations, correlation_feature_limit: 10 };
 }
 
+function profileExactDuplicateRows(rows) {
+  const seen = new Map();
+  const sampleRowNumbers = [];
+  let duplicateRowCount = 0;
+  let duplicateGroupCount = 0;
+  rows.forEach((row, index) => {
+    const key = JSON.stringify(row);
+    const previous = seen.get(key);
+    if (previous) {
+      if (previous.count === 1) duplicateGroupCount += 1;
+      previous.count += 1;
+      duplicateRowCount += 1;
+      if (sampleRowNumbers.length < 10) sampleRowNumbers.push(index + 1);
+    } else {
+      seen.set(key, { count: 1 });
+    }
+  });
+  return { duplicate_row_count: duplicateRowCount, duplicate_group_count: duplicateGroupCount, sample_row_numbers: sampleRowNumbers };
+}
+
 function parseCsvText(input, options = {}) {
   if (typeof input !== "string") throw new TypeError("CSV input must be decoded text.");
   const limits = { ...DEFAULT_LIMITS, ...options };
@@ -189,7 +209,7 @@ function parseCsvText(input, options = {}) {
   if (new Set(header).size !== header.length) throw new Error("CSV column headers must be unique after trimming whitespace.");
   if (records.slice(1).some((row) => row.length !== header.length)) throw new Error("Every non-empty data row must have the same number of cells as the header.");
   const rows = records.slice(1);
-  return { columns: header, rows, profile: profileColumns(header, rows) };
+  return { columns: header, rows, profile: profileColumns(header, rows), duplicate_rows: profileExactDuplicateRows(rows) };
 }
 
 module.exports = { DEFAULT_LIMITS, parseCsvText };

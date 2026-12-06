@@ -64,35 +64,12 @@ async def list_datasets():
 
 @router.post("/elbow", response_model=ClusteringElbowResponse)
 async def clustering_elbow(request: ClusteringElbowRequest):
-    from sklearn.cluster import KMeans
-    from sklearn.metrics import silhouette_score
+    from confluence_ml.algorithms.clustering import compute_clustering_elbow
 
     X, _ = await asyncio.to_thread(
         generate_dataset, request.dataset_name,
         n_samples=request.n_samples, noise=request.noise
     )
 
-    # PCA for elbow plot if needed
-    if X.shape[1] > 2:
-        from sklearn.decomposition import PCA
-        X = PCA(n_components=2, random_state=42).fit_transform(X)
-
-    k_values = list(range(request.k_min, request.k_max + 1))
-    inertias = []
-    silhouettes = []
-
-    for k in k_values:
-        model = KMeans(n_clusters=k, random_state=42, n_init=10)
-        labels = await asyncio.to_thread(model.fit_predict, X)
-        inertias.append(float(model.inertia_))
-        try:
-            sil = float(silhouette_score(X, labels))
-        except Exception:
-            sil = 0.0
-        silhouettes.append(sil)
-
-    return ClusteringElbowResponse(
-        k_values=k_values,
-        inertias=inertias,
-        silhouettes=silhouettes,
-    )
+    result = await asyncio.to_thread(compute_clustering_elbow, X, request.k_min, request.k_max)
+    return ClusteringElbowResponse(**result)

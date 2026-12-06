@@ -1,5 +1,6 @@
 import numpy as np
-from sklearn.datasets import load_diabetes, fetch_california_housing
+from sklearn.datasets import fetch_california_housing
+from confluence_ml.datasets.regression import make_regression_dataset
 from ..registry import DatasetRegistry
 from ..metadata import DatasetEntry
 from ..loader_utils import load_preprocessed
@@ -18,14 +19,10 @@ def _load_california_housing_full(n_samples=500, noise=0.0):
     return X, y
 
 def _load_diabetes_sklearn(n_samples=442, noise=0.0):
-    data = load_diabetes(); X, y = data.data[:, [2, 8]], data.target
-    if n_samples < len(X): idx = np.random.RandomState(42).choice(len(X), n_samples, replace=False); X, y = X[idx], y[idx]
-    return X, y
+    return make_regression_dataset("diabetes", n_samples=n_samples, noise=noise)
 
 def _load_diabetes_full(n_samples=442, noise=0.0):
-    data = load_diabetes(); X, y = data.data, data.target
-    if n_samples < len(X): idx = np.random.RandomState(42).choice(len(X), n_samples, replace=False); X, y = X[idx], y[idx]
-    return X, y
+    return make_regression_dataset("diabetes-full", n_samples=n_samples, noise=noise)
 
 
 # ── Kaggle preprocessed loaders ──

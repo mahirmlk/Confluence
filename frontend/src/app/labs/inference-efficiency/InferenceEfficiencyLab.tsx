@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
+import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import {
-  estimateEfficiency,
   formatByteEstimate,
   formatInteger,
   type EfficiencyConfig,
+  type EfficiencyEstimate,
 } from "@/lib/llm/inference-efficiency.mjs";
 
 const INITIAL: EfficiencyConfig = {
@@ -73,13 +74,44 @@ function FlopBar({ label, value, maximum, color }: { label: string; value: bigin
 export function InferenceEfficiencyLab() {
   const [config, setConfig] = useState(INITIAL);
   const [mode, setMode] = useState<"MHA" | "GQA" | "MQA">("GQA");
+  const [estimateState, setEstimateState] = useState<{ configKey: string; estimate: EfficiencyEstimate } | null>(null);
+  const [computeStatus, setComputeStatus] = useState("Starting the local estimate worker…");
+  const [computeError, setComputeError] = useState<string | null>(null);
+  const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
+  const configKey = JSON.stringify(config);
   const queryHeadChoices = queryHeadsForWidth(config.hiddenSize);
-  const estimate = useMemo(() => estimateEfficiency(config), [config]);
-  const maximumFlops = estimate.cacheOnTotalFlops > estimate.uncachedTotalFlops
-    ? estimate.cacheOnTotalFlops
-    : estimate.uncachedTotalFlops;
-  const totalMemoryAtFp16 = estimate.precisions.find((precision) => precision.precision === "fp16")!;
-  const memoryTotal = totalMemoryAtFp16.weightBytes + totalMemoryAtFp16.kvCacheBytes;
+  const estimate = estimateState?.configKey === configKey ? estimateState.estimate : null;
+
+  useEffect(() => {
+    let current = true;
+    let runId: string | null = null;
+    setEstimateState(null);
+    setComputeError(null);
+    setComputeStatus("Computing exact analytic estimates in a local worker…");
+    const coordinator = coordinatorRef.current ?? (coordinatorRef.current = new JavaScriptRunCoordinator({
+      "inference-efficiency": () => new Worker(new URL("./inference.worker.ts", import.meta.url), { type: "module", name: "confluence-inference-efficiency" }),
+    }));
+    const run = coordinator.start<EfficiencyEstimate>("inference-efficiency", { config }, () => {});
+    runId = run.runId;
+    void run.promise.then(({ result, provenance }) => {
+      if (!current) return;
+      if (JSON.stringify(result.config) !== configKey) {
+        setComputeError("The inference worker returned an estimate for a different configuration.");
+        setComputeStatus("The local estimate is unavailable for this configuration.");
+        return;
+      }
+      setEstimateState({ configKey, estimate: result });
+      setComputeStatus(`Analytic estimate calculated in a local worker · ${provenance.worker_elapsed_ms ?? "unreported"} ms worker time.`);
+    }).catch((cause: unknown) => {
+      if (!current || (cause instanceof DOMException && cause.name === "AbortError")) return;
+      setComputeError(cause instanceof Error ? cause.message : "The local efficiency estimate could not be completed.");
+      setComputeStatus("The local estimate is unavailable for this browser or configuration.");
+    });
+    return () => {
+      current = false;
+      if (runId !== null) void coordinator.cancel(runId);
+    };
+  }, [config, configKey]);
 
   const update = (patch: Partial<EfficiencyConfig>) => {
     setConfig((current) => {
@@ -103,6 +135,31 @@ export function InferenceEfficiencyLab() {
     }));
   };
 
+  if (!estimate) {
+    return (
+      <main className="min-h-screen bg-background text-foreground">
+        <Navbar />
+        <div className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
+          <header className="max-w-3xl">
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">LLM-04 · Local resource calculator</div>
+            <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Inference efficiency</h1>
+            <p className="mt-4 text-base leading-7 text-muted-foreground">Inspect how sequence length, grouped key/value heads, cache policy, and numeric precision change analytic memory and operation estimates.</p>
+          </header>
+          <p className="mt-8 rounded border border-border bg-secondary/50 p-4 text-sm" role={computeError ? "alert" : "status"} aria-live="polite">
+            {computeError ? `${computeStatus} ${computeError}` : computeStatus}
+          </p>
+        </div>
+        <Footer />
+      </main>
+    );
+  }
+
+  const maximumFlops = estimate.cacheOnTotalFlops > estimate.uncachedTotalFlops
+    ? estimate.cacheOnTotalFlops
+    : estimate.uncachedTotalFlops;
+  const totalMemoryAtFp16 = estimate.precisions.find((precision) => precision.precision === "fp16")!;
+  const memoryTotal = totalMemoryAtFp16.weightBytes + totalMemoryAtFp16.kvCacheBytes;
+
   return (
     <main className="min-h-screen bg-background text-foreground">
       <Navbar />
@@ -113,6 +170,7 @@ export function InferenceEfficiencyLab() {
           <p className="mt-4 text-base leading-7 text-muted-foreground">
             Inspect how sequence length, grouped key/value heads, cache policy, and numeric precision change analytic memory and operation estimates.
           </p>
+          <p className="mt-3 text-xs text-muted-foreground" role="status" aria-live="polite">{computeStatus}</p>
         </header>
 
         <section aria-labelledby="provenance-heading" className="mt-8 rounded border border-border bg-secondary/50 p-4 sm:p-5">
@@ -276,7 +334,7 @@ export function InferenceEfficiencyLab() {
         </details>
 
         <section className="mt-8 rounded border border-border bg-secondary/50 p-4 text-sm leading-6 text-muted-foreground">
-          <strong className="text-foreground">Provenance and limits:</strong> all figures come from the visible configuration and formulas in this browser. No model, external provider, model download, network request, or device-memory probe is used. This lesson compares arithmetic and raw storage assumptions only; it does not report benchmark latency, peak memory, or quantization quality.
+          <strong className="text-foreground">Provenance and limits:</strong> all figures come from the visible configuration and existing closed-form formulas, computed in a same-origin browser worker. No model, external provider, model download, network request, or device-memory probe is used. This lesson compares arithmetic and raw storage assumptions only; it does not report benchmark latency, peak memory, or quantization quality.
         </section>
       </div>
       <Footer />

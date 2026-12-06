@@ -161,8 +161,8 @@ export function SearchPalette({ open, onClose }: SearchPaletteProps) {
           )}
           {pages.length > 0 && (
             <>
-              <p role="presentation" className="mono-label px-3 pt-3 pb-1">Pages</p>
-              <ul role="group" aria-label="Pages">
+              <p role="presentation" className="mono-label px-3 pt-3 pb-1">Pages and labs</p>
+              <ul role="group" aria-label="Pages and labs">
                 {pages.map((p, j) => {
                   const idx = algos.length + j;
                   return (

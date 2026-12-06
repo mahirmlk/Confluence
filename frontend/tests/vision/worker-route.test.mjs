@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+import test from "node:test";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = (path) => readFile(resolve(here, path), "utf8");
+
+test("computer vision runs the existing image kernels through a fixed catalogued worker", async () => {
+  const [worker, engine, ui] = await Promise.all([
+    read("../../src/app/labs/vision/vision.worker.ts"),
+    read("../../src/lib/compute/experiment-engine.ts"),
+    read("../../src/app/labs/vision/VisionLab.tsx"),
+  ]);
+
+  assert.match(worker, /from "@\/lib\/vision\/image-ops"/u);
+  for (const operation of ["convolveValid", "relu", "maxPoolValid", "thresholdMask", "compareMasks", "detectComponents"]) {
+    assert.match(worker, new RegExp(`\\b${operation}\\(`, "u"));
+  }
+  assert.match(worker, /Object\.keys\(request\)\.length === 8/u);
+  assert.match(worker, /request\.threshold as number\) <= 255/u);
+  assert.match(worker, /algorithm: "computer-vision"/u);
+  assert.match(engine, /"computer-vision"/u);
+  assert.match(ui, /new JavaScriptRunCoordinator/u);
+  assert.match(ui, /isVisionPreviewResult\(result, stride\)/u);
+  assert.match(ui, /coordinatorRef\.current\?\.cancel\(run\.runId\)/u);
+  assert.match(ui, /metricValues\.pixelAccuracy - correct \/ 81/u);
+});

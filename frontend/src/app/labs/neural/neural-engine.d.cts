@@ -43,6 +43,7 @@ declare const engine: {
   stratifiedSplit(samples: Sample[], seed: number, validationFraction?: number): { train: Sample[]; validation: Sample[] };
   forward(weights: LayerWeights[], sample: Sample): TrainingResult["selected_forward"];
   trainXor(config: TrainConfig, emit?: (event: EngineEvent) => void, shouldCancel?: () => boolean): Promise<TrainingResult>;
+  probeRuntime(): Promise<{ backend: string; version: string; checksum: number }>;
 };
 
 export = engine;

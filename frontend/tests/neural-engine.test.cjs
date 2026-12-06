@@ -4,9 +4,17 @@ const tf = require("@tensorflow/tfjs");
 const {
   inspectSample,
   makeXorDataset,
+  probeRuntime,
   stratifiedSplit,
   trainXor,
 } = require("../src/app/labs/neural/neural-engine.cjs");
+
+test("TensorFlow runtime canary verifies the pinned CPU backend and releases its tensors", async () => {
+  const tensorsBeforeProbe = tf.memory().numTensors;
+  const runtime = await probeRuntime();
+  assert.deepEqual(runtime, { backend: "cpu", version: "4.22.0", checksum: 14 });
+  assert.equal(tf.memory().numTensors, tensorsBeforeProbe);
+});
 
 test("the seeded XOR fixture is reproducible and balanced", () => {
   const first = makeXorDataset(160, 42);

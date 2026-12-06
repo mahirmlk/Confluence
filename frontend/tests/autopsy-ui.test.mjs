@@ -18,7 +18,9 @@ test("existing training-error inspection remains available beside held-out revie
   assert.match(explorer, /api\.post<WrongPredictionsResult>\("\/wrong-predictions"/u);
   assert.match(explorer, /Training errors/u);
   assert.match(explorer, /Held-out review/u);
-  assert.match(explorer, /full-data training run/u);
+  assert.match(explorer, /operation: "training-errors"/u);
+  assert.match(explorer, /This is training-set resubstitution/u);
+  assert.match(explorer, /runServerTrainingFallback/u);
   assert.match(app, /dataSource=\{dataSource\}/u);
 });
 
@@ -26,7 +28,7 @@ test("held-out review is synthetic-only and shows the stratified refit semantics
   const explorer = await readFile(explorerPath, "utf8");
 
   assert.match(explorer, /dataSource !== "synthetic"/u);
-  assert.match(explorer, /Uploaded, inline, custom and generator data are not sent or substituted/u);
+  assert.match(explorer, /Inline, custom and generator data are not sent or substituted/u);
   assert.match(explorer, /stratified 75% training split/u);
   assert.match(explorer, /untouched 25% holdout/u);
   assert.match(explorer, /Rows are actual classes; columns are predicted classes/u);
@@ -35,15 +37,23 @@ test("held-out review is synthetic-only and shows the stratified refit semantics
   assert.match(explorer, /immutable baseline case/u);
 });
 
-test("supported blob classifiers expose a bounded local Pyodide Autopsy path", async () => {
+test("supported synthetic classifiers expose a bounded local Pyodide Autopsy path", async () => {
   const explorer = await readFile(explorerPath, "utf8");
   const client = await readFile(resolve(here, "../src/lib/compute/local-ml.ts"), "utf8");
+  const coordinator = await readFile(resolve(here, "../src/lib/compute/pyodide-run-coordinator.ts"), "utf8");
 
   assert.match(explorer, /Run locally with Pyodide/u);
   assert.match(explorer, /Use server fallback/u);
-  assert.match(explorer, /datasetName === "blobs"/u);
-  assert.match(explorer, /client\.runAutopsy/u);
-  assert.match(explorer, /localClientRef\.current\?\.cancel\(localRequestIdRef\.current\)/u);
+  const serverAutopsy = explorer.slice(explorer.indexOf("const runAutopsy = async"), explorer.indexOf("const runLocalAutopsy = async"));
+  const localAutopsy = explorer.slice(explorer.indexOf("const runLocalAutopsy = async"), explorer.indexOf("const cancelAutopsy ="));
+  assert.match(serverAutopsy, /getModelAutopsy\(/u);
+  assert.doesNotMatch(localAutopsy, /getModelAutopsy|api\.post/u);
+  assert.match(explorer, /dataset_name: datasetName/u);
+  assert.match(explorer, /new PyodideRunCoordinator\(client\)/u);
+  assert.match(explorer, /coordinator\.start<ModelAutopsyResponse>\(localRequest/u);
+  assert.match(explorer, /localCoordinatorRef\.current\?\.cancel\(localRunIdRef\.current\)/u);
+  assert.doesNotMatch(explorer, /client\.runAutopsy\(/u);
+  assert.match(coordinator, /moduleId = "classical-ml-workspace"/u);
   assert.match(explorer, /Cancel run/u);
   assert.match(client, /runAutopsy\(/u);
   assert.match(client, /LocalAutopsyRequest/u);

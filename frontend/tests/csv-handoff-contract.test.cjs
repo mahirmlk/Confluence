@@ -1,0 +1,108 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
+const handoff = read("../src/lib/datasets/csv-handoff.ts");
+const studio = read("../src/app/datasets/studio.tsx");
+const uploadPanel = read("../src/components/controls/UploadPanel.tsx");
+const inlineEditor = read("../src/components/controls/InlineDataEditor.tsx");
+const app = read("../src/app/app/page.tsx");
+const mlWorker = read("../public/workers/ml-core.worker.js");
+
+test("CSV handoff is a bounded, expiring, one-time same-origin IndexedDB transfer", () => {
+  assert.match(handoff, /confluence-local-csv-handoff/);
+  assert.match(handoff, /10 \* 1024 \* 1024/);
+  assert.match(handoff, /15 \* 60 \* 1000/);
+  assert.match(handoff, /transaction\.objectStore\(STORE_NAME\)\.put/);
+  assert.match(handoff, /saveCsvHandoff\(file: File, targetName: string, featureNames: string\[\]\)/);
+  assert.match(handoff, /featureNames\.length < 2 \|\| featureNames\.length > 10/);
+  assert.match(handoff, /new Set\(featureNames\)\.size !== featureNames\.length/);
+  assert.match(handoff, /featureNames: \[\.\.\.featureNames\]/);
+  assert.match(handoff, /store\.delete\(HANDOFF_KEY\)/);
+  assert.match(handoff, /export async function clearCsvHandoff\(\)/);
+  assert.match(handoff, /Number\.isFinite\(record\.expiresAt\)/);
+  assert.match(handoff, /record\.expiresAt < Date\.now\(\)/);
+  assert.match(handoff, /record\.featureNames\.length < 2 \|\| record\.featureNames\.length > 10/);
+  assert.match(handoff, /featureNames: \[\.\.\.record\.featureNames\]/);
+  assert.doesNotMatch(handoff, /fetch\(|axios\.|navigator\.sendBeacon/);
+});
+
+test("the ML upload panel reuses the handoff file and keeps an authored target selection", () => {
+  assert.match(uploadPanel, /initialHandoff\?: \{ file: File; targetName: string; featureNames: string\[\] \}/);
+  assert.match(uploadPanel, /readLocally\(initialHandoff\.file, initialHandoff\.targetName, initialHandoff\.featureNames\)/);
+  assert.match(uploadPanel, /validHandoffMapping/);
+  assert.match(uploadPanel, /preferredFeatures\.every\(\(name\) => numeric\.includes\(name\) && name !== preferredTarget\)/);
+  assert.match(uploadPanel, /if \(!value\.trim\(\)\) return null/);
+  assert.match(uploadPanel, /preferredTarget && event\.data\.parsed\.columns\.includes\(preferredTarget\)/);
+  assert.match(uploadPanel, /onStartRead\?\.\(\)/);
+});
+
+test("pasted CSV is strictly parsed and handed to the existing local column-mapping path", () => {
+  assert.match(inlineEditor, /parseCsvText\(text, INLINE_CSV_LIMITS\)/);
+  assert.match(inlineEditor, /maxRows: 10000, maxColumns: 50/);
+  assert.match(inlineEditor, /MAX_INLINE_BYTES = 10 \* 1024 \* 1024/);
+  assert.match(inlineEditor, /const label = Number\(row\[target\.index\] \?\? ""\)/);
+  assert.match(inlineEditor, /Number\.isInteger\(label\)/);
+  assert.match(inlineEditor, /onLocalHandoff\(new File\(\[csvText\], "pasted-dataset\.csv"/);
+  assert.match(inlineEditor, /Use locally in workspace/);
+  assert.match(inlineEditor, /Send numeric data to legacy server API/);
+  assert.match(inlineEditor, /axios\.post<\{ dataset_id: string \}>\(`\$\{API_URL\}\/api\/datasets\/custom`/);
+  assert.doesNotMatch(inlineEditor, /split\(\/[,\\t]/);
+  assert.match(app, /const handleInlineCsvHandoff = useCallback\([\s\S]*?setCsvHandoff\(\{ file, targetName, featureNames \}\);[\s\S]*?setDataSource\("upload"\)/);
+  assert.match(app, /<InlineDataEditor onDatasetReady=\{handleCustomDatasetReady\} onLocalHandoff=\{handleInlineCsvHandoff\}/);
+  assert.match(app, /Send custom points to legacy server API/);
+  assert.match(app, /This compatibility action sends the plotted points to the retained FastAPI dataset route\. Local classification is available/);
+});
+
+test("the app consumes local handoffs only in the upload workspace", () => {
+  assert.match(app, /const \[localFirstMode, setLocalFirstMode\] = useState\(true\)/);
+  assert.match(app, /const \[localFirstArmed, setLocalFirstArmed\] = useState\(false\)/);
+  assert.match(app, /Local-first mode is selected\. Choose Run locally to download the pinned runtime and start computation/);
+  assert.match(app, /const startLocalFirstRun = useCallback\(\(\) => \{\s+setLocalFirstMode\(true\);\s+setLocalFirstArmed\(true\);/);
+  assert.match(app, /if \(localFirstMode && !localFirstArmed\)[\s\S]*?if \(localFirstMode\) \{[\s\S]*?setTimeout\(\(\) => \{ runLocalForCurrentConfig\(\); \}, 300\)/);
+  assert.match(app, /consumeCsvHandoff\(\)/);
+  assert.match(app, /route\.searchParams\.has\("localCsvHandoff"\)/);
+  assert.match(app, /store\.setFamily\("classification"\)/);
+  assert.match(app, /setDataSource\("upload"\)/);
+  assert.match(app, /onStartRead=\{handleCsvHandoffReadStart\}/);
+  assert.match(app, /initialHandoff=\{csvHandoff\}/);
+  assert.match(app, /clearUploadedCsv\(false\)/);
+});
+
+test("mapped CSV computation requires an explicit local start, stays cancellable, and never falls through to the server run API", () => {
+  assert.match(app, /const \[localCsvMode, setLocalCsvMode\] = useState\(false\)/);
+  assert.match(app, /if \(dataSource === "upload" && localCsvInput\) \{\s+if \(!localCsvMode\)[\s\S]*?Choose Run locally to start the worker; no computation or runtime download has started/u);
+  assert.match(app, /const runLocalCsvPreview = useCallback\(async \(\) =>/);
+  assert.match(app, /operation: "uploaded-classification"[\s\S]*?runCataloguedLocal<PredictionResponse>/u);
+  assert.match(app, /Starting the local CSV worker…[\s\S]*?cancelLocalRequest\(localRequestRef\.current\)/u);
+  assert.match(app, /const startLocalCsvRun = useCallback\(\(\) =>[\s\S]*?void runLocalCsvPreview\(\)/u);
+  assert.match(app, /localCsvInput \? localCsvRunEligible \? startLocalCsvRun : undefined/u);
+  assert.match(app, /Mapped CSV runs require the explicit Run locally action; CSV rows are not sent to the server run API/u);
+  assert.match(app, /The mapped CSV values were not sent to the server/u);
+  assert.match(app, /localCsvInput \? runLocalCsvPreview : runLocalForCurrentConfig/);
+  assert.match(app, /runLocalCsvPreview\(\)/);
+});
+
+test("drawn points reuse the bounded Python classifier worker and keep the API handoff explicit", () => {
+  assert.match(app, /const handleCustomPointsChange = useCallback\(\(points: CustomPoint\[\]\) => \{[\s\S]*?resultGenerationRef\.current\+\+;[\s\S]*?cancelLocalRequest\(localRequestRef\.current\);[\s\S]*?cancelLocalRequest\(analysisRequestRef\.current\);[\s\S]*?setCustomDatasetId\(null\);[\s\S]*?setResult\(null\)/);
+  assert.match(app, /const runLocalCustomPointsPreview = useCallback\(async \(\) =>/);
+  assert.match(app, /operation: "uploaded-classification"[\s\S]*?X: points, y: labels, feature_names: \["Feature 1", "Feature 2"\]/);
+  assert.match(app, /class_names: \["Blue class", "Red class"\]/);
+  assert.match(app, /localCustomPointsLimitReason\(/);
+  assert.match(app, /if \(dataSource === "custom"\) \{[\s\S]*?if \(!localFirstArmed\)[\s\S]*?no API request or runtime download has started/);
+  assert.match(app, /Local classifier used all \$\{points\.length\} plotted points\. Point coordinates stayed in this browser\./);
+  assert.match(app, /\(dataSource === "upload" && localCsvInput\) \|\| dataSource === "custom"/);
+  assert.match(app, /Point explanations are unavailable for the custom point editor because the local worker does not retain its fitted estimator/);
+  assert.match(app, /if \(hasMappedLocalCsv \|\| dataSource === "custom"\) setActivePanel\("decision"\)/);
+  assert.match(app, /No point query was sent to the server/);
+  assert.match(app, /Send custom points to legacy server API/);
+  assert.match(mlWorker, /request\.operation === "uploaded-classification"[\s\S]*?run_uploaded_classification_visualization/);
+  assert.match(mlWorker, /Mapped local input must contain 10 to 1,000 complete rows/);
+});
+
+test("replacing or clearing the Dataset Studio file deletes a pending handoff", () => {
+  assert.match(studio, /void clearCsvHandoff\(\)/g);
+  assert.match(studio, /pending local handoff could not be removed/);
+});

@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { API_URL } from "@/lib/config";
+import { AnalyticsConsentControl } from "@/components/privacy/AnalyticsConsentControl";
 
 const FOOTER_COLUMNS: { heading: string; links: { label: string; href: string }[] }[] = [
   {
@@ -64,21 +63,6 @@ const SOCIAL_LINKS = [
 
 export function Footer() {
   const year = new Date().getFullYear();
-  const [systemOk, setSystemOk] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`${API_URL}/health`, { cache: "no-store" })
-      .then((res) => {
-        if (!cancelled) setSystemOk(res.ok);
-      })
-      .catch(() => {
-        if (!cancelled) setSystemOk(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -94,14 +78,13 @@ export function Footer() {
               CONFLUENCE
             </p>
             <p className="font-ui mt-4 max-w-xs text-[0.9rem] max-md:text-base leading-relaxed text-muted-foreground">
-              An interactive visualization platform powered by real
-              scikit-learn computation. Explore decision boundaries, compare
-              algorithms, and watch models train step by step.
+              Explore supported experiments computed in your browser, inspect the evidence, and keep guest runs on this device. Account sync is a separate, explicit action.
             </p>
-            <p className="font-mono mt-6 inline-flex items-center gap-2.5 border border-border bg-surface px-3.5 py-2 text-[11px] tracking-[0.12em] text-muted-foreground uppercase" style={{ borderRadius: 999 }} role="status" aria-live="polite">
-              <span className={`inline-block h-1.5 w-1.5 rounded-full ${systemOk === null ? "animate-pulse bg-amber-500" : systemOk ? "bg-[#16a34a]" : "bg-red-500"}`} />
-              {systemOk === null ? "Checking API health" : systemOk ? "API reachable" : "API unavailable · local labs available"}
+            <p className="font-mono mt-6 inline-flex items-center gap-2.5 border border-border bg-surface px-3.5 py-2 text-[11px] tracking-[0.12em] text-muted-foreground uppercase" style={{ borderRadius: 999 }}>
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#16a34a]" aria-hidden="true" />
+              Local compute · supported experiments
             </p>
+            <AnalyticsConsentControl />
             <div className="mt-6 flex items-center gap-2.5">
               {SOCIAL_LINKS.map((s) => (
                 <a

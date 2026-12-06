@@ -2,12 +2,16 @@
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { generateDatasetV2 } from "@/lib/api/client";
+import type { LocalDatasetGeneratorRequest, LocalDatasetGeneratorResult } from "@/lib/compute/local-ml";
+import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 
 interface DataGeneratorStudioProps {
   onDatasetReady: (X: number[][], y: number[], name: string) => void;
+  runLocalExperiment: <T>(request: Record<string, unknown>, onProgress: (message: string) => void) => CoordinatedLocalRun<T>;
+  cancelLocalExperiment: (runHandle: number | string | null) => void;
 }
 
-const GENERATORS = [
+const GENERATORS: Array<{ name: LocalDatasetGeneratorRequest["generator"]; label: string; description: string }> = [
   { name: "spiral", label: "Spiral", description: "Interleaving spiral arms" },
   { name: "xor", label: "XOR", description: "XOR pattern distribution" },
   { name: "gaussian", label: "Gaussian", description: "Gaussian blob clusters" },
@@ -17,35 +21,72 @@ const GENERATORS = [
   { name: "swiss-roll", label: "Swiss Roll", description: "Rolled manifold" },
 ];
 
-export function DataGeneratorStudio({ onDatasetReady }: DataGeneratorStudioProps) {
-  const [generator, setGenerator] = useState("spiral");
+export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancelLocalExperiment }: DataGeneratorStudioProps) {
+  const [generator, setGenerator] = useState<LocalDatasetGeneratorRequest["generator"]>("spiral");
   const [nSamples, setNSamples] = useState(200);
   const [noise, setNoise] = useState(0.5);
   const [nClasses, setNClasses] = useState(2);
   const [preview, setPreview] = useState<{ X: number[][]; y: number[] } | null>(null);
+  const [previewConfigKey, setPreviewConfigKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const runHandleRef = useRef<number | string | null>(null);
+  const configKey = JSON.stringify({ generator, nSamples, noise, nClasses });
+  const previewIsCurrent = preview !== null && previewConfigKey === configKey;
 
   const fetchPreview = useCallback(async () => {
     setLoading(true);
+    setError(null);
+    setStatus("Starting the local Pyodide worker…");
+    let activeId: number | string | null = null;
     try {
-      const data = await generateDatasetV2({
+      const request: LocalDatasetGeneratorRequest = {
+        operation: "dataset-generator-preview",
         generator,
         n_samples: nSamples,
         noise,
         n_classes: nClasses,
-      });
-      setPreview({ X: data.X, y: data.y });
-    } catch (err) {
-      console.error(err);
+      };
+      const run = runLocalExperiment<LocalDatasetGeneratorResult>(request as unknown as Record<string, unknown>, setStatus);
+      activeId = run.requestId;
+      runHandleRef.current = activeId;
+      const output = await run.promise;
+      if (runHandleRef.current !== activeId) return;
+      if (output.result.X.length !== nSamples || output.result.y.length !== nSamples
+        || output.result.X.some((row) => row.length !== 2 || row.some((value) => !Number.isFinite(value)))
+        || output.result.y.some((value) => !Number.isInteger(value) || value < 0 || value >= output.result.n_classes)) {
+        throw new Error("The local generator returned malformed samples or labels.");
+      }
+      setPreview({ X: output.result.X, y: output.result.y });
+      setPreviewConfigKey(configKey);
+      setStatus(`Seeded ${generator} data · seed ${output.provenance.seed} · ${output.result.n_samples} samples · computed locally.`);
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : "Local generation failed.");
+    } finally {
+      if (runHandleRef.current === activeId) {
+        runHandleRef.current = null;
+        setLoading(false);
+      }
     }
-    setLoading(false);
-  }, [generator, nSamples, noise, nClasses]);
+  }, [generator, nSamples, noise, nClasses, runLocalExperiment, configKey]);
 
-  useEffect(() => {
-    const timer = setTimeout(fetchPreview, 300);
-    return () => clearTimeout(timer);
-  }, [fetchPreview]);
+  const fetchServerPreview = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await generateDatasetV2({ generator, n_samples: nSamples, noise, n_classes: nClasses });
+      setPreview({ X: data.X, y: data.y });
+      setPreviewConfigKey(configKey);
+      setStatus("Existing FastAPI generator selected explicitly.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Server generation failed."); }
+    finally { setLoading(false); }
+  }, [generator, nSamples, noise, nClasses, configKey]);
+
+  useEffect(() => () => {
+    if (runHandleRef.current !== null) cancelLocalExperiment(runHandleRef.current);
+  }, [cancelLocalExperiment]);
 
   useEffect(() => {
     if (!preview || !canvasRef.current) return;
@@ -171,16 +212,22 @@ export function DataGeneratorStudio({ onDatasetReady }: DataGeneratorStudioProps
         />
       </div>
 
+      {preview && !previewIsCurrent && <p className="text-[10px] text-muted-foreground" role="status">The controls changed. Generate again before using this preview.</p>}
       {loading && <div className="text-xs text-muted-foreground text-center animate-pulse">Generating...</div>}
+      {status && <div className="text-[10px] text-muted-foreground" role="status">{status}</div>}
+      {error && <div className="text-xs text-red-500" role="alert">{error}</div>}
+      <button type="button" onClick={() => void fetchPreview()} disabled={loading} className="w-full px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium disabled:opacity-50">{loading ? "Generating locally…" : "Generate locally"}</button>
+      {loading && runHandleRef.current !== null && <button type="button" onClick={() => { cancelLocalExperiment(runHandleRef.current); runHandleRef.current = null; setLoading(false); setStatus("Local generation canceled."); }} className="w-full px-3 py-2 rounded-md border border-border text-xs text-muted-foreground">Cancel local generation</button>}
+      <button onClick={() => void fetchServerPreview()} disabled={loading} className="w-full px-3 py-2 rounded-md border border-border text-xs text-muted-foreground disabled:opacity-50">Use server generator</button>
 
       {/* Actions */}
       <button
         onClick={() => {
-          if (preview) {
+          if (previewIsCurrent && preview) {
             onDatasetReady(preview.X, preview.y, `generated-${generator}`);
           }
         }}
-        disabled={!preview || loading}
+        disabled={!previewIsCurrent || loading}
         className="w-full px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
       >
         Use This Dataset

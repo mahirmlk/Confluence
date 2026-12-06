@@ -3,7 +3,7 @@ import numpy as np
 from fastapi import APIRouter
 from ..models.schemas import DimReductionRequest, DimReductionResponse, DatasetSample, AlgorithmListResponse
 from ..algorithms.datasets import generate_dataset
-from ..algorithms.dim_reduction import fit_and_reduce
+from ..algorithms.dim_reduction import DIM_REDUCTION_METADATA, fit_and_reduce
 
 router = APIRouter(prefix="/api/dim-reduction", tags=["dimensionality-reduction"])
 
@@ -28,12 +28,4 @@ async def reduce_dimensions(request: DimReductionRequest):
 
 @router.get("/algorithms", response_model=AlgorithmListResponse)
 async def list_algorithms():
-    return {
-        "algorithms": [
-            {"name": "pca", "description": "Principal Component Analysis", "tag": "linear"},
-            {"name": "tsne", "description": "t-Distributed Stochastic Neighbor Embedding", "tag": "manifold"},
-            {"name": "umap", "description": "Uniform Manifold Approximation and Projection", "tag": "manifold"},
-            {"name": "isomap", "description": "Isometric Mapping", "tag": "manifold"},
-            {"name": "lda", "description": "Linear Discriminant Analysis", "tag": "linear"},
-        ]
-    }
+    return {"algorithms": DIM_REDUCTION_METADATA}

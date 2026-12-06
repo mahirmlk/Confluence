@@ -7,13 +7,14 @@ interface CoefficientInspectorProps {
   intercept: number;
   featureNames: string[];
   modelType: string;
+  local?: boolean;
 }
 
-export function CoefficientInspector({ coefficients, intercept, featureNames, modelType }: CoefficientInspectorProps) {
+export function CoefficientInspector({ coefficients, intercept, featureNames, modelType, local = false }: CoefficientInspectorProps) {
   if (coefficients.length === 0) {
     return (
       <div className="text-xs text-muted-foreground p-3">
-        Coefficients not available for this algorithm
+        This fitted algorithm does not expose coefficients or impurity-based feature importances.{local ? " Computed locally." : ""}
       </div>
     );
   }
@@ -24,7 +25,7 @@ export function CoefficientInspector({ coefficients, intercept, featureNames, mo
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-medium text-foreground">
-          {modelType === "linear" ? "Model Coefficients" : "Feature Importance"}
+          {modelType === "linear" ? "Model Coefficients" : "Feature Importance"}{local ? " · local" : ""}
         </h3>
         {modelType === "linear" && (
           <span className="text-[10px] font-mono text-muted-foreground">

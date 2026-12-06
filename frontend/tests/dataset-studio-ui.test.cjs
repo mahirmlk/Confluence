@@ -5,11 +5,33 @@ const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/app/datasets/studio.tsx"), "utf8");
 const worker = fs.readFileSync(path.join(__dirname, "../src/app/datasets/csv-profile.worker.ts"), "utf8");
+const selector = fs.readFileSync(path.join(__dirname, "../src/components/controls/DatasetSelector.tsx"), "utf8");
+const cache = fs.readFileSync(path.join(__dirname, "../src/lib/datasets/catalog-cache.ts"), "utf8");
 
 test("Dataset Studio reuses the catalog and existing evidence panel", () => {
   assert.match(source, /listDatasetsV2\(\)/);
   assert.match(source, /getDatasetDetailV2\(dataset\.name\)/);
   assert.match(source, /<DatasetInfoPanel dataset=\{selectedDataset\.metadata\}/);
+});
+
+test("registered dataset metadata is cached locally while sample rows retain the live detail path", () => {
+  assert.match(source, /readDatasetCatalogCache\(\)/);
+  assert.match(source, /writeDatasetCatalogCache\(response\)/);
+  assert.match(source, /getDatasetDetailV2\(dataset\.name\)/);
+  assert.match(source, /readDatasetDetailCache\(dataset\.name\)/);
+  assert.match(source, /writeDatasetDetailCache\(detail\)/);
+  assert.match(source, /previously loaded five-row sample saved in this browser/);
+  assert.match(selector, /readDatasetCatalogCache\(\)/);
+  assert.match(selector, /writeDatasetCatalogCache\(res\)/);
+  assert.match(cache, /indexedDB\.open\(DATABASE_NAME, 1\)/);
+  assert.match(cache, /MAX_CACHE_AGE_MS/);
+  assert.match(cache, /schema_version: CACHE_SCHEMA_VERSION/);
+  assert.match(cache, /response\.datasets\.every\(isDatasetMeta\)/);
+  assert.match(cache, /MAX_DETAIL_CACHE_BYTES/);
+  assert.match(cache, /MAX_CACHED_DETAILS = 16/);
+  assert.match(cache, /const existingRequest = store\.getAll\(\)/);
+  assert.match(cache, /record\.response\.sample\.length > 5/);
+  assert.match(cache, /writeDatasetDetailCache/);
 });
 
 test("local CSV intake requires consent and profiles bytes in-browser without invoking upload APIs", () => {
@@ -20,12 +42,19 @@ test("local CSV intake requires consent and profiles bytes in-browser without in
   assert.match(worker, /new TextDecoder\("utf-8", \{ fatal: true \}\)/);
   assert.match(worker, /subtle\.digest\("SHA-256", bytes\)/);
   assert.doesNotMatch(source, /uploadCsv|uploadDataset|api\.post\(/i);
-  assert.match(source, /not uploaded, persisted, or sent to providers/);
+  assert.match(source, /never sent to the catalog API or a model provider/);
+  assert.match(source, /saveCsvHandoff\(localDataset\.sourceFile, target, selectedFeatures\)/);
+  assert.match(source, /Use this CSV in the ML lab/);
 });
 
 test("the local profile exposes target/feature roles and explicitly leaves splits and leakage unverified", () => {
-  assert.match(source, /targetIndex === index \? "Target" : "Feature"/);
+  assert.match(source, /targetIndex === index \? "Target" : selectedFeatures\.includes\(column\.name\) \? "Selected feature" : "Available"/);
+  assert.match(source, /Numeric feature mapping/);
+  assert.match(source, /Selected feature columns \{targetCopyFeatures\.join\(", "\)\} exactly match the target text/);
+  assert.match(source, /mappingProfile\.completeRows/);
+  assert.match(source, /Exact duplicate rows/);
+  assert.match(source, /not, by themselves, evidence of train\/test leakage/);
   assert.match(source, /No train\/validation\/test split has been created/);
-  assert.match(source, /Leakage checks, duplicate detection/);
+  assert.match(source, /target-proxy review have not been run/);
   assert.match(source, /Provenance status: unverified/);
 });

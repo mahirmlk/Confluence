@@ -14,6 +14,7 @@ interface CrossValidationViewProps {
   folds: FoldResult[];
   meanAccuracy: number;
   stdAccuracy: number;
+  local?: boolean;
 }
 
 function FoldCanvas({ grid, contourLines }: { grid: number[][]; contourLines: number[][][] }) {
@@ -67,15 +68,18 @@ function FoldCanvas({ grid, contourLines }: { grid: number[][]; contourLines: nu
   return <canvas ref={canvasRef} width={size} height={size} className="rounded border border-border" />;
 }
 
-export function CrossValidationView({ folds, meanAccuracy, stdAccuracy }: CrossValidationViewProps) {
+export function CrossValidationView({ folds, meanAccuracy, stdAccuracy, local = false }: CrossValidationViewProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-foreground">Cross-Validation</h2>
+        <h2 className="text-sm font-semibold text-foreground">Cross-Validation{local ? " · local" : ""}</h2>
         <div className="text-xs font-mono text-muted-foreground">
           {meanAccuracy.toFixed(3)} ± {stdAccuracy.toFixed(3)}
         </div>
       </div>
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        Each accuracy uses only its held-out fold. The summary is mean ± standard deviation across folds, not a confidence interval. Each surface shows that fold’s model fitted on the other rows; it is a visualization, not an additional score.
+      </p>
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
         {folds.map((fold) => (
           <div key={fold.fold} className="flex flex-col items-center gap-1">

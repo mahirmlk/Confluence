@@ -2,7 +2,21 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, getModelAutopsy, type ModelAutopsyResponse } from "@/lib/api/client";
-import { LocalMlWorkerClient } from "@/lib/compute/local-ml";
+import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@/lib/compute/local-ml";
+import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import { localAutopsyLimitReason, supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
+import { isLocalBuiltinClassificationDataset, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
+
+interface UploadedCsvAutopsyData {
+  X: number[][];
+  y: number[];
+  featureNames: string[];
+  classNames: string[];
+  sourceSha256: string;
+  rowIds: string[];
+}
 
 interface WrongPredictionExplorerProps {
   algorithm: string;
@@ -11,6 +25,7 @@ interface WrongPredictionExplorerProps {
   noise: number;
   nSamples: number;
   dataSource: string;
+  uploadedCsv?: UploadedCsvAutopsyData;
   onClose: () => void;
 }
 
@@ -54,10 +69,12 @@ export function WrongPredictionExplorer({
   noise,
   nSamples,
   dataSource,
+  uploadedCsv,
   onClose,
 }: WrongPredictionExplorerProps) {
   const [view, setView] = useState<"training" | "held-out">("training");
   const [result, setResult] = useState<WrongPredictionsResult | null>(null);
+  const [trainingError, setTrainingError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [baseline, setBaseline] = useState<ModelAutopsyResponse | null>(null);
@@ -65,9 +82,11 @@ export function WrongPredictionExplorer({
   const [autopsyError, setAutopsyError] = useState<string | null>(null);
   const [autopsyLoading, setAutopsyLoading] = useState(false);
   const [localProgress, setLocalProgress] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
-  const localRequestIdRef = useRef<number | null>(null);
+  const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
+  const localRunIdRef = useRef<string | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
 
@@ -115,32 +134,74 @@ export function WrongPredictionExplorer({
     random_state: 42,
     max_cases: 10,
     neighbor_count: 3,
-  }), [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }), [algorithm, datasetName, hyperparameters, noise, nSamples, uploadedCsv?.X, uploadedCsv?.y, uploadedCsv?.featureNames, uploadedCsv?.classNames]);
 
   useEffect(() => {
     const controller = new AbortController();
+    controllerRef.current?.abort();
+    if (localRunIdRef.current !== null) void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+    localRunIdRef.current = null;
+    setLoading(dataSource === "synthetic" && !uploadedCsv);
+    setResult(null);
+    setTrainingError(null);
+    setLocalProgress("");
+    setComputeEstimate(null);
+    setCurrentIndex(0);
+    if (dataSource !== "synthetic" || uploadedCsv) return () => controller.abort();
+    const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
+    const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
+    const run = coordinator.start<WrongPredictionsResult>({
+      operation: "training-errors", algorithm, dataset_name: datasetName,
+      hyperparameters, noise, n_samples: nSamples,
+    }, setLocalProgress, undefined, setComputeEstimate);
+    localRunIdRef.current = run.requestId;
+    run.promise.then((output) => {
+      setResult(output.result);
+      setLocalProgress(`Training-set resubstitution analysis · Pyodide ${output.provenance.pyodide_version} · seed 42.`);
+    }).catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setTrainingError(error instanceof Error ? error.message : String(error));
+      }
+    }).finally(() => {
+      if (localRunIdRef.current === run.requestId) {
+        localRunIdRef.current = null;
+        setLoading(false);
+      }
+    });
+    return () => {
+      controller.abort();
+      void coordinator.cancel(run.requestId);
+    };
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedCsv?.X, uploadedCsv?.y, uploadedCsv?.featureNames, uploadedCsv?.classNames]);
+
+  const runServerTrainingFallback = async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setLoading(true);
     setResult(null);
-    setCurrentIndex(0);
-    api.post<WrongPredictionsResult>("/wrong-predictions", {
-      algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples,
-    }, { signal: controller.signal })
-      .then((res) => setResult(res.data))
-      .catch(() => {
-        if (!controller.signal.aborted) setResult(null);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+    setTrainingError(null);
+    try {
+      const response = await api.post<WrongPredictionsResult>("/wrong-predictions", {
+        algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples,
+      }, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setResult(response.data);
+        setLocalProgress("Training-set resubstitution analysis · existing API fallback.");
+      }
+    } catch {
+      if (!controller.signal.aborted) setTrainingError("The server fallback could not complete. Check the API connection and retry.");
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  };
 
   useEffect(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
-    if (localRequestIdRef.current !== null) {
-      localClientRef.current?.cancel(localRequestIdRef.current);
-      localRequestIdRef.current = null;
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
     }
     setBaseline(null);
     setCandidate(null);
@@ -151,16 +212,19 @@ export function WrongPredictionExplorer({
   }, [request]);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
-  useEffect(() => () => localClientRef.current?.dispose(), []);
+  useEffect(() => () => {
+    if (localRunIdRef.current !== null) void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+    localClientRef.current?.dispose();
+  }, []);
 
   const runAutopsy = async (
     parameters: Record<string, number>,
     asCandidate: boolean,
   ) => {
     controllerRef.current?.abort();
-    if (localRequestIdRef.current !== null) {
-      localClientRef.current?.cancel(localRequestIdRef.current);
-      localRequestIdRef.current = null;
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
     }
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -190,30 +254,35 @@ export function WrongPredictionExplorer({
   const runLocalAutopsy = async (parameters: Record<string, number>, asCandidate: boolean) => {
     controllerRef.current?.abort();
     controllerRef.current = null;
-    if (localRequestIdRef.current !== null) {
-      localClientRef.current?.cancel(localRequestIdRef.current);
-      localRequestIdRef.current = null;
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
     }
     setAutopsyLoading(true);
     setAutopsyError(null);
     setLocalProgress("Starting local worker…");
-    let requestId: number | null = null;
+    setComputeEstimate(null);
+    let runId: string | null = null;
     try {
       const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
-      const run = client.runAutopsy({
-        operation: "autopsy",
-        algorithm,
-        dataset_name: "blobs",
-        hyperparameters: parameters,
-        noise,
-        n_samples: nSamples,
-        test_fraction: request.test_fraction,
-        random_state: request.random_state,
-        max_cases: request.max_cases,
-        neighbor_count: request.neighbor_count,
-      }, setLocalProgress);
-      localRequestIdRef.current = run.requestId;
-      requestId = run.requestId;
+      const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
+      const uploadedRequest: LocalUploadedAutopsyRequest | null = uploadedCsv ? {
+        operation: "uploaded-autopsy", algorithm: algorithm as LocalUploadedAutopsyRequest["algorithm"],
+        hyperparameters: parameters, X: uploadedCsv.X, y: uploadedCsv.y,
+        feature_names: uploadedCsv.featureNames, class_names: uploadedCsv.classNames,
+        source_sha256: uploadedCsv.sourceSha256, row_ids: uploadedCsv.rowIds,
+        test_fraction: request.test_fraction, random_state: 42,
+        max_cases: request.max_cases, neighbor_count: request.neighbor_count,
+      } : null;
+      const localRequest: LocalAutopsyRequest | LocalUploadedAutopsyRequest = uploadedRequest ?? {
+        operation: "autopsy", algorithm: algorithm as LocalAutopsyRequest["algorithm"],
+        dataset_name: datasetName, hyperparameters: parameters, noise, n_samples: nSamples,
+        test_fraction: request.test_fraction, random_state: request.random_state,
+        max_cases: request.max_cases, neighbor_count: request.neighbor_count,
+      };
+      const run = coordinator.start<ModelAutopsyResponse>(localRequest as unknown as Record<string, unknown>, setLocalProgress, undefined, setComputeEstimate);
+      localRunIdRef.current = run.requestId;
+      runId = run.requestId;
       const output = await run.promise;
       if (asCandidate) setCandidate(output.result);
       else {
@@ -221,14 +290,14 @@ export function WrongPredictionExplorer({
         setCandidate(null);
         setCurrentIndex(0);
       }
-      setLocalProgress("Local Pyodide fit completed; metrics use the untouched holdout.");
+      setLocalProgress(`Local Pyodide fit completed; metrics use the untouched holdout. ${output.provenance.scikit_learn_version ? `scikit-learn ${output.provenance.scikit_learn_version}.` : ""}`);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
         setAutopsyError(error instanceof Error ? error.message : String(error));
       }
     } finally {
-      if (requestId !== null && localRequestIdRef.current === requestId) {
-        localRequestIdRef.current = null;
+      if (runId !== null && localRunIdRef.current === runId) {
+        localRunIdRef.current = null;
         setAutopsyLoading(false);
       }
     }
@@ -237,18 +306,41 @@ export function WrongPredictionExplorer({
   const cancelAutopsy = () => {
     controllerRef.current?.abort();
     controllerRef.current = null;
-    if (localRequestIdRef.current !== null) {
-      localClientRef.current?.cancel(localRequestIdRef.current);
-      localRequestIdRef.current = null;
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
     }
     setAutopsyLoading(false);
     setLocalProgress("Run canceled.");
+  };
+
+  const cancelTrainingAnalysis = () => {
+    if (localRunIdRef.current !== null) {
+      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
+      localRunIdRef.current = null;
+    }
+    setLoading(false);
+    setLocalProgress("Training-error analysis canceled.");
   };
 
   const analysis = result?.analyses[currentIndex];
   const displayed = candidate ?? baseline;
   const failure = baseline?.failures[currentIndex];
   const baselineFailure = baseline?.failures[currentIndex];
+  const sourceRowId = baselineFailure && "source_row_id" in baselineFailure
+    && typeof baselineFailure.source_row_id === "string" ? baselineFailure.source_row_id : null;
+  const builtinClassNames = isLocalBuiltinClassificationDataset(datasetName)
+    ? localBuiltinClassificationCapability(datasetName)?.classNames
+    : undefined;
+  const classLabel = (code: number) => {
+    const name = uploadedCsv?.classNames[code] ?? builtinClassNames?.[code];
+    return name ? `${name} (Class ${code})` : `Class ${code}`;
+  };
+  const localAutopsyLimit = localAutopsyLimitReason({
+    family: "classification", algorithm, datasetName, dataSource,
+    hasUploadedDataset: Boolean(uploadedCsv), hasCustomDataset: false,
+    nSamples, resolution: 10, noise, hyperparameters,
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
@@ -278,12 +370,21 @@ export function WrongPredictionExplorer({
             className={`px-3 py-1.5 rounded text-xs border border-border ${focusRing} ${view === "held-out" ? "bg-accent text-foreground" : "text-muted-foreground"}`}
           >Held-out review</button>
         </div>
+        {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
 
-        {view === "training" && (
-          loading ? <p className="text-sm text-muted-foreground" role="status">Analyzing training predictions…</p>
-            : !result ? <p className="text-sm text-destructive" role="alert">Training error analysis is unavailable. Check the API connection and retry.</p>
+        {view === "training" && uploadedCsv ? <div className={card}>
+          <p className="text-sm font-medium">Training-set error details are unavailable for uploaded local runs.</p>
+          <p className="text-xs text-muted-foreground mt-1">The CSV visualization fit uses all mapped rows. This dialog does not retain that estimator; run the separate held-out fit to inspect untouched rows without sending their data to a server.</p>
+        </div> : view === "training" && (
+          loading ? <div className="space-y-2"><p className="text-sm text-muted-foreground" role="status">Analyzing training predictions locally…</p><button onClick={cancelTrainingAnalysis} className={`px-3 py-2 rounded border border-border text-xs ${focusRing}`}>Cancel run</button></div>
+            : !result ? <div className="space-y-2">
+              <p className="text-sm text-muted-foreground" role="status">{dataSource === "synthetic" ? "Local training-error inspection is unavailable for this classifier or dataset." : "Training-error inspection is unavailable for this data source."}</p>
+              {trainingError && <p className="text-xs text-destructive" role="alert">{trainingError}</p>}
+              {dataSource === "synthetic" && !uploadedCsv && <button onClick={runServerTrainingFallback} className={`px-3 py-2 rounded border border-border text-xs ${focusRing}`}>Use server fallback</button>}
+            </div>
               : <>
-                <p className="text-xs text-muted-foreground mb-3">This view inspects errors from the existing full-data training run.</p>
+                <p className="text-xs text-muted-foreground mb-3">This is training-set resubstitution: the same rows fit and evaluate the model, so this error rate is descriptive and is not a generalization estimate.</p>
+                {localProgress && <p className="text-xs text-muted-foreground mb-3" role="status">{localProgress}</p>}
                 <div className="flex flex-wrap gap-4 text-xs mb-4">
                   <span className={label}>Training errors: <strong className="font-mono text-foreground">{result.total_wrong}</strong></span>
                   <span className={label}>Error rate: <strong className="font-mono text-foreground">{percent(result.error_rate)}</strong></span>
@@ -301,31 +402,35 @@ export function WrongPredictionExplorer({
                   {analysis.class_probabilities.length > 0 && <div className="space-y-1">
                     <div className={label}>Class scores</div>
                     {analysis.class_probabilities.map((score, index) => <div key={index} className="flex items-center gap-2">
-                      <span className="w-12 text-muted-foreground">Class {index}</span>
+                      <span className="w-32 text-muted-foreground">{classLabel(index)}</span>
                       <div className="flex-1 h-2 bg-muted rounded overflow-hidden"><div className={`h-full ${index === analysis.expected_class ? "bg-green-500" : index === analysis.predicted_class ? "bg-blue-500" : "bg-muted-foreground/30"}`} style={{ width: `${score * 100}%` }} /></div>
                       <span className="font-mono w-12 text-right">{percent(score)}</span>
                     </div>)}
                   </div>}
                   {analysis.decision_path.length > 0 && <div className={card}><div className={`${label} mb-1`}>Fitted tree path</div><div className="font-mono space-y-0.5">{analysis.decision_path.map((step, index) => <div key={index}>{step}</div>)}</div></div>}
-                  {analysis.nearest_correct.length > 0 && <div className={card}><div className={`${label} mb-1`}>Nearest correctly predicted training samples</div><div className="space-y-1">{analysis.nearest_correct.map((neighbor, index) => <div key={index} className="flex gap-2"><span className={label}>#{neighbor.index}</span><span>Class {neighbor.label}</span><span className={`${label} ml-auto`}>distance {neighbor.distance.toFixed(3)}</span></div>)}</div></div>}
+                  {analysis.nearest_correct.length > 0 && <div className={card}><div className={`${label} mb-1`}>Nearest correctly predicted training samples</div><div className="space-y-1">{analysis.nearest_correct.map((neighbor, index) => <div key={index} className="flex gap-2"><span className={label}>#{neighbor.index}</span><span>{classLabel(neighbor.label)}</span><span className={`${label} ml-auto`}>distance {neighbor.distance.toFixed(3)}</span></div>)}</div></div>}
                 </div> : <p className="text-xs text-muted-foreground">No training-set errors were returned for this configuration.</p>}
                 {result.analyses.length > 1 && <Pager index={currentIndex} count={result.analyses.length} onChange={setCurrentIndex} />}
               </>
         )}
 
         {view === "held-out" && (
-          dataSource !== "synthetic" ? <div className={card}>
-            <p className="text-sm font-medium">Held-out review is limited to the built-in dataset source.</p>
-            <p className="text-xs text-muted-foreground mt-1">Uploaded, inline, custom and generator data are not sent or substituted. Switch to the built-in dataset source to run this separate evaluation.</p>
+          dataSource !== "synthetic" && !(dataSource === "upload" && uploadedCsv) ? <div className={card}>
+            <p className="text-sm font-medium">Local held-out review is unavailable for this data source.</p>
+            <p className="text-xs text-muted-foreground mt-1">Inline, custom and generator data are not sent or substituted. Switch to a supported source to run a separate evaluation.</p>
           </div> : <div className="space-y-4">
             <div className={card}>
-              <p className="text-xs text-foreground">This refits the selected algorithm on a stratified 75% training split of the built-in dataset, then inspects the untouched 25% holdout. It is a separate experiment; it does not inspect the current full-data fit.</p>
-              <p className="text-xs text-muted-foreground mt-2">Built-in dataset: {datasetName} · seed 42 · computed by the existing API.</p>
+              <p className="text-xs text-foreground">This refits the selected algorithm on a stratified 75% training split, then inspects the untouched 25% holdout. It is a separate experiment; it does not inspect the current visualization fit.</p>
+              {uploadedCsv
+                ? <p className="text-xs text-muted-foreground mt-2">Private local CSV · {uploadedCsv.X.length} complete mapped rows · {uploadedCsv.featureNames.length} features · seed 42. StandardScaler is fit only on training rows. The visualization’s PCA projection is not reused for evaluation.</p>
+                : <p className="text-xs text-muted-foreground mt-2">Built-in dataset: {datasetName} · seed 42 · computed locally or by the existing API.</p>}
               {!baseline && <div className="mt-3 flex flex-wrap gap-2">
-                {dataSource === "synthetic" && datasetName === "blobs" && ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm)
+                {(uploadedCsv
+                  ? supportsLocalUploadedHoldout({ algorithm, hyperparameters, X: uploadedCsv.X, y: uploadedCsv.y, testFraction: request.test_fraction })
+                  : localAutopsyLimit === null)
                   ? <button onClick={() => runLocalAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded bg-primary text-primary-foreground text-xs disabled:opacity-50 ${focusRing}`}>{autopsyLoading ? "Running held-out fit…" : "Run locally with Pyodide"}</button>
-                  : <p className={`${label} self-center`}>Local review currently supports the built-in blobs dataset with five bounded classifiers.</p>}
-                <button onClick={() => runAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Use server fallback</button>
+                  : <p className={`${label} self-center`}>{uploadedCsv ? "This classifier or mapped dataset exceeds the local held-out limits." : localAutopsyLimit}</p>}
+                {!uploadedCsv && <button onClick={() => runAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Use server fallback</button>}
               </div>}
               {localProgress && <p className={`${label} mt-2`} role="status">{localProgress}</p>}
               {autopsyLoading && <button onClick={cancelAutopsy} className={`mt-2 px-3 py-2 rounded border border-border text-xs ${focusRing}`}>Cancel run</button>}
@@ -349,20 +454,20 @@ export function WrongPredictionExplorer({
               <div className={card}>
                 <h3 className="font-medium mb-2">{candidate ? "Candidate confusion matrix" : "Held-out confusion matrix"}</h3>
                 <p className={`${label} mb-2`}>Rows are actual classes; columns are predicted classes.</p>
-                <div className="overflow-x-auto"><table className="w-full text-center font-mono"><thead><tr><th scope="col" className="text-left">Actual / predicted</th>{displayed.metrics.per_class.map((item) => <th scope="col" key={item.class_label}>Class {item.class_label}</th>)}</tr></thead><tbody>{displayed.metrics.confusion_matrix.map((row, rowIndex) => <tr key={displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex}><th scope="row" className="text-left">Class {displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex}</th>{row.map((count, columnIndex) => <td key={columnIndex}>{count}</td>)}</tr>)}</tbody></table></div>
+                <div className="overflow-x-auto"><table className="w-full text-center font-mono"><thead><tr><th scope="col" className="text-left">Actual / predicted</th>{displayed.metrics.per_class.map((item) => <th scope="col" key={item.class_label}>{classLabel(item.class_label)}</th>)}</tr></thead><tbody>{displayed.metrics.confusion_matrix.map((row, rowIndex) => <tr key={displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex}><th scope="row" className="text-left">{classLabel(displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex)}</th>{row.map((count, columnIndex) => <td key={columnIndex}>{count}</td>)}</tr>)}</tbody></table></div>
               </div>
               {failure ? <div className="space-y-3 text-xs">
                 {candidate && <p className={`${card} text-muted-foreground`}>Failure details below remain anchored to the immutable baseline case. The candidate comparison reports aggregate metrics on the same split; this API does not yet return per-case candidate outcomes.</p>}
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className={label}>Held-out sample #{failure.sample_id}</span>
-                  <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">Expected class {failure.expected_class}</span>
-                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300">Predicted class {failure.predicted_class}</span>
+                  <span className={label}>Held-out mapped row #{failure.sample_id}{sourceRowId ? ` · source row ${sourceRowId}` : ""}</span>
+                  <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300">Expected {classLabel(failure.expected_class)}</span>
+                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300">Predicted {classLabel(failure.predicted_class)}</span>
                 </div>
                 <div className={card}>
                   <h3 className="font-medium mb-2">Measured features and training range</h3>
                     <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr className={label}><th scope="col" className="pr-2">Feature</th><th scope="col" className="pr-2">Value</th><th scope="col">Training range</th></tr></thead><tbody>{failure.features.map((feature) => <tr key={feature.name}><td className="pr-2 py-1">{feature.name}</td><td className="pr-2 font-mono">{fixed(feature.value)}</td><td className="font-mono">[{fixed(feature.train_min)}, {fixed(feature.train_max)}]{feature.inside_train_range ? "" : " · outside"}</td></tr>)}</tbody></table></div>
                 </div>
-                {failure.probabilities.length > 0 && <div className={card}><h3 className="font-medium mb-1">Model score outputs</h3><p className="text-muted-foreground mb-2">Calibration quality was not evaluated.</p><div className="space-y-1">{failure.probabilities.map((score) => <div key={score.class_label} className="flex justify-between"><span>Class {score.class_label}</span><span className="font-mono">{percent(score.probability)}</span></div>)}</div></div>}
+                {failure.probabilities.length > 0 && <div className={card}><h3 className="font-medium mb-1">Model score outputs</h3><p className="text-muted-foreground mb-2">Calibration quality was not evaluated.</p><div className="space-y-1">{failure.probabilities.map((score) => <div key={score.class_label} className="flex justify-between"><span>{classLabel(score.class_label)}</span><span className="font-mono">{percent(score.probability)}</span></div>)}</div></div>}
                 <div className={card}><h3 className="font-medium mb-1">Nearest training examples</h3><p className={`${label} mb-2`}>{failure.neighbor_distance_space}</p>{failure.neighbors.map((neighbor) => <div className="flex gap-2 py-0.5" key={neighbor.sample_id}><span>#{neighbor.sample_id}</span><span>Class {neighbor.label}</span><span className={`${label} ml-auto`}>distance {fixed(neighbor.distance)}</span></div>)}</div>
                 {failure.evidence.map((item, index) => <div className={card} key={`${item.kind}-${index}`}><h3 className="font-medium mb-1">{item.title}</h3>{item.items.length > 0 && <ul className="list-disc pl-4 space-y-1">{item.items.map((entry, itemIndex) => <li key={itemIndex} className="font-mono break-words">{entry}</li>)}</ul>}<p className={`${label} mt-2`}>{item.note}</p></div>)}
                 <div className={card}><h3 className="font-medium mb-2">Measured observations</h3>{failure.observations.map((item, index) => <p className="mb-2 last:mb-0" key={index}><strong>{item.label}:</strong> {item.detail}</p>)}<h3 className="font-medium mt-3 mb-2">Possible explanations to investigate</h3>{failure.hypotheses.map((item, index) => <div className="mb-2 last:mb-0" key={index}><p>{item.statement}</p><p className={label}>{item.basis}: {item.evidence.join("; ")}</p></div>)}</div>

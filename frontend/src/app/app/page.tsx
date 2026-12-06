@@ -4,7 +4,7 @@ import React, { useCallback, useState, useEffect, useLayoutEffect, useMemo, useR
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAppStore, ALGORITHMS } from "@/lib/store";
 import { AlgorithmPanel } from "@/components/controls/AlgorithmPanel";
-import { UploadPanel } from "@/components/controls/UploadPanel";
+import { UploadPanel, type LocalCsvRunInput } from "@/components/controls/UploadPanel";
 import { InlineDataEditor } from "@/components/controls/InlineDataEditor";
 import { RecommendPanel } from "@/components/controls/RecommendPanel";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
@@ -19,6 +19,7 @@ import { HyperparameterComparison, AlgorithmRace, BenchmarkSuite } from "@/compo
 import { PCAExplorer, CodeGenerator, AIAssistant, FloatingAIAssistant } from "@/components/tools";
 import { explainPrediction, type ExplainPredictionResponse } from "@/lib/api/client";
 import { ErrorBoundary } from "@/components/canvas/ErrorBoundary";
+import type { LocalAutopsyClassifier } from "@/lib/compute/local-classifier-capabilities";
 import { MetricsDashboard } from "@/components/metrics/MetricsDashboard";
 import { LocalHeldoutMetrics } from "@/components/metrics/LocalHeldoutMetrics";
 import { PermutationImportancePanel, type PermutationScoring } from "@/components/metrics/PermutationImportancePanel";
@@ -28,6 +29,7 @@ import { LocalRobustnessPanel } from "@/components/metrics/LocalRobustnessPanel"
 import { RegressionMetricsDashboard } from "@/components/metrics/RegressionMetricsDashboard";
 import { ClusteringMetricsDashboard, ElbowPlot } from "@/components/metrics/ClusteringMetricsDashboard";
 import { CrossValidationView } from "@/components/metrics/CrossValidationView";
+import { RegressionCrossValidationView } from "@/components/metrics/RegressionCrossValidationView";
 import { CoefficientInspector } from "@/components/metrics/CoefficientInspector";
 import { LearningCurvePlot } from "@/components/metrics/LearningCurvePlot";
 import { DecisionPathView } from "@/components/metrics/DecisionPathView";
@@ -68,6 +70,8 @@ import {
   type ClusteringResponse,
   type DimReductionResponse,
   type CrossValidationResponse,
+  type ClassificationCrossValidationResponse,
+  type RegressionCrossValidationResponse,
   type CoefficientResponse,
   type LearningCurveResponse,
   type DecisionPathResponse,
@@ -76,18 +80,58 @@ import {
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
-import { LocalMlWorkerClient, type LocalCalibrationResult, type LocalFairnessResult, type LocalRobustnessResult, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { isLocalFirstCandidate, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@/lib/compute/local-ml";
+import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { isLocalFirstCandidate, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localFirstRunLimitReason, localRegressionEvaluationLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedPermutationImportance, supportsLocalUploadedRobustness, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
+import { localAutopsyUsesStandardScaling } from "@/lib/compute/local-classifier-capabilities";
+import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
-import { guestRunRequestMatchesConfig, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
+import { guestRunRequestMatchesConfig, guestCustomPointsEvidenceDataset, guestUploadedCsvEvidenceDataset, type GuestCsvSourceData, type GuestClassificationRunConfig, type GuestCustomPointsClassificationRunConfig, type GuestUploadedClassificationRunConfig, type GuestClusteringRunResult, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
 import { loadAudienceMode, saveAudienceMode, type AudienceMode } from "@/lib/audience-mode.mjs";
+import { consumeCsvHandoff } from "@/lib/datasets/csv-handoff";
 
 const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
 type AnalysisPanel = "metrics" | "importance" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+
+function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
+  if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
+  if (algorithm === "gaussian-process-regressor") return { alpha: values.alpha ?? 0.01 };
+  if (algorithm === "mlp-regressor") return { hidden_layer_sizes: values.hidden_layer_sizes ?? 100 };
+  if (algorithm === "elastic-net") return { alpha: values.alpha ?? 1, l1_ratio: values.l1_ratio ?? 0.5 };
+  if (["svr-linear", "svr-rbf"].includes(algorithm)) return { C: values.C ?? 1 };
+  if (algorithm === "svr-poly") return { C: values.C ?? 1, degree: values.degree ?? 3 };
+  if (algorithm === "decision-tree-regressor") return { max_depth: values.max_depth ?? 5 };
+  if (algorithm === "knn-regressor") return { n_neighbors: values.n_neighbors ?? 5 };
+  if (["random-forest-regressor", "gradient-boosting-regressor"].includes(algorithm)) return { n_estimators: values.n_estimators ?? 100 };
+  return {};
+}
+
+function localClassificationParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
+  const parameters: Record<string, Record<string, number>> = {
+    "logistic-regression": { C: values.C ?? 1 },
+    knn: { n_neighbors: values.n_neighbors ?? 5 },
+    "decision-tree": { max_depth: values.max_depth ?? 5 },
+    "rbf-svm": { C: values.C ?? 1 },
+    "linear-svm": { C: values.C ?? 1 },
+    "poly-svm": { C: values.C ?? 1, degree: values.degree ?? 3 },
+    "random-forest": { n_estimators: values.n_estimators ?? 100 },
+    "extra-trees": { n_estimators: values.n_estimators ?? 100 },
+    adaboost: { n_estimators: values.n_estimators ?? 50 },
+    "gradient-boosting": { n_estimators: values.n_estimators ?? 100 },
+    "gaussian-nb": { var_smoothing: values.var_smoothing ?? 1e-9 },
+    qda: { reg_param: values.reg_param ?? 0.01 },
+    "gp-classifier": { length_scale: values.length_scale ?? 1 },
+    perceptron: { alpha: values.alpha ?? 0.0001 },
+    mlp: { hidden_layer_sizes: values.hidden_layer_sizes ?? 100 },
+  };
+  return parameters[algorithm] ?? {};
+}
 const AUDIENCE_MODE_OPTIONS: { value: AudienceMode; label: string }[] = [
   { value: "learn", label: "Learn" },
   { value: "explore", label: "Explore" },
@@ -112,7 +156,7 @@ type ResultProvenance =
       observedAt: string;
       algorithm: string;
       dataset: string;
-      request: { hyperparameters: Record<string, unknown>; noise: number; n_samples: number; resolution: number };
+      request: { hyperparameters: Record<string, unknown>; noise: number; n_samples: number; resolution: number; n_components?: number };
       runtime: LocalRuntimeProvenance;
     }
   | {
@@ -122,7 +166,7 @@ type ResultProvenance =
       runId: string;
       algorithm: string;
       dataset: string;
-      request: { hyperparameters: Record<string, unknown>; noise: number; n_samples: number; resolution: number };
+      request: { hyperparameters: Record<string, unknown>; noise: number; n_samples: number; resolution: number; n_components?: number };
       runtime: LocalRuntimeProvenance;
     };
 
@@ -134,14 +178,42 @@ function makeLocalResultProvenance(
   resolution: number,
   runtime: LocalRuntimeProvenance,
   dataset = "synthetic blobs",
+  nComponents?: number,
 ): ResultProvenance {
   return {
     mode: "local-computation",
     observedAt: new Date().toISOString(),
     algorithm,
     dataset,
-    request: { hyperparameters, noise, n_samples: nSamples, resolution },
+    request: { hyperparameters, noise, n_samples: nSamples, resolution, ...(nComponents ? { n_components: nComponents } : {}) },
     runtime,
+  };
+}
+
+function classificationHeatmapAriaLabel(result: {
+  points: { y: number[] };
+  viz_metadata?: { class_names?: string[] } | null;
+  contour_lines: number[][][];
+}, algorithm: string, datasetName: string): string {
+  const encodedClasses = [...new Set(result.points.y)].sort((left, right) => left - right);
+  const classNames = encodedClasses.map((label) => result.viz_metadata?.class_names?.[label] ?? `Class ${label}`);
+  const samples = `${result.points.y.length} plotted samples show their observed class labels.`;
+  if (classNames.length > 2) {
+    return `${algorithm} multiclass decision surface for ${datasetName}. Background regions show predicted classes ${classNames.join(", ")}; ${samples}`;
+  }
+  const positiveClass = classNames[1] ?? "Class 1";
+  const boundary = result.contour_lines.length > 0 ? " A contour marks the 0.5 probability boundary." : "";
+  return `${algorithm} binary classification surface for ${datasetName}. Background color shows the estimated probability of ${positiveClass}; plotted points show observed classes ${classNames.join(" and ")}.${boundary}`;
+}
+
+function uncertaintyGridColormap(grid: number[][]): (value: number) => [number, number, number] {
+  const values = grid.flat().filter(Number.isFinite);
+  const minimum = values.length ? Math.min(...values) : 0;
+  const maximum = values.length ? Math.max(...values) : 1;
+  const span = maximum - minimum || 1;
+  return (value) => {
+    const relative = Math.max(0, Math.min(1, (value - minimum) / span));
+    return [Math.round(40 + 195 * relative), Math.round(110 - 70 * relative), Math.round(220 - 180 * relative)];
   };
 }
 
@@ -160,6 +232,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const { family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, setAlgorithm, uploadedDatasetId, customDatasetId } = useAppStore();
   const [result, setResult] = useState<PredictionResponse | RegressionResponse | ClusteringResponse | DimReductionResponse | null>(null);
   const [classMetrics, setClassMetrics] = useState<ClassificationMetrics | null>(null);
+  const [classMetricsLocal, setClassMetricsLocal] = useState(false);
   const [localHeldoutMetrics, setLocalHeldoutMetrics] = useState<ModelAutopsyResponse | null>(null);
   const [localMetricsLoading, setLocalMetricsLoading] = useState(false);
   const [localMetricsError, setLocalMetricsError] = useState("");
@@ -179,7 +252,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [calibrationProgress, setCalibrationProgress] = useState("");
   const [fairnessResult, setFairnessResult] = useState<LocalFairnessResult | null>(null);
   const [fairnessProvenance, setFairnessProvenance] = useState<LocalRuntimeProvenance | null>(null);
-  const [fairnessFeature, setFairnessFeature] = useState<"feature-1" | "feature-2">("feature-1");
+  const [fairnessFeature, setFairnessFeature] = useState(0);
   const [fairnessQuantile, setFairnessQuantile] = useState(0.5);
   const [fairnessLoading, setFairnessLoading] = useState(false);
   const [fairnessError, setFairnessError] = useState("");
@@ -187,44 +260,123 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [robustnessResult, setRobustnessResult] = useState<LocalRobustnessResult | null>(null);
   const [robustnessProvenance, setRobustnessProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [robustnessShiftKind, setRobustnessShiftKind] = useState<"covariate" | "label">("covariate");
-  const [robustnessFeature, setRobustnessFeature] = useState<"feature-1" | "feature-2">("feature-1");
+  const [robustnessFeature, setRobustnessFeature] = useState(0);
   const [robustnessShiftValue, setRobustnessShiftValue] = useState(1);
   const [robustnessPositivePrevalence, setRobustnessPositivePrevalence] = useState(0.7);
   const [robustnessLoading, setRobustnessLoading] = useState(false);
   const [robustnessError, setRobustnessError] = useState("");
   const [robustnessProgress, setRobustnessProgress] = useState("");
   const [regMetrics, setRegMetrics] = useState<RegressionMetricsResponse | null>(null);
+  const [regMetricsLocal, setRegMetricsLocal] = useState(false);
   const [clustMetrics, setClustMetrics] = useState<{ silhouette?: number; davies_bouldin?: number; inertia?: number; grid_assignment?: string } | null>(null);
   const [cvResult, setCvResult] = useState<CrossValidationResponse | null>(null);
+  const [cvTask, setCvTask] = useState<"classification" | "regression">("classification");
+  const [cvLocal, setCvLocal] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState("");
+  const [analysisError, setAnalysisError] = useState("");
+  const [analysisLoading, setAnalysisLoading] = useState(false);
   const [coefResult, setCoefResult] = useState<CoefficientResponse | null>(null);
+  const [coefLocal, setCoefLocal] = useState(false);
   const [lcResult, setLcResult] = useState<LearningCurveResponse | null>(null);
   const [dpResult, setDpResult] = useState<DecisionPathResponse | null>(null);
   const [elbowResult, setElbowResult] = useState<{ k_values: number[]; inertias: number[]; silhouettes: number[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [localLoading, setLocalLoading] = useState(false);
-  const [localFirstMode, setLocalFirstMode] = useState(false);
+  const [localFirstMode, setLocalFirstMode] = useState(true);
+  const [localFirstArmed, setLocalFirstArmed] = useState(false);
   const [localProgress, setLocalProgress] = useState("");
+  const [localComputeEstimate, setLocalComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [localError, setLocalError] = useState("");
   const [localProvenance, setLocalProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [resultProvenance, setResultProvenance] = useState<ResultProvenance | null>(null);
   const localWorkerRef = useRef<LocalMlWorkerClient | null>(null);
-  const localRequestRef = useRef<number | null>(null);
-  const localMetricsRequestRef = useRef<number | null>(null);
+  const localRunCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
+  const localRequestRef = useRef<number | string | null>(null);
+  const localMetricsRequestRef = useRef<number | string | null>(null);
   const localMetricsGenerationRef = useRef(0);
-  const permutationRequestRef = useRef<number | null>(null);
+  const permutationRequestRef = useRef<number | string | null>(null);
   const permutationGenerationRef = useRef(0);
-  const calibrationRequestRef = useRef<number | null>(null);
+  const calibrationRequestRef = useRef<number | string | null>(null);
   const calibrationGenerationRef = useRef(0);
-  const fairnessRequestRef = useRef<number | null>(null);
+  const fairnessRequestRef = useRef<number | string | null>(null);
   const fairnessGenerationRef = useRef(0);
-  const robustnessRequestRef = useRef<number | null>(null);
+  const robustnessRequestRef = useRef<number | string | null>(null);
   const robustnessGenerationRef = useRef(0);
+  const analysisRequestRef = useRef<number | string | null>(null);
+  const analysisGenerationRef = useRef(0);
   const resultGenerationRef = useRef(0);
+  const getLocalRunCoordinator = useCallback(() => {
+    const worker = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
+    return localRunCoordinatorRef.current ?? (localRunCoordinatorRef.current = new PyodideRunCoordinator(worker));
+  }, []);
+  const runCataloguedLocal = useCallback(<T,>(request: Record<string, unknown>, onProgress: (message: string) => void = setLocalProgress) => {
+    setLocalComputeEstimate(null);
+    return getLocalRunCoordinator().start<T>(request, onProgress, "classical-ml-workspace", setLocalComputeEstimate);
+  }, [getLocalRunCoordinator]);
+  const cancelLocalRequest = useCallback((runHandle: number | string | null) => {
+    if (runHandle === null) return;
+    if (typeof runHandle === "number") localWorkerRef.current?.cancel(runHandle);
+    else void localRunCoordinatorRef.current?.cancel(runHandle);
+  }, []);
   const [show3D, setShow3D] = useState(false);
   const [dataSource, setDataSource] = useState<DataSource>("synthetic");
+  const [customPoints, setCustomPoints] = useState<CustomPoint[]>([]);
+  const handleCustomPointsChange = useCallback((points: CustomPoint[]) => {
+    resultGenerationRef.current++;
+    analysisGenerationRef.current++;
+    if (localRequestRef.current !== null) {
+      cancelLocalRequest(localRequestRef.current);
+      localRequestRef.current = null;
+    }
+    if (analysisRequestRef.current !== null) {
+      cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+    }
+    useAppStore.getState().setCustomDatasetId(null);
+    setCustomPoints(points);
+    setResult(null);
+    setDpResult(null);
+    setAnalysisLoading(false);
+    setAnalysisError("");
+    setResultProvenance(null);
+    setLocalProvenance(null);
+    setLocalError("");
+    setLocalProgress("");
+    setLoading(false);
+    setLocalLoading(false);
+  }, [cancelLocalRequest]);
+  const [localCsvInput, setLocalCsvInput] = useState<LocalCsvRunInput | null>(null);
+  const [localCsvMode, setLocalCsvMode] = useState(false);
+  const [csvHandoff, setCsvHandoff] = useState<{ file: File; targetName: string; featureNames: string[] } | null>(null);
+  useEffect(() => {
+    const route = new URL(window.location.href);
+    if (!route.searchParams.has("localCsvHandoff")) return;
+    route.searchParams.delete("localCsvHandoff");
+    window.history.replaceState(window.history.state, "", `${route.pathname}${route.search}${route.hash}`);
+    let active = true;
+    consumeCsvHandoff().then((handoff) => {
+      if (!active) return;
+      if (!handoff) {
+        setLocalError("The local CSV handoff expired or could not be found. Return to Dataset Studio and send the file again.");
+        return;
+      }
+      setCsvHandoff(handoff);
+      const store = useAppStore.getState();
+      store.setFamily("classification");
+      store.setDatasetName("uploaded");
+      store.setUploadedDatasetId(null);
+      store.setCustomDatasetId(null);
+      store.setAlgorithm("logistic-regression");
+      setDataSource("upload");
+      setLocalProgress("A one-time local CSV handoff was received. Confirm feature mapping in the upload panel before running.");
+    }).catch(() => {
+      if (active) setLocalError("The pending local CSV handoff could not be read. Reopen Dataset Studio and try the handoff again.");
+    });
+    return () => { active = false; };
+  }, []);
   const previewConfigKey = JSON.stringify([
     family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution,
-    dataSource, uploadedDatasetId, customDatasetId,
+    dataSource, uploadedDatasetId, customDatasetId, dataSource === "custom" ? customPoints : null,
   ]);
   const previousPreviewConfigKeyRef = useRef(previewConfigKey);
   const replayAutoFetchKeyRef = useRef<string | null>(null);
@@ -235,10 +387,33 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   }), [family, algorithm, datasetName, dataSource, uploadedDatasetId, customDatasetId, nSamples, resolution, noise, hyperparameters]);
   const localFirstCandidate = isLocalFirstCandidate(localFirstSelection);
   const localFirstEligible = supportsLocalFirstRun(localFirstSelection);
+  const localFirstLimitReason = localFirstCandidate ? localFirstRunLimitReason(localFirstSelection) : null;
+  const hasMappedLocalCsv = dataSource === "upload" && localCsvInput !== null;
+  const localCsvRunReason = hasMappedLocalCsv && family === "classification"
+    ? localUploadedClassificationLimitReason({
+      algorithm, hyperparameters, rowCount: localCsvInput.X.length,
+      resolution, classCount: localCsvInput.classNames.length,
+    })
+    : localCsvInput && family !== "classification" ? "Local CSV computation currently supports classification only." : null;
+  const localCsvRunEligible = hasMappedLocalCsv && family === "classification" && localCsvRunReason === null;
+  const customPointClasses = [...new Set(customPoints.map((point) => point.label))].sort((left, right) => left - right);
+  const localCustomPointsRunReason = dataSource === "custom" && family === "classification"
+    ? localCustomPointsLimitReason({
+      algorithm, hyperparameters, rowCount: customPoints.length, resolution,
+      classCounts: customPointClasses.map((label) => customPoints.filter((point) => point.label === label).length),
+    }) ?? (customPointClasses.some((label, index) => label !== index) ? "Draw one class 0 point and one class 1 point." : null)
+    : "Local custom-point classification supports classification experiments only.";
+  const localCustomPointsRunEligible = dataSource === "custom" && family === "classification" && localCustomPointsRunReason === null;
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
-  const [customPoints, setCustomPoints] = useState<CustomPoint[]>([]);
   const [showPointEditor, setShowPointEditor] = useState(false);
   const [explainResult, setExplainResult] = useState<ExplainPredictionResponse | null>(null);
+  const [explainLoading, setExplainLoading] = useState(false);
+  const [explainProgress, setExplainProgress] = useState("");
+  const [explainError, setExplainError] = useState("");
+  const [explainPoint, setExplainPoint] = useState<[number, number] | null>(null);
+  const [explainProvenance, setExplainProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const explainRequestRef = useRef<number | string | null>(null);
+  const explainGenerationRef = useRef(0);
   const [learningMode, setLearningMode] = useState(false);
   const [metricExplainTarget, setMetricExplainTarget] = useState<{ name: string; value: number } | null>(null);
   const [showWrongPredictions, setShowWrongPredictions] = useState(false);
@@ -279,7 +454,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
   const fetchPrediction = useCallback(async () => {
     if (localRequestRef.current !== null) {
-      localWorkerRef.current?.cancel(localRequestRef.current);
+      cancelLocalRequest(localRequestRef.current);
       localRequestRef.current = null;
       setLocalLoading(false);
       setLocalProgress("Local preview superseded by a server-backed run.");
@@ -294,7 +469,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       } else if (dataSource === "custom" && customDatasetId) {
         base.session_id = customDatasetId;
       }
+      if (dataSource === "upload" && localCsvInput && family !== "classification") {
+        throw new Error("The current local CSV pilot supports classification only. Choose a classification algorithm or explicitly send a numeric target through the legacy server route.");
+      }
       if (family === "classification") {
+        if (dataSource === "upload" && localCsvInput) {
+          throw new Error("Mapped CSV runs require the explicit Run locally action; CSV rows are not sent to the server run API.");
+        }
         const next = await predictClassification(base as never);
         if (generation === resultGenerationRef.current) {
           setResult(next);
@@ -331,11 +512,113 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           setLocalProgress("");
         }
       }
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      console.error(err);
+      if (dataSource === "upload" && localCsvInput) setLocalError(err instanceof Error ? err.message : "The local CSV run failed.");
+    }
     finally {
       if (generation === resultGenerationRef.current) setLoading(false);
     }
-  }, [family, algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId]);
+  }, [family, algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId, localCsvInput, resolution, cancelLocalRequest]);
+
+  const runLocalCsvPreview = useCallback(async () => {
+    if (!localCsvInput || !localCsvRunEligible || dataSource !== "upload" || family !== "classification") return;
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting the local CSV worker…");
+    if (localRequestRef.current !== null) {
+      cancelLocalRequest(localRequestRef.current);
+      localRequestRef.current = null;
+    }
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | string | null = null;
+    try {
+      const run = runCataloguedLocal<PredictionResponse>({
+        operation: "uploaded-classification", algorithm: algorithm as LocalUploadedClassificationRequest["algorithm"],
+        hyperparameters: Object.fromEntries(Object.entries(hyperparameters).filter((entry): entry is [string, number] => typeof entry[1] === "number")),
+        X: localCsvInput.X, y: localCsvInput.y, feature_names: localCsvInput.featureNames, class_names: localCsvInput.classNames, resolution: Math.max(20, Math.min(120, resolution)),
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance(algorithm, hyperparameters, 0, localCsvInput.X.length, Math.max(20, Math.min(120, resolution)), output.provenance, guestUploadedCsvEvidenceDataset({ source_sha256: localCsvInput.sha256, feature_names: localCsvInput.featureNames, target_name: localCsvInput.targetName })));
+        setLocalProgress(`Local run used ${localCsvInput.X.length} complete rows; ${localCsvInput.excludedRows} incomplete rows were excluded. CSV values stayed in this browser.`);
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) setLocalError(error instanceof Error ? error.message : "The local CSV run failed.");
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [localCsvInput, localCsvRunEligible, dataSource, family, algorithm, hyperparameters, resolution, runCataloguedLocal, cancelLocalRequest]);
+
+  const runLocalCustomPointsPreview = useCallback(async () => {
+    if (dataSource !== "custom" || family !== "classification" || !localCustomPointsRunEligible) return;
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting the local custom-points worker…");
+    if (localRequestRef.current !== null) {
+      cancelLocalRequest(localRequestRef.current);
+      localRequestRef.current = null;
+    }
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | string | null = null;
+    try {
+      const points = customPoints.map(({ x, y }) => [x, y]);
+      const labels = customPoints.map(({ label }) => label);
+      const run = runCataloguedLocal<PredictionResponse>({
+        operation: "uploaded-classification",
+        algorithm: algorithm as LocalUploadedClassificationRequest["algorithm"],
+        hyperparameters: Object.fromEntries(Object.entries(hyperparameters).filter((entry): entry is [string, number] => typeof entry[1] === "number")),
+        X: points, y: labels, feature_names: ["Feature 1", "Feature 2"],
+        class_names: [...new Set(labels)].sort((left, right) => left - right).map((label) => `Class ${label}`), resolution: Math.max(20, Math.min(120, resolution)),
+      }, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance(algorithm, localClassificationParameters(algorithm, hyperparameters), 0, points.length, Math.max(20, Math.min(120, resolution)), output.provenance, guestCustomPointsEvidenceDataset({ source_X: points, source_y: labels })));
+        setLocalProgress(`Local classifier used all ${points.length} plotted points. Point coordinates stayed in this browser.`);
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) setLocalError(error instanceof Error ? error.message : "The local custom-points run failed.");
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [dataSource, family, localCustomPointsRunEligible, customPoints, algorithm, hyperparameters, resolution, runCataloguedLocal, cancelLocalRequest]);
+
+  const startLocalCustomPointsRun = useCallback(() => {
+    if (!localCustomPointsRunEligible) return;
+    setLocalFirstMode(true);
+    setLocalFirstArmed(true);
+    skipNextAutoRunRef.current = true;
+    void runLocalCustomPointsPreview();
+  }, [localCustomPointsRunEligible, runLocalCustomPointsPreview]);
+
+  const startLocalCsvRun = useCallback(() => {
+    if (!localCsvInput || !localCsvRunEligible) return;
+    if (!localCsvMode) {
+      skipNextAutoRunRef.current = true;
+      setLocalCsvMode(true);
+    }
+    void runLocalCsvPreview();
+  }, [localCsvInput, localCsvRunEligible, localCsvMode, runLocalCsvPreview]);
 
   const runLocalPreview = useCallback(async () => {
     setLocalError("");
@@ -345,12 +628,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLoading(false);
     setLocalProgress("Starting local worker…");
     const generation = ++resultGenerationRef.current;
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.run({
+      const run = runCataloguedLocal<LocalComputeResponse>({
+        operation: "synthetic-classification",
         algorithm: "logistic-regression",
-        dataset_name: "blobs",
+        dataset_name: datasetName,
         hyperparameters: { C: hyperparameters.C ?? 1 },
         noise,
         n_samples: nSamples,
@@ -375,10 +658,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [hyperparameters.C, noise, nSamples, resolution]);
+  }, [datasetName, hyperparameters.C, noise, nSamples, resolution, runCataloguedLocal]);
 
   const runLocalRegressionPreview = useCallback(async () => {
-    if (family !== "regression" || !["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(algorithm) || datasetName !== "sine" || dataSource !== "synthetic" || uploadedDatasetId || customDatasetId) return;
+    if (family !== "regression" || !["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor", "knn-regressor", "random-forest-regressor", "gradient-boosting-regressor", "gaussian-process-regressor", "mlp-regressor"].includes(algorithm) || !["sine", "diabetes", "diabetes-full"].includes(datasetName) || dataSource !== "synthetic" || uploadedDatasetId || customDatasetId) return;
     setLocalError("");
     setLocalProvenance(null);
     setResultProvenance(null);
@@ -386,15 +669,15 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLoading(false);
     setLocalProgress("Starting local regression worker…");
     const generation = ++resultGenerationRef.current;
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.runRegression({
+      const effectiveNoise = datasetName === "sine" ? noise : 0;
+      const run = runCataloguedLocal<RegressionResponse>({
         operation: "regression",
-        algorithm: algorithm as "linear-regression" | "ridge" | "lasso" | "elastic-net" | "svr-linear" | "svr-rbf" | "svr-poly" | "decision-tree-regressor",
-        dataset_name: "sine",
-        hyperparameters: ["ridge", "lasso"].includes(algorithm) ? { alpha: hyperparameters.alpha ?? 1 } : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 } : ["svr-linear", "svr-rbf"].includes(algorithm) ? { C: hyperparameters.C ?? 1 } : algorithm === "svr-poly" ? { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 } : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : {},
-        noise,
+        algorithm: algorithm as "linear-regression" | "ridge" | "lasso" | "elastic-net" | "svr-linear" | "svr-rbf" | "svr-poly" | "decision-tree-regressor" | "knn-regressor" | "random-forest-regressor" | "gradient-boosting-regressor" | "gaussian-process-regressor" | "mlp-regressor",
+        dataset_name: datasetName as "sine" | "diabetes" | "diabetes-full",
+        hyperparameters: ["ridge", "lasso"].includes(algorithm) ? { alpha: hyperparameters.alpha ?? 1 } : algorithm === "gaussian-process-regressor" ? { alpha: hyperparameters.alpha ?? 0.01 } : algorithm === "mlp-regressor" ? { hidden_layer_sizes: hyperparameters.hidden_layer_sizes ?? 100 } : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 } : ["svr-linear", "svr-rbf"].includes(algorithm) ? { C: hyperparameters.C ?? 1 } : algorithm === "svr-poly" ? { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 } : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : algorithm === "knn-regressor" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 } : ["random-forest-regressor", "gradient-boosting-regressor"].includes(algorithm) ? { n_estimators: hyperparameters.n_estimators ?? 100 } : {},
+        noise: effectiveNoise,
         n_samples: nSamples,
         resolution,
       }, setLocalProgress);
@@ -404,8 +687,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       if (generation === resultGenerationRef.current) {
         setResult(output.result);
         setLocalProvenance(output.provenance);
-        setResultProvenance(makeLocalResultProvenance(algorithm, ["ridge", "lasso"].includes(algorithm) ? { alpha: hyperparameters.alpha ?? 1 } : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 } : ["svr-linear", "svr-rbf"].includes(algorithm) ? { C: hyperparameters.C ?? 1 } : algorithm === "svr-poly" ? { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 } : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : {}, noise, nSamples, resolution, output.provenance, "synthetic sine"));
-        setLocalProgress(`Local ${algorithm === "decision-tree-regressor" ? "Decision Tree Regressor" : algorithm === "svr-linear" ? "Linear SVR" : algorithm === "svr-rbf" ? "RBF SVR" : algorithm === "svr-poly" ? "Polynomial SVR" : algorithm} preview completed.`);
+        setResultProvenance(makeLocalResultProvenance(algorithm, ["ridge", "lasso"].includes(algorithm) ? { alpha: hyperparameters.alpha ?? 1 } : algorithm === "gaussian-process-regressor" ? { alpha: hyperparameters.alpha ?? 0.01 } : algorithm === "mlp-regressor" ? { hidden_layer_sizes: hyperparameters.hidden_layer_sizes ?? 100 } : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 } : ["svr-linear", "svr-rbf"].includes(algorithm) ? { C: hyperparameters.C ?? 1 } : algorithm === "svr-poly" ? { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 } : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : algorithm === "knn-regressor" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 } : ["random-forest-regressor", "gradient-boosting-regressor"].includes(algorithm) ? { n_estimators: hyperparameters.n_estimators ?? 100 } : {}, datasetName === "sine" ? noise : 0, nSamples, resolution, output.provenance, datasetName === "sine" ? "synthetic sine" : `sklearn ${datasetName}`));
+        setLocalProgress(`Local ${algorithm === "decision-tree-regressor" ? "Decision Tree Regressor" : algorithm === "svr-linear" ? "Linear SVR" : algorithm === "svr-rbf" ? "RBF SVR" : algorithm === "svr-poly" ? "Polynomial SVR" : algorithm === "random-forest-regressor" ? "Random Forest Regressor" : algorithm === "gradient-boosting-regressor" ? "Gradient Boosting Regressor" : algorithm === "gaussian-process-regressor" ? "Gaussian Process Regressor" : algorithm === "mlp-regressor" ? "MLP Regressor" : algorithm} preview completed.`);
       }
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -417,7 +700,52 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [family, algorithm, hyperparameters.alpha, hyperparameters.l1_ratio, hyperparameters.C, hyperparameters.degree, hyperparameters.max_depth, datasetName, dataSource, uploadedDatasetId, customDatasetId, noise, nSamples, resolution]);
+  }, [family, algorithm, hyperparameters.alpha, hyperparameters.l1_ratio, hyperparameters.C, hyperparameters.degree, hyperparameters.max_depth, hyperparameters.n_neighbors, hyperparameters.n_estimators, hyperparameters.hidden_layer_sizes, datasetName, dataSource, uploadedDatasetId, customDatasetId, noise, nSamples, resolution, runCataloguedLocal]);
+
+  const runLocalDimReductionPreview = useCallback(async () => {
+    if (family !== "dim-reduction" || !["pca", "tsne", "umap", "isomap", "lda"].includes(algorithm)
+      || dataSource !== "synthetic" || uploadedDatasetId || customDatasetId) return;
+    const parameters: Record<string, number> = algorithm === "tsne" ? { perplexity: hyperparameters.perplexity ?? 30 }
+      : ["umap", "isomap"].includes(algorithm) ? { n_neighbors: hyperparameters.n_neighbors ?? (algorithm === "umap" ? 15 : 5) } : {};
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress("Starting local dimensionality-reduction worker…");
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | string | null = null;
+    try {
+      const request: LocalDimReductionRequest = {
+        operation: "dim-reduction",
+        algorithm: algorithm as LocalDimReductionRequest["algorithm"],
+        dataset_name: datasetName,
+        hyperparameters: parameters,
+        n_components: 2,
+        noise,
+        n_samples: nSamples,
+      };
+      const run = runCataloguedLocal<DimReductionResponse>(request as unknown as Record<string, unknown>, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance(algorithm, parameters, noise, nSamples, resolution, output.provenance, `built-in ${datasetName}`, 2));
+        setLocalProgress(output.result.info.fallback
+          ? `${algorithm} used the explicitly reported ${output.result.info.fallback} fallback.`
+          : `Local ${algorithm} embedding completed for ${output.result.points.X.length} rows.`);
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) setLocalError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [family, algorithm, hyperparameters.perplexity, hyperparameters.n_neighbors, dataSource, uploadedDatasetId, customDatasetId, datasetName, noise, nSamples, resolution, runCataloguedLocal]);
 
   const runLocalKMeansPreview = useCallback(async () => {
     setLocalError("");
@@ -425,27 +753,34 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setResultProvenance(null);
     setLocalLoading(true);
     setLoading(false);
-    setLocalProgress("Starting local K-Means worker…");
+    setLocalProgress(`Starting local ${algorithm} worker…`);
     const generation = ++resultGenerationRef.current;
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.run({
-        algorithm: "kmeans",
+      const clusteringRequest: LocalClusteringRequest = {
+        operation: "clustering",
+        algorithm: algorithm as LocalClusteringRequest["algorithm"],
         dataset_name: "blobs",
-        hyperparameters: { n_clusters: hyperparameters.n_clusters ?? 3 },
+        hyperparameters: algorithm === "dbscan"
+          ? { eps: hyperparameters.eps ?? 0.5, min_samples: hyperparameters.min_samples ?? 5 }
+          : { n_clusters: hyperparameters.n_clusters ?? 3 },
         noise,
         n_samples: nSamples,
         resolution,
-      }, setLocalProgress);
+      };
+      const legacyKMeansRequest: LocalLegacyKMeansRequest = {
+        algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: hyperparameters.n_clusters ?? 3 },
+        noise, n_samples: nSamples, resolution,
+      };
+      const run = runCataloguedLocal<LocalComputeResponse>((algorithm === "kmeans" ? legacyKMeansRequest : clusteringRequest) as unknown as Record<string, unknown>, setLocalProgress);
       requestId = run.requestId;
       localRequestRef.current = requestId;
       const output = await run.promise;
       if (generation === resultGenerationRef.current) {
         setResult(output.result);
         setLocalProvenance(output.provenance);
-        setResultProvenance(makeLocalResultProvenance("kmeans", { n_clusters: hyperparameters.n_clusters ?? 3 }, noise, nSamples, resolution, output.provenance));
-        setLocalProgress("Local K-Means preview completed.");
+        setResultProvenance(makeLocalResultProvenance(algorithm, clusteringRequest.hyperparameters, noise, nSamples, resolution, output.provenance));
+        setLocalProgress(`Local ${algorithm} preview completed.`);
       }
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -457,7 +792,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [hyperparameters.n_clusters, noise, nSamples, resolution]);
+  }, [algorithm, hyperparameters.n_clusters, hyperparameters.eps, hyperparameters.min_samples, noise, nSamples, resolution, runCataloguedLocal]);
 
   const runLocalGaussianNBPreview = useCallback(async () => {
     setLocalError("");
@@ -467,10 +802,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLoading(false);
     setLocalProgress("Starting local Gaussian Naive Bayes worker…");
     const generation = ++resultGenerationRef.current;
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.run({
+      const run = runCataloguedLocal<LocalComputeResponse>({
+        operation: "visualization",
         algorithm: "gaussian-nb",
         dataset_name: "blobs",
         hyperparameters: { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 },
@@ -497,7 +832,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [hyperparameters.var_smoothing, noise, nSamples, resolution]);
+  }, [hyperparameters.var_smoothing, noise, nSamples, resolution, runCataloguedLocal]);
 
   const runLocalKNNPreview = useCallback(async () => {
     setLocalError("");
@@ -507,10 +842,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLoading(false);
     setLocalProgress("Starting local KNN worker...");
     const generation = ++resultGenerationRef.current;
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.run({
+      const run = runCataloguedLocal<LocalComputeResponse>({
+        operation: "visualization",
         algorithm: "knn",
         dataset_name: "blobs",
         hyperparameters: { n_neighbors: hyperparameters.n_neighbors ?? 5 },
@@ -537,7 +872,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [hyperparameters.n_neighbors, noise, nSamples, resolution]);
+  }, [hyperparameters.n_neighbors, noise, nSamples, resolution, runCataloguedLocal]);
 
   const runLocalDecisionTreePreview = useCallback(async () => {
     setLocalError("");
@@ -547,10 +882,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLoading(false);
     setLocalProgress("Starting local decision-tree worker…");
     const generation = ++resultGenerationRef.current;
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.run({
+      const run = runCataloguedLocal<LocalComputeResponse>({
+        operation: "visualization",
         algorithm: "decision-tree",
         dataset_name: "blobs",
         hyperparameters: { max_depth: hyperparameters.max_depth ?? 5 },
@@ -577,7 +912,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [hyperparameters.max_depth, noise, nSamples, resolution]);
+  }, [hyperparameters.max_depth, noise, nSamples, resolution, runCataloguedLocal]);
 
   const runLocalRandomForestPreview = useCallback(async () => {
     setLocalError("");
@@ -587,10 +922,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLoading(false);
     setLocalProgress("Starting local Random Forest worker…");
     const generation = ++resultGenerationRef.current;
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.run({
+      const run = runCataloguedLocal<LocalComputeResponse>({
+        operation: "visualization",
         algorithm: "random-forest",
         dataset_name: "blobs",
         hyperparameters: { n_estimators: hyperparameters.n_estimators ?? 100 },
@@ -617,23 +952,124 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [hyperparameters.n_estimators, noise, nSamples, resolution]);
+  }, [hyperparameters.n_estimators, noise, nSamples, resolution, runCataloguedLocal]);
+
+  const runLocalClassificationPreview = useCallback(async () => {
+    const isBuiltinDataset = isLocalBuiltinClassificationDataset(datasetName);
+    if (dataSource !== "synthetic" || uploadedDatasetId || customDatasetId
+      || (!isBuiltinDataset && !isLocalSyntheticClassificationDataset(datasetName))) return;
+    const classifierParameters: Record<string, Record<string, number>> = {
+      "logistic-regression": { C: hyperparameters.C ?? 1 },
+      knn: { n_neighbors: hyperparameters.n_neighbors ?? 5 },
+      "decision-tree": { max_depth: hyperparameters.max_depth ?? 5 },
+      "rbf-svm": { C: hyperparameters.C ?? 1 },
+      "linear-svm": { C: hyperparameters.C ?? 1 },
+      "poly-svm": { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 },
+      "random-forest": { n_estimators: hyperparameters.n_estimators ?? 100 },
+      "extra-trees": { n_estimators: hyperparameters.n_estimators ?? 100 },
+      adaboost: { n_estimators: hyperparameters.n_estimators ?? 50 },
+      "gradient-boosting": { n_estimators: hyperparameters.n_estimators ?? 100 },
+      "gaussian-nb": { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 },
+      qda: { reg_param: hyperparameters.reg_param ?? 0.01 },
+      "gp-classifier": { length_scale: hyperparameters.length_scale ?? 1 },
+      perceptron: { alpha: hyperparameters.alpha ?? 0.0001 },
+      mlp: { hidden_layer_sizes: hyperparameters.hidden_layer_sizes ?? 100 },
+    };
+    if (family === "dim-reduction" && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
+      && ["pca", "tsne", "umap", "isomap", "lda"].includes(algorithm)) {
+      const reducerParameters = algorithm === "tsne" ? { perplexity: hyperparameters.perplexity ?? 30 }
+        : ["umap", "isomap"].includes(algorithm) ? { n_neighbors: hyperparameters.n_neighbors ?? (algorithm === "umap" ? 15 : 5) } : {};
+      return {
+        family: "dim-reduction",
+        algorithm: algorithm as Extract<GuestRunConfig, { family: "dim-reduction" }>["algorithm"],
+        dataset_name: datasetName as Extract<GuestRunConfig, { family: "dim-reduction" }>["dataset_name"],
+        hyperparameters: reducerParameters,
+        n_components: 2,
+        noise,
+        n_samples: nSamples,
+        resolution,
+        seed: 42,
+      };
+    }
+    if (family === "clustering" && ["kmeans", "dbscan", "agglomerative", "gmm", "spectral"].includes(algorithm) && datasetName === "blobs"
+      && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId) {
+      const clusteringParameters = algorithm === "dbscan"
+        ? { eps: hyperparameters.eps ?? 0.5, min_samples: hyperparameters.min_samples ?? 5 }
+        : { n_clusters: hyperparameters.n_clusters ?? 3 };
+      return {
+        family: "clustering",
+        algorithm: algorithm as Extract<GuestRunConfig, { family: "clustering" }> ["algorithm"],
+        dataset_name: "blobs",
+        hyperparameters: clusteringParameters,
+        noise,
+        n_samples: nSamples,
+        resolution,
+        seed: 42,
+      };
+    }
+    if (family !== "classification" || (!isBuiltinDataset && !isLocalSyntheticClassificationDataset(datasetName))) return;
+    const params = classifierParameters[algorithm];
+    if (!params) return;
+    setLocalError("");
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalLoading(true);
+    setLoading(false);
+    setLocalProgress(`Starting local ${algorithm} worker…`);
+    const generation = ++resultGenerationRef.current;
+    let requestId: number | string | null = null;
+    try {
+      const request = {
+        operation: isBuiltinDataset ? "builtin-classification" : "synthetic-classification",
+        algorithm: algorithm as LocalSyntheticClassificationRequest["algorithm"],
+        dataset_name: datasetName, hyperparameters: params, noise: isBuiltinDataset ? 0 : noise, n_samples: nSamples, resolution,
+      };
+      const run = runCataloguedLocal<LocalComputeResponse>(request as unknown as Record<string, unknown>, setLocalProgress);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === resultGenerationRef.current) {
+        setResult(output.result);
+        setLocalProvenance(output.provenance);
+        setResultProvenance(makeLocalResultProvenance(algorithm, params, isBuiltinDataset ? 0 : noise, nSamples, resolution, output.provenance,
+          isBuiltinDataset ? `scikit-learn ${datasetName} (registered built-in)` : `synthetic ${datasetName}`));
+        setLocalProgress(`Local ${algorithm} preview completed.`);
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setLocalLoading(false);
+      }
+    }
+  }, [family, algorithm, datasetName, dataSource, uploadedDatasetId, customDatasetId, hyperparameters, noise, nSamples, resolution, runCataloguedLocal]);
 
   const cancelLocalPreview = useCallback(() => {
     if (localRequestRef.current !== null) {
       resultGenerationRef.current++;
-      localWorkerRef.current?.cancel(localRequestRef.current);
+      cancelLocalRequest(localRequestRef.current);
       localRequestRef.current = null;
     }
     setLocalLoading(false);
     setLocalProgress("Local run canceled.");
-  }, []);
+  }, [cancelLocalRequest]);
 
   const runLocalForCurrentConfig = useCallback(() => {
-    if (family === "regression") {
+    if (dataSource === "custom" && family === "classification") {
+      void runLocalCustomPointsPreview();
+    } else if (family === "dim-reduction") {
+      void runLocalDimReductionPreview();
+    } else if (family === "regression") {
       void runLocalRegressionPreview();
-    } else if (family === "clustering" && algorithm === "kmeans") {
+    } else if (family === "clustering") {
       void runLocalKMeansPreview();
+    } else if (family === "classification" && isLocalBuiltinClassificationDataset(datasetName)) {
+      void runLocalClassificationPreview();
+    } else if (family === "classification" && !["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm)) {
+      void runLocalClassificationPreview();
     } else if (algorithm === "gaussian-nb") {
       void runLocalGaussianNBPreview();
     } else if (algorithm === "decision-tree") {
@@ -645,21 +1081,19 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     } else if (family === "classification" && algorithm === "logistic-regression") {
       void runLocalPreview();
     }
-  }, [family, algorithm, runLocalRegressionPreview, runLocalKMeansPreview, runLocalGaussianNBPreview, runLocalDecisionTreePreview, runLocalKNNPreview, runLocalRandomForestPreview, runLocalPreview]);
+  }, [family, algorithm, datasetName, dataSource, runLocalCustomPointsPreview, runLocalDimReductionPreview, runLocalRegressionPreview, runLocalKMeansPreview, runLocalClassificationPreview, runLocalGaussianNBPreview, runLocalDecisionTreePreview, runLocalKNNPreview, runLocalRandomForestPreview, runLocalPreview]);
 
   const startLocalFirstRun = useCallback(() => {
-    if (!localFirstMode) {
-      skipNextAutoRunRef.current = true;
-      setLocalFirstMode(true);
-    }
-    runLocalForCurrentConfig();
-  }, [localFirstMode, runLocalForCurrentConfig]);
+    setLocalFirstMode(true);
+    setLocalFirstArmed(true);
+  }, []);
 
   const startServerRun = useCallback(() => {
     if (localFirstMode) {
       skipNextAutoRunRef.current = true;
       setLocalFirstMode(false);
     }
+    setLocalFirstArmed(false);
     void fetchPrediction();
   }, [fetchPrediction, localFirstMode]);
 
@@ -671,14 +1105,39 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     resultGenerationRef.current++;
     setResult(null);
     setClassMetrics(null);
+    setClassMetricsLocal(false);
     setRegMetrics(null);
+    setRegMetricsLocal(false);
     setClustMetrics(null);
+    setCvResult(null);
+    setLcResult(null);
+    setCoefResult(null);
+    setCoefLocal(false);
+    setAnalysisError("");
+    setAnalysisProgress("");
+    analysisGenerationRef.current++;
+    if (analysisRequestRef.current !== null) {
+      cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+      setAnalysisLoading(false);
+    }
+    explainGenerationRef.current++;
+    if (explainRequestRef.current !== null) {
+      cancelLocalRequest(explainRequestRef.current);
+      explainRequestRef.current = null;
+      setExplainLoading(false);
+    }
+    setExplainResult(null);
+    setExplainError("");
+    setExplainProgress("");
+    setExplainPoint(null);
+    setExplainProvenance(null);
     setLocalHeldoutMetrics(null);
     setLocalMetricsError("");
     setLocalMetricsProgress("");
     localMetricsGenerationRef.current++;
     if (localMetricsRequestRef.current !== null) {
-      localWorkerRef.current?.cancel(localMetricsRequestRef.current);
+      cancelLocalRequest(localMetricsRequestRef.current);
       localMetricsRequestRef.current = null;
       setLocalMetricsLoading(false);
     }
@@ -688,7 +1147,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setPermutationProgress("");
     permutationGenerationRef.current++;
     if (permutationRequestRef.current !== null) {
-      localWorkerRef.current?.cancel(permutationRequestRef.current);
+      cancelLocalRequest(permutationRequestRef.current);
       permutationRequestRef.current = null;
       setPermutationLoading(false);
     }
@@ -698,7 +1157,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setCalibrationProgress("");
     calibrationGenerationRef.current++;
     if (calibrationRequestRef.current !== null) {
-      localWorkerRef.current?.cancel(calibrationRequestRef.current);
+      cancelLocalRequest(calibrationRequestRef.current);
       calibrationRequestRef.current = null;
       setCalibrationLoading(false);
     }
@@ -708,7 +1167,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setFairnessProgress("");
     fairnessGenerationRef.current++;
     if (fairnessRequestRef.current !== null) {
-      localWorkerRef.current?.cancel(fairnessRequestRef.current);
+      cancelLocalRequest(fairnessRequestRef.current);
       fairnessRequestRef.current = null;
       setFairnessLoading(false);
     }
@@ -718,7 +1177,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setRobustnessProgress("");
     robustnessGenerationRef.current++;
     if (robustnessRequestRef.current !== null) {
-      localWorkerRef.current?.cancel(robustnessRequestRef.current);
+      cancelLocalRequest(robustnessRequestRef.current);
       robustnessRequestRef.current = null;
       setRobustnessLoading(false);
     }
@@ -727,32 +1186,158 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLocalError("");
     setLoading(false);
     if (localRequestRef.current !== null) {
-      localWorkerRef.current?.cancel(localRequestRef.current);
+      cancelLocalRequest(localRequestRef.current);
       localRequestRef.current = null;
       setLocalLoading(false);
       setLocalProgress("Local preview superseded by updated settings.");
     } else {
       setLocalProgress("");
     }
-  }, [previewConfigKey]);
+  }, [previewConfigKey, cancelLocalRequest]);
 
-  useEffect(() => () => localWorkerRef.current?.dispose(), []);
+  useEffect(() => () => {
+    if (typeof localRequestRef.current === "string") void localRunCoordinatorRef.current?.cancel(localRequestRef.current);
+    localWorkerRef.current?.dispose();
+  }, []);
 
   const fetchClassMetrics = useCallback(async () => {
-    try {
-      const data = await getClassificationMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      setClassMetrics(data);
+    const localMetricClassifiers = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"];
+    const localMetricDatasets = ["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"];
+    if (localFirstMode && (!localFirstEligible || !localMetricClassifiers.includes(algorithm) || !localMetricDatasets.includes(datasetName))) {
+      setClassMetrics(null);
+      setClassMetricsLocal(false);
+      setLocalMetricsError("Local classification metrics support the nine seeded synthetic datasets and 13 bounded classifiers. Select Run with server explicitly to use the API for other cases.");
       setActivePanel("metrics");
+      return;
+    }
+    if (localFirstMode && localFirstEligible && localMetricClassifiers.includes(algorithm) && localMetricDatasets.includes(datasetName)) {
+      const generation = ++localMetricsGenerationRef.current;
+      let requestId: number | string | null = null;
+      const localHyperparameters = localClassificationParameters(algorithm, hyperparameters);
+      setClassMetrics(null);
+      setClassMetricsLocal(false);
+      setLocalMetricsError("");
+      setLocalMetricsLoading(true);
+      setLocalMetricsProgress("Starting local stratified classification evaluation…");
+      setActivePanel("metrics");
+      try {
+        const run = runCataloguedLocal<ClassificationMetrics>({
+          operation: "classification-metrics",
+          algorithm: algorithm as LocalClassificationMetricsRequest["algorithm"],
+          dataset_name: datasetName as LocalClassificationMetricsRequest["dataset_name"],
+          hyperparameters: localHyperparameters,
+          noise,
+          n_samples: nSamples,
+        }, (message) => {
+          if (generation === localMetricsGenerationRef.current) setLocalMetricsProgress(message);
+        });
+        requestId = run.requestId;
+        localMetricsRequestRef.current = requestId;
+        const output = await run.promise;
+        if (generation === localMetricsGenerationRef.current) {
+          setClassMetrics(output.result);
+          setClassMetricsLocal(true);
+          setLocalMetricsProgress(`Local stratified classification metrics completed with scikit-learn ${output.provenance.scikit_learn_version}.`);
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError") && generation === localMetricsGenerationRef.current) {
+          setLocalMetricsError(error instanceof Error ? error.message : String(error));
+          setActivePanel("metrics");
+        }
+      } finally {
+        if (requestId === null || localMetricsRequestRef.current === requestId) {
+          localMetricsRequestRef.current = null;
+          if (generation === localMetricsGenerationRef.current) setLocalMetricsLoading(false);
+        }
+      }
+      return;
+    }
+    const generation = ++localMetricsGenerationRef.current;
+    try {
+      setClassMetrics(null);
+      setClassMetricsLocal(false);
+      setLocalMetricsError("");
+      setLocalMetricsProgress("");
+      const data = await getClassificationMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
+      if (generation === localMetricsGenerationRef.current) {
+        setClassMetrics(data);
+        setActivePanel("metrics");
+      }
     } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstEligible, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchRegMetrics = useCallback(async () => {
-    try {
-      const data = await getRegressionMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      setRegMetrics(data);
+    if (localFirstMode && (!localFirstEligible || !["sine", "diabetes", "diabetes-full"].includes(datasetName))) {
+      setRegMetrics(null);
+      setRegMetricsLocal(false);
+      setLocalMetricsError("Local regression metrics support the seeded sine and bundled Diabetes datasets. Select Run with server explicitly for other cases.");
       setActivePanel("metrics");
+      return;
+    }
+    if (localFirstMode && localFirstEligible && ["sine", "diabetes", "diabetes-full"].includes(datasetName)) {
+      const generation = ++localMetricsGenerationRef.current;
+      let requestId: number | string | null = null;
+      setRegMetrics(null);
+      setRegMetricsLocal(false);
+      setLocalMetricsError("");
+      setLocalMetricsLoading(true);
+      setLocalMetricsProgress("Starting local five-fold regression evaluation…");
+      try {
+        const localHyperparameters: Record<string, number> = algorithm === "ridge" || algorithm === "lasso"
+          ? { alpha: hyperparameters.alpha ?? 1 }
+          : algorithm === "gaussian-process-regressor" ? { alpha: hyperparameters.alpha ?? 0.01 }
+            : algorithm === "mlp-regressor" ? { hidden_layer_sizes: hyperparameters.hidden_layer_sizes ?? 100 }
+              : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 }
+                : ["svr-linear", "svr-rbf"].includes(algorithm) ? { C: hyperparameters.C ?? 1 }
+                  : algorithm === "svr-poly" ? { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 }
+                    : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 }
+                      : algorithm === "knn-regressor" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 }
+                        : ["random-forest-regressor", "gradient-boosting-regressor"].includes(algorithm) ? { n_estimators: hyperparameters.n_estimators ?? 100 } : {};
+        const run = runCataloguedLocal<RegressionMetricsResponse>({
+          operation: "regression-metrics",
+          algorithm: algorithm as LocalRegressionRequest["algorithm"],
+          dataset_name: datasetName as LocalRegressionRequest["dataset_name"],
+          hyperparameters: localHyperparameters,
+          noise: datasetName === "sine" ? noise : 0,
+          n_samples: nSamples,
+        }, (message) => {
+          if (generation === localMetricsGenerationRef.current) setLocalMetricsProgress(message);
+        });
+        requestId = run.requestId;
+        localMetricsRequestRef.current = requestId;
+        const output = await run.promise;
+        if (generation === localMetricsGenerationRef.current) {
+          setRegMetrics(output.result);
+          setRegMetricsLocal(true);
+          setLocalMetricsProgress(`Local five-fold regression metrics completed with scikit-learn ${output.provenance.scikit_learn_version}.`);
+          setActivePanel("metrics");
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError") && generation === localMetricsGenerationRef.current) {
+          setLocalMetricsError(error instanceof Error ? error.message : String(error));
+          setActivePanel("metrics");
+        }
+      } finally {
+        if (requestId === null || localMetricsRequestRef.current === requestId) {
+          localMetricsRequestRef.current = null;
+          if (generation === localMetricsGenerationRef.current) setLocalMetricsLoading(false);
+        }
+      }
+      return;
+    }
+    const generation = ++localMetricsGenerationRef.current;
+    try {
+      setRegMetrics(null);
+      setRegMetricsLocal(false);
+      setLocalMetricsError("");
+      setLocalMetricsProgress("");
+      const data = await getRegressionMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
+      if (generation === localMetricsGenerationRef.current) {
+        setRegMetrics(data);
+        setActivePanel("metrics");
+      }
     } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstEligible, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchClustMetrics = useCallback(async () => {
     if (result && "metrics" in result) {
@@ -762,46 +1347,401 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   }, [result]);
 
   const fetchCV = useCallback(async () => {
-    try {
-      const data = await getCrossValidation({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      setCvResult(data);
+    if (localFirstMode) {
+      const folds = 5;
+      const reason = localClassificationCrossValidationLimitReason(localFirstSelection, folds);
+      if (reason) {
+        analysisGenerationRef.current++;
+        if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+        analysisRequestRef.current = null;
+        setCvResult(null);
+        setCvLocal(false);
+        setAnalysisError(`${reason} Select the server run mode explicitly to use the legacy API.`);
+        setAnalysisProgress("");
+        setAnalysisLoading(false);
+        setActivePanel("cv");
+        return;
+      }
+      const generation = ++analysisGenerationRef.current;
+      if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+      let requestId: number | string | null = null;
+      setCvResult(null);
+      setCvTask("classification");
+      setCvLocal(true);
+      setAnalysisError("");
+      setAnalysisProgress("Starting local stratified cross-validation…");
+      setAnalysisLoading(true);
       setActivePanel("cv");
+      try {
+        const request: LocalClassificationCrossValidationRequest = {
+          operation: "classification-cross-validation",
+          algorithm: algorithm as LocalClassificationCrossValidationRequest["algorithm"],
+          dataset_name: datasetName as LocalClassificationCrossValidationRequest["dataset_name"],
+          hyperparameters: localClassificationParameters(algorithm, hyperparameters),
+          noise,
+          n_samples: nSamples,
+          n_folds: folds,
+        };
+        const run = runCataloguedLocal<ClassificationCrossValidationResponse>(request as unknown as Record<string, unknown>, (message) => {
+          if (generation === analysisGenerationRef.current) setAnalysisProgress(message);
+        });
+        requestId = run.requestId;
+        analysisRequestRef.current = requestId;
+        const output = await run.promise;
+        if (generation === analysisGenerationRef.current) {
+          setCvResult(output.result);
+          setAnalysisProgress(`Local five-fold classification evaluation completed with scikit-learn ${output.provenance.scikit_learn_version}.`);
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (analysisRequestRef.current === requestId) analysisRequestRef.current = null;
+        if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
+      }
+      return;
+    }
+    try {
+      const generation = ++analysisGenerationRef.current;
+      if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+      setCvResult(null);
+      setAnalysisError("");
+      setAnalysisProgress("");
+      setAnalysisLoading(false);
+      setCvTask("classification");
+      setCvLocal(false);
+      const data = await getCrossValidation({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
+      if (generation === analysisGenerationRef.current) {
+        setCvResult(data);
+        setActivePanel("cv");
+      }
     } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchCoef = useCallback(async () => {
+    if (localFirstMode) {
+      const reason = localClassificationCoefficientsLimitReason(localFirstSelection);
+      if (reason) {
+        analysisGenerationRef.current++;
+        if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+        analysisRequestRef.current = null;
+        setCoefResult(null);
+        setCoefLocal(false);
+        setAnalysisError(`${reason} Select the server run mode explicitly to use the legacy API.`);
+        setAnalysisProgress("");
+        setAnalysisLoading(false);
+        setActivePanel("coefficients");
+        return;
+      }
+      const generation = ++analysisGenerationRef.current;
+      if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+      let requestId: number | string | null = null;
+      setCoefResult(null);
+      setCoefLocal(true);
+      setAnalysisError("");
+      setAnalysisProgress("Starting local classifier coefficient analysis…");
+      setAnalysisLoading(true);
+      setActivePanel("coefficients");
+      try {
+        const request: LocalClassificationCoefficientsRequest = {
+          operation: "classification-coefficients",
+          algorithm: algorithm as LocalClassificationCoefficientsRequest["algorithm"],
+          dataset_name: datasetName as LocalClassificationCoefficientsRequest["dataset_name"],
+          hyperparameters: localClassificationParameters(algorithm, hyperparameters),
+          noise,
+          n_samples: nSamples,
+        };
+        const run = runCataloguedLocal<CoefficientResponse>(request as unknown as Record<string, unknown>, (message) => {
+          if (generation === analysisGenerationRef.current) setAnalysisProgress(message);
+        });
+        requestId = run.requestId;
+        analysisRequestRef.current = requestId;
+        const output = await run.promise;
+        if (generation === analysisGenerationRef.current) {
+          setCoefResult(output.result);
+          setAnalysisProgress(`Local classifier summary completed with scikit-learn ${output.provenance.scikit_learn_version}.`);
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (analysisRequestRef.current === requestId) analysisRequestRef.current = null;
+        if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
+      }
+      return;
+    }
+    const generation = ++analysisGenerationRef.current;
+    if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+    analysisRequestRef.current = null;
+    setAnalysisLoading(false);
+    setAnalysisError("");
+    setAnalysisProgress("");
+    setCoefLocal(false);
     try {
       const data = await getCoefficients({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      setCoefResult(data);
-      setActivePanel("coefficients");
+      if (generation === analysisGenerationRef.current) {
+        setCoefResult(data);
+        setActivePanel("coefficients");
+      }
     } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchLC = useCallback(async () => {
+    if (localFirstMode) {
+      const reason = localClassificationLearningCurveLimitReason(localFirstSelection);
+      if (reason) {
+        analysisGenerationRef.current++;
+        if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+        analysisRequestRef.current = null;
+        setLcResult(null);
+        setAnalysisError(`${reason} Select the server run mode explicitly to use the legacy API.`);
+        setAnalysisProgress("");
+        setAnalysisLoading(false);
+        setActivePanel("learning");
+        return;
+      }
+      const generation = ++analysisGenerationRef.current;
+      if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+      let requestId: number | string | null = null;
+      setLcResult(null);
+      setAnalysisError("");
+      setAnalysisProgress("Starting local classification learning curve…");
+      setAnalysisLoading(true);
+      setActivePanel("learning");
+      try {
+        const request: LocalClassificationLearningCurveRequest = {
+          operation: "classification-learning-curve",
+          algorithm: algorithm as LocalClassificationLearningCurveRequest["algorithm"],
+          dataset_name: datasetName as LocalClassificationLearningCurveRequest["dataset_name"],
+          hyperparameters: localClassificationParameters(algorithm, hyperparameters),
+          noise,
+          n_samples: nSamples,
+        };
+        const run = runCataloguedLocal<LearningCurveResponse>(request as unknown as Record<string, unknown>, (message) => {
+          if (generation === analysisGenerationRef.current) setAnalysisProgress(message);
+        });
+        requestId = run.requestId;
+        analysisRequestRef.current = requestId;
+        const output = await run.promise;
+        if (generation === analysisGenerationRef.current) {
+          setLcResult(output.result);
+          setAnalysisProgress(`Local classification learning curve completed with scikit-learn ${output.provenance.scikit_learn_version}.`);
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (analysisRequestRef.current === requestId) analysisRequestRef.current = null;
+        if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
+      }
+      return;
+    }
+    const generation = ++analysisGenerationRef.current;
+    if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+    analysisRequestRef.current = null;
+    setAnalysisLoading(false);
+    setAnalysisError("");
+    setAnalysisProgress("");
     try {
       const data = await getLearningCurve({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      setLcResult(data);
-      setActivePanel("learning");
+      if (generation === analysisGenerationRef.current) {
+        setLcResult(data);
+        setActivePanel("learning");
+      }
     } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchRegLC = useCallback(async () => {
+    if (localFirstMode) {
+      const reason = localRegressionEvaluationLimitReason(localFirstSelection, "learning-curve");
+      if (reason) {
+        analysisGenerationRef.current++;
+        if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+        analysisRequestRef.current = null;
+        setLcResult(null);
+        setAnalysisError(`${reason} Select the server run mode explicitly to use the legacy API.`);
+        setAnalysisProgress("");
+        setAnalysisLoading(false);
+        setActivePanel("learning");
+        return;
+      }
+      const generation = ++analysisGenerationRef.current;
+      if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+      let requestId: number | string | null = null;
+      setLcResult(null);
+      setAnalysisError("");
+      setAnalysisProgress("Starting local regression learning curve…");
+      setAnalysisLoading(true);
+      setActivePanel("learning");
+      try {
+        const request: LocalRegressionLearningCurveRequest = {
+          operation: "regression-learning-curve",
+          algorithm: algorithm as LocalRegressionRequest["algorithm"],
+          dataset_name: datasetName as LocalRegressionRequest["dataset_name"],
+          hyperparameters: localRegressionParameters(algorithm, hyperparameters),
+          noise: datasetName === "sine" ? noise : 0,
+          n_samples: nSamples,
+        };
+        const run = runCataloguedLocal<LearningCurveResponse>(request as unknown as Record<string, unknown>, (message) => {
+          if (generation === analysisGenerationRef.current) setAnalysisProgress(message);
+        });
+        requestId = run.requestId;
+        analysisRequestRef.current = requestId;
+        const output = await run.promise;
+        if (generation === analysisGenerationRef.current) {
+          setLcResult(output.result);
+          setAnalysisProgress(`Local learning curve completed with scikit-learn ${output.provenance.scikit_learn_version}.`);
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (analysisRequestRef.current === requestId) analysisRequestRef.current = null;
+        if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
+      }
+      return;
+    }
+    const generation = ++analysisGenerationRef.current;
+    if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+    analysisRequestRef.current = null;
+    setAnalysisLoading(false);
+    setAnalysisError("");
+    setAnalysisProgress("");
     try {
       const data = await getRegressionLearningCurve({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      setLcResult(data);
-      setActivePanel("learning");
+      if (generation === analysisGenerationRef.current) {
+        setLcResult(data);
+        setActivePanel("learning");
+      }
     } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchRegCV = useCallback(async () => {
+    if (localFirstMode) {
+      const reason = localRegressionEvaluationLimitReason(localFirstSelection, "cross-validation", 5);
+      if (reason) {
+        analysisGenerationRef.current++;
+        if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+        analysisRequestRef.current = null;
+        setCvResult(null);
+        setAnalysisProgress("");
+        setAnalysisLoading(false);
+        setAnalysisError(`${reason} Select the server run mode explicitly to use the legacy API.`);
+        setActivePanel("cv");
+        return;
+      }
+      const generation = ++analysisGenerationRef.current;
+      if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+      let requestId: number | string | null = null;
+      setCvResult(null);
+      setCvTask("regression");
+      setCvLocal(true);
+      setAnalysisError("");
+      setAnalysisProgress("Starting local regression cross-validation…");
+      setAnalysisLoading(true);
+      setActivePanel("cv");
+      try {
+        const request: LocalRegressionCrossValidationRequest = {
+          operation: "regression-cross-validation",
+          algorithm: algorithm as LocalRegressionRequest["algorithm"],
+          dataset_name: datasetName as LocalRegressionRequest["dataset_name"],
+          hyperparameters: localRegressionParameters(algorithm, hyperparameters),
+          noise: datasetName === "sine" ? noise : 0,
+          n_samples: nSamples,
+          n_folds: 5,
+        };
+        const run = runCataloguedLocal<RegressionCrossValidationResponse>(request as unknown as Record<string, unknown>, (message) => {
+          if (generation === analysisGenerationRef.current) setAnalysisProgress(message);
+        });
+        requestId = run.requestId;
+        analysisRequestRef.current = requestId;
+        const output = await run.promise;
+        if (generation === analysisGenerationRef.current) {
+          setCvResult(output.result);
+          setAnalysisProgress(`Local five-fold evaluation completed with scikit-learn ${output.provenance.scikit_learn_version}.`);
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (analysisRequestRef.current === requestId) analysisRequestRef.current = null;
+        if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
+      }
+      return;
+    }
+    const generation = ++analysisGenerationRef.current;
+    if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+    analysisRequestRef.current = null;
+    setAnalysisLoading(false);
+    setAnalysisError("");
+    setAnalysisProgress("");
     try {
       const data = await getRegressionCrossValidation({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      setCvResult(data);
-      setActivePanel("cv");
+      if (generation === analysisGenerationRef.current) {
+        setCvResult(data);
+        setCvTask("regression");
+        setCvLocal(false);
+        setActivePanel("cv");
+      }
     } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchElbow = useCallback(async () => {
+    if (localFirstMode) {
+      const generation = ++analysisGenerationRef.current;
+      if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+      setElbowResult(null);
+      setAnalysisError("");
+      setAnalysisProgress("Starting local K-Means elbow analysis…");
+      setAnalysisLoading(true);
+      setActivePanel("elbow");
+      let requestId: number | string | null = null;
+      try {
+        const run = runCataloguedLocal<{ k_values: number[]; inertias: number[]; silhouettes: number[] }>({
+          operation: "clustering-elbow", algorithm: "kmeans", dataset_name: datasetName,
+          hyperparameters: {}, noise, n_samples: nSamples, k_min: 2, k_max: 10,
+        }, (message) => {
+          if (generation === analysisGenerationRef.current) setAnalysisProgress(message);
+        });
+        requestId = run.requestId;
+        analysisRequestRef.current = requestId;
+        const output = await run.promise;
+        const values = output.result;
+        const expectedK = Array.from({ length: 9 }, (_, index) => index + 2);
+        if (!Array.isArray(values.k_values) || values.k_values.length !== expectedK.length
+          || values.k_values.some((value, index) => value !== expectedK[index])
+          || !Array.isArray(values.inertias) || values.inertias.length !== expectedK.length
+          || values.inertias.some((value) => !Number.isFinite(value) || value < 0)
+          || !Array.isArray(values.silhouettes) || values.silhouettes.length !== expectedK.length
+          || values.silhouettes.some((value) => !Number.isFinite(value) || value < -1 || value > 1)) {
+          throw new Error("The local worker returned an invalid elbow or silhouette series.");
+        }
+        if (generation === analysisGenerationRef.current) {
+          setElbowResult(values);
+          setAnalysisProgress(`Local K-Means elbow and silhouette analysis completed with scikit-learn ${output.provenance.scikit_learn_version}.`);
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (analysisRequestRef.current === requestId) analysisRequestRef.current = null;
+        if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
+      }
+      return;
+    }
     try {
       const res = await fetch(`${API_URL}/api/clustering/elbow`, {
         method: "POST",
@@ -812,15 +1752,60 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       setElbowResult(data);
       setActivePanel("elbow");
     } catch (err) { console.error(err); }
-  }, [datasetName, hyperparameters, noise, nSamples]);
+  }, [datasetName, hyperparameters, noise, nSamples, localFirstMode, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchDecisionPath = useCallback(async (point: number[]) => {
+    if (localFirstMode) {
+      const generation = ++analysisGenerationRef.current;
+      if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+      setDpResult(null);
+      setAnalysisError("");
+      setAnalysisProgress("Starting a local classifier fit and query trace…");
+      setAnalysisLoading(true);
+      setActivePanel("decision");
+      let requestId: number | string | null = null;
+      try {
+        if (dataSource !== "synthetic" || uploadedDatasetId || customDatasetId) {
+          throw new Error("Local decision paths currently require a seeded built-in synthetic dataset; choose explicit server mode for this data source.");
+        }
+        const run = runCataloguedLocal<DecisionPathResponse>({
+          operation: "decision-path", algorithm, dataset_name: datasetName,
+          hyperparameters: localClassificationParameters(algorithm, hyperparameters),
+          point, noise, n_samples: nSamples,
+        }, (message) => {
+          if (generation === analysisGenerationRef.current) setAnalysisProgress(message);
+        });
+        requestId = run.requestId;
+        analysisRequestRef.current = requestId;
+        const output = await run.promise;
+        const value = output.result;
+        if (!Array.isArray(value.path) || value.path.length < 1 || value.path.length > 64
+          || value.path.some((item) => typeof item !== "string" || item.length < 1 || item.length > 512)
+          || !Number.isInteger(value.prediction) || value.prediction < 0 || value.prediction > 3
+          || !["tree", "ensemble", "linear", "other"].includes(value.model_type)) {
+          throw new Error("The local worker returned an invalid decision-path result.");
+        }
+        if (generation === analysisGenerationRef.current) {
+          setDpResult(value);
+          setAnalysisProgress(`Local query fit completed with scikit-learn ${output.provenance.scikit_learn_version}.`);
+        }
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (analysisRequestRef.current === requestId) analysisRequestRef.current = null;
+        if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
+      }
+      return;
+    }
     try {
       const data = await getDecisionPath({ algorithm, dataset_name: datasetName, hyperparameters, point, noise, n_samples: nSamples });
       setDpResult(data);
       setActivePanel("decision");
     } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId, localFirstMode, runCataloguedLocal, cancelLocalRequest]);
 
   useEffect(() => {
     if (replayAutoFetchKeyRef.current) {
@@ -832,6 +1817,38 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     }
     if (skipNextAutoRunRef.current) {
       skipNextAutoRunRef.current = false;
+      return;
+    }
+    if (dataSource === "upload" && localCsvInput) {
+      if (!localCsvMode) {
+        setLocalProgress("Mapped CSV values are ready and remain in this browser. Choose Run locally to start the worker; no computation or runtime download has started.");
+        return;
+      }
+      if (!localCsvRunEligible) {
+        setLocalProgress(`${localCsvRunReason ?? "This CSV selection is outside the reviewed local limits."} CSV values remain in this browser.`);
+        return;
+      }
+      const timer = setTimeout(() => { void runLocalCsvPreview(); }, 300);
+      return () => clearTimeout(timer);
+    }
+    if (dataSource === "custom") {
+      if (family !== "classification") {
+        setLocalProgress("Hand-drawn points currently support classification only. Choose a supported classifier or submit the points through the explicit legacy server action.");
+        return;
+      }
+      if (!localFirstArmed) {
+        setLocalProgress("Hand-drawn points remain in this browser. Choose Run locally to start the classifier; no API request or runtime download has started.");
+        return;
+      }
+      if (!localCustomPointsRunEligible) {
+        setLocalProgress(`${localCustomPointsRunReason} The points remain in this browser until you choose the legacy server action.`);
+        return;
+      }
+      const timer = setTimeout(() => { void runLocalCustomPointsPreview(); }, 300);
+      return () => clearTimeout(timer);
+    }
+    if (localFirstMode && !localFirstArmed) {
+      setLocalProgress("Local-first mode is selected. Choose Run locally to download the pinned runtime and start computation; configuration changes will then recompute on-device.");
       return;
     }
     if (localFirstMode) {
@@ -850,11 +1867,33 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     }
     const timer = setTimeout(() => { fetchPrediction(); }, 300);
     return () => clearTimeout(timer);
-  }, [fetchPrediction, previewConfigKey, localFirstEligible, localFirstMode, runLocalForCurrentConfig]);
+  }, [fetchPrediction, previewConfigKey, localFirstEligible, localFirstMode, localFirstArmed, runLocalForCurrentConfig, dataSource, family, localCsvInput, localCsvMode, localCsvRunEligible, localCsvRunReason, runLocalCsvPreview, localCustomPointsRunEligible, localCustomPointsRunReason, runLocalCustomPointsPreview]);
 
   const isClass = (r: unknown): r is PredictionResponse => r !== null && "contour_lines" in (r as Record<string, unknown>);
   const isReg = (r: unknown): r is RegressionResponse => r !== null && "uncertainty_grid" in (r as Record<string, unknown>);
   const isClust = (r: unknown): r is ClusteringResponse => r !== null && "label_grid" in (r as Record<string, unknown>);
+  const asGuestClusteringResult = (value: ClusteringResponse): GuestClusteringRunResult | null => {
+    const metrics = value.metrics as Record<string, unknown>;
+    const labels = metrics.sample_cluster_labels;
+    if (!["kmeans", "dbscan", "agglomerative", "gmm", "spectral"].includes(value.algorithm) || typeof metrics.grid_assignment !== "string"
+      || !Array.isArray(labels) || labels.some((label) => !Number.isInteger(label))) return null;
+    return {
+      label_grid: value.label_grid,
+      algorithm: value.algorithm as GuestClusteringRunResult["algorithm"],
+      cache_hit: value.cache_hit,
+      points: value.points,
+      metrics: {
+        grid_assignment: metrics.grid_assignment as GuestClusteringRunResult["metrics"]["grid_assignment"],
+        sample_cluster_labels: labels as number[],
+        ...(typeof metrics.silhouette === "number" ? { silhouette: metrics.silhouette } : {}),
+        ...(typeof metrics.davies_bouldin === "number" ? { davies_bouldin: metrics.davies_bouldin } : {}),
+        ...(typeof metrics.calinski_harabasz === "number" ? { calinski_harabasz: metrics.calinski_harabasz } : {}),
+        ...(typeof metrics.inertia === "number" ? { inertia: metrics.inertia } : {}),
+      },
+      grid_bounds: value.grid_bounds,
+      viz_metadata: value.viz_metadata as GuestClusteringRunResult["viz_metadata"],
+    };
+  };
   const algorithmInfo = ALGORITHMS.find((item) => item.name === algorithm);
   const researchOutput = !result
     ? { state: "No computed result is available in this view." }
@@ -905,24 +1944,37 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
   const replayGuestRun = (run: GuestRunSnapshot) => {
     const config = run.config;
+    const uploadedCsv = config.family === "classification" && config.dataset_name === "uploaded-csv" ? config : null;
+    const customPoints = config.family === "classification" && config.dataset_name === "custom-points" ? config : null;
+    const customPointRows = customPoints?.source_X.map((point, index) => ({ x: point[0], y: point[1], label: customPoints.source_y[index] })) ?? [];
     const nextKey = JSON.stringify([
-      config.family, config.algorithm, config.hyperparameters, config.dataset_name,
-      config.noise, config.n_samples, config.resolution, "synthetic", null, null,
+      config.family, config.algorithm, config.hyperparameters, uploadedCsv ? "uploaded" : config.dataset_name,
+      config.noise, config.n_samples, config.resolution, uploadedCsv ? "upload" : customPoints ? "custom" : "synthetic", null, null,
+      customPoints ? customPointRows : null,
     ]);
     const changed = nextKey !== previewConfigKey;
     replayAutoFetchKeyRef.current = changed ? nextKey : null;
     resultGenerationRef.current++;
     if (localRequestRef.current !== null) {
-      localWorkerRef.current?.cancel(localRequestRef.current);
+      cancelLocalRequest(localRequestRef.current);
       localRequestRef.current = null;
       setLocalLoading(false);
     }
-    setDataSource("synthetic");
+    setDataSource(uploadedCsv ? "upload" : customPoints ? "custom" : "synthetic");
+    setCustomPoints(customPointRows);
+    setLocalFirstArmed(false);
+    setLocalCsvMode(false);
+    setLocalCsvInput(uploadedCsv && run.source_data ? {
+      source: "local-csv", fileName: "Saved local dataset", sha256: uploadedCsv.source_sha256,
+      featureNames: uploadedCsv.feature_names, targetName: uploadedCsv.target_name, classNames: uploadedCsv.class_names,
+      X: run.source_data.X, y: run.source_data.y, rowIds: run.source_data.row_ids,
+      sourceRowCount: uploadedCsv.source_row_count, excludedRows: uploadedCsv.excluded_row_count,
+    } : null);
     useAppStore.setState({
       family: config.family,
       algorithm: config.algorithm,
       hyperparameters: config.hyperparameters,
-      datasetName: config.dataset_name,
+      datasetName: uploadedCsv ? "uploaded" : config.dataset_name,
       noise: config.noise,
       nSamples: config.n_samples,
       resolution: config.resolution,
@@ -930,7 +1982,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       customDatasetId: null,
     });
     setLoading(false);
-    setResult({ ...run.result, viz_metadata: run.result.viz_metadata ?? undefined });
+    setResult(("viz_metadata" in run.result ? { ...run.result, viz_metadata: run.result.viz_metadata ?? undefined } : run.result) as unknown as typeof result);
     setLocalError("");
     setLocalProvenance(run.provenance);
     setResultProvenance({
@@ -939,36 +1991,53 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       createdAt: run.created_at,
       runId: run.id,
       algorithm: run.config.algorithm,
-      dataset: run.config.dataset_name,
+      dataset: uploadedCsv ? guestUploadedCsvEvidenceDataset(uploadedCsv) : customPoints ? guestCustomPointsEvidenceDataset(customPoints) : run.config.family === "dim-reduction" ? `built-in ${run.config.dataset_name}` : `synthetic ${run.config.dataset_name}`,
       request: {
         hyperparameters: run.config.hyperparameters,
         noise: run.config.noise,
         n_samples: run.config.n_samples,
         resolution: run.config.resolution,
+        ...(run.config.family === "dim-reduction" ? { n_components: run.config.n_components } : {}),
       },
       runtime: run.provenance,
     });
-    setLocalProgress("Replayed the saved local result. Metrics were not recomputed.");
+    setLocalProgress(uploadedCsv
+      ? `Replayed ${uploadedCsv.n_samples} complete mapped rows; ${uploadedCsv.excluded_row_count} incomplete rows were excluded. Metrics were not recomputed.`
+      : customPoints ? `Replayed ${customPoints.n_samples} hand-drawn points. The classifier was not recomputed.`
+      : "Replayed the saved local result. Metrics were not recomputed.");
   };
 
   const restoreGuestConfig = (config: GuestRunConfig) => {
+    const uploadedCsv = config.family === "classification" && config.dataset_name === "uploaded-csv" ? config : null;
+    const customPoints = config.family === "classification" && config.dataset_name === "custom-points" ? config : null;
+    const customPointRows = customPoints?.source_X.map((point, index) => ({ x: point[0], y: point[1], label: customPoints.source_y[index] })) ?? [];
     const nextKey = JSON.stringify([
-      config.family, config.algorithm, config.hyperparameters, config.dataset_name,
-      config.noise, config.n_samples, config.resolution, "synthetic", null, null,
+      config.family, config.algorithm, config.hyperparameters, uploadedCsv ? "uploaded" : config.dataset_name,
+      config.noise, config.n_samples, config.resolution, uploadedCsv ? "upload" : customPoints ? "custom" : "synthetic", null, null,
+      customPoints ? customPointRows : null,
     ]);
     replayAutoFetchKeyRef.current = nextKey;
     resultGenerationRef.current++;
     if (localRequestRef.current !== null) {
-      localWorkerRef.current?.cancel(localRequestRef.current);
+      cancelLocalRequest(localRequestRef.current);
       localRequestRef.current = null;
     }
     setLocalLoading(false);
-    setDataSource("synthetic");
+    setDataSource(uploadedCsv ? "upload" : customPoints ? "custom" : "synthetic");
+    setCustomPoints(customPointRows);
+    setLocalFirstArmed(false);
+    setLocalCsvMode(false);
+    const hasMatchingUploadedCsv = Boolean(uploadedCsv && localCsvInput && localCsvInput.sha256 === uploadedCsv.source_sha256
+      && JSON.stringify(localCsvInput.featureNames) === JSON.stringify(uploadedCsv.feature_names)
+      && localCsvInput.targetName === uploadedCsv.target_name
+      && localCsvInput.sourceRowCount === uploadedCsv.source_row_count
+      && localCsvInput.excludedRows === uploadedCsv.excluded_row_count);
+    if (uploadedCsv && !hasMatchingUploadedCsv) setLocalCsvInput(null);
     useAppStore.setState({
       family: config.family,
       algorithm: config.algorithm,
       hyperparameters: config.hyperparameters,
-      datasetName: config.dataset_name,
+      datasetName: uploadedCsv ? "uploaded" : customPoints ? "custom-points" : config.dataset_name,
       noise: config.noise,
       nSamples: config.n_samples,
       resolution: config.resolution,
@@ -980,47 +2049,138 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLocalError("");
     setLocalProvenance(null);
     setResultProvenance(null);
-    setLocalProgress("Draft settings restored. Run the local preview to compute a new result.");
+    setLocalProgress(uploadedCsv && !hasMatchingUploadedCsv
+      ? "Draft settings restored. Re-select the same CSV and mapping to run this local experiment again."
+      : customPoints ? "Draft settings restored with the exact hand-drawn points. Choose Run locally to compute a new result."
+      : "Draft settings restored. Run locally to compute a new result.");
   };
 
-  const guestRunConfig: GuestRunConfig | null = useMemo(() => family === "regression"
-    ? datasetName === "sine" && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
-      && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(algorithm)
+  const guestRunConfig: GuestRunConfig | null = useMemo(() => {
+    const uploadedClassifierHyperparameters: Record<string, Record<string, number>> = {
+      "logistic-regression": { C: hyperparameters.C ?? 1 },
+      knn: { n_neighbors: hyperparameters.n_neighbors ?? 5 },
+      "decision-tree": { max_depth: hyperparameters.max_depth ?? 5 },
+      "rbf-svm": { C: hyperparameters.C ?? 1 },
+      "linear-svm": { C: hyperparameters.C ?? 1 },
+      "poly-svm": { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 },
+      "random-forest": { n_estimators: hyperparameters.n_estimators ?? 100 },
+      "extra-trees": { n_estimators: hyperparameters.n_estimators ?? 100 },
+      adaboost: { n_estimators: hyperparameters.n_estimators ?? 50 },
+      "gradient-boosting": { n_estimators: hyperparameters.n_estimators ?? 100 },
+      "gaussian-nb": { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 },
+      qda: { reg_param: hyperparameters.reg_param ?? 0.01 },
+      "gp-classifier": { length_scale: hyperparameters.length_scale ?? 1 },
+      perceptron: { alpha: hyperparameters.alpha ?? 0.0001 },
+      mlp: { hidden_layer_sizes: hyperparameters.hidden_layer_sizes ?? 100 },
+    };
+    if (family === "classification" && dataSource === "upload" && localCsvInput
+      && localCsvRunEligible && uploadedClassifierHyperparameters[algorithm]) {
+      return {
+        family: "classification",
+        algorithm: algorithm as GuestUploadedClassificationRunConfig["algorithm"],
+        dataset_name: "uploaded-csv",
+          hyperparameters: uploadedClassifierHyperparameters[algorithm] as GuestClassificationRunConfig["hyperparameters"],
+        noise: 0, n_samples: localCsvInput.X.length, resolution: Math.max(20, Math.min(120, resolution)), seed: 42,
+        source_sha256: localCsvInput.sha256, feature_names: localCsvInput.featureNames,
+        target_name: localCsvInput.targetName, class_names: localCsvInput.classNames,
+        source_row_count: localCsvInput.sourceRowCount, excluded_row_count: localCsvInput.excludedRows,
+      };
+    }
+    if (family === "classification" && dataSource === "custom" && localCustomPointsRunEligible && uploadedClassifierHyperparameters[algorithm]) {
+      return {
+        family: "classification",
+        algorithm: algorithm as GuestCustomPointsClassificationRunConfig["algorithm"],
+        dataset_name: "custom-points",
+        hyperparameters: uploadedClassifierHyperparameters[algorithm] as GuestClassificationRunConfig["hyperparameters"],
+        noise: 0, n_samples: customPoints.length, resolution: Math.max(20, Math.min(120, resolution)), seed: 42,
+        source_X: customPoints.map(({ x, y }) => [x, y]), source_y: customPoints.map(({ label }) => label),
+        feature_names: ["Feature 1", "Feature 2"], class_names: ["Blue class", "Red class"],
+      };
+    }
+    return family === "regression"
+    ? ["sine", "diabetes", "diabetes-full"].includes(datasetName) && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
+      && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor", "knn-regressor", "random-forest-regressor", "gradient-boosting-regressor", "gaussian-process-regressor", "mlp-regressor"].includes(algorithm)
       ? {
           family: "regression",
           algorithm: algorithm as Extract<GuestRunConfig, { family: "regression" }>["algorithm"],
-          dataset_name: "sine",
+          dataset_name: datasetName as "sine" | "diabetes" | "diabetes-full",
           hyperparameters: ["ridge", "lasso"].includes(algorithm) ? { alpha: hyperparameters.alpha ?? 1 }
-            : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 }
+                    : algorithm === "gaussian-process-regressor" ? { alpha: hyperparameters.alpha ?? 0.01 }
+                    : algorithm === "mlp-regressor" ? { hidden_layer_sizes: hyperparameters.hidden_layer_sizes ?? 100 }
+                    : algorithm === "elastic-net" ? { alpha: hyperparameters.alpha ?? 1, l1_ratio: hyperparameters.l1_ratio ?? 0.5 }
               : ["svr-linear", "svr-rbf"].includes(algorithm) ? { C: hyperparameters.C ?? 1 }
                 : algorithm === "svr-poly" ? { C: hyperparameters.C ?? 1, degree: hyperparameters.degree ?? 3 }
-                  : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 } : {},
-          noise, n_samples: nSamples, resolution, seed: 42,
+                  : algorithm === "decision-tree-regressor" ? { max_depth: hyperparameters.max_depth ?? 5 }
+                    : algorithm === "knn-regressor" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 }
+                      : ["random-forest-regressor", "gradient-boosting-regressor"].includes(algorithm) ? { n_estimators: hyperparameters.n_estimators ?? 100 } : {},
+          noise: datasetName === "sine" ? noise : 0, n_samples: nSamples, resolution, seed: 42,
         }
       : null
-    : datasetName === "blobs" && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
-      && ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm)
+              : (isLocalSyntheticClassificationDataset(datasetName) || isLocalBuiltinClassificationDataset(datasetName)) && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
+      && uploadedClassifierHyperparameters[algorithm]
       ? {
           family: "classification",
           algorithm: algorithm as Extract<GuestRunConfig, { family: "classification" }>["algorithm"],
-          dataset_name: "blobs",
-          hyperparameters: algorithm === "gaussian-nb" ? { var_smoothing: hyperparameters.var_smoothing ?? 1e-9 }
-            : algorithm === "decision-tree" ? { max_depth: hyperparameters.max_depth ?? 5 }
-              : algorithm === "knn" ? { n_neighbors: hyperparameters.n_neighbors ?? 5 }
-                : algorithm === "random-forest" ? { n_estimators: hyperparameters.n_estimators ?? 100 }
-                  : { C: hyperparameters.C ?? 1 },
-          noise, n_samples: nSamples, resolution, seed: 42,
+          dataset_name: datasetName as GuestClassificationRunConfig["dataset_name"],
+          hyperparameters: uploadedClassifierHyperparameters[algorithm] as GuestClassificationRunConfig["hyperparameters"],
+          noise: isLocalBuiltinClassificationDataset(datasetName) ? 0 : noise, n_samples: nSamples, resolution, seed: 42,
         }
-      : null, [family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, dataSource, uploadedDatasetId, customDatasetId]);
+      : null;
+  }, [family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, dataSource, uploadedDatasetId, customDatasetId, localCsvInput, localCsvRunEligible, customPoints, localCustomPointsRunEligible]);
 
   const guestRunRequestMatchesDisplayedResult = resultProvenance?.mode === "local-computation"
     && guestRunRequestMatchesConfig(guestRunConfig, resultProvenance);
+  const localHeldoutBuiltinCapability = guestRunConfig?.family === "classification"
+    ? localBuiltinClassificationCapability(guestRunConfig.dataset_name)
+    : null;
+  const localHeldoutClassNames = guestRunConfig?.family === "classification"
+    ? guestRunConfig.dataset_name === "uploaded-csv" ? guestRunConfig.class_names : localHeldoutBuiltinCapability?.classNames
+    : undefined;
+  const localHeldoutDataDescription = guestRunConfig?.family === "classification"
+    ? guestRunConfig.dataset_name === "uploaded-csv"
+      ? `the ${guestRunConfig.n_samples} complete mapped CSV rows`
+      : localHeldoutBuiltinCapability
+        ? `the bundled scikit-learn ${guestRunConfig.dataset_name} rows (${localHeldoutBuiltinCapability.featureNames.join(" and ")})`
+        : `the seeded synthetic ${guestRunConfig.dataset_name} data`
+    : undefined;
+  const localHeldoutPreprocessingNote = guestRunConfig?.family === "classification"
+    ? guestRunConfig.dataset_name === "uploaded-csv"
+      ? "StandardScaler is fit on training rows only; the visualization PCA projection is not reused. Rows remain in this browser."
+      : localHeldoutBuiltinCapability
+        ? localAutopsyUsesStandardScaling(guestRunConfig.algorithm)
+          ? "Registered source rows are unchanged. StandardScaler is fitted on the training split and applied to its holdout; the FastAPI fallback currently uses raw feature scales, so its metrics can differ. The visualization PCA projection is not reused."
+          : "Registered source rows are unchanged and this classifier uses their original feature scales. The visualization PCA projection is not reused."
+        : "No uploaded source rows are used; the visualization fit is not reused."
+    : undefined;
 
   const fetchLocalHeldoutMetrics = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
-    if (!supportsLocalHeldoutMetrics(localFirstSelection)) {
+    const uploadedCsv = guestRunConfig.dataset_name === "uploaded-csv"
+      && localCsvInput
+      && localCsvInput.sha256 === guestRunConfig.source_sha256
+      && localCsvInput.targetName === guestRunConfig.target_name
+      && JSON.stringify(localCsvInput.featureNames) === JSON.stringify(guestRunConfig.feature_names)
+      && JSON.stringify(localCsvInput.classNames) === JSON.stringify(guestRunConfig.class_names)
+      && localCsvInput.sourceRowCount === guestRunConfig.source_row_count
+      && localCsvInput.excludedRows === guestRunConfig.excluded_row_count
+      && localCsvInput.X.length === guestRunConfig.n_samples
+      ? localCsvInput
+      : null;
+    const localHyperparameters: Record<string, number> = Object.fromEntries(
+      Object.entries(guestRunConfig.hyperparameters)
+        .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+    );
+    const canRun = uploadedCsv
+      ? supportsLocalUploadedHoldout({ algorithm: guestRunConfig.algorithm, hyperparameters: localHyperparameters, X: uploadedCsv.X, y: uploadedCsv.y })
+      : supportsLocalHeldoutMetrics(localFirstSelection);
+    if (!canRun) {
       const trainRows = Math.floor(guestRunConfig.n_samples * 0.75);
-      setLocalMetricsError(`This configuration exceeds the local held-out evaluation limits. For KNN, use fewer than ${trainRows} neighbors for the 75/25 split; otherwise reduce the sample or grid workload.`);
+      const message = guestRunConfig.dataset_name === "uploaded-csv" && !uploadedCsv
+        ? "The mapped CSV no longer matches the displayed result. Re-select the original file and mapping before evaluating."
+        : uploadedCsv
+          ? "The mapped CSV does not have enough rows per class for a stratified 75/25 split, or the selected classifier exceeds local limits."
+          : `This configuration exceeds the local held-out evaluation limits. For KNN, use fewer than ${trainRows} neighbors for the 75/25 split; otherwise reduce the sample or grid workload.`;
+      setLocalMetricsError(message);
       setActivePanel("metrics");
       return;
     }
@@ -1028,25 +2188,39 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     const generation = ++localMetricsGenerationRef.current;
     setLocalHeldoutMetrics(null);
     setClassMetrics(null);
+    setClassMetricsLocal(false);
     setLocalMetricsError("");
     setLocalMetricsProgress("Starting local held-out evaluation…");
     setLocalMetricsLoading(true);
     setActivePanel("metrics");
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.runAutopsy({
+      const run = runCataloguedLocal<ModelAutopsyResponse>((uploadedCsv ? {
+        operation: "uploaded-autopsy",
+        algorithm: guestRunConfig.algorithm as LocalUploadedAutopsyRequest["algorithm"],
+        hyperparameters: localHyperparameters,
+        X: uploadedCsv.X,
+        y: uploadedCsv.y,
+        feature_names: uploadedCsv.featureNames,
+        class_names: uploadedCsv.classNames,
+        source_sha256: uploadedCsv.sha256,
+        row_ids: uploadedCsv.rowIds,
+        test_fraction: 0.25,
+        random_state: 42,
+        max_cases: 1,
+        neighbor_count: 1,
+      } : {
         operation: "autopsy",
         algorithm: guestRunConfig.algorithm,
-        dataset_name: "blobs",
-        hyperparameters: guestRunConfig.hyperparameters,
+        dataset_name: guestRunConfig.dataset_name,
+        hyperparameters: localHyperparameters,
         noise: guestRunConfig.noise,
         n_samples: guestRunConfig.n_samples,
         test_fraction: 0.25,
         random_state: 42,
         max_cases: 1,
         neighbor_count: 1,
-      }, (message) => {
+      }) as unknown as Record<string, unknown>, (message) => {
         if (generation === localMetricsGenerationRef.current) setLocalMetricsProgress(message);
       });
       requestId = run.requestId;
@@ -1066,14 +2240,39 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         if (generation === localMetricsGenerationRef.current) setLocalMetricsLoading(false);
       }
     }
-  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection]);
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, localCsvInput, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchLocalPermutationImportance = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
-    if (!supportsLocalPermutationImportance(localFirstSelection)) {
+    const uploadedCsv = guestRunConfig.dataset_name === "uploaded-csv"
+      && localCsvInput
+      && localCsvInput.sha256 === guestRunConfig.source_sha256
+      && localCsvInput.targetName === guestRunConfig.target_name
+      && JSON.stringify(localCsvInput.featureNames) === JSON.stringify(guestRunConfig.feature_names)
+      && JSON.stringify(localCsvInput.classNames) === JSON.stringify(guestRunConfig.class_names)
+      && localCsvInput.sourceRowCount === guestRunConfig.source_row_count
+      && localCsvInput.excludedRows === guestRunConfig.excluded_row_count
+      && localCsvInput.X.length === guestRunConfig.n_samples
+      ? localCsvInput
+      : null;
+    const localHyperparameters: Record<string, number> = Object.fromEntries(
+      Object.entries(guestRunConfig.hyperparameters)
+        .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+    );
+    const canRun = guestRunConfig.dataset_name === "uploaded-csv"
+      ? Boolean(uploadedCsv && supportsLocalUploadedPermutationImportance({
+        algorithm: guestRunConfig.algorithm, hyperparameters: localHyperparameters,
+        X: uploadedCsv.X, y: uploadedCsv.y, repeats: permutationRepeats,
+      }))
+      : supportsLocalPermutationImportance(localFirstSelection);
+    if (!canRun) {
       const message = guestRunConfig.n_samples < 12
         ? "Local permutation importance needs at least 12 samples for its stratified held-out split. Increase the sample count and rerun locally."
-        : guestRunConfig.algorithm === "knn"
+        : guestRunConfig.dataset_name === "uploaded-csv" && !uploadedCsv
+          ? "The mapped CSV no longer matches the displayed result. Re-select the original file and mapping before computing importance."
+          : guestRunConfig.dataset_name === "uploaded-csv"
+            ? "The mapped CSV needs at least three rows per class, valid mapped features and classifier settings within the local permutation budget."
+            : guestRunConfig.algorithm === "knn"
           ? `KNN needs fewer than ${Math.floor(guestRunConfig.n_samples * 0.75)} neighbors for this held-out training split.`
           : "This configuration exceeds the supported local permutation-importance limits.";
       setPermutationError(message);
@@ -1088,20 +2287,33 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setPermutationProgress("Starting local held-out permutation importance…");
     setPermutationLoading(true);
     setActivePanel("importance");
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.runPermutationImportance({
+      const request: LocalPermutationImportanceRequest | LocalUploadedPermutationImportanceRequest = uploadedCsv ? {
+        operation: "uploaded-permutation",
+        algorithm: guestRunConfig.algorithm as LocalUploadedPermutationImportanceRequest["algorithm"],
+        hyperparameters: localHyperparameters,
+        X: uploadedCsv.X,
+        y: uploadedCsv.y,
+        feature_names: uploadedCsv.featureNames,
+        class_names: uploadedCsv.classNames,
+        source_sha256: uploadedCsv.sha256,
+        row_ids: uploadedCsv.rowIds,
+        scoring: permutationScoring,
+        n_repeats: permutationRepeats,
+        random_state: 42,
+      } : {
         operation: "permutation",
-        algorithm: guestRunConfig.algorithm,
-        dataset_name: "blobs",
-        hyperparameters: guestRunConfig.hyperparameters,
+        algorithm: guestRunConfig.algorithm as LocalPermutationImportanceRequest["algorithm"],
+        dataset_name: guestRunConfig.dataset_name,
+        hyperparameters: localHyperparameters,
         noise: guestRunConfig.noise,
         n_samples: guestRunConfig.n_samples,
         scoring: permutationScoring,
         n_repeats: permutationRepeats,
         random_state: 42,
-      }, (message) => {
+      } as LocalPermutationImportanceRequest;
+      const run = runCataloguedLocal<PermutationImportanceResponse>(request as unknown as Record<string, unknown>, (message) => {
         if (generation === permutationGenerationRef.current) setPermutationProgress(message);
       });
       requestId = run.requestId;
@@ -1122,25 +2334,52 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         if (generation === permutationGenerationRef.current) setPermutationLoading(false);
       }
     }
-  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, permutationScoring, permutationRepeats]);
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, localCsvInput, permutationScoring, permutationRepeats, runCataloguedLocal, cancelLocalRequest]);
 
   const cancelLocalPermutationImportance = useCallback(() => {
     permutationGenerationRef.current++;
-    if (permutationRequestRef.current !== null) localWorkerRef.current?.cancel(permutationRequestRef.current);
+    if (permutationRequestRef.current !== null) cancelLocalRequest(permutationRequestRef.current);
     permutationRequestRef.current = null;
     setPermutationLoading(false);
     setPermutationProgress("Local permutation importance canceled.");
-  }, []);
+  }, [cancelLocalRequest]);
 
   const fetchLocalCalibration = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
-    if (!supportsLocalCalibration(localFirstSelection)) {
+    const uploadedCsv = guestRunConfig.dataset_name === "uploaded-csv"
+      && localCsvInput
+      && localCsvInput.sha256 === guestRunConfig.source_sha256
+      && localCsvInput.targetName === guestRunConfig.target_name
+      && JSON.stringify(localCsvInput.featureNames) === JSON.stringify(guestRunConfig.feature_names)
+      && JSON.stringify(localCsvInput.classNames) === JSON.stringify(guestRunConfig.class_names)
+      && localCsvInput.sourceRowCount === guestRunConfig.source_row_count
+      && localCsvInput.excludedRows === guestRunConfig.excluded_row_count
+      && localCsvInput.X.length === guestRunConfig.n_samples
+      ? localCsvInput
+      : null;
+    const localHyperparameters: Record<string, number> = Object.fromEntries(
+      Object.entries(guestRunConfig.hyperparameters)
+        .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+    );
+    const canRun = uploadedCsv
+      ? supportsLocalUploadedCalibration({ algorithm: guestRunConfig.algorithm, hyperparameters: localHyperparameters, X: uploadedCsv.X, y: uploadedCsv.y, bins: calibrationBins })
+      : supportsLocalCalibration(localFirstSelection);
+    if (!canRun) {
       const message = guestRunConfig.n_samples < 12
         ? "Local calibration diagnostics need at least 12 samples for a stratified held-out split. Increase the sample count and rerun locally."
+        : guestRunConfig.dataset_name === "uploaded-csv" && !uploadedCsv
+          ? "The mapped CSV no longer matches the displayed result. Re-select the original file and mapping before computing reliability."
+          : guestRunConfig.dataset_name === "uploaded-csv"
+            ? "Local CSV reliability requires a binary target, at least three rows per class and a classifier configuration within the local fit limits."
         : guestRunConfig.algorithm === "knn"
           ? `KNN needs fewer than ${Math.floor(guestRunConfig.n_samples * 0.75)} neighbors for this held-out training split.`
           : "This configuration exceeds the supported local calibration limits.";
       setCalibrationError(message);
+      setActivePanel("calibration");
+      return;
+    }
+    if (!uploadedCsv && !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setCalibrationError("Local calibration diagnostics require one of the seeded binary synthetic fixtures.");
       setActivePanel("calibration");
       return;
     }
@@ -1152,19 +2391,31 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setCalibrationProgress("Starting local held-out calibration diagnostics…");
     setCalibrationLoading(true);
     setActivePanel("calibration");
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.runCalibration({
+      const request: LocalCalibrationRequest | LocalUploadedCalibrationRequest = uploadedCsv ? {
+        operation: "uploaded-calibration",
+        algorithm: guestRunConfig.algorithm as LocalUploadedCalibrationRequest["algorithm"],
+        hyperparameters: localHyperparameters,
+        X: uploadedCsv.X,
+        y: uploadedCsv.y,
+        feature_names: uploadedCsv.featureNames,
+        class_names: uploadedCsv.classNames,
+        source_sha256: uploadedCsv.sha256,
+        row_ids: uploadedCsv.rowIds,
+        n_bins: calibrationBins,
+        random_state: 42,
+      } : {
         operation: "calibration",
-        algorithm: guestRunConfig.algorithm,
-        dataset_name: "blobs",
-        hyperparameters: guestRunConfig.hyperparameters,
+        algorithm: guestRunConfig.algorithm as LocalCalibrationRequest["algorithm"],
+        dataset_name: guestRunConfig.dataset_name as LocalCalibrationRequest["dataset_name"],
+        hyperparameters: localHyperparameters,
         noise: guestRunConfig.noise,
         n_samples: guestRunConfig.n_samples,
         n_bins: calibrationBins,
         random_state: 42,
-      }, (message) => {
+      };
+      const run = runCataloguedLocal<LocalCalibrationResult>(request as unknown as Record<string, unknown>, (message) => {
         if (generation === calibrationGenerationRef.current) setCalibrationProgress(message);
       });
       requestId = run.requestId;
@@ -1185,21 +2436,45 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         if (generation === calibrationGenerationRef.current) setCalibrationLoading(false);
       }
     }
-  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, calibrationBins]);
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, localCsvInput, calibrationBins, runCataloguedLocal, cancelLocalRequest]);
 
   const cancelLocalCalibration = useCallback(() => {
     calibrationGenerationRef.current++;
-    if (calibrationRequestRef.current !== null) localWorkerRef.current?.cancel(calibrationRequestRef.current);
+    if (calibrationRequestRef.current !== null) cancelLocalRequest(calibrationRequestRef.current);
     calibrationRequestRef.current = null;
     setCalibrationLoading(false);
     setCalibrationProgress("Local calibration diagnostics canceled.");
-  }, []);
+  }, [cancelLocalRequest]);
 
   const fetchLocalFairness = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
-    if (!supportsLocalFairness(localFirstSelection)) {
+    const uploadedCsv = guestRunConfig.dataset_name === "uploaded-csv"
+      && localCsvInput
+      && localCsvInput.sha256 === guestRunConfig.source_sha256
+      && localCsvInput.targetName === guestRunConfig.target_name
+      && JSON.stringify(localCsvInput.featureNames) === JSON.stringify(guestRunConfig.feature_names)
+      && JSON.stringify(localCsvInput.classNames) === JSON.stringify(guestRunConfig.class_names)
+      && localCsvInput.sourceRowCount === guestRunConfig.source_row_count
+      && localCsvInput.excludedRows === guestRunConfig.excluded_row_count
+      && localCsvInput.X.length === guestRunConfig.n_samples
+      ? localCsvInput
+      : null;
+    const featureCount = uploadedCsv?.featureNames.length ?? 2;
+    const groupFeatureIndex = Math.min(fairnessFeature, featureCount - 1);
+    const localHyperparameters: Record<string, number> = Object.fromEntries(
+      Object.entries(guestRunConfig.hyperparameters)
+        .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+    );
+    const canRun = uploadedCsv
+      ? supportsLocalUploadedFairness({ algorithm: guestRunConfig.algorithm, hyperparameters: localHyperparameters, X: uploadedCsv.X, y: uploadedCsv.y, groupFeatureIndex, groupQuantile: fairnessQuantile })
+      : supportsLocalFairness(localFirstSelection);
+    if (!canRun) {
       const message = guestRunConfig.n_samples < 40
-        ? "Exploratory subgroup diagnostics need at least 40 generated samples. Increase the sample count and rerun locally."
+        ? "Exploratory group diagnostics need at least 40 mapped or generated rows. Increase the sample count and rerun locally."
+        : guestRunConfig.dataset_name === "uploaded-csv" && !uploadedCsv
+          ? "The mapped CSV no longer matches the displayed result. Re-select the original file and mapping before computing groups."
+          : guestRunConfig.dataset_name === "uploaded-csv"
+            ? "CSV group diagnostics require a binary target, at least four rows per class, a valid mapped feature and classifier settings within the local fit limits."
         : guestRunConfig.algorithm === "knn"
           ? `KNN needs fewer than ${Math.floor(guestRunConfig.n_samples * 0.75)} neighbors for this held-out training split.`
           : "This configuration exceeds the supported local subgroup limits.";
@@ -1207,7 +2482,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       setActivePanel("fairness");
       return;
     }
+    if (!uploadedCsv && !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setFairnessError("Local feature-slice diagnostics require one of the seeded binary synthetic fixtures or a mapped binary CSV.");
+      setActivePanel("fairness");
+      return;
+    }
 
+    setFairnessFeature(groupFeatureIndex);
     const generation = ++fairnessGenerationRef.current;
     setFairnessResult(null);
     setFairnessProvenance(null);
@@ -1215,20 +2496,33 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setFairnessProgress("Starting local subgroup evaluation…");
     setFairnessLoading(true);
     setActivePanel("fairness");
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.runFairness({
-        operation: "fairness",
-        algorithm: guestRunConfig.algorithm,
-        dataset_name: "blobs",
-        hyperparameters: guestRunConfig.hyperparameters,
-        noise: guestRunConfig.noise,
-        n_samples: guestRunConfig.n_samples,
-        group_feature: fairnessFeature,
+      const request: LocalFairnessRequest | LocalUploadedFairnessRequest = uploadedCsv ? {
+        operation: "uploaded-fairness",
+        algorithm: guestRunConfig.algorithm as LocalUploadedFairnessRequest["algorithm"],
+        hyperparameters: localHyperparameters,
+        X: uploadedCsv.X,
+        y: uploadedCsv.y,
+        feature_names: uploadedCsv.featureNames,
+        class_names: uploadedCsv.classNames,
+        source_sha256: uploadedCsv.sha256,
+        row_ids: uploadedCsv.rowIds,
+        group_feature_index: groupFeatureIndex,
         group_quantile: fairnessQuantile,
         random_state: 42,
-      }, (message) => {
+      } : {
+        operation: "fairness",
+        algorithm: guestRunConfig.algorithm as LocalFairnessRequest["algorithm"],
+        dataset_name: guestRunConfig.dataset_name as LocalFairnessRequest["dataset_name"],
+        hyperparameters: localHyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        group_feature: groupFeatureIndex === 0 ? "feature-1" : "feature-2",
+        group_quantile: fairnessQuantile,
+        random_state: 42,
+      } as LocalFairnessRequest;
+      const run = runCataloguedLocal<LocalFairnessResult>(request as unknown as Record<string, unknown>, (message) => {
         if (generation === fairnessGenerationRef.current) setFairnessProgress(message);
       });
       requestId = run.requestId;
@@ -1249,22 +2543,33 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         if (generation === fairnessGenerationRef.current) setFairnessLoading(false);
       }
     }
-  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, fairnessFeature, fairnessQuantile]);
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, localCsvInput, fairnessFeature, fairnessQuantile, runCataloguedLocal, cancelLocalRequest]);
 
   const cancelLocalFairness = useCallback(() => {
     fairnessGenerationRef.current++;
-    if (fairnessRequestRef.current !== null) localWorkerRef.current?.cancel(fairnessRequestRef.current);
+    if (fairnessRequestRef.current !== null) cancelLocalRequest(fairnessRequestRef.current);
     fairnessRequestRef.current = null;
     setFairnessLoading(false);
     setFairnessProgress("Local subgroup diagnostics canceled.");
-  }, []);
+  }, [cancelLocalRequest]);
 
   const fetchLocalRobustness = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
-    if (!supportsLocalRobustness(localFirstSelection)) {
+    const uploadedCsv = guestRunConfig.dataset_name === "uploaded-csv" ? localCsvInput : null;
+    if (!isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && !uploadedCsv) {
+      setRobustnessError("Local shift diagnostics require mapped binary CSV data or one of the seeded binary synthetic fixtures.");
+      setActivePanel("robustness");
+      return;
+    }
+    if (!uploadedCsv && !supportsLocalRobustness(localFirstSelection)) {
       setRobustnessError(guestRunConfig.n_samples < 40
         ? "Robustness diagnostics need at least 40 generated samples. Increase the sample count and rerun locally."
         : "This classifier configuration exceeds the supported local robustness limits.");
+      setActivePanel("robustness");
+      return;
+    }
+    if (uploadedCsv && !supportsLocalUploadedRobustness({ algorithm: guestRunConfig.algorithm, hyperparameters: guestRunConfig.hyperparameters, X: uploadedCsv.X, y: uploadedCsv.y })) {
+      setRobustnessError("CSV shift diagnostics need at least 40 complete rows, a supported binary classifier and a bounded fit. CSV values remain in this browser.");
       setActivePanel("robustness");
       return;
     }
@@ -1276,22 +2581,37 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setRobustnessProgress("Starting local robustness evaluation…");
     setRobustnessLoading(true);
     setActivePanel("robustness");
-    let requestId: number | null = null;
+    let requestId: number | string | null = null;
     try {
-      const workerClient = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
-      const run = workerClient.runRobustness({
+      const request: LocalRobustnessRequest | LocalUploadedRobustnessRequest = uploadedCsv ? {
+        operation: "uploaded-robustness",
+        algorithm: guestRunConfig.algorithm as LocalUploadedRobustnessRequest["algorithm"],
+        hyperparameters: guestRunConfig.hyperparameters,
+        X: uploadedCsv.X,
+        y: uploadedCsv.y,
+        feature_names: uploadedCsv.featureNames,
+        class_names: uploadedCsv.classNames,
+        source_sha256: uploadedCsv.sha256,
+        row_ids: uploadedCsv.rowIds,
+        shift_kind: robustnessShiftKind,
+        shift_feature_index: Math.min(robustnessFeature, uploadedCsv.X[0].length - 1),
+        shift_value: robustnessShiftValue,
+        positive_prevalence: robustnessPositivePrevalence,
+        random_state: 42,
+      } : {
         operation: "robustness",
         algorithm: guestRunConfig.algorithm,
-        dataset_name: "blobs",
+        dataset_name: guestRunConfig.dataset_name,
         hyperparameters: guestRunConfig.hyperparameters,
         noise: guestRunConfig.noise,
         n_samples: guestRunConfig.n_samples,
         shift_kind: robustnessShiftKind,
-        shift_feature: robustnessFeature,
+        shift_feature: robustnessFeature === 0 ? "feature-1" : "feature-2",
         shift_value: robustnessShiftValue,
         positive_prevalence: robustnessPositivePrevalence,
         random_state: 42,
-      }, (message) => {
+      } as LocalRobustnessRequest;
+      const run = runCataloguedLocal<LocalRobustnessResult>(request as unknown as Record<string, unknown>, (message) => {
         if (generation === robustnessGenerationRef.current) setRobustnessProgress(message);
       });
       requestId = run.requestId;
@@ -1312,15 +2632,15 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         if (generation === robustnessGenerationRef.current) setRobustnessLoading(false);
       }
     }
-  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, robustnessShiftKind, robustnessFeature, robustnessShiftValue, robustnessPositivePrevalence]);
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, localCsvInput, robustnessShiftKind, robustnessFeature, robustnessShiftValue, robustnessPositivePrevalence, runCataloguedLocal, cancelLocalRequest]);
 
   const cancelLocalRobustness = useCallback(() => {
     robustnessGenerationRef.current++;
-    if (robustnessRequestRef.current !== null) localWorkerRef.current?.cancel(robustnessRequestRef.current);
+    if (robustnessRequestRef.current !== null) cancelLocalRequest(robustnessRequestRef.current);
     robustnessRequestRef.current = null;
     setRobustnessLoading(false);
     setRobustnessProgress("Local robustness analysis canceled.");
-  }, []);
+  }, [cancelLocalRequest]);
 
   const handleCustomDatasetReady = (datasetId: string, name: string) => {
     if (name === "uploaded") {
@@ -1331,6 +2651,58 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       setDataSource("custom");
     }
     useAppStore.getState().setDatasetName(name);
+  };
+
+  const clearUploadedCsv = useCallback((resetSource = true) => {
+    resultGenerationRef.current++;
+    if (localRequestRef.current !== null) {
+      cancelLocalRequest(localRequestRef.current);
+      localRequestRef.current = null;
+    }
+    setLocalLoading(false);
+    setLoading(false);
+    setLocalCsvInput(null);
+    setLocalCsvMode(false);
+    useAppStore.getState().setUploadedDatasetId(null);
+    useAppStore.getState().setCustomDatasetId(null);
+    if (resetSource) {
+      useAppStore.getState().setDatasetName("blobs");
+      setDataSource("synthetic");
+    }
+    setResult(null);
+    setLocalProvenance(null);
+    setResultProvenance(null);
+    setLocalError("");
+    setLocalProgress("CSV selection cleared; any active local run was canceled.");
+  }, [cancelLocalRequest]);
+
+  const handleCsvHandoffReadStart = useCallback(() => {
+    clearUploadedCsv(false);
+    setCsvHandoff(null);
+  }, [clearUploadedCsv]);
+
+  const handleInlineCsvHandoff = useCallback((file: File, targetName: string, featureNames: string[]) => {
+    clearUploadedCsv();
+    setCsvHandoff({ file, targetName, featureNames });
+    setDataSource("upload");
+  }, [clearUploadedCsv]);
+
+  const handleUploadedDatasetReady = (dataset: LocalCsvRunInput | { source: "legacy-api"; datasetId: string; fileName: string }) => {
+    clearUploadedCsv();
+    if (dataset.source === "legacy-api") {
+      useAppStore.getState().setUploadedDatasetId(dataset.datasetId);
+      setDataSource("upload");
+      useAppStore.getState().setDatasetName("uploaded");
+      return;
+    }
+    setLocalCsvInput(dataset);
+    useAppStore.getState().setFamily("classification");
+    useAppStore.getState().setUploadedDatasetId(null);
+    useAppStore.getState().setDatasetName("uploaded");
+    setAlgorithm("logistic-regression");
+    setDataSource("upload");
+    setLocalError("");
+    setLocalProgress(`Mapped ${dataset.X.length} complete rows for local classification. ${dataset.excludedRows} rows with missing or nonnumeric mapped values are excluded.`);
   };
 
   const handleCanvasClick = async (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1356,20 +2728,113 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     const dataY = ((h - py) / h) * (y_max - y_min) + y_min;
 
     if (learningMode && family === "classification") {
-      try {
-        const res = await explainPrediction({
-          algorithm,
-          dataset_name: datasetName,
-          hyperparameters,
-          point: [dataX, dataY],
-          noise,
-          n_samples: nSamples,
-        });
-        setExplainResult(res);
+      if ((dataSource === "upload" && localCsvInput) || dataSource === "custom") {
+        setExplainResult(null);
+        setExplainPoint(null);
+        setExplainError("Point explanations are unavailable for this data source because the plotted axes do not preserve the fitted model's original feature space.");
+        setExplainLoading(false);
         setActivePanel("explain");
-      } catch (err) { console.error(err); }
+        return;
+      }
+      const point: [number, number] = [dataX, dataY];
+      setExplainPoint(point);
+      setExplainResult(null);
+      setExplainError("");
+      setExplainProvenance(null);
+      setExplainLoading(false);
+      setActivePanel("explain");
+      if (localFirstMode) {
+        if (explainRequestRef.current !== null) cancelLocalRequest(explainRequestRef.current);
+        explainRequestRef.current = null;
+        const generation = ++explainGenerationRef.current;
+        const datasets = ["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"];
+        const classifiers = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"];
+        if (!datasets.includes(datasetName) || !classifiers.includes(algorithm) || !localFirstEligible) {
+          setExplainProgress("Local explanation is unavailable for this setup. Use the explicit server action below if you want to send this seeded request to the API.");
+          return;
+        }
+        setExplainLoading(true);
+        setExplainProgress("Starting the bounded local prediction explanation…");
+        try {
+          const run = runCataloguedLocal<ExplainPredictionResponse>({
+            operation: "prediction-explanation",
+            algorithm,
+            dataset_name: datasetName,
+            hyperparameters: localClassificationParameters(algorithm, hyperparameters),
+            point,
+            noise,
+            n_samples: nSamples,
+          }, (message) => {
+            if (generation === explainGenerationRef.current) setExplainProgress(message);
+          });
+          explainRequestRef.current = run.requestId;
+          const output = await run.promise;
+          if (generation === explainGenerationRef.current) {
+            setExplainResult(output.result);
+            setExplainProvenance(output.provenance);
+            setExplainProgress(`Computed locally with scikit-learn ${output.provenance.scikit_learn_version}.`);
+          }
+        } catch (err) {
+          if (!(err instanceof DOMException && err.name === "AbortError") && generation === explainGenerationRef.current) {
+            setExplainError(err instanceof Error ? err.message : String(err));
+          }
+        } finally {
+          if (generation === explainGenerationRef.current) {
+            explainRequestRef.current = null;
+            setExplainLoading(false);
+          }
+        }
+        return;
+      }
+      const generation = ++explainGenerationRef.current;
+      try {
+        setExplainLoading(true);
+        const res = await explainPrediction({ algorithm, dataset_name: datasetName, hyperparameters, point, noise, n_samples: nSamples });
+        if (generation === explainGenerationRef.current) {
+          setExplainResult(res);
+          setExplainProvenance(null);
+          setExplainProgress("Computed by the Confluence API.");
+        }
+      } catch (err) {
+        if (generation === explainGenerationRef.current) setExplainError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (generation === explainGenerationRef.current) setExplainLoading(false);
+      }
     } else if (showPointEditor) {
-      fetchDecisionPath([dataX, dataY]);
+      if (hasMappedLocalCsv || dataSource === "custom") setActivePanel("decision");
+      else fetchDecisionPath([dataX, dataY]);
+    }
+  };
+
+  const runServerPredictionExplanation = async () => {
+    if (!explainPoint) return;
+    if (explainRequestRef.current !== null) {
+      cancelLocalRequest(explainRequestRef.current);
+      explainRequestRef.current = null;
+    }
+    const generation = ++explainGenerationRef.current;
+    setExplainLoading(true);
+    setExplainError("");
+    setExplainProvenance(null);
+    setExplainProgress("Sending this seeded dataset and point to the Confluence API by request…");
+    try {
+      const response = await explainPrediction({
+        algorithm,
+        dataset_name: datasetName,
+        hyperparameters,
+        point: explainPoint,
+        noise,
+        n_samples: nSamples,
+      });
+      if (generation === explainGenerationRef.current) {
+        setExplainResult(response);
+        setExplainProvenance(null);
+        setExplainProgress("Computed by the Confluence API at your request.");
+      }
+    } catch (error) {
+      if (generation === explainGenerationRef.current) setExplainError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (generation === explainGenerationRef.current) setExplainLoading(false);
     }
   };
 
@@ -1409,7 +2874,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               <p className="mt-1 text-xs text-muted-foreground">{audienceModeIntro}</p>
               <dl className="mt-3 grid gap-x-5 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
                 <div><dt className="text-muted-foreground">Algorithm</dt><dd>{algorithmInfo?.label ?? algorithm} ({algorithm})</dd></div>
-                <div><dt className="text-muted-foreground">Data selection</dt><dd>{dataSource} · {datasetName}{uploadedDatasetId ? ` · ${uploadedDatasetId}` : customDatasetId ? ` · ${customDatasetId}` : ""}</dd></div>
+                <div><dt className="text-muted-foreground">Data selection</dt><dd>{isLocalBuiltinClassificationDataset(datasetName) && dataSource === "synthetic" ? "registered scikit-learn built-in" : dataSource} · {datasetName}{uploadedDatasetId ? ` · ${uploadedDatasetId}` : customDatasetId ? ` · ${customDatasetId}` : ""}</dd></div>
                 <div><dt className="text-muted-foreground">Rows / grid resolution</dt><dd>{nSamples} · {resolution} × {resolution}</dd></div>
                 <div><dt className="text-muted-foreground">Hyperparameters</dt><dd className="break-all font-mono">{JSON.stringify(hyperparameters)}</dd></div>
               </dl>
@@ -1419,7 +2884,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               <pre className="mt-1 max-h-40 overflow-auto rounded border border-border bg-background p-2 text-[10px] leading-4">{JSON.stringify(researchOutput, null, 2)}</pre>
               <p className="mt-1 break-words text-[10px] text-muted-foreground">
                 {localProvenance
-                  ? `Runtime provenance: Pyodide ${localProvenance.pyodide_version}, Python ${localProvenance.python_version}, scikit-learn ${localProvenance.scikit_learn_version}, NumPy ${localProvenance.numpy_version}, seed ${localProvenance.seed}, core SHA-256 ${localProvenance.ml_core_sha256}.`
+                  ? `Runtime provenance: Pyodide ${localProvenance.pyodide_version}, Python ${localProvenance.python_version}, scikit-learn ${localProvenance.scikit_learn_version}, NumPy ${localProvenance.numpy_version}, seed ${localProvenance.seed}, core SHA-256 ${localProvenance.ml_core_sha256}${localProvenance.worker_elapsed_ms === undefined ? "" : `, worker wall time ${localProvenance.worker_elapsed_ms} ms including runtime/package loading`}.`
                   : result
                     ? "Runtime and package version provenance is not included in this result response."
                     : "No result is available; runtime and package provenance are unavailable."}
@@ -1436,6 +2901,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button
               key={ds}
               onClick={() => {
+                if (ds !== "upload") {
+                  setLocalCsvInput(null);
+                  setLocalCsvMode(false);
+                }
                 setDataSource(ds);
                 if (ds === "custom") setShowPointEditor(true);
                 else setShowPointEditor(false);
@@ -1451,18 +2920,21 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
         <div className="w-px h-6 bg-border hidden sm:block" />
 
-        <button onClick={localLoading ? cancelLocalPreview : localFirstEligible ? startLocalFirstRun : startServerRun} disabled={loading} className="px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[10px] md:text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
-          {loading ? "Computing..." : localLoading ? "Cancel local run" : localFirstEligible ? "Run locally" : localFirstMode || localFirstCandidate ? "Run with server" : "Run"}
+        <button onClick={localLoading ? cancelLocalPreview : localCsvInput ? localCsvRunEligible ? startLocalCsvRun : undefined : dataSource === "custom" ? localCustomPointsRunEligible ? startLocalCustomPointsRun : customDatasetId ? startServerRun : undefined : localFirstEligible ? startLocalFirstRun : startServerRun} disabled={loading || Boolean(localCsvInput && !localCsvRunEligible) || Boolean(dataSource === "custom" && !localCustomPointsRunEligible && !customDatasetId)} className="px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[10px] md:text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
+          {loading ? "Computing..." : localLoading ? "Cancel local run" : localCsvInput ? localCsvRunEligible ? "Run locally" : "Choose supported classifier" : dataSource === "custom" ? localCustomPointsRunEligible ? "Run locally" : customDatasetId ? "Run with server" : "Add points to continue" : localFirstEligible ? "Run locally" : localFirstMode || localFirstCandidate ? "Run with server" : "Run"}
         </button>
+        {localCsvInput && localCsvRunEligible && <span className="max-w-xl text-[10px] text-muted-foreground">Mapped CSV rows stay in this browser. Choose Run locally to start the worker; its first run may download the pinned Pyodide runtime and shared Python package. After starting, configuration changes recompute locally.</span>}
+        {localCsvInput && !localCsvRunEligible && <span className="max-w-xl text-[10px] text-muted-foreground">{localCsvRunReason} The CSV panel’s explicit legacy server upload action remains available.</span>}
+        {dataSource === "custom" && <span className="max-w-xl text-[10px] text-muted-foreground">{localCustomPointsRunEligible ? "Local runs fit the classifier from the plotted points in this browser. Once started, point or configuration changes recompute locally." : `${localCustomPointsRunReason} You can still submit points explicitly through the legacy server action in the point editor.`}</span>}
         {localFirstCandidate && <button type="button" onClick={startServerRun} disabled={loading || localLoading} className="px-2.5 md:px-3 py-1.5 rounded-md border border-border text-foreground text-[10px] md:text-xs font-medium hover:bg-accent disabled:opacity-50" aria-label="Use the existing server-backed run for this configuration">Use server</button>}
-        {localFirstCandidate && <span className="max-w-xl text-[10px] text-muted-foreground">{localFirstEligible ? "This bounded preset runs in a browser worker. Its first run may download pinned Pyodide and the shared Python package. After choosing Run locally, setting changes in this view stay on-device; the existing server path remains available by choice." : "The local worker's current limits are exceeded. Reduce samples, grid size, or work parameters; the existing server path is available by explicit choice."}</span>}
+        {localFirstCandidate && <span className="max-w-xl text-[10px] text-muted-foreground">{localFirstEligible ? "This bounded preset runs in a browser worker. Its first run may download pinned Pyodide and the shared Python package. After choosing Run locally, setting changes in this view stay on-device; the existing server path remains available by choice." : `${localFirstLimitReason ?? "This configuration is not supported by the local worker."} The existing server path is available by explicit choice.`}</span>}
 
-        {!localFirstEligible && family === "regression" && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor"].includes(algorithm) && dataSource === "synthetic" && datasetName === "sine" && !uploadedDatasetId && !customDatasetId && nSamples <= 1000 && resolution <= 120 && (
+        {!localFirstEligible && family === "regression" && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor", "knn-regressor", "random-forest-regressor", "gradient-boosting-regressor", "gaussian-process-regressor", "mlp-regressor"].includes(algorithm) && dataSource === "synthetic" && ["sine", "diabetes", "diabetes-full"].includes(datasetName) && !uploadedDatasetId && !customDatasetId && nSamples <= 1000 && resolution <= 120 && (
           <>
-            <button onClick={localLoading ? cancelLocalPreview : runLocalRegressionPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local regression preview" : `Run ${algorithm === "decision-tree-regressor" ? "Decision Tree Regressor" : algorithm === "svr-linear" ? "Linear SVR" : algorithm === "svr-rbf" ? "RBF SVR" : algorithm === "svr-poly" ? "Polynomial SVR" : algorithm} locally with Pyodide`}>
+            <button onClick={localLoading ? cancelLocalPreview : runLocalRegressionPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local regression preview" : `Run ${algorithm === "decision-tree-regressor" ? "Decision Tree Regressor" : algorithm === "svr-linear" ? "Linear SVR" : algorithm === "svr-rbf" ? "RBF SVR" : algorithm === "svr-poly" ? "Polynomial SVR" : algorithm === "random-forest-regressor" ? "Random Forest Regressor" : algorithm === "gradient-boosting-regressor" ? "Gradient Boosting Regressor" : algorithm === "gaussian-process-regressor" ? "Gaussian Process Regressor" : algorithm === "mlp-regressor" ? "MLP Regressor" : algorithm} locally with Pyodide`}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
             </button>
-            <span className="text-[10px] text-muted-foreground">Seeded sine-cosine data; linear regression fits a plane, Ridge uses L2 regularization, Lasso encourages sparse coefficients with L1 regularization, ElasticNet mixes L1/L2 penalties, SVR fits an epsilon-insensitive tube (epsilon fixed at 0.1) with the selected kernel, and a decision tree partitions feature space into constant predictions. SVR also has a local prediction-work cap. Local preview caps samples at 1,000 and grid resolution at 120.</span>
+            <span className="text-[10px] text-muted-foreground">{datasetName === "sine" ? "Seeded sine-cosine observations with controlled Gaussian target noise." : datasetName === "diabetes" ? "The 442-row sklearn Diabetes dataset uses standardized BMI and S5 to predict a quantitative progression measure. No synthetic noise is added; this model is for a teaching dataset, not diagnosis." : "The same 442-row sklearn Diabetes dataset uses all 10 standardized inputs; PCA projects them to two displayed axes before fitting. No synthetic noise is added; this model is for a teaching dataset, not diagnosis."} Linear regression fits a plane, Ridge uses L2 regularization, Lasso encourages sparse coefficients with L1 regularization, ElasticNet mixes L1/L2 penalties, SVR fits an epsilon-insensitive tube (epsilon fixed at 0.1), a decision tree partitions feature space into constant predictions, and KNN averages the selected number of nearest training targets. Random Forest averages seeded trees fitted to bootstrap samples; Gradient Boosting adds shallow trees sequentially to reduce residual error. Gaussian Process returns a posterior mean and latent-function standard deviation using a fixed Constant×RBF kernel; alpha regularizes the training covariance. MLP Regressor learns a one-hidden-layer nonlinear mapping over 500 iterations with a fixed seed. SVR, KNN, ensembles, Gaussian Process and MLP enforce local compute caps.</span>
           </>
         )}
 
@@ -1521,7 +2993,14 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         {showMetricsBtn && (
           <button
             onClick={() => {
-              if (family === "classification" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification") fetchLocalHeldoutMetrics();
+              if (family === "classification" && hasMappedLocalCsv) {
+                if (guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification") fetchLocalHeldoutMetrics();
+                else {
+                  setLocalMetricsError("Run a supported local classifier on the current mapped CSV before requesting held-out metrics. CSV values are not sent to the metrics API.");
+                  setActivePanel("metrics");
+                }
+              }
+              else if (family === "classification" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification") fetchLocalHeldoutMetrics();
               else if (family === "classification") fetchClassMetrics();
               else if (family === "regression") fetchRegMetrics();
               else fetchClustMetrics();
@@ -1543,22 +3022,26 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalFairness} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compare held-out classifier metrics for user-selected exploratory feature slices locally">
               Groups
             </button>
-            <button onClick={fetchLocalRobustness} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Measure classification performance before and after a synthetic distribution shift locally">
-              Shift
-            </button>
+            {(guestRunConfig.dataset_name !== "uploaded-csv" || hasMappedLocalCsv) &&
+              <button onClick={fetchLocalRobustness} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Measure classification performance before and after a controlled local distribution shift">
+                Shift
+              </button>
+            }
           </>
         )}
 
         {family === "classification" && (
           <>
-            <button onClick={fetchCV} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">CV</button>
-            <button onClick={fetchCoef} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Coef</button>
-            <button onClick={fetchLC} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">LC</button>
-            <LearningModeToggle
+            {!(dataSource === "upload" && localCsvInput) && <>
+              <button onClick={fetchCV} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">CV</button>
+              <button onClick={fetchCoef} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Coef</button>
+              <button onClick={fetchLC} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">LC</button>
+              <LearningModeToggle
               enabled={learningMode}
               onToggle={setLearningMode}
-            />
-            {algorithm === "decision-tree" && (
+              />
+            </>}
+            {algorithm === "decision-tree" && !(dataSource === "upload" && localCsvInput) && (
               <button onClick={() => setActivePanel("tree-build")} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Tree</button>
             )}
             <button onClick={() => setShowWrongPredictions(true)} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Wrong</button>
@@ -1594,7 +3077,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         <div className="ml-auto flex gap-1">
           <ExportButton
             canvasRef={canvasRef}
-            metrics={(classMetrics ?? regMetrics ?? undefined) as Record<string, unknown> | undefined}
+            metrics={(localHeldoutMetrics?.metrics ?? classMetrics ?? regMetrics ?? undefined) as Record<string, unknown> | undefined}
             config={{ algorithm, hyperparameters, datasetName }}
           />
         </div>
@@ -1603,11 +3086,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       {(localLoading || localProgress || localError || localProvenance) && (
         <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite" aria-busy={localLoading}>
           {localLoading && <p>{localProgress}</p>}
-          {localError && <><p className="text-destructive">Local preview failed: {localError} Retry the local run or choose Use server for this configuration.</p><button onClick={runLocalForCurrentConfig} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
+          {localError && <><p className="text-destructive">Local preview failed: {localError} {localCsvInput ? "The mapped CSV values were not sent to the server." : "Retry the local run or choose Use server for this configuration."}</p><button onClick={localCsvInput ? runLocalCsvPreview : runLocalForCurrentConfig} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
           {localProvenance && <p>Local computation completed. See result provenance below.</p>}
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
         </div>
       )}
+      {localComputeEstimate && <div className="px-3 pb-2"><ComputeEstimateNote estimate={localComputeEstimate} /></div>}
 
       {result && (
         <section className="px-3 py-3 border-b border-border bg-card text-xs" aria-labelledby="result-provenance-title">
@@ -1626,11 +3110,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             </div>
           ) : resultProvenance.mode === "local-computation" ? (
             <div className="mt-1 space-y-1 text-muted-foreground">
-              <p><span className="font-medium text-foreground">Mode:</span> live local computation · <span className="font-medium text-foreground">Source:</span> Pyodide Web Worker</p>
+              <p><span className="font-medium text-foreground">Mode:</span> {resultProvenance.runtime.cache_hit ? "reused deterministic local result" : "live local computation"} · <span className="font-medium text-foreground">Source:</span> Pyodide Web Worker</p>
               <p>Algorithm: {resultProvenance.algorithm} · Dataset: {resultProvenance.dataset}</p>
               <p>Request: {JSON.stringify(resultProvenance.request)}</p>
               <p>Observed by this browser: <time dateTime={resultProvenance.observedAt}>{new Date(resultProvenance.observedAt).toLocaleString()}</time> (client completion time)</p>
-              <p>Pyodide {resultProvenance.runtime.pyodide_version} · Python {resultProvenance.runtime.python_version} · scikit-learn {resultProvenance.runtime.scikit_learn_version} · scikit-image {resultProvenance.runtime.scikit_image_version} · NumPy {resultProvenance.runtime.numpy_version} · seed {resultProvenance.runtime.seed} · ml-core SHA-256 {resultProvenance.runtime.ml_core_sha256}</p>
+              <p>Pyodide {resultProvenance.runtime.pyodide_version} · Python {resultProvenance.runtime.python_version} · scikit-learn {resultProvenance.runtime.scikit_learn_version} · scikit-image {resultProvenance.runtime.scikit_image_version} · NumPy {resultProvenance.runtime.numpy_version} · seed {resultProvenance.runtime.seed} · ml-core SHA-256 {resultProvenance.runtime.ml_core_sha256}{resultProvenance.runtime.worker_elapsed_ms === undefined ? "" : ` · worker wall time ${resultProvenance.runtime.worker_elapsed_ms} ms${resultProvenance.runtime.cache_hit ? " (original cached computation, includes runtime/package loading)" : " (includes runtime/package loading)"}`}</p>
+              {resultProvenance.runtime.cache_hit && <p role="status">Exact deterministic result reused from this tab&apos;s bounded in-memory cache; no new worker computation was run.</p>}
               <p>This is worker-reported provenance for the displayed local result. It does not include a saved-run ID or server timestamp.</p>
             </div>
           ) : (
@@ -1639,15 +3124,18 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               <p>Run ID: {resultProvenance.runId} · Algorithm: {resultProvenance.algorithm} · Dataset: {resultProvenance.dataset}</p>
               <p>Saved at: <time dateTime={resultProvenance.createdAt}>{new Date(resultProvenance.createdAt).toLocaleString()}</time> · Replayed by this browser at: <time dateTime={resultProvenance.observedAt}>{new Date(resultProvenance.observedAt).toLocaleString()}</time></p>
               <p>Request: {JSON.stringify(resultProvenance.request)}</p>
-              <p>Worker: {resultProvenance.runtime.engine} · Pyodide {resultProvenance.runtime.pyodide_version} · Python {resultProvenance.runtime.python_version} · scikit-learn {resultProvenance.runtime.scikit_learn_version} · scikit-image {resultProvenance.runtime.scikit_image_version ?? "not loaded"} · NumPy {resultProvenance.runtime.numpy_version} · seed {resultProvenance.runtime.seed} · ml-core SHA-256 {resultProvenance.runtime.ml_core_sha256}</p>
+              <p>Worker: {resultProvenance.runtime.engine} · Pyodide {resultProvenance.runtime.pyodide_version} · Python {resultProvenance.runtime.python_version} · scikit-learn {resultProvenance.runtime.scikit_learn_version} · scikit-image {resultProvenance.runtime.scikit_image_version ?? "not loaded"} · NumPy {resultProvenance.runtime.numpy_version} · seed {resultProvenance.runtime.seed} · ml-core SHA-256 {resultProvenance.runtime.ml_core_sha256}{resultProvenance.runtime.worker_elapsed_ms === undefined ? "" : ` · worker wall time ${resultProvenance.runtime.worker_elapsed_ms} ms${resultProvenance.runtime.cache_hit ? " (original cached computation, includes runtime/package loading)" : " (includes runtime/package loading)"}`}{resultProvenance.runtime.cache_hit ? " · original result reused from this tab’s in-memory cache" : ""}</p>
             </div>
           )}
         </section>
       )}
       <GuestRunWorkspace
-        result={isClass(result) || isReg(result) ? result : null}
+        result={isClass(result) || isReg(result) || (result !== null && "embedding" in result) ? result : isClust(result) ? asGuestClusteringResult(result) : null}
         config={guestRunConfig}
         provenance={guestRunRequestMatchesDisplayedResult ? localProvenance : null}
+        sourceData={guestRunConfig?.family === "classification" && guestRunConfig.dataset_name === "uploaded-csv" && localCsvInput
+          ? { X: localCsvInput.X, y: localCsvInput.y, row_ids: localCsvInput.rowIds }
+          : null}
         onReplay={replayGuestRun}
         onRestoreConfig={restoreGuestConfig}
       />
@@ -1657,10 +3145,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         <div className="sm:hidden flex flex-wrap gap-1.5 px-2 pb-2 border-b border-border bg-card/50">
           {family === "classification" && (
             <>
-              <button onClick={() => { fetchCV(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Cross-Val</button>
-              <button onClick={() => { fetchCoef(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Coefficients</button>
-              <button onClick={() => { fetchLC(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Learn Curve</button>
-              {algorithm === "decision-tree" && (
+              {!hasMappedLocalCsv && <>
+                <button onClick={() => { fetchCV(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Cross-Val</button>
+                <button onClick={() => { fetchCoef(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Coefficients</button>
+                <button onClick={() => { fetchLC(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Learn Curve</button>
+              </>}
+              {algorithm === "decision-tree" && !hasMappedLocalCsv && (
                 <button onClick={() => { setActivePanel("tree-build"); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Tree</button>
               )}
               <button onClick={() => { setShowWrongPredictions(true); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Wrong Preds</button>
@@ -1682,12 +3172,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         {/* Data source panels */}
         {dataSource === "upload" && (
           <div className="w-full md:w-72 border-b md:border-b-0 md:border-r border-border bg-card p-4 overflow-y-auto max-h-[30vh] md:max-h-none flex-shrink-0">
-            <UploadPanel onDatasetReady={handleCustomDatasetReady} />
+            <UploadPanel onDatasetReady={handleUploadedDatasetReady} onClear={() => clearUploadedCsv()} onStartRead={handleCsvHandoffReadStart} initialHandoff={csvHandoff} />
           </div>
         )}
         {dataSource === "inline" && (
           <div className="w-full md:w-72 border-b md:border-b-0 md:border-r border-border bg-card p-4 overflow-y-auto max-h-[30vh] md:max-h-none flex-shrink-0">
-            <InlineDataEditor onDatasetReady={handleCustomDatasetReady} />
+            <InlineDataEditor onDatasetReady={handleCustomDatasetReady} onLocalHandoff={handleInlineCsvHandoff} />
           </div>
         )}
         {dataSource === "custom" && (
@@ -1697,27 +3187,33 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               height={250}
               nClasses={2}
               points={customPoints}
-              onPointsChange={setCustomPoints}
+              onPointsChange={handleCustomPointsChange}
             />
+            <p className="mt-2 text-[10px] text-muted-foreground">{localCustomPointsRunEligible ? `Ready for a local ${algorithm} fit with ${customPoints.length} points; no point coordinates leave this browser.` : localCustomPointsRunReason}</p>
+            {localError && <p className="mt-2 text-[10px] text-destructive" role="alert">Local run failed: {localError}</p>}
+            {localProgress && <p className="mt-1 text-[10px] text-muted-foreground" role="status">{localProgress}</p>}
             {customPoints.length >= 4 && (
-              <button
-                onClick={async () => {
-                  const points = customPoints.map(p => [p.x, p.y]);
-                  const labels = customPoints.map(p => p.label);
-                  try {
-                    const res = await fetch(`${API_URL}/api/datasets/custom`, {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ points, labels, dataset_name: "custom" }),
-                    });
-                    const data = await res.json();
-                    handleCustomDatasetReady(data.dataset_id, "custom");
-                  } catch (err) { console.error(err); }
-                }}
-                className="w-full mt-3 px-3 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
-              >
-                Use This Dataset
-              </button>
+              <>
+                <button
+                  onClick={async () => {
+                    const points = customPoints.map(p => [p.x, p.y]);
+                    const labels = customPoints.map(p => p.label);
+                    try {
+                      const res = await fetch(`${API_URL}/api/datasets/custom`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ points, labels, dataset_name: "custom" }),
+                      });
+                      const data = await res.json();
+                      handleCustomDatasetReady(data.dataset_id, "custom");
+                    } catch (err) { console.error(err); }
+                  }}
+                  className="w-full mt-3 px-3 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
+                >
+                  Send custom points to legacy server API
+                </button>
+                <p className="mt-2 text-[10px] text-muted-foreground">This compatibility action sends the plotted points to the retained FastAPI dataset route. Local classification is available from Run locally when the displayed point and classifier limits are met.</p>
+              </>
             )}
           </div>
         )}
@@ -1726,8 +3222,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <DataGeneratorStudio
               onDatasetReady={(X, y, name) => {
                 useAppStore.getState().setDatasetName(name);
-                setDataSource("synthetic");
+                setCustomPoints(X.map((point, index) => ({ x: point[0], y: point[1], label: y[index] })));
+                setDataSource("custom");
               }}
+              runLocalExperiment={runCataloguedLocal}
+              cancelLocalExperiment={cancelLocalRequest}
             />
           </div>
         )}
@@ -1754,7 +3253,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                 gridBounds={result.grid_bounds}
                 width={canvasW}
                 height={canvasH}
-                vizMetadata={"viz_metadata" in result ? (result as { viz_metadata?: { original_features: number; displayed_dimensions: number; scaled: boolean; pca_applied: boolean; explained_variance_ratio: number[] | null; total_variance_explained: number | null } }).viz_metadata : null}
+                vizMetadata={"viz_metadata" in result ? (result as { viz_metadata?: { original_features: number; displayed_dimensions: number; scaled: boolean; pca_applied: boolean; explained_variance_ratio: number[] | null; total_variance_explained: number | null; feature_names?: string[]; class_names?: string[] } }).viz_metadata : null}
+                ariaLabel={classificationHeatmapAriaLabel(result, algorithm, dataSource === "custom" ? "custom point editor" : dataSource === "upload" ? "uploaded dataset" : datasetName)}
               />
             </ErrorBoundary>
           )}
@@ -1768,9 +3268,27 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                 width={canvasW}
                 height={canvasH}
                 colormap={regressionColormap}
-                vizMetadata={"viz_metadata" in result ? (result as { viz_metadata?: { original_features: number; displayed_dimensions: number; scaled: boolean; pca_applied: boolean; explained_variance_ratio: number[] | null; total_variance_explained: number | null } }).viz_metadata : null}
+                vizMetadata={"viz_metadata" in result ? (result as { viz_metadata?: { original_features: number; displayed_dimensions: number; scaled: boolean; pca_applied: boolean; explained_variance_ratio: number[] | null; total_variance_explained: number | null; feature_names?: string[]; class_names?: string[] } }).viz_metadata : null}
               />
             </ErrorBoundary>
+          )}
+          {result && isReg(result) && result.algorithm === "gaussian-process-regressor" && Array.isArray(result.uncertainty_grid) && (
+            <section className="w-full max-w-[700px] rounded-lg border border-border p-3" aria-labelledby="gp-uncertainty-title">
+              <h3 id="gp-uncertainty-title" className="text-sm font-semibold text-foreground">Gaussian Process posterior standard deviation</h3>
+              <p className="mt-1 text-xs text-muted-foreground">Color runs from lower to higher measured latent-function standard deviation within this grid. The numeric range is in target units; this is posterior uncertainty, not a calibrated coverage guarantee or observation-noise interval.</p>
+              <ErrorBoundary>
+                <HeatmapCanvas
+                  grid={result.uncertainty_grid}
+                  points={result.points}
+                  gridBounds={result.grid_bounds}
+                  width={canvasW}
+                  height={canvasH}
+                  colormap={uncertaintyGridColormap(result.uncertainty_grid)}
+                  ariaLabel={`Gaussian Process posterior standard deviation over the displayed feature grid, from ${Math.min(...result.uncertainty_grid.flat()).toPrecision(4)} to ${Math.max(...result.uncertainty_grid.flat()).toPrecision(4)} target units. Color is scaled within this grid.`}
+                />
+              </ErrorBoundary>
+              <p className="text-[10px] text-muted-foreground">Measured standard deviation range: {Math.min(...result.uncertainty_grid.flat()).toPrecision(4)}–{Math.max(...result.uncertainty_grid.flat()).toPrecision(4)} target units.</p>
+            </section>
           )}
           {!show3D && result && isClust(result) && (
             <ErrorBoundary>
@@ -1781,13 +3299,30 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                 gridBounds={result.grid_bounds}
                 width={canvasW}
                 height={canvasH}
-                vizMetadata={"viz_metadata" in result ? (result as { viz_metadata?: { original_features: number; displayed_dimensions: number; scaled: boolean; pca_applied: boolean; explained_variance_ratio: number[] | null; total_variance_explained: number | null } }).viz_metadata : null}
+                vizMetadata={"viz_metadata" in result ? (result as { viz_metadata?: { original_features: number; displayed_dimensions: number; scaled: boolean; pca_applied: boolean; explained_variance_ratio: number[] | null; total_variance_explained: number | null; feature_names?: string[]; class_names?: string[] } }).viz_metadata : null}
               />
             </ErrorBoundary>
           )}
           {!show3D && result && "embedding" in (result as Record<string, unknown>) && (
             <ErrorBoundary>
-              <DimReductionCanvas embedding={(result as DimReductionResponse).embedding} points={(result as DimReductionResponse).points} width={canvasW} height={canvasH} info={(result as DimReductionResponse).info} />
+              <div className="space-y-2">
+                <DimReductionCanvas embedding={(result as DimReductionResponse).embedding} points={(result as DimReductionResponse).points} width={canvasW} height={canvasH} info={(result as DimReductionResponse).info} />
+                {(() => {
+                  const embeddingResult = result as DimReductionResponse;
+                  const inputDimensions = embeddingResult.points.X[0]?.length ?? 0;
+                  const fallback = typeof embeddingResult.info.fallback === "string" ? embeddingResult.info.fallback : null;
+                  const note = fallback
+                    ? `${embeddingResult.algorithm} was unavailable in this runtime, so the result uses ${fallback}.`
+                    : embeddingResult.algorithm === "lda"
+                      ? `LDA is supervised: it uses the dataset class labels to construct up to ${embeddingResult.embedding[0]?.length ?? 0} displayed axes.`
+                      : inputDimensions === 2 && embeddingResult.algorithm === "pca"
+                        ? "This input dataset has 2 features and the chart shows 2 axes. PCA standardizes and rotates these coordinates, so this view does not reduce feature count."
+                        : inputDimensions === 2
+                          ? `This input dataset has ${inputDimensions} features and the chart shows 2 axes. This is a two-dimensional embedding view, not a reduction in feature count.`
+                        : `The input has ${inputDimensions} features and the chart shows ${embeddingResult.embedding[0]?.length ?? 0} embedding coordinates. Local runs use standardized inputs and seed 42.`;
+                  return <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground" role="note">{note} Embedding axes and scale are algorithm-dependent and should not be interpreted as original feature units.</p>;
+                })()}
+              </div>
             </ErrorBoundary>
           )}
 
@@ -1796,7 +3331,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
           {/* Visualization metadata badge */}
           {result && "viz_metadata" in result && (() => {
-            const meta = (result as { viz_metadata?: { original_features: number; pca_applied: boolean; explained_variance_ratio: number[] | null; total_variance_explained: number | null; scaled: boolean } }).viz_metadata;
+            const meta = (result as { viz_metadata?: { original_features: number; pca_applied: boolean; explained_variance_ratio: number[] | null; total_variance_explained: number | null; scaled: boolean; feature_names?: string[] } }).viz_metadata;
             if (!meta) return null;
             return (
               <div className="absolute bottom-2 right-2 md:bottom-4 md:right-4 bg-card/90 border border-border rounded-lg px-2 py-1.5 md:px-3 md:py-2 text-[8px] md:text-[10px] text-muted-foreground backdrop-blur-sm max-w-[160px] md:max-w-[200px]">
@@ -1807,6 +3342,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                     </div>
                   )}
                   <div>Features: {meta.original_features} → 2D</div>
+                  {meta.feature_names && <div className="break-words">Mapped: {meta.feature_names.join(" · ")}</div>}
                   {meta.scaled && <div>Scaled: StandardScaler</div>}
                   {meta.pca_applied && meta.explained_variance_ratio && (
                     <div>PC1: {(meta.explained_variance_ratio[0] * 100).toFixed(1)}% | PC2: {(meta.explained_variance_ratio[1] * 100).toFixed(1)}%</div>
@@ -1826,25 +3362,53 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                 </span>
                 <button onClick={() => setActivePanel(null)} className="text-xs text-muted-foreground hover:text-foreground max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center">x</button>
               </div>
-              {activePanel === "metrics" && classMetrics && <MetricsDashboard metrics={classMetrics} />}
+              {activePanel === "metrics" && classMetrics && <MetricsDashboard metrics={classMetrics} local={classMetricsLocal} datasetName={datasetName} />}
+              {activePanel === "metrics" && family === "classification" && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Computing classification metrics locally…"}</p>}
+              {activePanel === "metrics" && family === "classification" && localMetricsError && <p className="text-xs text-destructive" role="alert">Local evaluation unavailable: {localMetricsError}</p>}
               {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Computing held-out metrics locally…"}</p>}
-              {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsError && <p className="text-xs text-destructive" role="alert">Local held-out evaluation failed: {localMetricsError}</p>}
-              {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localHeldoutMetrics && <LocalHeldoutMetrics result={localHeldoutMetrics} />}
-              {activePanel === "importance" && guestRunRequestMatchesDisplayedResult && <PermutationImportancePanel result={permutationImportance} provenance={permutationProvenance} scoring={permutationScoring} repeats={permutationRepeats} loading={permutationLoading} error={permutationError} progress={permutationProgress} onScoringChange={setPermutationScoring} onRepeatsChange={setPermutationRepeats} onRun={fetchLocalPermutationImportance} onCancel={cancelLocalPermutationImportance} />}
+              {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsError && <p className="text-xs text-destructive" role="alert">Local held-out evaluation unavailable: {localMetricsError}</p>}
+              {activePanel === "metrics" && hasMappedLocalCsv && !guestRunRequestMatchesDisplayedResult && localMetricsError && <p className="text-xs text-destructive" role="alert">Local held-out evaluation unavailable: {localMetricsError}</p>}
+              {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localHeldoutMetrics && <LocalHeldoutMetrics result={localHeldoutMetrics} classNames={localHeldoutClassNames} dataDescription={localHeldoutDataDescription} preprocessingNote={localHeldoutPreprocessingNote} />}
+              {activePanel === "importance" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && <PermutationImportancePanel inputDescription={guestRunConfig.dataset_name === "uploaded-csv" ? `Mapped CSV ${guestRunConfig.source_sha256.slice(0, 12)}…, ${guestRunConfig.n_samples} rows · ${guestRunConfig.feature_names.length} features` : `Seeded ${guestRunConfig.dataset_name} · noise ${guestRunConfig.noise}`} result={permutationImportance} provenance={permutationProvenance} scoring={permutationScoring} repeats={permutationRepeats} loading={permutationLoading} error={permutationError} progress={permutationProgress} onScoringChange={setPermutationScoring} onRepeatsChange={setPermutationRepeats} onRun={fetchLocalPermutationImportance} onCancel={cancelLocalPermutationImportance} />}
               {activePanel === "importance" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing permutation importance.</p>}
-              {activePanel === "calibration" && guestRunRequestMatchesDisplayedResult && <LocalCalibrationPanel result={calibrationResult} provenance={calibrationProvenance} bins={calibrationBins} loading={calibrationLoading} error={calibrationError} progress={calibrationProgress} onBinsChange={setCalibrationBins} onRun={fetchLocalCalibration} onCancel={cancelLocalCalibration} />}
+              {activePanel === "calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <LocalCalibrationPanel inputDescription={guestRunConfig.dataset_name === "uploaded-csv" ? `mapped CSV ${guestRunConfig.source_sha256.slice(0, 12)}…, ${guestRunConfig.n_samples} rows, ${guestRunConfig.feature_names.length} features, positive class “${guestRunConfig.class_names[1]}”` : `seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator parameters unavailable"})`} result={calibrationResult} provenance={calibrationProvenance} bins={calibrationBins} loading={calibrationLoading} error={calibrationError} progress={calibrationProgress} onBinsChange={setCalibrationBins} onRun={fetchLocalCalibration} onCancel={cancelLocalCalibration} />}
+              {activePanel === "calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && guestRunConfig.dataset_name !== "uploaded-csv" && !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <p className="text-xs text-muted-foreground" role="status">Local calibration currently supports the seven seeded binary synthetic fixtures. Multiclass and other data sources are not eligible for this held-out diagnostic.</p>}
               {activePanel === "calibration" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing reliability diagnostics.</p>}
-              {activePanel === "fairness" && guestRunRequestMatchesDisplayedResult && <LocalFairnessPanel result={fairnessResult} provenance={fairnessProvenance} feature={fairnessFeature} quantile={fairnessQuantile} loading={fairnessLoading} error={fairnessError} progress={fairnessProgress} onFeatureChange={setFairnessFeature} onQuantileChange={setFairnessQuantile} onRun={fetchLocalFairness} onCancel={cancelLocalFairness} />}
+              {activePanel === "fairness" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <LocalFairnessPanel inputDescription={guestRunConfig.dataset_name === "uploaded-csv" ? `mapped CSV ${guestRunConfig.source_sha256.slice(0, 12)}…, ${guestRunConfig.n_samples} rows · binary target “${guestRunConfig.target_name}” · positive class “${guestRunConfig.class_names[1]}”` : `seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator parameters unavailable"})`} featureNames={guestRunConfig.dataset_name === "uploaded-csv" ? guestRunConfig.feature_names : ["Feature 1", "Feature 2"]} result={fairnessResult} provenance={fairnessProvenance} feature={fairnessFeature} quantile={fairnessQuantile} loading={fairnessLoading} error={fairnessError} progress={fairnessProgress} onFeatureChange={setFairnessFeature} onQuantileChange={setFairnessQuantile} onRun={fetchLocalFairness} onCancel={cancelLocalFairness} />}
+              {activePanel === "fairness" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && guestRunConfig.dataset_name !== "uploaded-csv" && !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <p className="text-xs text-muted-foreground" role="status">Local feature-slice diagnostics currently support the seven seeded binary synthetic fixtures. Multiclass and other data sources are not eligible.</p>}
               {activePanel === "fairness" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before comparing feature slices.</p>}
-              {activePanel === "robustness" && guestRunRequestMatchesDisplayedResult && <LocalRobustnessPanel result={robustnessResult} provenance={robustnessProvenance} shiftKind={robustnessShiftKind} feature={robustnessFeature} shiftValue={robustnessShiftValue} positivePrevalence={robustnessPositivePrevalence} loading={robustnessLoading} error={robustnessError} progress={robustnessProgress} onShiftKindChange={setRobustnessShiftKind} onFeatureChange={setRobustnessFeature} onShiftValueChange={setRobustnessShiftValue} onPositivePrevalenceChange={setRobustnessPositivePrevalence} onRun={fetchLocalRobustness} onCancel={cancelLocalRobustness} />}
+              {activePanel === "robustness" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) || (guestRunConfig.dataset_name === "uploaded-csv" && localCsvInput !== null)) && <LocalRobustnessPanel inputDescription={guestRunConfig.dataset_name === "uploaded-csv" ? `mapped CSV ${guestRunConfig.source_sha256.slice(0, 12)}…, ${guestRunConfig.n_samples} rows · binary target “${guestRunConfig.target_name}” · positive class “${guestRunConfig.class_names[1]}”` : `seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} featureNames={guestRunConfig.dataset_name === "uploaded-csv" ? guestRunConfig.feature_names : ["Feature 1", "Feature 2"]} standardizedFeatureShift={guestRunConfig.dataset_name === "uploaded-csv"} result={robustnessResult} provenance={robustnessProvenance} shiftKind={robustnessShiftKind} feature={robustnessFeature} shiftValue={robustnessShiftValue} positivePrevalence={robustnessPositivePrevalence} loading={robustnessLoading} error={robustnessError} progress={robustnessProgress} onShiftKindChange={setRobustnessShiftKind} onFeatureChange={setRobustnessFeature} onShiftValueChange={setRobustnessShiftValue} onPositivePrevalenceChange={setRobustnessPositivePrevalence} onRun={fetchLocalRobustness} onCancel={cancelLocalRobustness} />}
+              {activePanel === "robustness" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && !(guestRunConfig.dataset_name === "uploaded-csv" && localCsvInput !== null) && <p className="text-xs text-muted-foreground" role="status">Local shift diagnostics currently support mapped binary CSV and the seven seeded binary synthetic fixtures. Multiclass and other data sources are not eligible.</p>}
               {activePanel === "robustness" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before measuring a shift.</p>}
-              {activePanel === "metrics" && regMetrics && <RegressionMetricsDashboard metrics={regMetrics} />}
+              {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && analysisLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{analysisProgress || "Computing the evaluation locally…"}</p><button type="button" className="text-xs text-muted-foreground underline" onClick={() => { analysisGenerationRef.current++; if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current); analysisRequestRef.current = null; setAnalysisLoading(false); setAnalysisProgress("Local evaluation canceled."); }}>Cancel</button></div>}
+              {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && analysisError && <p className="text-xs text-destructive" role="alert">{analysisError}</p>}
+              {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && !analysisLoading && !analysisError && analysisProgress && <p className="text-xs text-muted-foreground" role="status">{analysisProgress}</p>}
+              {activePanel === "metrics" && family === "regression" && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status">{localMetricsProgress || "Computing regression metrics locally…"}</p>}
+              {activePanel === "metrics" && family === "regression" && localMetricsError && <p className="text-xs text-destructive" role="alert">{localMetricsError}</p>}
+              {activePanel === "metrics" && regMetrics && <RegressionMetricsDashboard metrics={regMetrics} local={regMetricsLocal} datasetName={datasetName} />}
               {activePanel === "metrics" && clustMetrics && <ClusteringMetricsDashboard metrics={clustMetrics} />}
-              {activePanel === "cv" && cvResult && <CrossValidationView folds={cvResult.folds} meanAccuracy={cvResult.mean_accuracy} stdAccuracy={cvResult.std_accuracy} />}
-              {activePanel === "coefficients" && coefResult && <CoefficientInspector coefficients={coefResult.coefficients} intercept={coefResult.intercept} featureNames={coefResult.feature_names} modelType={coefResult.model_type} />}
+              {activePanel === "cv" && cvResult && cvTask === "regression" && "mean_r2" in cvResult && <RegressionCrossValidationView result={cvResult as RegressionCrossValidationResponse} local={cvLocal} />}
+              {activePanel === "cv" && cvResult && cvTask === "classification" && "mean_accuracy" in cvResult && <CrossValidationView folds={(cvResult as ClassificationCrossValidationResponse).folds} meanAccuracy={(cvResult as ClassificationCrossValidationResponse).mean_accuracy} stdAccuracy={(cvResult as ClassificationCrossValidationResponse).std_accuracy} local={cvLocal} />}
+              {activePanel === "decision" && hasMappedLocalCsv && <p className="text-xs text-muted-foreground" role="status">Decision paths for arbitrary plot coordinates are unavailable for this mapped CSV view. The axes are standardized features or PCA components; Model Autopsy reports paths only for actual held-out rows.</p>}
+              {activePanel === "decision" && dataSource === "custom" && <p className="text-xs text-muted-foreground" role="status">Decision paths for arbitrary plot coordinates are unavailable for hand-drawn points because the local worker does not retain a fitted estimator. No point query was sent to the server.</p>}
+              {activePanel === "decision" && analysisLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{analysisProgress || "Fitting a local classifier…"}</p><button type="button" className="text-xs text-muted-foreground underline" onClick={() => { analysisGenerationRef.current++; if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current); analysisRequestRef.current = null; setAnalysisLoading(false); setAnalysisProgress("Local decision path canceled."); }}>Cancel</button></div>}
+              {activePanel === "decision" && analysisError && <p className="text-xs text-destructive" role="alert">{analysisError}</p>}
+              {activePanel === "decision" && !analysisLoading && !analysisError && analysisProgress && <p className="text-xs text-muted-foreground" role="status">{analysisProgress}</p>}
+              {activePanel === "coefficients" && coefResult && <CoefficientInspector coefficients={coefResult.coefficients} intercept={coefResult.intercept} featureNames={coefResult.feature_names} modelType={coefResult.model_type} local={coefLocal} />}
               {activePanel === "learning" && lcResult && <LearningCurvePlot trainSizes={lcResult.train_sizes} trainScores={lcResult.train_scores} validationScores={lcResult.validation_scores} />}
               {activePanel === "decision" && dpResult && <DecisionPathView path={dpResult.path} prediction={dpResult.prediction} modelType={dpResult.model_type} />}
-              {activePanel === "elbow" && elbowResult && <ElbowPlot kValues={elbowResult.k_values} inertias={elbowResult.inertias} silhouettes={elbowResult.silhouettes} />}
+              {activePanel === "elbow" && <>
+                {analysisProgress && <p role="status" className="mb-2 text-xs text-muted-foreground">{analysisProgress}</p>}
+                {analysisError && <p role="alert" className="mb-2 text-xs text-red-500">{analysisError}</p>}
+                {elbowResult && <ElbowPlot kValues={elbowResult.k_values} inertias={elbowResult.inertias} silhouettes={elbowResult.silhouettes} />}
+              </>}
+              {activePanel === "explain" && dataSource === "upload" && localCsvInput && <p className="text-xs text-muted-foreground" role="status">Point explanations are unavailable for this mapped CSV view. Its axes are standardized features or PCA components, and the worker does not retain a fitted estimator for arbitrary point queries. Use held-out Model Autopsy to inspect real mapped rows locally.</p>}
+              {activePanel === "explain" && dataSource === "custom" && <p className="text-xs text-muted-foreground" role="status">Point explanations are unavailable for the custom point editor because the local worker does not retain its fitted estimator for arbitrary point queries. The plotted training points and decision surface remain available for inspection.</p>}
+              {activePanel === "explain" && explainLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{explainProgress || "Computing the explanation…"}</p>{explainRequestRef.current !== null && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => { explainGenerationRef.current++; cancelLocalRequest(explainRequestRef.current); explainRequestRef.current = null; setExplainLoading(false); setExplainProgress("Local explanation canceled."); }}>Cancel</button>}</div>}
+              {activePanel === "explain" && !explainLoading && explainProgress && <p className="text-xs text-muted-foreground" role="status">{explainProgress}</p>}
+              {activePanel === "explain" && explainError && <p className="text-xs text-destructive" role="alert">{explainError}</p>}
+              {activePanel === "explain" && explainProvenance && <p className="text-[10px] text-muted-foreground">Runtime: Pyodide {explainProvenance.pyodide_version} · Python {explainProvenance.python_version} · scikit-learn {explainProvenance.scikit_learn_version} · core SHA-256 {explainProvenance.ml_core_sha256}</p>}
+              {activePanel === "explain" && localFirstMode && explainPoint && dataSource === "synthetic" && <button type="button" disabled={explainLoading} onClick={() => void runServerPredictionExplanation()} className="mt-2 text-xs underline disabled:opacity-50">Use the server for this explanation</button>}
               {activePanel === "explain" && explainResult && <PredictionExplainer result={explainResult} />}
               {activePanel === "tree-build" && (
                 <TreeBuilder
@@ -1852,6 +3416,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                   hyperparameters={hyperparameters}
                   noise={noise}
                   nSamples={nSamples}
+                  localFirstMode={localFirstMode}
                 />
               )}
               {activePanel === "recommend" && <RecommendPanel onAlgorithmSelect={(name) => { setAlgorithm(name); setActivePanel(null); }} />}
@@ -1872,9 +3437,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         <MetricExplainerModal
           metric={metricExplainTarget.name}
           value={metricExplainTarget.value}
-          algorithm={algorithm}
-          datasetName={datasetName}
-          hyperparameters={hyperparameters}
           onClose={() => setMetricExplainTarget(null)}
         />
       )}
@@ -1888,6 +3450,14 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           noise={noise}
           nSamples={nSamples}
           dataSource={dataSource}
+          uploadedCsv={dataSource === "upload" && localCsvInput ? {
+            X: localCsvInput.X,
+            y: localCsvInput.y,
+            featureNames: localCsvInput.featureNames,
+            classNames: localCsvInput.classNames,
+            sourceSha256: localCsvInput.sha256,
+            rowIds: localCsvInput.rowIds,
+          } : undefined}
           onClose={() => setShowWrongPredictions(false)}
         />
       )}
@@ -1903,9 +3473,23 @@ function AppContent() {
   const [audienceMode, setAudienceMode] = useState<AudienceMode>("explore");
   const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number; lastWidth: number } | null>(null);
   const { algorithm, hyperparameters, datasetName, resolution, noise, nSamples } = useAppStore();
+  const sharedLocalWorkerRef = useRef<LocalMlWorkerClient | null>(null);
+  const sharedLocalCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
+  const runCataloguedLocal = useCallback(<T,>(request: Record<string, unknown>, onProgress: (message: string) => void) => {
+    const worker = sharedLocalWorkerRef.current ?? (sharedLocalWorkerRef.current = new LocalMlWorkerClient());
+    const coordinator = sharedLocalCoordinatorRef.current ?? (sharedLocalCoordinatorRef.current = new PyodideRunCoordinator(worker));
+    return coordinator.start<T>(request, onProgress);
+  }, []);
+  const cancelLocalRequest = useCallback((runHandle: number | string | null) => {
+    if (runHandle === null) return;
+    if (typeof runHandle === "number") sharedLocalWorkerRef.current?.cancel(runHandle);
+    else void sharedLocalCoordinatorRef.current?.cancel(runHandle);
+  }, []);
   const { width: appWinW } = useWindowSize();
   const streamSize = Math.max(280, Math.min(600, (appWinW || 360) - 32));
   useUrlState();
+
+  useEffect(() => () => sharedLocalWorkerRef.current?.dispose(), []);
 
   useEffect(() => {
     try {
@@ -2156,27 +3740,29 @@ function AppContent() {
           {tab === "taxonomy" && <div className="p-4 md:p-8"><TaxonomyExplorer /></div>}
           {tab === "compare" && (
             <div className="p-4 md:p-8 space-y-6 md:space-y-8">
-              <ComparisonMode />
+              <ComparisonMode runLocalExperiment={runCataloguedLocal} cancelLocalExperiment={cancelLocalRequest} />
               <div className="border-t border-border pt-6 md:pt-8">
                 <HyperparameterComparison
                   algorithm={algorithm}
                   datasetName={datasetName}
                   noise={noise}
                   nSamples={nSamples}
+                  runLocalExperiment={runCataloguedLocal}
+                  cancelLocalExperiment={cancelLocalRequest}
                 />
               </div>
               <div className="border-t border-border pt-6 md:pt-8">
-                <AlgorithmRace datasetName={datasetName} noise={noise} nSamples={nSamples} />
+                <AlgorithmRace datasetName={datasetName} noise={noise} nSamples={nSamples} localFirstMode={true} runLocalExperiment={runCataloguedLocal} cancelLocalExperiment={cancelLocalRequest} />
               </div>
               <div className="border-t border-border pt-6 md:pt-8">
-                <BenchmarkSuite />
+                <BenchmarkSuite runLocalExperiment={runCataloguedLocal} cancelLocalExperiment={cancelLocalRequest} />
               </div>
             </div>
           )}
           {tab === "stream" && (
             <div className="flex items-center justify-center p-4 max-md:p-3 md:p-8">
               <div className="w-full max-w-[600px]">
-                <StreamingViz algorithm={algorithm} datasetName={datasetName} hyperparameters={hyperparameters} resolution={resolution} noise={noise} nSamples={nSamples} width={streamSize} height={streamSize} />
+                <StreamingViz algorithm={algorithm} datasetName={datasetName} hyperparameters={hyperparameters} resolution={resolution} noise={noise} nSamples={nSamples} width={streamSize} height={streamSize} localFirstMode={true} />
               </div>
             </div>
           )}
@@ -2188,16 +3774,18 @@ function AppContent() {
                 hyperparameters={hyperparameters}
                 noise={noise}
                 nSamples={nSamples}
+                localFirstMode={true}
               />
             </div>
           )}
           {tab === "tools" && (
             <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6 md:space-y-8">
-              <PCAExplorer datasetName={datasetName} noise={noise} nSamples={nSamples} />
+              <PCAExplorer datasetName={datasetName} noise={noise} nSamples={nSamples}
+                runLocal={runCataloguedLocal} cancelLocal={cancelLocalRequest} />
               <div className="border-t border-border pt-6 md:pt-8">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
                   <div>
-                    <CodeGenerator algorithm={algorithm} datasetName={datasetName} hyperparameters={hyperparameters} />
+                    <CodeGenerator algorithm={algorithm} datasetName={datasetName} hyperparameters={hyperparameters} noise={noise} nSamples={nSamples} resolution={resolution} />
                   </div>
                   <div className="h-72 md:h-96">
                     <AIAssistant algorithm={algorithm} datasetName={datasetName} />

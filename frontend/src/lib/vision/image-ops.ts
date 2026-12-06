@@ -34,6 +34,14 @@ export interface ComponentBox {
   area: number;
 }
 
+export type VisionKernelName = "edge-x" | "edge-y" | "blur" | "identity";
+export const VISION_KERNELS: Readonly<Record<VisionKernelName, { title: string; values: number[][] }>> = Object.freeze({
+  "edge-x": { title: "Sobel x", values: [[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]] },
+  "edge-y": { title: "Sobel y", values: [[-1, -2, -1], [0, 0, 0], [1, 2, 1]] },
+  blur: { title: "Box blur", values: [[1 / 9, 1 / 9, 1 / 9], [1 / 9, 1 / 9, 1 / 9], [1 / 9, 1 / 9, 1 / 9]] },
+  identity: { title: "Identity center", values: [[0, 0, 0], [0, 1, 0], [0, 0, 0]] },
+});
+
 export const MAX_IMAGE_EDGE = 64;
 export const MAX_IMAGE_PIXELS = MAX_IMAGE_EDGE * MAX_IMAGE_EDGE;
 

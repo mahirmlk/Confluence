@@ -9,10 +9,16 @@ const {
   PALETTE_PAGES,
   filterPaletteItems,
 } = require("../src/components/layout/search-palette-contract.cjs");
+const { LAB_MODULES, COMPUTE_LABELS } = require("../src/lib/compute/lab-registry.cjs");
+const labsPage = fs.readFileSync(path.join(__dirname, "../src/app/labs/page.tsx"), "utf8");
+const appPage = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+const classicalRoute = fs.readFileSync(path.join(__dirname, "../src/app/labs/ml/classical/page.tsx"), "utf8");
+const coordinator = fs.readFileSync(path.join(__dirname, "../src/lib/compute/pyodide-run-coordinator.ts"), "utf8");
 
 test("palette pages point only to routes that exist in the current app", () => {
   const routeFiles = {
     "/": "../src/app/page.tsx",
+    "/labs": "../src/app/labs/page.tsx",
     "/app": "../src/app/app/page.tsx",
     "/algorithms": "../src/app/algorithms/page.tsx",
     "/labs/reinforcement": "../src/app/labs/reinforcement/page.tsx",
@@ -20,6 +26,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/datasets": "../src/app/datasets/page.tsx",
     "/labs/neural": "../src/app/labs/neural/page.tsx",
     "/labs/ml/logistic-regression": "../src/app/labs/ml/logistic-regression/page.tsx",
+    "/labs/ml/classical": "../src/app/labs/ml/classical/page.tsx",
     "/labs/pipelines": "../src/app/labs/pipelines/page.tsx",
     "/labs/agents": "../src/app/labs/agents/page.tsx",
     "/labs/agents/guardrails": "../src/app/labs/agents/guardrails/page.tsx",
@@ -36,33 +43,15 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/labs/forecasting": "../src/app/labs/forecasting/page.tsx",
   };
 
-  assert.deepEqual(
-    PALETTE_PAGES.map(({ label, href }) => [label, href]),
-    [
-      ["Home", "/"],
-      ["Launch ML visualizer", "/app"],
-      ["Algorithm encyclopedia", "/algorithms"],
-      ["Reinforcement learning lab", "/labs/reinforcement"],
-      ["Learning resources", "/resources"],
-      ["Dataset Studio", "/datasets"],
-      ["Neural network lab", "/labs/neural"],
-      ["Logistic regression lab", "/labs/ml/logistic-regression"],
-      ["Pipeline engineering and leakage lab", "/labs/pipelines"],
-      ["Agent workflow lab", "/labs/agents"],
-      ["Agent guardrails lesson", "/labs/agents/guardrails"],
-      ["Agent evaluation lab", "/labs/agent-evaluation"],
-      ["Computer vision lab", "/labs/vision"],
-      ["Analytic diffusion lab", "/labs/generative"],
-      ["Retrieval lab", "/labs/retrieval"],
-      ["Learn foundations", "/learn"],
-      ["Vectors and similarity", "/labs/foundations/vectors"],
-      ["Transformer microscope", "/labs/transformer"],
-      ["Tokenizer and position lab", "/labs/tokenizer"],
-      ["Next-token sampling lab", "/labs/text-generation"],
-      ["Inference efficiency lab", "/labs/inference-efficiency"],
-      ["Forecasting and anomaly lab", "/labs/forecasting"],
-    ],
-  );
+  const staticPages = [
+    ["Home", "/"], ["Interactive labs", "/labs"], ["Launch ML visualizer", "/app"],
+    ["Algorithm encyclopedia", "/algorithms"], ["Learning resources", "/resources"],
+    ["Dataset Studio", "/datasets"], ["Learn foundations", "/learn"],
+  ];
+  assert.deepEqual(PALETTE_PAGES.map(({ label, href }) => [label, href]), [
+    ...staticPages,
+    ...LAB_MODULES.map(({ title, href }) => [title, href]),
+  ]);
   for (const { href } of PALETTE_PAGES) {
     const routeFile = routeFiles[href];
     assert.ok(routeFile, `no route fixture registered for ${href}`);
@@ -72,14 +61,124 @@ test("palette pages point only to routes that exist in the current app", () => {
 
 test("vision lab is discoverable by its scientific domain in the palette", () => {
   assert.deepEqual(filterPaletteItems(PALETTE_PAGES, "vision"), [
-    { label: "Computer vision lab", href: "/labs/vision", hint: "Lab" },
+    { label: "Computer Vision Lab", href: "/labs/vision", hint: "Lab" },
   ]);
 });
 
 test("analytic diffusion lab is discoverable in the palette", () => {
   assert.deepEqual(filterPaletteItems(PALETTE_PAGES, "diffusion"), [
-    { label: "Analytic diffusion lab", href: "/labs/generative", hint: "Lab" },
+    { label: "Diffusion Lab", href: "/labs/generative", hint: "Lab" },
   ]);
+});
+
+test("lab registry has unique routes and truthful local compute labels", () => {
+  assert.equal(new Set(LAB_MODULES.map(({ id }) => id)).size, LAB_MODULES.length);
+  assert.equal(new Set(LAB_MODULES.map(({ href }) => href)).size, LAB_MODULES.length);
+  assert.ok(LAB_MODULES.length >= 16);
+  for (const lab of LAB_MODULES) {
+    assert.ok(lab.title && lab.description && lab.evidence, lab.id);
+    assert.ok(COMPUTE_LABELS[lab.compute], `${lab.id} has a recognized compute mode`);
+    assert.equal(PALETTE_PAGES.filter(({ href }) => href === lab.href).length, 1, `${lab.id} appears once in search`);
+  }
+});
+
+test("the Classical ML catalog route preserves /app and routes local previews through the shared engine", () => {
+  const classical = LAB_MODULES.find(({ id }) => id === "classical-ml-workspace");
+  assert.equal(classical.href, "/labs/ml/classical");
+  assert.match(classicalRoute, /export \{ default \} from "\.\.\/\.\.\/\.\.\/app\/page"/u);
+  assert.match(appPage, /new PyodideRunCoordinator\(worker\)/u);
+  assert.match(appPage, /runCataloguedLocal<RegressionResponse>/u);
+  assert.match(appPage, /runCataloguedLocal<DimReductionResponse>/u);
+  assert.match(appPage, /runCataloguedLocal<PredictionResponse>/u);
+  for (const resultType of [
+    "ClassificationMetrics", "RegressionMetricsResponse", "ClassificationCrossValidationResponse",
+    "RegressionCrossValidationResponse", "CoefficientResponse", "LearningCurveResponse",
+    "ModelAutopsyResponse", "PermutationImportanceResponse", "LocalCalibrationResult",
+    "LocalFairnessResult", "LocalRobustnessResult",
+  ]) assert.match(appPage, new RegExp(`runCataloguedLocal<${resultType}>`, "u"));
+  assert.doesNotMatch(appPage, /\.run(?:Autopsy|PermutationImportance|Calibration|Fairness|Robustness|ClassificationMetrics|RegressionMetrics|ClassificationCrossValidation|ClassificationCoefficients|ClassificationLearningCurve|RegressionLearningCurve|RegressionCrossValidation)\(/u);
+  assert.match(appPage, /cancelLocalRequest\(analysisRequestRef\.current\)/u);
+  assert.match(appPage, /analysisRequestRef\.current = requestId/u);
+  assert.match(coordinator, /registry\.route\(experiment/u);
+  assert.match(coordinator, /preference: "local-only"/u);
+  assert.match(coordinator, /route\.engine\.execute\(experiment, controller\.signal\)/u);
+  assert.match(coordinator, /estimate\.explanation/u);
+});
+
+test("reviewed lab capability metadata records real modes, limits, and exports", () => {
+  const logistic = LAB_MODULES.find(({ id }) => id === "logistic-regression");
+  const classical = LAB_MODULES.find(({ id }) => id === "classical-ml-workspace");
+  const neural = LAB_MODULES.find(({ id }) => id === "neural-network");
+  const pipeline = LAB_MODULES.find(({ id }) => id === "pipeline-engineering");
+  const forecast = LAB_MODULES.find(({ id }) => id === "forecasting");
+  const vectors = LAB_MODULES.find(({ id }) => id === "vectors");
+  const diffusion = LAB_MODULES.find(({ id }) => id === "generative-diffusion");
+  const efficiency = LAB_MODULES.find(({ id }) => id === "inference-efficiency");
+  assert.deepEqual(logistic.capabilities.presets, ["logistic-default", "logistic-strong-regularization"]);
+  assert.deepEqual(logistic.learningLink, { href: "/learn", label: "Continue with the probability-threshold lesson" });
+  assert.deepEqual(logistic.capabilities.resourceLimits, { samples: { min: 10, max: 1000 }, gridResolution: { min: 10, max: 120 } });
+  assert.ok(logistic.capabilities.exportFormats.includes("Python"));
+  assert.ok(neural.capabilities.supportedModes.includes("checkpoint inspection"));
+  assert.ok(neural.capabilities.evaluators.some((value) => value.includes("held-out validation")));
+  assert.equal(pipeline.capabilities.schemaVersion, 1);
+  assert.deepEqual(pipeline.capabilities.resourceLimits.rows, { min: 120, max: 1000 });
+  assert.ok(pipeline.capabilities.exportFormats.includes("Python reproduction script"));
+  assert.deepEqual(forecast.capabilities.resourceLimits.seriesLength, { min: 48, max: 240 });
+  assert.ok(forecast.capabilities.evaluators.includes("holdout RMSE"));
+  assert.deepEqual(vectors.capabilities.resourceLimits, { dimensions: 2, componentMagnitude: { min: -5, max: 5 } });
+  assert.deepEqual(diffusion.capabilities.resourceLimits.diffusionSteps, { min: 8, max: 100 });
+  assert.ok(diffusion.capabilities.exportFormats.includes("JSON run artifact schema v1"));
+  assert.deepEqual(efficiency.capabilities.evaluators, []);
+  assert.ok(efficiency.capabilities.modelRevision.includes("not a benchmark"));
+  for (const lab of [logistic, neural, pipeline, forecast, vectors, diffusion, efficiency]) {
+    assert.ok(lab.capabilities.supportedModes.length, `${lab.id} has a shipped mode`);
+    assert.ok(lab.capabilities.resourceLimits && typeof lab.capabilities.resourceLimits === "object", lab.id);
+    assert.ok(Array.isArray(lab.capabilities.presets), lab.id);
+    assert.ok(Array.isArray(lab.capabilities.visualArtifacts), lab.id);
+    assert.ok(Array.isArray(lab.capabilities.evaluators), lab.id);
+    assert.ok(Array.isArray(lab.capabilities.exportFormats), lab.id);
+    assert.ok(lab.capabilities.dataRevision, lab.id);
+    assert.ok(lab.capabilities.modelRevision, lab.id);
+  }
+  assert.equal(LAB_MODULES.filter(({ capabilities }) => capabilities).length, 17, "all catalog routes publish reviewed capability records");
+  assert.equal(classical.href, "/labs/ml/classical");
+  assert.equal(classical.compute, "pyodide");
+  assert.ok(classical.capabilities.supportedModes.some((mode) => mode.includes("explicit server-backed /app mode")));
+  assert.equal(classical.capabilities.resourceLimits.uploadedCsvBytes.max, 10_485_760);
+  for (const lab of LAB_MODULES) {
+    const { capabilities } = lab;
+    assert.ok(capabilities, `${lab.id} has a reviewed capability record`);
+    assert.ok(capabilities.supportedModes.length, `${lab.id} has at least one implemented mode`);
+    assert.ok(capabilities.dataRevision && capabilities.modelRevision, `${lab.id} has data/model provenance`);
+    assert.ok(Array.isArray(capabilities.exportFormats), `${lab.id} explicitly lists exports, including none`);
+    assert.equal(capabilities.capabilitySchemaVersion, 2, `${lab.id} uses capability contract v2`);
+    assert.ok(Number.isInteger(capabilities.configSchemaVersion) && capabilities.configSchemaVersion > 0, `${lab.id} versions its run config`);
+    assert.ok(capabilities.presets.includes(capabilities.defaultPresetId), `${lab.id} names an implemented default preset`);
+    assert.equal(capabilities.lessonRoute, lab.href, `${lab.id} resolves its learning context to its own route`);
+    assert.ok(capabilities.engineId && capabilities.deviceRequirements.length, `${lab.id} declares its local engine/device requirements`);
+    assert.deepEqual(capabilities.exports.map(({ format }) => format), capabilities.exportFormats, `${lab.id} export declarations match implemented formats`);
+    assert.equal(capabilities.computeEstimate.basis, "resourceLimits", `${lab.id} estimates from declared limits`);
+    assert.equal(capabilities.computeEstimate.status, "not-measured", `${lab.id} does not fabricate browser cost measurements`);
+    assert.equal(capabilities.computeEstimate.wallClockMs, null, `${lab.id} does not invent wall time`);
+    assert.equal(capabilities.computeEstimate.peakMemoryBytes, null, `${lab.id} does not invent peak memory`);
+  }
+});
+
+test("the lab directory exposes user-relevant run details without presenting revision markers as schemas", () => {
+  assert.match(labsPage, /<details className="mt-2 rounded-md border/);
+  for (const label of ["Modes:", "Inputs:", "Limits:", "Presets:", "Outputs:", "Evaluation:", "Exports:", "Data:", "Model\/compute:", "Learning context:", "Browser requirements:"]) {
+    assert.ok(labsPage.includes(label), `directory shows ${label}`);
+  }
+  assert.match(labsPage, /No evaluator implemented/);
+  assert.match(labsPage, /No export implemented/);
+  assert.match(labsPage, /Default preset:/);
+  assert.match(labsPage, /Run details/);
+  assert.match(labsPage, /Explanations are integrated into this lab\./);
+  assert.doesNotMatch(labsPage, /Config schema:/);
+  assert.doesNotMatch(labsPage, /Engine\/device:/);
+  assert.match(labsPage, /Compute estimate:/);
+  assert.doesNotMatch(labsPage, /<Link[^>]*>[^<]*<details/);
+  assert.match(labsPage, /lab\.learningLink && <Link href=\{lab\.learningLink\.href\}/);
 });
 
 test("search filters real algorithm metadata and caps results", () => {

@@ -15,7 +15,24 @@ test("retrieval lab is linked from the command palette to its implemented route"
 
   assert.match(palette, /PALETTE_PAGES/u);
   assert.deepEqual(filterPaletteItems(PALETTE_PAGES, "retrieval"), [
-    { label: "Retrieval lab", href: "/labs/retrieval", hint: "Lab" },
+    { label: "Retrieval Lab", href: "/labs/retrieval", hint: "Lab" },
   ]);
   await readFile(route, "utf8");
+});
+
+test("retrieval lab routes computation through its bounded local worker and shared engine", async () => {
+  const component = await readFile(resolve(here, "../src/components/retrieval/RetrievalLab.tsx"), "utf8");
+  const worker = await readFile(resolve(here, "../src/components/retrieval/retrieval.worker.ts"), "utf8");
+  const registry = await readFile(resolve(here, "../../packages/module-registry/index.cjs"), "utf8");
+
+  assert.match(component, /new JavaScriptRunCoordinator/u);
+  assert.match(component, /retrieval\.worker\.ts/u);
+  assert.match(component, /window\.setTimeout\(\(\) => \{/u);
+  assert.match(component, /window\.clearTimeout\(timer\)/u);
+  assert.match(component, /aria-live="polite"/u);
+  assert.doesNotMatch(component, /API_URL|axios|fetch\(/u);
+  assert.match(worker, /buildChunkIndex, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph/u);
+  assert.match(worker, /Object\.keys\(value\)\.length !== REQUEST_KEYS\.length/u);
+  assert.match(worker, /algorithm: "retrieval"/u);
+  assert.match(registry, /id: "retrieval"[\s\S]*?compute: "javascript"/u);
 });

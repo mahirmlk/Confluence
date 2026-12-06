@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { app } from "../src/index.js";
+import { LAB_MODULES } from "../../packages/module-registry/index.cjs";
 
 const env = { ALLOWED_ORIGINS: "https://confluence.example,http://localhost:3000" };
 type TestRateLimiter = { limit(input: { key: string }): Promise<{ success: boolean }> };
@@ -28,11 +29,27 @@ test("capabilities truthfully report disabled cloud operations", async () => {
     mode: "foundation",
     scientificCompute: "browser-only",
     identity: "not-configured",
+    signInProviders: [],
     persistence: "not-configured",
     hostedAI: "disabled",
     rateLimiting: "not-configured",
-    availableOperations: ["health", "capabilities", "openapi"],
+    availableOperations: ["health", "capabilities", "modules", "openapi", "session"],
   });
+});
+
+test("public module catalog is sourced from the shared registry and preserves its local contracts", async () => {
+  const response = await request("/v1/modules");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { modules: typeof LAB_MODULES };
+  assert.deepEqual(body.modules, LAB_MODULES);
+  assert.equal(new Set(body.modules.map(({ id }) => id)).size, body.modules.length);
+  assert.ok(body.modules.every(({ capabilities }) => capabilities?.computeEstimate.status === "not-measured"));
+  const executableSchemaModules = body.modules.filter(({ capabilities }) => capabilities?.configSchema !== undefined).map(({ id }) => id).sort();
+  assert.deepEqual(executableSchemaModules, [
+    "agent-evaluation", "agent-workflow", "computer-vision", "forecasting", "generative-diffusion",
+    "inference-efficiency", "logistic-regression", "neural-network", "pipeline-engineering",
+    "reinforcement-learning", "retrieval", "text-generation", "vectors",
+  ]);
 });
 
 test("reports the approximate rate limiter only when the binding exists", async () => {
@@ -49,10 +66,11 @@ test("OpenAPI paths match all advertised routes and reference Zod schemas", asyn
     paths: Record<string, unknown>;
     components: { schemas: Record<string, { type?: string }> };
   };
-  assert.deepEqual(Object.keys(spec.paths).sort(), ["/capabilities", "/health", "/openapi.json"]);
+  assert.deepEqual(Object.keys(spec.paths).sort(), ["/account", "/auth/sign-in/social", "/auth/sign-out", "/capabilities", "/health", "/modules", "/openapi.json", "/session", "/workspace/projects", "/workspace/runs", "/workspace/runs/{runId}", "/workspace/sync"]);
   assert.equal(spec.components.schemas.Capabilities.type, "object");
   assert.equal(spec.components.schemas.Health.type, "object");
   assert.equal(spec.components.schemas.ApiError.type, "object");
+  assert.equal(spec.components.schemas.ModuleCatalog.type, "object");
 });
 
 test("echoes only a well-formed request UUID", async () => {
@@ -66,7 +84,7 @@ test("echoes only a well-formed request UUID", async () => {
 test("permits exact CORS origins and rejects lookalikes", async () => {
   const allowed = await request("/v1/health", { headers: { origin: "https://confluence.example" } });
   assert.equal(allowed.headers.get("access-control-allow-origin"), "https://confluence.example");
-  assert.equal(allowed.headers.get("access-control-allow-credentials"), null);
+  assert.equal(allowed.headers.get("access-control-allow-credentials"), "true");
 
   const denied = await request("/v1/health", { headers: { origin: "https://confluence.example.attacker.test" } });
   assert.equal(denied.status, 403);
@@ -108,6 +126,34 @@ test("rejects writes, arbitrary query strings and oversized request URLs", async
   assert.equal(query.status, 400);
   const huge = await request(`/v1/health?x=${"a".repeat(2_100)}`);
   assert.equal(huge.status, 414);
+});
+
+test("keeps OAuth callback query parameters and requires Origin for auth writes", async () => {
+  const callback = await request("/v1/auth/callback/github?code=sample&state=sample");
+  assert.equal(callback.status, 503);
+  assert.equal(((await callback.json()) as { error: { code: string } }).error.code, "IDENTITY_NOT_CONFIGURED");
+  const signIn = await request("/v1/auth/sign-in/social", { method: "POST", body: "{}" });
+  assert.equal(signIn.status, 403);
+  assert.equal(((await signIn.json()) as { error: { code: string } }).error.code, "ORIGIN_REQUIRED");
+  const accountDelete = await request("/v1/account", { method: "DELETE" });
+  assert.equal(accountDelete.status, 403);
+  assert.equal(((await accountDelete.json()) as { error: { code: string } }).error.code, "ORIGIN_REQUIRED");
+  const session = await request("/v1/session");
+  assert.deepEqual(await session.json(), { status: "not-configured", session: null });
+});
+
+test("allows only the account DELETE browser preflight", async () => {
+  const allowed = await request("/v1/account", {
+    method: "OPTIONS",
+    headers: { origin: "https://confluence.example", "access-control-request-method": "DELETE" },
+  });
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("access-control-allow-methods"), "DELETE, OPTIONS");
+  const denied = await request("/v1/account", {
+    method: "OPTIONS",
+    headers: { origin: "https://confluence.example", "access-control-request-method": "POST" },
+  });
+  assert.equal(denied.status, 403);
 });
 
 test("rejects declared or streamed request bodies before route handling", async () => {

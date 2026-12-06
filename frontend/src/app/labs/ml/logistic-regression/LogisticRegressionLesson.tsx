@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { LocalMlWorkerClient, type LocalComputeResponse, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine, type ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { probeLocalRuntime } from "@/lib/compute/local-runtime-probe";
+import type { ReplayRuntimeProvenance } from "@/lib/compute/worker-contract";
 import type { PredictionResponse } from "@/lib/api/client";
 import manifest from "./lesson-manifest.cjs";
 import type { LessonManifest } from "../../neural/lesson-contract.cjs";
@@ -14,6 +18,7 @@ type Run = {
   config: Config;
   result: PredictionResponse;
   provenance: LocalRuntimeProvenance;
+  replay?: Pick<ReplayRuntimeProvenance, "source_run_id" | "replayed_at">;
 };
 
 const lesson = manifest as LessonManifest;
@@ -75,9 +80,13 @@ export function LogisticRegressionLesson() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [error, setError] = useState("");
   const clientRef = useRef<LocalMlWorkerClient | null>(null);
-  const requestIdRef = useRef<number | null>(null);
+  const engineRef = useRef<PyodideEngine | null>(null);
+  const runIdRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const generationRef = useRef(0);
   const sequenceRef = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const current = runs.at(-1);
@@ -93,50 +102,107 @@ export function LogisticRegressionLesson() {
     : null;
 
   const cancel = useCallback(() => {
-    const requestId = requestIdRef.current;
-    if (requestId !== null) {
-      clientRef.current?.cancel(requestId);
-      requestIdRef.current = null;
-    }
+    generationRef.current++;
+    const runId = runIdRef.current;
+    abortRef.current?.abort();
+    if (runId !== null) void engineRef.current?.cancel(runId);
+    runIdRef.current = null;
+    abortRef.current = null;
     setRunning(false);
     setProgress("Run canceled. No partial probability surface is shown.");
   }, []);
 
   const runExperiment = useCallback(async (nextConfig: Config) => {
+    const generation = ++generationRef.current;
     setConfig(nextConfig);
     setError("");
     setProgress("Starting local computation…");
+    setComputeEstimate(null);
     setRunning(true);
     const client = clientRef.current ?? (clientRef.current = new LocalMlWorkerClient());
-    const run = client.run({
+    const engine = new PyodideEngine(client);
+    engineRef.current = engine;
+    const registry = new ComputeEngineRegistry();
+    registry.register(engine);
+    const request = {
       algorithm: "logistic-regression",
       dataset_name: "blobs",
       hyperparameters: { C: nextConfig.C },
       noise: nextConfig.noise,
       n_samples: nextConfig.n_samples,
       resolution: nextConfig.resolution,
-    }, setProgress);
-    requestIdRef.current = run.requestId;
+    };
+    const runId = createLocalExperimentIdentity("logistic");
+    runIdRef.current = runId;
+    const attemptId = createLocalExperimentIdentity("attempt");
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const experiment = {
+      moduleId: "logistic-regression",
+      runId,
+      attemptId,
+      request,
+      preference: "local-only" as const,
+    };
     try {
-      const output = await run.promise;
-      const result = output.result;
-      validateWorkerResult(result, nextConfig.resolution);
+      const probe = await probeLocalRuntime();
+      const route = await registry.route(experiment, {
+        javascript: typeof window !== "undefined",
+        worker: typeof Worker !== "undefined" && probe.workerReady,
+        webAssembly: typeof WebAssembly !== "undefined" && probe.webassemblyReady,
+        pyodideProbePassed: true,
+      });
+      if (!route.engine) throw new Error(route.support.reason);
+      const estimate = await route.engine.estimate(experiment);
+      if (generation !== generationRef.current) return;
+      setComputeEstimate(estimate);
+      setProgress(`The worker will enforce local command bounds; runtime and memory are not measured. ${estimate.explanation}`);
+      let result: PredictionResponse | null = null;
+      let provenance: LocalRuntimeProvenance | null = null;
+      let replay: Run["replay"] = undefined;
+      for await (const event of route.engine.execute(experiment, controller.signal)) {
+        if (generation !== generationRef.current) continue;
+        if (event.type === "queued" || event.type === "progress") setProgress(event.message);
+        if (event.type === "result") {
+          const workerResult = event.result as unknown as LocalComputeResponse;
+          validateWorkerResult(workerResult, nextConfig.resolution);
+          result = workerResult;
+          if (event.source === "ReplayEngine") {
+            provenance = event.provenance.source_provenance;
+            replay = { source_run_id: event.provenance.source_run_id, replayed_at: event.provenance.replayed_at };
+          } else if (event.source === "Pyodide Web Worker") {
+            provenance = event.provenance;
+            replay = undefined;
+          } else {
+            throw new Error(`The logistic regression route received unexpected provenance from ${event.source}.`);
+          }
+          setProgress(replay
+            ? `Replayed the exact result from ${replay.source_run_id}; no new model fit or grid evaluation ran.`
+            : "Local fit and grid evaluation completed.");
+        }
+        if (event.type === "error") throw new Error(event.message);
+        if (event.type === "canceled") throw new DOMException("Local computation canceled", "AbortError");
+      }
+      if (generation !== generationRef.current) return;
+      if (!result || !provenance) throw new Error("The local engine finished without a probability-surface result.");
       sequenceRef.current += 1;
-      setRuns((existing) => [...existing.slice(-1), {
+      const completedRun: Run = {
         sequence: sequenceRef.current,
         config: nextConfig,
         result,
-        provenance: output.provenance,
-      }]);
-      setProgress("Local fit and grid evaluation completed.");
+        provenance,
+        ...(replay ? { replay } : {}),
+      };
+      setRuns((existing) => [...existing.slice(-1), completedRun]);
     } catch (cause) {
-      if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+      if (generation === generationRef.current && !(cause instanceof DOMException && cause.name === "AbortError")) {
         setError(cause instanceof Error ? cause.message : String(cause));
         setProgress("");
       }
     } finally {
-      if (requestIdRef.current === run.requestId) requestIdRef.current = null;
-      setRunning(false);
+      if (runIdRef.current === runId) runIdRef.current = null;
+      if (abortRef.current === controller) abortRef.current = null;
+      if (generation === generationRef.current) setRunning(false);
     }
   }, []);
 
@@ -144,13 +210,14 @@ export function LogisticRegressionLesson() {
     cancel();
     setConfig(DEFAULT_CONFIG);
     setRuns([]);
+    setComputeEstimate(null);
     setError("");
     setProgress("Reset. No result is displayed until you run the local experiment.");
   }, [cancel]);
 
   useEffect(() => () => {
-    const activeRequest = requestIdRef.current;
-    if (activeRequest !== null) clientRef.current?.cancel(activeRequest);
+    generationRef.current++;
+    abortRef.current?.abort();
     clientRef.current?.dispose();
   }, []);
 
@@ -161,6 +228,8 @@ export function LogisticRegressionLesson() {
       lesson_id: lesson.id,
       configuration: current.config,
       provenance: current.provenance,
+      execution_source: current.replay ? "ReplayEngine" : "PyodideEngine",
+      ...(current.replay ? { replayed_from_run_id: current.replay.source_run_id, replayed_at: current.replay.replayed_at } : {}),
       algorithm: current.result.algorithm,
       generated_points: current.result.points,
       probability_grid: current.result.grid,
@@ -294,9 +363,10 @@ print(json.dumps({
                 <button type="button" onClick={() => runExperiment(config)} disabled={running || !Number.isFinite(config.C) || config.C <= 0 || config.C > 10000 || !Number.isFinite(config.noise) || config.noise < 0 || config.noise > 5 || !Number.isInteger(config.n_samples) || config.n_samples < 10 || config.n_samples > 1000} className="rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50">{running ? "Computing…" : "Run configured model"}</button>
                 <button type="button" onClick={() => runExperiment({ ...DEFAULT_CONFIG, C: 0.1 })} disabled={running} className="rounded-md border border-border px-3 py-2 text-xs font-medium disabled:opacity-50">Run contrast · C = 0.1</button>
                 <button type="button" onClick={cancel} disabled={!running} className="rounded-md border border-border px-3 py-2 text-xs disabled:opacity-50">Cancel</button>
-                <button type="button" onClick={reset} disabled={running && requestIdRef.current === null} className="rounded-md border border-border px-3 py-2 text-xs">{lesson.challenge.resetLabel}</button>
+                <button type="button" onClick={reset} disabled={running && runIdRef.current === null} className="rounded-md border border-border px-3 py-2 text-xs">{lesson.challenge.resetLabel}</button>
               </div>
               <p role="status" aria-live="polite" className="min-h-5 text-xs text-muted-foreground">{progress}</p>
+              {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
               {error && <p role="alert" className="rounded border border-destructive/40 p-2 text-xs text-destructive">{error}</p>}
               <p className="text-[11px] leading-5 text-muted-foreground">First run downloads the pinned runtime from jsDelivr. No user data is uploaded. Cancel terminates the synchronous Python worker; an incomplete result is discarded.</p>
             </div>
@@ -313,7 +383,7 @@ print(json.dumps({
                 {running && current && <p role="status" className="mt-2 text-xs font-medium text-amber-700">A new run is still computing. This remains run {current.sequence} at C={current.config.C}; the new request has not returned.</p>}
               </figcaption>
               {current ? <div className="mt-3 overflow-x-auto"><HeatmapCanvas key={current.sequence} ref={canvasRef} grid={current.result.grid} contourLines={current.result.contour_lines} points={current.result.points} gridBounds={current.result.grid_bounds} width={680} height={500} vizMetadata={current.result.viz_metadata ?? null} ariaLabel="Computed probability surface: background colors show class-one probability and the overlaid points are the generated labels. Read exact summaries and sample coordinates in the evidence section." /></div> : <div className="mt-3 flex min-h-64 items-center justify-center rounded bg-muted/30 text-center text-sm text-muted-foreground">No local run yet. Start the model to compute a surface.</div>}
-              {current && <p className="mt-2 text-center text-[11px] text-muted-foreground">Probability heatmap and generated samples · run {current.sequence} · C={current.config.C} · seed {current.provenance.seed}</p>}
+              {current && <p className="mt-2 text-center text-[11px] text-muted-foreground">Probability heatmap and generated samples · {current.replay ? "replay view" : "run"} {current.sequence} · C={current.config.C} · seed {current.provenance.seed}{current.replay ? ` · exact replay from ${current.replay.source_run_id}; no new computation` : " · computed locally"}</p>}
             </figure>
 
             <section id="result-evidence" aria-labelledby="evidence-title" className="rounded-lg border border-border p-3 md:p-5">

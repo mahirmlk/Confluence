@@ -22,6 +22,30 @@ test("profiles blanks, numeric quantiles, category counts and pairwise correlati
   assert.equal(parsed.profile.correlations[0].complete_pair_count, 3);
 });
 
+test("exact duplicate profile counts repeated rows and bounds example row positions", () => {
+  const parsed = parseCsvText("x,label\n1,a\n1,a\n2,b\n1,a\n");
+  assert.deepEqual(parsed.duplicate_rows, {
+    duplicate_row_count: 2,
+    duplicate_group_count: 1,
+    sample_row_numbers: [2, 4],
+  });
+});
+
+test("duplicate profiling compares parsed cell strings without normalizing numeric spellings", () => {
+  const parsed = parseCsvText("value,label\n1,a\n1.0,a\n1,a\n");
+  assert.equal(parsed.duplicate_rows.duplicate_row_count, 1);
+  assert.equal(parsed.duplicate_rows.duplicate_group_count, 1);
+  assert.deepEqual(parsed.duplicate_rows.sample_row_numbers, [3]);
+});
+
+test("duplicate row examples remain capped while total counts cover the full bounded file", () => {
+  const csv = ["value", ...Array.from({ length: 12 }, () => "same")].join("\n");
+  const parsed = parseCsvText(csv);
+  assert.equal(parsed.duplicate_rows.duplicate_row_count, 11);
+  assert.equal(parsed.duplicate_rows.duplicate_group_count, 1);
+  assert.deepEqual(parsed.duplicate_rows.sample_row_numbers, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+});
+
 test("leaves formula-looking content as inert text and profiles blank-only columns", () => {
   const parsed = parseCsvText("formula,empty\n=1+1,\n@SUM(A1:A2),\n");
   assert.equal(parsed.rows[0][0], "=1+1");

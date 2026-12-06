@@ -1,0 +1,861 @@
+import { LAB_MODULES, validateLabConfig, type LabModule } from "./lab-registry.cjs";
+import { LocalMlWorkerClient, type LocalExperimentIdentity } from "./local-ml.ts";
+import { resolveLabRouteReadiness, type BrowserComputeCapabilities, type LabRouteReadiness } from "./lab-route-capability.ts";
+import { bindDedicatedWorkerEvents } from "./dedicated-worker-events.ts";
+import type { ExperimentEvent } from "./worker-contract.ts";
+import { validateGrid, type GridConfig } from "../rl/gridworld.ts";
+import { validateEfficiencyConfig, type EfficiencyConfig } from "../llm/inference-efficiency.mjs";
+
+export interface ComputeExperiment {
+  moduleId: string;
+  runId: string;
+  attemptId: string;
+  /** Only fixed, schema-checked operations accepted by the selected engine. */
+  request: Record<string, unknown>;
+  preference: "automatic-local-first" | "local-only" | "recorded" | "notebook-export" | "hosted-ai";
+}
+
+export type DeviceCapabilities = BrowserComputeCapabilities;
+
+export interface SupportResult {
+  supported: boolean;
+  status: LabRouteReadiness["status"] | "unsupported";
+  reason: string;
+  engineId: string;
+  commandValidation: "worker-boundary" | "not-applicable";
+}
+
+export interface ComputeEstimate {
+  kind: "bounded-local" | "analytic";
+  basis: "resourceLimits";
+  status: "not-measured";
+  wallClockMs: null;
+  peakMemoryBytes: null;
+  resourceLimits: Readonly<Record<string, unknown>>;
+  explanation: string;
+}
+
+export interface ComputeEngine {
+  id: string;
+  supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult>;
+  estimate(experiment: ComputeExperiment): Promise<ComputeEstimate>;
+  execute(experiment: ComputeExperiment, signal: AbortSignal): AsyncIterable<ExperimentEvent>;
+  cancel(runId: string): Promise<void>;
+}
+
+export interface EngineRoute {
+  engine: ComputeEngine | null;
+  support: SupportResult;
+}
+
+const PYODIDE_OPERATIONS = new Set([
+  "visualization", "synthetic-classification", "builtin-classification", "uploaded-classification", "uploaded-autopsy", "uploaded-permutation",
+  "uploaded-calibration", "uploaded-fairness", "uploaded-robustness", "autopsy", "permutation",
+  "calibration", "fairness", "robustness", "pipeline", "regression", "regression-metrics", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview",
+  "regression-learning-curve", "regression-cross-validation", "classification-metrics",
+  "classification-learning-curve", "classification-cross-validation", "classification-coefficients", "recommendations",
+  "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "dim-reduction", "pca-explore",
+]);
+
+const moduleFor = (id: string): LabModule | undefined => LAB_MODULES.find((labModule) => labModule.id === id);
+
+export function createLocalExperimentIdentity(prefix: "run" | "attempt" | "pipeline" | "logistic"): string {
+  const random = typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.randomUUID === "function"
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+  return `${prefix}-${random}`;
+}
+
+/** Resolve only the engine named by the shared lab module catalog; never try an unrequested remote compute fallback. */
+export class ComputeEngineRegistry {
+  private readonly engines = new Map<string, ComputeEngine>();
+
+  register(engine: ComputeEngine): void {
+    if (["RemoteCPUEngine", "RemoteGPUEngine", "HostedAIEngine"].includes(engine.id)) {
+      throw new Error("Remote compute and provider-operation adapters must remain outside the local scientific compute registry.");
+    }
+    if (this.engines.has(engine.id)) throw new Error(`Compute engine ${engine.id} is already registered.`);
+    this.engines.set(engine.id, engine);
+  }
+
+  async route(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<EngineRoute> {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || !labModule.capabilities) {
+      return { engine: null, support: { supported: false, status: "unsupported", reason: "The experiment has no shared engine capability record.", engineId: "none", commandValidation: "not-applicable" } };
+    }
+    const engine = this.engines.get(labModule.capabilities.engineId) ?? null;
+    if (!engine) {
+      return { engine: null, support: { supported: false, status: "unsupported", reason: `The catalog requires ${labModule.capabilities.engineId}, but that adapter is not registered in this browser.`, engineId: labModule.capabilities.engineId, commandValidation: "not-applicable" } };
+    }
+    const support = await engine.supports(experiment, caps);
+    return { engine: support.supported ? engine : null, support };
+  }
+}
+
+function requestOperation(request: Record<string, unknown>): string | null {
+  if (request.operation === undefined) return "visualization";
+  return typeof request.operation === "string" ? request.operation : null;
+}
+
+function isSafeIdentity(identity: LocalExperimentIdentity): boolean {
+  return /^[A-Za-z0-9._:-]{1,96}$/.test(identity.runId)
+    && /^[A-Za-z0-9._:-]{1,96}$/.test(identity.attemptId);
+}
+
+/**
+ * Common engine adapter for the fixed-command Pyodide worker. The worker stays
+ * responsible for validating exact request schemas and resource budgets; this
+ * layer selects the engine from the shared lab module catalog and forwards the
+ * validated, correlated event stream without inventing timing or results.
+ */
+export class PyodideEngine implements ComputeEngine {
+  readonly id = "PyodideEngine";
+  private readonly activeRuns = new Map<string, number>();
+  private readonly client: LocalMlWorkerClient;
+
+  constructor(client: LocalMlWorkerClient) { this.client = client; }
+
+  async supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult> {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule) return this.unsupported("The experiment is not listed in the shared lab catalog.");
+    if (labModule.compute !== "pyodide") return this.unsupported(`The ${labModule.title} route uses ${labModule.capabilities?.engineId ?? labModule.compute}, not Pyodide.`);
+    if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
+      return this.unsupported("Pyodide runs only under an explicit local-first or local-only preference.");
+    }
+    const operation = requestOperation(experiment.request);
+    if (!operation || !PYODIDE_OPERATIONS.has(operation)) {
+      return this.unsupported("This request is not one of the fixed Pyodide worker commands.");
+    }
+    if (labModule.capabilities?.configSchema
+      && !validateLabConfig(experiment.moduleId, labModule.capabilities.configSchemaVersion, experiment.request).valid) {
+      return this.unsupported("The request does not match this lab's versioned catalog configuration schema.");
+    }
+    const readiness = resolveLabRouteReadiness("pyodide", caps);
+    return {
+      supported: readiness.status === "ready",
+      status: readiness.status,
+      reason: readiness.status === "ready"
+        ? `${readiness.reason} The worker validates this command's dataset, parameters, and work budget before loading scientific packages.`
+        : readiness.reason,
+      engineId: this.id,
+      commandValidation: "worker-boundary",
+    };
+  }
+
+  async estimate(experiment: ComputeExperiment): Promise<ComputeEstimate> {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "pyodide" || !labModule.capabilities) {
+      throw new Error("A catalogued Pyodide module is required for a local compute estimate.");
+    }
+    const declared = labModule.capabilities.computeEstimate;
+    return {
+      kind: declared.kind,
+      basis: declared.basis,
+      status: "not-measured",
+      wallClockMs: null,
+      peakMemoryBytes: null,
+      resourceLimits: labModule.capabilities.resourceLimits,
+      explanation: "This is a bounded local route, not a device-specific performance estimate. Exact command limits are checked in the worker before runtime initialization.",
+    };
+  }
+
+  async *execute(experiment: ComputeExperiment, signal: AbortSignal): AsyncIterable<ExperimentEvent> {
+    if (!isSafeIdentity(experiment)) throw new TypeError("Run and attempt IDs must be 1–96 safe ASCII characters.");
+    if (this.activeRuns.has(experiment.runId)) throw new Error("This run ID already has an active local attempt.");
+    if (signal.aborted) throw new DOMException("Local computation canceled", "AbortError");
+    const labModule = moduleFor(experiment.moduleId);
+    const operation = requestOperation(experiment.request);
+    if (!labModule || labModule.compute !== "pyodide" || !operation || !PYODIDE_OPERATIONS.has(operation)
+      || (labModule.capabilities?.configSchema
+        && !validateLabConfig(experiment.moduleId, labModule.capabilities.configSchemaVersion, experiment.request).valid)
+      || !["automatic-local-first", "local-only"].includes(experiment.preference)) {
+      throw new Error("The experiment is not eligible for a fixed Pyodide worker command.");
+    }
+
+    const events: ExperimentEvent[] = [];
+    let settled = false;
+    let failure: unknown;
+    let wake: (() => void) | undefined;
+    const notify = () => { const current = wake; wake = undefined; current?.(); };
+    const started = this.client.runExperiment<Record<string, unknown>>(
+      experiment.request,
+      (event) => { events.push(event); notify(); },
+      { runId: experiment.runId, attemptId: experiment.attemptId },
+    );
+    this.activeRuns.set(experiment.runId, started.requestId);
+    const abort = () => this.client.cancel(started.requestId);
+    signal.addEventListener("abort", abort, { once: true });
+    void started.promise.then(
+      () => { settled = true; notify(); },
+      (error: unknown) => { failure = error; settled = true; notify(); },
+    );
+
+    try {
+      while (true) {
+        const event = events.shift();
+        if (event) {
+          yield event;
+          if (event.type === "result" || event.type === "error" || event.type === "canceled") return;
+          continue;
+        }
+        if (settled) {
+          if (failure) throw failure;
+          return;
+        }
+        await new Promise<void>((resolve) => { wake = resolve; });
+      }
+    } finally {
+      signal.removeEventListener("abort", abort);
+      this.activeRuns.delete(experiment.runId);
+      if (!settled) this.client.cancel(started.requestId);
+    }
+  }
+
+  async cancel(runId: string): Promise<void> {
+    const requestId = this.activeRuns.get(runId);
+    if (requestId !== undefined) this.client.cancel(requestId);
+  }
+
+  private unsupported(reason: string): SupportResult {
+    return { supported: false, status: "unsupported", reason, engineId: this.id, commandValidation: "not-applicable" };
+  }
+}
+
+export type SandboxWorkerFactory = () => Worker;
+let nextSandboxRequestId = 0;
+
+/** Adapter for the fixed, reviewed agent workers registered as sandbox modules. */
+export class SandboxAgentEngine implements ComputeEngine {
+  readonly id = "SandboxAgentEngine";
+  private readonly activeRuns = new Map<string, { worker: Worker; abort: () => void }>();
+  private readonly workers: Readonly<Record<"agent-workflow" | "agent-evaluation", SandboxWorkerFactory>>;
+
+  constructor(workers: Readonly<Record<"agent-workflow" | "agent-evaluation", SandboxWorkerFactory>>) { this.workers = workers; }
+
+  async supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult> {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "sandbox" || !Object.hasOwn(this.workers, experiment.moduleId)) {
+      return this.unsupported("The experiment is not one of the catalogued fixed agent workers.");
+    }
+    if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
+      return this.unsupported("Sandbox agent runs require an explicit local-first or local-only preference.");
+    }
+    if (!this.validRequest(experiment.moduleId, experiment.request)) {
+      return this.unsupported("The request does not match the bounded input schema for this fixed agent worker.");
+    }
+    const readiness = resolveLabRouteReadiness("sandbox", caps);
+    return {
+      supported: readiness.status === "ready",
+      status: readiness.status,
+      reason: readiness.status === "ready"
+        ? `${readiness.reason} The selected worker accepts only its reviewed, bounded request schema.`
+        : readiness.reason,
+      engineId: this.id,
+      commandValidation: "worker-boundary",
+    };
+  }
+
+  async estimate(experiment: ComputeExperiment): Promise<ComputeEstimate> {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "sandbox" || !labModule.capabilities) {
+      throw new Error("A catalogued sandbox module is required for a local estimate.");
+    }
+    return {
+      kind: "bounded-local",
+      basis: "resourceLimits",
+      status: "not-measured",
+      wallClockMs: null,
+      peakMemoryBytes: null,
+      resourceLimits: labModule.capabilities.resourceLimits,
+      explanation: "This is the catalog's request and workflow bound; execution time and peak memory are not measured estimates.",
+    };
+  }
+
+  async *execute(experiment: ComputeExperiment, signal: AbortSignal): AsyncIterable<ExperimentEvent> {
+    if (!isSafeIdentity(experiment)) throw new TypeError("Run and attempt IDs must be 1–96 safe ASCII characters.");
+    if (this.activeRuns.has(experiment.runId)) throw new Error("This run ID already has an active sandbox attempt.");
+    if (signal.aborted) throw new DOMException("Local computation canceled", "AbortError");
+    if (!this.validRequest(experiment.moduleId, experiment.request)
+      || !["automatic-local-first", "local-only"].includes(experiment.preference)) {
+      throw new Error("The experiment is not eligible for a fixed sandbox worker.");
+    }
+
+    const workerFactory = this.workers[experiment.moduleId as "agent-workflow" | "agent-evaluation"];
+    const worker = workerFactory();
+    nextSandboxRequestId = nextSandboxRequestId >= 2_147_483_647 ? 1 : nextSandboxRequestId + 1;
+    const requestId = nextSandboxRequestId;
+    const events: ExperimentEvent[] = [];
+    let settled = false;
+    let failure: unknown;
+    let wake: (() => void) | undefined;
+    let dispose: () => void = () => {};
+    const notify = () => { const current = wake; wake = undefined; current?.(); };
+    dispose = bindDedicatedWorkerEvents(worker, {
+      source: "JavaScript Web Worker",
+      runId: experiment.runId,
+      attemptId: experiment.attemptId,
+      requestId,
+    }, (event) => {
+      events.push(event);
+      if (event.type === "result" || event.type === "error" || event.type === "canceled") settled = true;
+      notify();
+    }, (reason) => {
+      failure = new Error(`The sandbox worker ended without a valid event (${reason}).`);
+      settled = true;
+      notify();
+    });
+    const abort = () => {
+      if (settled) return;
+      failure = new DOMException("Local computation canceled", "AbortError");
+      settled = true;
+      dispose();
+      notify();
+    };
+    this.activeRuns.set(experiment.runId, { worker, abort });
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      const message = experiment.moduleId === "agent-workflow"
+        ? { type: "run", query: experiment.request.query, requestId, runId: experiment.runId, attemptId: experiment.attemptId }
+        : { type: "run", requestId, runId: experiment.runId, attemptId: experiment.attemptId };
+      worker.postMessage(message);
+    } catch (error) {
+      failure = error;
+      settled = true;
+      dispose();
+      notify();
+    }
+
+    try {
+      while (true) {
+        const event = events.shift();
+        if (event) {
+          yield event;
+          if (event.type === "result" || event.type === "error" || event.type === "canceled") return;
+          continue;
+        }
+        if (settled) {
+          if (failure) throw failure;
+          return;
+        }
+        await new Promise<void>((resolve) => { wake = resolve; });
+      }
+    } finally {
+      signal.removeEventListener("abort", abort);
+      this.activeRuns.delete(experiment.runId);
+      dispose();
+    }
+  }
+
+  async cancel(runId: string): Promise<void> {
+    this.activeRuns.get(runId)?.abort();
+  }
+
+  private validRequest(moduleId: string, request: Record<string, unknown>): boolean {
+    if (typeof request !== "object" || request === null || Array.isArray(request)) return false;
+    const prototype = Object.getPrototypeOf(request);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    const configSchemaVersion = moduleFor(moduleId)?.capabilities?.configSchemaVersion ?? 0;
+    if (!validateLabConfig(moduleId, configSchemaVersion, request).valid) return false;
+    if (moduleId === "agent-workflow") {
+      return Object.keys(request).length === 1 && Object.hasOwn(request, "query")
+        && typeof request.query === "string" && request.query.trim().length > 0 && request.query.length <= 180;
+    }
+    return moduleId === "agent-evaluation" && Object.keys(request).length === 0;
+  }
+
+  private unsupported(reason: string): SupportResult {
+    return { supported: false, status: "unsupported", reason, engineId: this.id, commandValidation: "not-applicable" };
+  }
+}
+
+let nextJavaScriptRequestId = 0;
+export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency";
+export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
+
+/** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
+export class JavaScriptEngine implements ComputeEngine {
+  readonly id = "JavaScriptEngine";
+  private readonly activeRuns = new Map<string, { worker: Worker; abort: () => void }>();
+  private readonly workers: JavaScriptWorkerFactories;
+
+  constructor(workers: JavaScriptWorkerFactories) { this.workers = workers; }
+
+  async supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult> {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "javascript" || !Object.hasOwn(this.workers, experiment.moduleId)) {
+      return this.unsupported("This JavaScript adapter supports only its catalogued fixed workers.");
+    }
+    if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
+      return this.unsupported("This JavaScript lab requires an explicit local-first or local-only preference.");
+    }
+    if (!this.validRequest(experiment.moduleId, experiment.request)) {
+      return this.unsupported("The request does not match the selected worker's bounded input schema.");
+    }
+    const readiness = resolveLabRouteReadiness("javascript", caps);
+    if (readiness.status !== "ready") return { supported: false, ...readiness, engineId: this.id, commandValidation: "not-applicable" };
+    if (!caps.worker) return {
+      supported: false,
+      status: "unavailable",
+      reason: "This JavaScript lab route requires a dedicated browser worker.",
+      engineId: this.id,
+      commandValidation: "not-applicable",
+    };
+    return {
+      supported: true,
+      status: "ready",
+      reason: experiment.moduleId === "inference-efficiency"
+        ? "The bounded inference-efficiency worker is available; it returns exact analytic size and operation estimates, not device benchmarks."
+        : experiment.moduleId === "generative-diffusion"
+        ? "The bounded analytic diffusion worker is available; the run is a known-mixture simulation, not a trained model."
+        : experiment.moduleId === "vectors"
+          ? "The bounded vector-geometry worker is available; results use the existing double-precision formulas."
+          : experiment.moduleId === "forecasting"
+            ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
+            : experiment.moduleId === "reinforcement-learning"
+              ? "The bounded gridworld worker is available; it reuses the validated seeded tabular RL implementation."
+              : experiment.moduleId === "text-generation"
+                ? "The bounded sampling worker runs the existing fixed-weight teaching transformer and seeded decoding implementation."
+                : experiment.moduleId === "retrieval"
+                  ? "The bounded retrieval worker reuses the existing deterministic chunking, BM25, labeled evaluation, fusion, and curated graph implementation."
+                  : "The bounded vision worker reuses the existing convolution, pooling, segmentation, and connected-component kernels on its fixed synthetic image.",
+      engineId: this.id,
+      commandValidation: "worker-boundary",
+    };
+  }
+
+  async estimate(experiment: ComputeExperiment): Promise<ComputeEstimate> {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "javascript" || !Object.hasOwn(this.workers, labModule.id) || !labModule.capabilities) {
+      throw new Error("A catalogued fixed JavaScript labModule is required for a local estimate.");
+    }
+    return {
+      basis: "resourceLimits",
+      status: "not-measured",
+      wallClockMs: null,
+      peakMemoryBytes: null,
+      resourceLimits: labModule.capabilities.resourceLimits,
+      kind: labModule.capabilities.computeEstimate.kind,
+      explanation: labModule.id === "inference-efficiency"
+        ? "These are closed-form architecture estimates computed in a local worker. They do not measure model latency, throughput, or device memory."
+        : labModule.id === "generative-diffusion"
+        ? "This is the diffusion lab's declared sample, step, and seed bound; execution time and memory are not estimated for this device."
+        : labModule.id === "vectors"
+          ? "This is the vector lesson's declared two-dimensional input bound; execution time and memory are not estimated for this device."
+          : labModule.id === "forecasting"
+            ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
+            : labModule.id === "reinforcement-learning"
+              ? "This is the gridworld module's declared state and interaction bound; execution time and memory are not estimated for this device."
+              : labModule.id === "text-generation"
+                ? "This is the sampling module's declared prompt, context, and token budget; execution time and memory are not estimated for this device."
+              : labModule.id === "retrieval"
+                ? "This is the retrieval lab's declared corpus and query bound; execution time and memory are not estimated for this device."
+                : "This is the vision module's declared image pixel and threshold bound; execution time and memory are not estimated for this device.",
+    };
+  }
+
+  async *execute(experiment: ComputeExperiment, signal: AbortSignal): AsyncIterable<ExperimentEvent> {
+    if (!isSafeIdentity(experiment)) throw new TypeError("Run and attempt IDs must be 1–96 safe ASCII characters.");
+    if (this.activeRuns.has(experiment.runId)) throw new Error("This run ID already has an active JavaScript attempt.");
+    if (signal.aborted) throw new DOMException("Local computation canceled", "AbortError");
+    if (!Object.hasOwn(this.workers, experiment.moduleId) || !this.validRequest(experiment.moduleId, experiment.request)
+      || !["automatic-local-first", "local-only"].includes(experiment.preference)) {
+      throw new Error("The experiment is not eligible for a fixed JavaScript worker.");
+    }
+
+    const moduleId = experiment.moduleId as JavaScriptModuleId;
+    const workerFactory = this.workers[moduleId];
+    if (!workerFactory) throw new Error("No fixed worker factory is registered for this JavaScript lab.");
+    const worker = workerFactory();
+    nextJavaScriptRequestId = nextJavaScriptRequestId >= 2_147_483_647 ? 1 : nextJavaScriptRequestId + 1;
+    const requestId = nextJavaScriptRequestId;
+    const events: ExperimentEvent[] = [];
+    let settled = false;
+    let failure: unknown;
+    let wake: (() => void) | undefined;
+    let dispose: () => void = () => {};
+    const notify = () => { const current = wake; wake = undefined; current?.(); };
+    dispose = bindDedicatedWorkerEvents(worker, {
+      source: "JavaScript Web Worker",
+      runId: experiment.runId,
+      attemptId: experiment.attemptId,
+      requestId,
+    }, (event) => {
+      events.push(event);
+      if (event.type === "result" || event.type === "error" || event.type === "canceled") settled = true;
+      notify();
+    }, (reason) => {
+      failure = new Error(`The JavaScript worker ended without a valid event (${reason}).`);
+      settled = true;
+      notify();
+    });
+    const abort = () => {
+      if (settled) return;
+      failure = new DOMException("Local computation canceled", "AbortError");
+      settled = true;
+      dispose();
+      notify();
+    };
+    this.activeRuns.set(experiment.runId, { worker, abort });
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      const message = moduleId === "generative-diffusion"
+        ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          options: experiment.request.options,
+        }
+        : moduleId === "vectors"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          vector_a: experiment.request.vectorA,
+          vector_b: experiment.request.vectorB,
+          }
+          : {
+            type: "run",
+            request_id: requestId,
+            run_id: experiment.runId,
+            attempt_id: experiment.attemptId,
+            ...experiment.request,
+          };
+      worker.postMessage(message);
+    } catch (error) {
+      failure = error;
+      settled = true;
+      dispose();
+      notify();
+    }
+
+    try {
+      while (true) {
+        const event = events.shift();
+        if (event) {
+          yield event;
+          if (event.type === "result" || event.type === "error" || event.type === "canceled") return;
+          continue;
+        }
+        if (settled) {
+          if (failure) throw failure;
+          return;
+        }
+        await new Promise<void>((resolve) => { wake = resolve; });
+      }
+    } finally {
+      signal.removeEventListener("abort", abort);
+      this.activeRuns.delete(experiment.runId);
+      dispose();
+      worker.terminate();
+    }
+  }
+
+  async cancel(runId: string): Promise<void> {
+    this.activeRuns.get(runId)?.abort();
+  }
+
+  private validRequest(moduleId: string, request: Record<string, unknown>): boolean {
+    if (typeof request !== "object" || request === null || Array.isArray(request)
+      || Object.getPrototypeOf(request) !== Object.prototype) return false;
+    const configSchemaVersion = moduleFor(moduleId)?.capabilities?.configSchemaVersion ?? 0;
+    if (!validateLabConfig(moduleId, configSchemaVersion, request).valid) return false;
+    if (moduleId === "inference-efficiency") {
+      if (Object.keys(request).length !== 1 || !Object.hasOwn(request, "config")
+        || !request.config || typeof request.config !== "object" || Array.isArray(request.config)) return false;
+      try {
+        validateEfficiencyConfig(request.config as EfficiencyConfig);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (moduleId === "generative-diffusion") {
+      if (Object.keys(request).length !== 1 || !Object.hasOwn(request, "options")
+        || typeof request.options !== "object" || request.options === null || Array.isArray(request.options)) return false;
+      const options = request.options as Record<string, unknown>;
+      if (Object.getPrototypeOf(options) !== Object.prototype || Object.keys(options).length !== 5
+        || !["steps", "betaStart", "betaEnd", "sampleCount", "seed"].every((key) => Object.hasOwn(options, key))) return false;
+      return Number.isInteger(options.steps) && (options.steps as number) >= 8 && (options.steps as number) <= 100
+        && options.betaStart === 0.02
+        && typeof options.betaEnd === "number" && Number.isFinite(options.betaEnd) && options.betaEnd >= 0.02 && options.betaEnd < 0.5
+        && Number.isInteger(options.sampleCount) && (options.sampleCount as number) >= 64 && (options.sampleCount as number) <= 512
+        && Number.isInteger(options.seed) && (options.seed as number) >= 0 && (options.seed as number) <= 2_147_483_647;
+    }
+    if (moduleId === "vectors") {
+      if (Object.keys(request).length !== 2 || !Object.hasOwn(request, "vectorA") || !Object.hasOwn(request, "vectorB")) return false;
+      return [request.vectorA, request.vectorB].every((vector) => Array.isArray(vector) && Object.getPrototypeOf(vector) === Array.prototype
+        && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.length === 2
+        && vector.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 5));
+    }
+    if (moduleId === "reinforcement-learning") return this.validGridworldRequest(request);
+    if (moduleId === "forecasting") return this.validForecastRequest(request);
+    if (moduleId === "text-generation") return this.validSamplingRequest(request);
+    if (moduleId === "retrieval") return this.validRetrievalRequest(request);
+    if (moduleId === "computer-vision") return Object.keys(request).length === 4
+      && ["operation", "kernel", "stride", "threshold"].every((key) => Object.hasOwn(request, key))
+      && Object.keys(request).every((key) => ["operation", "kernel", "stride", "threshold"].includes(key))
+      && request.operation === "preview"
+      && Object.hasOwn(request, "kernel") && ["edge-x", "edge-y", "blur", "identity"].includes(String(request.kernel))
+      && Object.hasOwn(request, "stride") && (request.stride === 1 || request.stride === 2)
+      && Object.hasOwn(request, "threshold") && Number.isInteger(request.threshold)
+      && (request.threshold as number) >= 0 && (request.threshold as number) <= 255;
+    return false;
+  }
+
+  private validRetrievalRequest(request: Record<string, unknown>): boolean {
+    const keys = ["operation", "queryId", "customQuery", "chunkSize", "overlap", "topK", "topic", "k1", "b", "graphDepth"];
+    const topics = ["all", "chunking", "ranking", "evaluation", "context", "filtering"];
+    return Object.keys(request).length === keys.length && keys.every((key) => Object.hasOwn(request, key))
+      && Object.keys(request).every((key) => keys.includes(key))
+      && request.operation === "retrieve"
+      && ["overlap", "bm25", "metrics", "split-evidence", "custom"].includes(String(request.queryId))
+      && typeof request.customQuery === "string" && request.customQuery.length <= 240
+      && Number.isInteger(request.chunkSize) && (request.chunkSize as number) >= 240 && (request.chunkSize as number) <= 760
+      && Number.isInteger(request.overlap) && (request.overlap as number) >= 0 && (request.overlap as number) <= 180 && (request.overlap as number) < (request.chunkSize as number)
+      && Number.isInteger(request.topK) && (request.topK as number) >= 1 && (request.topK as number) <= 5
+      && typeof request.topic === "string" && topics.includes(request.topic)
+      && typeof request.k1 === "number" && Number.isFinite(request.k1) && request.k1 >= 0.2 && request.k1 <= 3
+      && typeof request.b === "number" && Number.isFinite(request.b) && request.b >= 0 && request.b <= 1
+      && Number.isInteger(request.graphDepth) && (request.graphDepth as number) >= 1 && (request.graphDepth as number) <= 3;
+  }
+
+  private validSamplingRequest(request: Record<string, unknown>): boolean {
+    if (Object.keys(request).length !== 2 || !Object.hasOwn(request, "prompt") || !Object.hasOwn(request, "options")
+      || typeof request.prompt !== "string" || request.prompt.trim().length === 0 || request.prompt.length > 120
+      || typeof request.options !== "object" || request.options === null || Array.isArray(request.options)) return false;
+    const options = request.options as Record<string, unknown>;
+    if (Object.getPrototypeOf(options) !== Object.prototype || Object.keys(options).length !== 7
+      || !["mode", "seed", "temperature", "topK", "topP", "repetitionPenalty", "maxNewTokens"].every((key) => Object.hasOwn(options, key))) return false;
+    return (options.mode === "greedy" || options.mode === "sample")
+      && Number.isInteger(options.seed) && (options.seed as number) >= 0 && (options.seed as number) <= 2_147_483_647
+      && typeof options.temperature === "number" && Number.isFinite(options.temperature) && options.temperature >= 0.1 && options.temperature <= 2
+      && (options.topK === null || (Number.isInteger(options.topK) && (options.topK as number) >= 1 && (options.topK as number) <= 6))
+      && typeof options.topP === "number" && Number.isFinite(options.topP) && options.topP >= 0.05 && options.topP <= 1
+      && typeof options.repetitionPenalty === "number" && Number.isFinite(options.repetitionPenalty) && options.repetitionPenalty >= 1 && options.repetitionPenalty <= 4
+      && Number.isInteger(options.maxNewTokens) && (options.maxNewTokens as number) >= 1 && (options.maxNewTokens as number) <= 6;
+  }
+
+  private validGridworldRequest(request: Record<string, unknown>): boolean {
+    if ((request.operation !== "train" && request.operation !== "compare")
+      || !Object.hasOwn(request, "config") || !Object.hasOwn(request, "options")
+      || typeof request.config !== "object" || request.config === null || Array.isArray(request.config)
+      || typeof request.options !== "object" || request.options === null || Array.isArray(request.options)) return false;
+    const config = request.config as Record<string, unknown>;
+    const configKeys = ["width", "height", "start", "goal", "obstacles", "slipProbability", "stepReward", "goalReward", "discount"];
+    if (Object.getPrototypeOf(config) !== Object.prototype || Object.keys(config).length !== configKeys.length
+      || configKeys.some((key) => !Object.hasOwn(config, key))) return false;
+    try { validateGrid(config as unknown as GridConfig); } catch { return false; }
+    const options = request.options as Record<string, unknown>;
+    const common = ["interactionBudget", "alpha", "epsilon", "maxEpisodeSteps"];
+    if (!Number.isInteger(options.interactionBudget) || (options.interactionBudget as number) < 0 || (options.interactionBudget as number) > 5_000
+      || typeof options.alpha !== "number" || !Number.isFinite(options.alpha) || options.alpha < 0.01 || options.alpha > 1
+      || typeof options.epsilon !== "number" || !Number.isFinite(options.epsilon) || options.epsilon < 0 || options.epsilon > 1
+      || !Number.isInteger(options.maxEpisodeSteps) || (options.maxEpisodeSteps as number) < 1 || (options.maxEpisodeSteps as number) > 100) return false;
+    if (request.operation === "train") {
+      return Object.keys(request).length === 4 && Object.keys(options).length === common.length + 1
+        && common.every((key) => Object.hasOwn(options, key)) && Object.hasOwn(options, "seed")
+        && (request.algorithm === "q-learning" || request.algorithm === "sarsa")
+        && Number.isInteger(options.seed) && (options.seed as number) >= 0 && (options.seed as number) <= 2_147_483_647;
+    }
+    return Object.keys(request).length === 3 && Object.keys(options).length === common.length + 2
+      && common.every((key) => Object.hasOwn(options, key)) && Object.hasOwn(options, "seeds") && Object.hasOwn(options, "evaluationEpisodes")
+      && Array.isArray(options.seeds) && options.seeds.length === 4
+      && options.seeds.every((seed) => Number.isInteger(seed) && seed >= 0 && seed <= 2_147_483_647)
+      && new Set(options.seeds).size === 4 && Number.isInteger(options.evaluationEpisodes)
+      && (options.evaluationEpisodes as number) >= 1 && (options.evaluationEpisodes as number) <= 100;
+  }
+
+  private validForecastRequest(request: Record<string, unknown>): boolean {
+    if (!Object.hasOwn(request, "operation") || (request.operation !== "forecast" && request.operation !== "anomaly")
+      || !Object.hasOwn(request, "config") || typeof request.config !== "object" || request.config === null || Array.isArray(request.config)) return false;
+    const config = request.config as Record<string, unknown>;
+    const configKeys = ["length", "period", "trainingFraction", "seed", "level", "trendPerStep", "seasonalAmplitude", "noiseStd"];
+    if (Object.getPrototypeOf(config) !== Object.prototype || Object.keys(config).length !== configKeys.length
+      || configKeys.some((key) => !Object.hasOwn(config, key))) return false;
+    if (!Number.isInteger(config.length) || (config.length as number) < 48 || (config.length as number) > 240
+      || !Number.isInteger(config.period) || (config.period as number) < 2 || (config.period as number) > 24
+      || typeof config.trainingFraction !== "number" || !Number.isFinite(config.trainingFraction) || config.trainingFraction < 0.6 || config.trainingFraction > 0.85
+      || !Number.isInteger(config.seed) || (config.seed as number) < 0 || (config.seed as number) > 2_147_483_647
+      || typeof config.level !== "number" || !Number.isFinite(config.level) || Math.abs(config.level) > 1000
+      || typeof config.trendPerStep !== "number" || !Number.isFinite(config.trendPerStep) || Math.abs(config.trendPerStep) > 20
+      || typeof config.seasonalAmplitude !== "number" || !Number.isFinite(config.seasonalAmplitude) || config.seasonalAmplitude < 0 || config.seasonalAmplitude > 100
+      || typeof config.noiseStd !== "number" || !Number.isFinite(config.noiseStd) || config.noiseStd < 0 || config.noiseStd > 50) return false;
+    const trainSize = Math.floor((config.length as number) * config.trainingFraction);
+    if (trainSize < 2 * (config.period as number) || trainSize >= (config.length as number)) return false;
+    if (request.operation === "forecast") return Object.keys(request).length === 2;
+    if (Object.keys(request).length !== 5 || !Object.hasOwn(request, "series")
+      || !Object.hasOwn(request, "threshold") || !Object.hasOwn(request, "impulseMagnitude")) return false;
+    const series = request.series;
+    return Array.isArray(series) && Object.getPrototypeOf(series) === Array.prototype
+      && Object.keys(series).length === config.length && Object.keys(series).every((key, index) => key === String(index)) && series.length === config.length
+      && series.every((value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 10_000)
+      && typeof request.threshold === "number" && Number.isFinite(request.threshold) && request.threshold >= 1 && request.threshold <= 10
+      && typeof request.impulseMagnitude === "number" && Number.isFinite(request.impulseMagnitude) && request.impulseMagnitude >= 1 && request.impulseMagnitude <= 1_000;
+  }
+
+  private unsupported(reason: string): SupportResult {
+    return { supported: false, status: "unsupported", reason, engineId: this.id, commandValidation: "not-applicable" };
+  }
+}
+
+export type DedicatedWorkerFactory = () => Worker;
+let nextTensorFlowRequestId = 0;
+
+/** Adapter for a fixed, same-origin TensorFlow.js worker (never arbitrary code). */
+export class TensorFlowEngine implements ComputeEngine {
+  readonly id = "TensorFlowEngine";
+  private readonly activeRuns = new Map<string, { worker: Worker; requestId: number; attemptId: string }>();
+  private readonly createWorker: DedicatedWorkerFactory;
+
+  constructor(createWorker: DedicatedWorkerFactory) { this.createWorker = createWorker; }
+
+  async probeRuntime(signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) throw new DOMException("TensorFlow.js runtime probe canceled", "AbortError");
+    const worker = this.createWorker();
+    const probeId = `tensorflow-probe-${Date.now().toString(36)}`;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = globalThis.setTimeout(() => reject(new Error("TensorFlow.js CPU startup probe timed out.")), 45_000);
+        const abort = () => finish(new DOMException("TensorFlow.js runtime probe canceled", "AbortError"));
+        const finish = (error?: Error) => {
+          globalThis.clearTimeout(timer);
+          signal?.removeEventListener("abort", abort);
+          worker.onmessage = null;
+          worker.onerror = null;
+          error ? reject(error) : resolve();
+        };
+        signal?.addEventListener("abort", abort, { once: true });
+        if (signal?.aborted) {
+          abort();
+          return;
+        }
+        worker.onmessage = (event: MessageEvent<unknown>) => {
+          const data = event.data as Record<string, unknown> | null;
+          if (!data || data.probe_id !== probeId) return;
+          if (data.type === "runtime-probe-result" && Object.keys(data).length === 5
+            && ["type", "probe_id", "backend", "version", "checksum"].every((key) => Object.hasOwn(data, key))
+            && data.backend === "cpu" && data.version === "4.22.0" && data.checksum === 14) finish();
+          else if (data.type === "runtime-probe-error" && Object.keys(data).length === 3
+            && ["type", "probe_id", "message"].every((key) => Object.hasOwn(data, key))
+            && typeof data.message === "string" && data.message.length > 0 && data.message.length <= 512) finish(new Error(data.message));
+          else finish(new Error("TensorFlow.js CPU startup probe returned an invalid response."));
+        };
+        worker.onerror = () => finish(new Error("TensorFlow.js CPU startup worker failed."));
+        worker.postMessage({ type: "probe-runtime", probe_id: probeId });
+      });
+    } finally {
+      worker.terminate();
+    }
+  }
+
+  async supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult> {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "tensorflow-worker") return this.unsupported("The experiment is not a catalogued TensorFlow.js worker module.");
+    if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
+      return this.unsupported("TensorFlow.js runs only under an explicit local-first or local-only preference.");
+    }
+    const configSchemaVersion = labModule.capabilities?.configSchemaVersion ?? 0;
+    if (!validateLabConfig(experiment.moduleId, configSchemaVersion, experiment.request).valid) {
+      return this.unsupported("The TensorFlow worker accepts only its bounded training configuration.");
+    }
+    const readiness = resolveLabRouteReadiness("tensorflow-worker", caps);
+    return {
+      supported: readiness.status === "ready",
+      status: readiness.status,
+      reason: readiness.status === "ready"
+        ? `${readiness.reason} The worker validates training bounds and runs only on the TensorFlow.js CPU backend.`
+        : readiness.reason,
+      engineId: this.id,
+      commandValidation: "worker-boundary",
+    };
+  }
+
+  async estimate(experiment: ComputeExperiment): Promise<ComputeEstimate> {
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "tensorflow-worker" || !labModule.capabilities) {
+      throw new Error("A catalogued TensorFlow.js module is required for a local compute estimate.");
+    }
+    const declared = labModule.capabilities.computeEstimate;
+    return {
+      kind: declared.kind,
+      basis: declared.basis,
+      status: "not-measured",
+      wallClockMs: null,
+      peakMemoryBytes: null,
+      resourceLimits: labModule.capabilities.resourceLimits,
+      explanation: "This reports the lab's declared input bounds. Training time and peak memory are not estimated for this device.",
+    };
+  }
+
+  async *execute(experiment: ComputeExperiment, signal: AbortSignal): AsyncIterable<ExperimentEvent> {
+    if (!isSafeIdentity(experiment)) throw new TypeError("Run and attempt IDs must be 1–96 safe ASCII characters.");
+    if (this.activeRuns.has(experiment.runId)) throw new Error("This run ID already has an active TensorFlow.js attempt.");
+    if (signal.aborted) throw new DOMException("Local computation canceled", "AbortError");
+    const labModule = moduleFor(experiment.moduleId);
+    if (!labModule || labModule.compute !== "tensorflow-worker"
+      || !validateLabConfig(experiment.moduleId, labModule.capabilities?.configSchemaVersion ?? 0, experiment.request).valid
+      || !["automatic-local-first", "local-only"].includes(experiment.preference)) {
+      throw new Error("The experiment is not eligible for the fixed TensorFlow.js worker.");
+    }
+
+    const worker = this.createWorker();
+    const requestId = nextTensorFlowRequestId = nextTensorFlowRequestId >= 2_147_483_647 ? 1 : nextTensorFlowRequestId + 1;
+    const queue: ExperimentEvent[] = [];
+    let settled = false;
+    let failure: unknown;
+    let wake: (() => void) | undefined;
+    const notify = () => { const current = wake; wake = undefined; current?.(); };
+    const dispose = bindDedicatedWorkerEvents(worker, {
+      source: "TensorFlow.js Web Worker", runId: experiment.runId, attemptId: experiment.attemptId, requestId,
+    }, (event) => {
+      queue.push(event);
+      if (event.type === "result" || event.type === "error" || event.type === "canceled") settled = true;
+      notify();
+    }, (reason) => {
+      failure = new Error(`TensorFlow.js worker ended without a valid event (${reason}).`);
+      settled = true;
+      notify();
+    });
+    this.activeRuns.set(experiment.runId, { worker, requestId, attemptId: experiment.attemptId });
+    const abort = () => worker.postMessage({ type: "cancel", run_id: experiment.runId, attempt_id: experiment.attemptId, request_id: requestId });
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) {
+      signal.removeEventListener("abort", abort);
+      this.activeRuns.delete(experiment.runId);
+      dispose();
+      throw new DOMException("Local computation canceled", "AbortError");
+    }
+    worker.postMessage({ type: "train", run_id: experiment.runId, attempt_id: experiment.attemptId, request_id: requestId, config: experiment.request.config });
+
+    try {
+      while (true) {
+        const event = queue.shift();
+        if (event) {
+          yield event;
+          if (event.type === "result" || event.type === "error" || event.type === "canceled") return;
+          continue;
+        }
+        if (settled) {
+          if (failure) throw failure;
+          return;
+        }
+        await new Promise<void>((resolve) => { wake = resolve; });
+      }
+    } finally {
+      signal.removeEventListener("abort", abort);
+      this.activeRuns.delete(experiment.runId);
+      dispose();
+    }
+  }
+
+  async cancel(runId: string): Promise<void> {
+    const active = this.activeRuns.get(runId);
+    if (active) active.worker.postMessage({ type: "cancel", run_id: runId, attempt_id: active.attemptId, request_id: active.requestId });
+  }
+
+  private unsupported(reason: string): SupportResult {
+    return { supported: false, status: "unsupported", reason, engineId: this.id, commandValidation: "not-applicable" };
+  }
+}
