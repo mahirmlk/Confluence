@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ComputeEngineRegistry, JavaScriptEngine, PyodideEngine, SandboxAgentEngine, TensorFlowEngine } from "../../src/lib/compute/experiment-engine.ts";
 import { LocalMlWorkerClient } from "../../src/lib/compute/local-ml.ts";
+import { LAB_MODULES, validateLabConfig } from "../../src/lib/compute/lab-registry.cjs";
 
 const ready = {
   javascript: true,
@@ -17,6 +18,25 @@ const experiment = (overrides = {}) => ({
   request: { operation: "classification-metrics", algorithm: "logistic-regression" },
   preference: "local-only",
   ...overrides,
+});
+
+test("catalogued JavaScript routes expose executable versioned config schemas", () => {
+  const schemaModules = [
+    "generative-diffusion", "vectors", "forecasting", "reinforcement-learning",
+    "retrieval", "text-generation", "computer-vision", "inference-efficiency",
+  ];
+  for (const moduleId of schemaModules) {
+    const module = LAB_MODULES.find((entry) => entry.id === moduleId);
+    assert.ok(module, `${moduleId} should exist in the lab catalog`);
+    assert.equal(module.capabilities.configSchemaVersion, 1);
+    assert.ok(module.capabilities.configSchema, `${moduleId} should publish its executable schema`);
+  }
+
+  assert.deepEqual(validateLabConfig("vectors", 1, { vectorA: [3, 4], vectorB: [4, 0] }), { valid: true, version: 1 });
+  assert.equal(validateLabConfig("vectors", 1, { vectorA: [3, 4], vectorB: [4, 0], executable: "run()" }).valid, false);
+  assert.equal(validateLabConfig("vectors", 1, { vectorA: [3, Number.NaN], vectorB: [4, 0] }).valid, false);
+  assert.equal(validateLabConfig("vectors", 2, { vectorA: [3, 4], vectorB: [4, 0] }).valid, false);
+  assert.equal(validateLabConfig("logistic-regression", 1, {}).valid, false);
 });
 
 test("Pyodide engine support is catalogued, probe-gated, and fixed-command only", async () => {

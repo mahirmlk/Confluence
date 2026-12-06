@@ -1,4 +1,4 @@
-import { LAB_MODULES, type LabModule } from "./lab-registry.cjs";
+import { LAB_MODULES, validateLabConfig, type LabModule } from "./lab-registry.cjs";
 import { LocalMlWorkerClient, type LocalExperimentIdentity } from "./local-ml.ts";
 import { resolveLabRouteReadiness, type BrowserComputeCapabilities, type LabRouteReadiness } from "./lab-route-capability.ts";
 import { bindDedicatedWorkerEvents } from "./dedicated-worker-events.ts";
@@ -551,6 +551,8 @@ export class JavaScriptEngine implements ComputeEngine {
   private validRequest(moduleId: string, request: Record<string, unknown>): boolean {
     if (typeof request !== "object" || request === null || Array.isArray(request)
       || Object.getPrototypeOf(request) !== Object.prototype) return false;
+    const configSchemaVersion = moduleFor(moduleId)?.capabilities?.configSchemaVersion ?? 0;
+    if (!validateLabConfig(moduleId, configSchemaVersion, request).valid) return false;
     if (moduleId === "inference-efficiency") {
       if (Object.keys(request).length !== 1 || !Object.hasOwn(request, "config")
         || !request.config || typeof request.config !== "object" || Array.isArray(request.config)) return false;

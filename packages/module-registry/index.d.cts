@@ -10,6 +10,7 @@ export interface LabModule {
   capabilities?: {
     capabilitySchemaVersion: number;
     configSchemaVersion: number;
+    configSchema?: Readonly<Record<string, unknown>>;
     defaultPresetId: string;
     lessonRoute: string;
     engineId: string;
@@ -37,3 +38,6 @@ export interface LabModule {
 
 export const LAB_MODULES: readonly LabModule[];
 export const COMPUTE_LABELS: Readonly<Record<LabModule["compute"], string>>;
+export function validateLabConfig(moduleId: string, version: number, value: unknown):
+  | { valid: true; version: number }
+  | { valid: false; reason: string };

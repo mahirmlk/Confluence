@@ -1,5 +1,7 @@
 "use strict";
 
+const { CONFIG_SCHEMAS, validateLabConfig } = require("./config-schemas.cjs");
+
 // This catalog indexes implemented routes. It intentionally does not imply
 // that a route has a reusable compute engine, export, or evaluator unless the
 // route already exposes one.
@@ -391,6 +393,7 @@ function defineModule(module) {
   const capabilities = module.capabilities;
   const defaultPresetId = DEFAULT_PRESETS[module.id];
   const executionProfile = EXECUTION_PROFILES[module.compute];
+  const configSchema = CONFIG_SCHEMAS[module.id];
   if (!capabilities || !executionProfile || !capabilities.presets.includes(defaultPresetId)) {
     throw new Error(`Lab module ${module.id} is missing a valid capability/default-preset contract.`);
   }
@@ -399,7 +402,8 @@ function defineModule(module) {
     capabilities: {
       ...capabilities,
       capabilitySchemaVersion: 2,
-      configSchemaVersion: 1,
+      configSchemaVersion: configSchema?.version ?? 1,
+      ...(configSchema ? { configSchema: configSchema.schema } : {}),
       defaultPresetId,
       lessonRoute: module.href,
       engineId: executionProfile.engineId,
@@ -425,4 +429,4 @@ const COMPUTE_LABELS = Object.freeze({
   sandbox: "Local sandbox",
 });
 
-module.exports = { LAB_MODULES, COMPUTE_LABELS };
+module.exports = { LAB_MODULES, COMPUTE_LABELS, validateLabConfig };
