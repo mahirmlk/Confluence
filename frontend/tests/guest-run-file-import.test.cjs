@@ -16,7 +16,7 @@ test("local JSON import is byte-bounded, strict about fields and sanitized befor
   assert.match(importHandler, /JSON\.parse\(await file\.text\(\)\)/u);
   assert.match(importHandler, /Object\.keys\(parsed\)\.some\(\(key\) => !allowedKeys\.has\(key\)\)/u);
   assert.match(importHandler, /RUN_SNAPSHOT_FIELDS\.filter\(\(key\) => Object\.hasOwn\(parsed, key\)\)/u);
-  assert.match(importHandler, /await importGuestRunSnapshot\(snapshot, parentRunId, destination\)/u);
+  assert.match(importHandler, /await importGuestRunSnapshot\(snapshot, parentRunId, destination, experimentId \|\| null\)/u);
   assert.match(importHandler, /await unwrapRunArtifactEnvelope\(parsed\)/u);
   assert.match(artifactContract, /payload_sha256/u);
   assert.match(source, /createRunArtifactEnvelope\(/u);

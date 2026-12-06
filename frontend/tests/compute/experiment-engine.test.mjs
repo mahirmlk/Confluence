@@ -65,7 +65,6 @@ test("local compute bounds are presented accessibly without implying a measured 
     "../../src/components/agents/AgentEvaluationLab.tsx",
     "../../src/components/math/VectorsLesson.tsx",
     "../../src/app/labs/generative/GenerativeDiffusionLab.tsx",
-    "../../src/app/labs/forecasting/ForecastLab.tsx",
     "../../src/app/labs/vision/VisionLab.tsx",
     "../../src/app/labs/ml/logistic-regression/LogisticRegressionLesson.tsx",
     "../../src/components/controls/RecommendPanel.tsx",
@@ -78,6 +77,8 @@ test("local compute bounds are presented accessibly without implying a measured 
   }
   const recommendations = await read("../../src/components/controls/RecommendPanel.tsx");
   assert.match(recommendations, /setMessage, undefined, setComputeEstimate/u, "local recommendation analysis should publish its declared estimate");
+  const forecasting = await read("../../src/app/labs/forecasting/ForecastLab.tsx");
+  assert.match(forecasting, /<ComputeEstimateNote estimate=\{forecastEstimate\}/u);
 });
 
 test("engine routing follows the catalog and never falls back to hosted scientific compute", async () => {

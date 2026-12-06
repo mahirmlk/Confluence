@@ -22,7 +22,7 @@ test("local storage status reports approximate origin usage and never requests p
 test("the storage controls are in the local guest workspace beside export and clear actions", () => {
   assert.match(workspace, /import \{ LocalStorageStatus \} from "\.\/LocalStorageStatus"/u);
   assert.match(workspace, /<LocalStorageStatus \/>/u);
-  assert.match(workspace, /Clear local runs and drafts/u);
+  assert.match(workspace, /Clear local runs, experiments, and drafts/u);
   assert.match(workspace, /Export .* as JSON/u);
 });
 

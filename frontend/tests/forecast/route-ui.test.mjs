@@ -37,7 +37,7 @@ test("forecasting UI presents measured chronological forecasts and a computed ch
   assert.match(ui, /this one synthetic split does not establish/u);
   assert.match(ui, /isForecastResult\(returned, config\)/u);
   assert.match(ui, /JavaScript Web Worker · run/u);
-  assert.match(ui, /Device-specific time and memory are not measured/u);
+  assert.match(ui, /<ComputeEstimateNote estimate=\{forecastEstimate\}/u);
   assert.doesNotMatch(ui, /runForecastExperiment\(/u);
 });
 

@@ -973,28 +973,30 @@ test("experiment manifests preserve scientific metadata while excluding local no
   assert.equal(Object.hasOwn(manifest.runs[0], "source_data"), false);
   assert.equal(manifest.runs[0].provenance.ml_core_sha256, run.provenance.ml_core_sha256);
 
-  const uploaded = makeUploadedRun({ featureNames: ["private upload feature"] });
+  const uploaded = makeUploadedRun({ featureNames: ["private upload feature", "private upload feature 2"] });
   const uploadedAnnotation = createGuestRunAnnotation(uploaded.id, {
-    project_id: "default", experiment_id: experiment.id,
+    notes: "", tags: [], project_id: "default", experiment_id: experiment.id,
   });
   const uploadedManifest = createGuestExperimentManifest(experiment, [uploaded], { [uploaded.id]: uploadedAnnotation }, {});
   const uploadedSerialized = JSON.stringify(uploadedManifest);
   assert.equal(uploadedSerialized.includes("private experiment title"), false);
   assert.equal(uploadedSerialized.includes("b".repeat(64)), false);
   assert.equal(uploadedSerialized.includes("private upload feature"), false);
+  assert.equal(uploadedSerialized.includes("private upload feature 2"), false);
   assert.equal(uploadedSerialized.includes('"X"'), false);
   assert.equal(uploadedSerialized.includes('"y"'), false);
 });
 
 test("guest workspace exposes project experiment grouping and immutable run assignment controls", () => {
   const source = fs.readFileSync(path.join(__dirname, "../src/components/workspace/GuestRunWorkspace.tsx"), "utf8");
+  const storageSource = fs.readFileSync(sourcePath, "utf8");
   assert.match(source, /id="guest-experiment-select"/u);
   assert.match(source, /saveGuestRun\([\s\S]*?experimentId \|\| null/u);
   assert.match(source, /setGuestRunExperiment\(run\.id, nextExperimentId \|\| null\)/u);
   assert.match(source, /setGuestExperimentBaseline\(activeExperiment\.id, baselineId\)/u);
   assert.match(source, /importGuestRunSnapshot\(snapshot, parentRunId, destination, experimentId \|\| null\)/u);
   assert.match(source, /parent_experiment_id &&/u);
-  assert.match(source, /canAddGuestExperimentWithinBudget\(runs, annotations, lineage, drafts, existing, experiment\)/u);
+  assert.match(storageSource, /canAddGuestExperimentWithinBudget\(runs, annotations, lineage, drafts, existing, experiment\)/u);
 });
 
 test("guest run lineage accepts roots and distinct existing-run-shaped parents", () => {

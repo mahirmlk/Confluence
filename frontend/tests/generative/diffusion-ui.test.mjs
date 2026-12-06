@@ -11,6 +11,7 @@ import {
 
 const diffusionPage = fs.readFileSync(new URL("../../src/app/labs/generative/GenerativeDiffusionLab.tsx", import.meta.url), "utf8");
 const diffusionWorker = fs.readFileSync(new URL("../../src/app/labs/generative/diffusion.worker.ts", import.meta.url), "utf8");
+const computeEstimateNote = fs.readFileSync(new URL("../../src/components/compute/ComputeEstimateNote.tsx", import.meta.url), "utf8");
 
 test("contrasting presets use bounded parameters and produce different terminal signal retention", () => {
   const defaultSchedule = buildSchedule(DEFAULT_DIFFUSION_PRESET.steps, 0.02, DEFAULT_DIFFUSION_PRESET.betaEnd);
@@ -65,8 +66,9 @@ test("diffusion export uses the shared envelope and preserves simulation provena
   assert.match(diffusionPage, /new JavaScriptRunCoordinator/u);
   assert.match(diffusionPage, /runner\.start<DiffusionResult>\("generative-diffusion"/u);
   assert.match(diffusionPage, /coordinatorRef\.current\?\.cancel\(runId\)/u);
-  assert.match(diffusionPage, /computeEstimate\.resourceLimits/u);
-  assert.match(diffusionPage, /Device-specific wall time and peak memory are not measured/u);
+  assert.match(diffusionPage, /<ComputeEstimateNote estimate=\{computeEstimate\}/u);
+  assert.match(computeEstimateNote, /Object\.entries\(estimate\.resourceLimits\)/u);
+  assert.match(computeEstimateNote, /Device-specific run time and peak memory are not measured/u);
   assert.match(diffusionPage, /module_id: "generative-diffusion"/u);
   assert.match(diffusionPage, /execution_mode: "deterministic-simulation"/u);
   assert.match(diffusionPage, /payload: artifact as unknown as Record<string, unknown>/u);

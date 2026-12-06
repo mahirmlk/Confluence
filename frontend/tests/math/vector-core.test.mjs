@@ -52,11 +52,13 @@ test("vector lesson routes the existing numerical core through its bounded local
   const component = fs.readFileSync(new URL("../../src/components/math/VectorsLesson.tsx", import.meta.url), "utf8");
   const worker = fs.readFileSync(new URL("../../src/components/math/vectors.worker.ts", import.meta.url), "utf8");
   const engine = fs.readFileSync(new URL("../../src/lib/compute/experiment-engine.ts", import.meta.url), "utf8");
+  const estimateNote = fs.readFileSync(new URL("../../src/components/compute/ComputeEstimateNote.tsx", import.meta.url), "utf8");
   assert.match(component, /new JavaScriptRunCoordinator/u);
   assert.match(component, /runner\.start<VectorInspection>\("vectors"/u);
   assert.match(component, /isVectorInspection\(returned, requestA, requestB\)/u);
   assert.match(component, /runMeta\.source.*runMeta\.runId.*runMeta\.completedAt/u);
-  assert.match(component, /Device-specific time and memory are not measured/u);
+  assert.match(component, /<ComputeEstimateNote estimate=\{computeEstimate\}/u);
+  assert.match(estimateNote, /Device-specific run time and peak memory are not measured/u);
   assert.doesNotMatch(component, /inspectVectors\(/u);
   assert.match(worker, /inspectVectors\(request\.vector_a, request\.vector_b\)/u);
   assert.match(worker, /Object\.keys\(message\)\.length !== 6/u);
