@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, getModelAutopsy, type ModelAutopsyResponse } from "@/lib/api/client";
 import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { localSyntheticAutopsyLimitReason, supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
 
 interface UploadedCsvAutopsyData {
@@ -79,6 +81,7 @@ export function WrongPredictionExplorer({
   const [autopsyError, setAutopsyError] = useState<string | null>(null);
   const [autopsyLoading, setAutopsyLoading] = useState(false);
   const [localProgress, setLocalProgress] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
@@ -141,6 +144,7 @@ export function WrongPredictionExplorer({
     setResult(null);
     setTrainingError(null);
     setLocalProgress("");
+    setComputeEstimate(null);
     setCurrentIndex(0);
     if (dataSource !== "synthetic" || uploadedCsv) return () => controller.abort();
     const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
@@ -148,7 +152,7 @@ export function WrongPredictionExplorer({
     const run = coordinator.start<WrongPredictionsResult>({
       operation: "training-errors", algorithm, dataset_name: datasetName,
       hyperparameters, noise, n_samples: nSamples,
-    }, setLocalProgress);
+    }, setLocalProgress, undefined, setComputeEstimate);
     localRunIdRef.current = run.requestId;
     run.promise.then((output) => {
       setResult(output.result);
@@ -256,6 +260,7 @@ export function WrongPredictionExplorer({
     setAutopsyLoading(true);
     setAutopsyError(null);
     setLocalProgress("Starting local worker…");
+    setComputeEstimate(null);
     let runId: string | null = null;
     try {
       const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
@@ -274,7 +279,7 @@ export function WrongPredictionExplorer({
         test_fraction: request.test_fraction, random_state: request.random_state,
         max_cases: request.max_cases, neighbor_count: request.neighbor_count,
       };
-      const run = coordinator.start<ModelAutopsyResponse>(localRequest as unknown as Record<string, unknown>, setLocalProgress);
+      const run = coordinator.start<ModelAutopsyResponse>(localRequest as unknown as Record<string, unknown>, setLocalProgress, undefined, setComputeEstimate);
       localRunIdRef.current = run.requestId;
       runId = run.requestId;
       const output = await run.promise;
@@ -374,6 +379,7 @@ export function WrongPredictionExplorer({
               : <>
                 <p className="text-xs text-muted-foreground mb-3">This is training-set resubstitution: the same rows fit and evaluate the model, so this error rate is descriptive and is not a generalization estimate.</p>
                 {localProgress && <p className="text-xs text-muted-foreground mb-3" role="status">{localProgress}</p>}
+                {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
                 <div className="flex flex-wrap gap-4 text-xs mb-4">
                   <span className={label}>Training errors: <strong className="font-mono text-foreground">{result.total_wrong}</strong></span>
                   <span className={label}>Error rate: <strong className="font-mono text-foreground">{percent(result.error_rate)}</strong></span>

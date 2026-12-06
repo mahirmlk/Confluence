@@ -69,6 +69,9 @@ test("local compute bounds are presented accessibly without implying a measured 
     "../../src/app/labs/vision/VisionLab.tsx",
     "../../src/app/labs/ml/logistic-regression/LogisticRegressionLesson.tsx",
     "../../src/components/controls/RecommendPanel.tsx",
+    "../../src/components/training/TrainingPlayground.tsx",
+    "../../src/components/streaming/StreamingViz.tsx",
+    "../../src/components/training/WrongPredictionExplorer.tsx",
   ]) {
     assert.match(await read(path), /<ComputeEstimateNote estimate=\{computeEstimate\}/u, `${path} should render the shared bounds notice`);
   }

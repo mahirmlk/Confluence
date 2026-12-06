@@ -4,6 +4,8 @@ import React, { useRef, useEffect, useCallback, useState } from "react";
 import { WS_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalTrainingPlaygroundRequest, type LocalTrainingPlaygroundResult } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 
 interface ScrubberTimelineProps {
   currentStep: number;
@@ -90,6 +92,7 @@ export function StreamingViz({
   const [reducedMotion, setReducedMotion] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [localMessage, setLocalMessage] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [localRunning, setLocalRunning] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
@@ -109,6 +112,7 @@ export function StreamingViz({
     if (staleRequest !== null) void localCoordinatorRef.current?.cancel(staleRequest);
     localRequestRef.current = null;
     setLocalRunning(false);
+    setComputeEstimate(null);
     if (staleRequest !== null || localResultConfigKeyRef.current !== null) {
       framesRef.current = [];
       setCurrentStep(0);
@@ -254,7 +258,7 @@ export function StreamingViz({
         dataset_name: datasetName as LocalTrainingPlaygroundRequest["dataset_name"],
         hyperparameters: modelParameters, noise, n_samples: nSamples, resolution: 40,
       };
-      const run = coordinator.start<LocalTrainingPlaygroundResult>(request as unknown as Record<string, unknown>, setLocalMessage);
+      const run = coordinator.start<LocalTrainingPlaygroundResult>(request as unknown as Record<string, unknown>, setLocalMessage, undefined, setComputeEstimate);
       requestId = run.requestId;
       localRequestRef.current = requestId;
       const output = await run.promise;
@@ -349,6 +353,7 @@ export function StreamingViz({
           {connected ? reducedMotion ? "Training; final frame appears when complete" : `Frame ${currentStep}/${totalSteps}` : localRunning ? localMessage || "Computing in browser" : "Ready"}
         </span>
       </div>
+      {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
       {streamError && (
         <div className="text-xs text-red-500 bg-red-500/10 border border-red-500/20 rounded-md px-3 py-2">
           {streamError}
