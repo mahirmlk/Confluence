@@ -164,6 +164,10 @@ function createHarness() {
         result: { path: ["Feature 1 <= 0.500 → left", "Leaf: class 0"], prediction: 0, model_type: "tree" },
         provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "7276db172fe255ec3fd728b98fc29f865eff8067b09e08be17f20af88eaad9d5" },
       });
+      if (request.operation === "prediction-explanation") return JSON.stringify({
+        result: { prediction: 0, probabilities: [0.7, 0.3], explanation: { model_type: "linear", contributions: [{ feature: "Feature 1", value: 0.2, weight: 0.4, contribution: 0.08 }] } },
+        provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7", scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.0.2", seed: 42, ml_core_sha256: "7276db172fe255ec3fd728b98fc29f865eff8067b09e08be17f20af88eaad9d5" },
+      });
       if (request.operation === "clustering") return JSON.stringify({
         result: {
           label_grid: [[0, 1], [1, 0]], algorithm: request.algorithm, cache_hit: false,
@@ -1979,6 +1983,31 @@ test("Random Forest bounds are rejected before loading assets", async () => {
   assert.equal(harness.messages.at(-1).type, "error");
   assert.match(harness.messages.at(-1).message, /tree count must be an integer between 1 and 100/);
   assert.equal(harness.fetchCount, 0);
+});
+
+test("local point explanations dispatch to shared Python without loading contour support", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 91, request: {
+    operation: "prediction-explanation", algorithm: "logistic-regression", dataset_name: "moons",
+    hyperparameters: { C: 1 }, point: [0.25, -0.5], noise: 0.35, n_samples: 80,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 91 && message.type === "result");
+  assert.ok(result);
+  assert.equal(result.result.prediction, 0);
+  assert.equal(result.result.explanation.model_type, "linear");
+  assert.equal(result.provenance.ml_core_sha256, "7276db172fe255ec3fd728b98fc29f865eff8067b09e08be17f20af88eaad9d5");
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("compute_classification_prediction_explanation_from_data"));
+  assert.ok(computeCode, "worker calls the extracted shared prediction explainer");
+  assert.match(computeCode, /generate_builtin_dataset/u);
+
+  const invalid = createHarness();
+  await invalid.dispatch({ type: "run", request_id: 92, request: {
+    operation: "prediction-explanation", algorithm: "mlp", dataset_name: "moons",
+    hyperparameters: { hidden_layer_sizes: 100 }, point: [0.25, -0.5], noise: 0.35, n_samples: 80,
+  } });
+  assert.equal(invalid.messages.at(-1).type, "error");
+  assert.equal(invalid.fetchCount, 0);
 });
 
 test("dimensionality reducers dispatch to the extracted Python core without contour-only packages", async () => {

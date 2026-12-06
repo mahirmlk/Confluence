@@ -2751,15 +2751,18 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         }
         return;
       }
+      const generation = ++explainGenerationRef.current;
       try {
         setExplainLoading(true);
         const res = await explainPrediction({ algorithm, dataset_name: datasetName, hyperparameters, point, noise, n_samples: nSamples });
-        setExplainResult(res);
-        setExplainProgress("Computed by the Confluence API.");
+        if (generation === explainGenerationRef.current) {
+          setExplainResult(res);
+          setExplainProgress("Computed by the Confluence API.");
+        }
       } catch (err) {
-        setExplainError(err instanceof Error ? err.message : String(err));
+        if (generation === explainGenerationRef.current) setExplainError(err instanceof Error ? err.message : String(err));
       } finally {
-        setExplainLoading(false);
+        if (generation === explainGenerationRef.current) setExplainLoading(false);
       }
     } else if (showPointEditor) {
       if (hasMappedLocalCsv || dataSource === "custom") setActivePanel("decision");
