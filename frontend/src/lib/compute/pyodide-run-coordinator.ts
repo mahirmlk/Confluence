@@ -9,6 +9,15 @@ export interface CoordinatedLocalRun<T> {
   promise: Promise<{ result: T; provenance: LocalRuntimeProvenance }>;
 }
 
+function formatDeclaredLimits(limits: Readonly<Record<string, unknown>>): string {
+  return Object.entries(limits).map(([key, value]) => {
+    const rendered = typeof value === "string" || typeof value === "number"
+      ? String(value)
+      : Array.isArray(value) ? value.join(", ") : JSON.stringify(value) ?? String(value);
+    return `${key}=${rendered}`;
+  }).join("; ");
+}
+
 /** Routes existing fixed Pyodide commands through the catalog and shared engine contract. */
 export class PyodideRunCoordinator {
   readonly engine: PyodideEngine;
@@ -63,7 +72,8 @@ export class PyodideRunCoordinator {
     if (route.engine !== this.engine) throw new Error(route.support.reason);
     const estimate: ComputeEstimate = await route.engine.estimate(experiment);
     onEstimate?.(estimate);
-    onProgress(`${estimate.explanation} The worker checks exact operation and data limits before scientific packages load.`);
+    const fallbackBounds = onEstimate ? "" : ` Declared input/work limits: ${formatDeclaredLimits(estimate.resourceLimits)}.`;
+    onProgress(`${estimate.explanation}${fallbackBounds} The worker checks exact operation and data limits before scientific packages load.`);
 
     let result: T | null = null;
     let provenance: LocalRuntimeProvenance | null = null;
