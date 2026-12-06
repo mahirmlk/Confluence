@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-60298531ba3a073118599b35d607b136b581cab0c5f6ac8bec2d88c04483f44b`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-4d418d37346574a5db56b0654fd09b33e17f97e446880d873ae71c265387d782`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -190,6 +190,7 @@ export interface LocalTrainingPlaygroundResult {
     total_trees?: number;
     n_leaves?: number;
     n_nodes?: number;
+    tree?: Record<string, unknown>;
     accuracy_history?: number[];
   }>;
   resolution: number;

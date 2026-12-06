@@ -5,7 +5,10 @@ import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from ..algorithms.datasets import generate_dataset
 from ..grid import generate_meshgrid, compute_grid_bounds
-from confluence_ml.algorithms.training_playground import iter_training_playground_frames
+from confluence_ml.algorithms.training_playground import (
+    extract_tree_structure as extract_shared_tree_structure,
+    iter_training_playground_frames,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -240,40 +243,12 @@ async def stream_training(websocket: WebSocket):
 
 
 def _extract_tree_structure(model, feature_names: list[str]) -> dict:
-    tree = model.tree_
-
-    def build_node(node_id):
-        if tree.children_left[node_id] == tree.children_right[node_id]:
-            value = tree.value[node_id].tolist()[0]
-            return {
-                "id": int(node_id),
-                "type": "leaf",
-                "prediction": int(np.argmax(value)),
-                "samples": int(tree.n_node_samples[node_id]),
-                "gini": round(float(tree.impurity[node_id]), 4),
-                "class_counts": [int(v) for v in value],
-            }
-        feature_idx = tree.feature[node_id]
-        fname = feature_names[feature_idx] if feature_idx < len(feature_names) else f"f{feature_idx}"
-        return {
-            "id": int(node_id),
-            "type": "split",
-            "feature": fname,
-            "feature_idx": int(feature_idx),
-            "threshold": round(float(tree.threshold[node_id]), 4),
-            "gini": round(float(tree.impurity[node_id]), 4),
-            "samples": int(tree.n_node_samples[node_id]),
-            "left": build_node(tree.children_left[node_id]),
-            "right": build_node(tree.children_right[node_id]),
-        }
-
-    return build_node(0)
+    return extract_shared_tree_structure(model, feature_names)
 
 
 @router.websocket("/ws/tree-build")
 async def stream_tree_build(websocket: WebSocket):
     from ..algorithms.datasets import generate_dataset
-    from ..algorithms.classification import CLASSIFICATION_ALGORITHMS
     from ..datasets.registry import DatasetRegistry
 
     await websocket.accept()
@@ -296,44 +271,25 @@ async def stream_tree_build(websocket: WebSocket):
             entry = DatasetRegistry.get(dataset_name)
             feature_names = entry.feature_names
 
-        x_min, x_max = X[:, 0].min() - 1, X[:, 0].max() + 1
-        y_min, y_max = X[:, 1].min() - 1, X[:, 1].max() + 1
         resolution = min(int(data.get("resolution", 80)), 100)
-        xx, yy = np.meshgrid(
-            np.linspace(x_min, x_max, resolution),
-            np.linspace(y_min, y_max, resolution),
+        frames = iter_training_playground_frames(
+            "decision-tree", X, y, {"max_depth": max_depth}, resolution, feature_names
         )
-        grid_points = np.column_stack([xx.ravel(), yy.ravel()])
-
-        for depth in range(1, max_depth + 1):
-            from sklearn.tree import DecisionTreeClassifier
-            model = DecisionTreeClassifier(max_depth=depth, random_state=42)
-            await asyncio.to_thread(model.fit, X, y)
-
-            probas = await asyncio.to_thread(model.predict_proba, grid_points)
-            if probas.shape[1] == 2:
-                grid = probas[:, 1].reshape(xx.shape)
-            else:
-                grid = probas.argmax(axis=1).astype(float).reshape(xx.shape)
-
-            tree_structure = _extract_tree_structure(model, feature_names)
-
-            train_acc = float(np.mean(model.predict(X) == y))
-
+        while True:
+            frame = await asyncio.to_thread(next, frames, None)
+            if frame is None:
+                break
             await websocket.send_json({
                 "type": "step",
-                "depth": depth,
+                "depth": frame["depth"],
                 "max_depth": max_depth,
-                "tree": tree_structure,
-                "grid": grid.tolist(),
-                "grid_bounds": {
-                    "x_min": float(x_min), "x_max": float(x_max),
-                    "y_min": float(y_min), "y_max": float(y_max),
-                },
+                "tree": frame["tree"],
+                "grid": frame["grid"],
+                "grid_bounds": frame["grid_bounds"],
                 "metrics": {
-                    "train_accuracy": round(train_acc, 4),
-                    "n_leaves": int(model.get_n_leaves()),
-                    "n_nodes": int(model.tree_.node_count),
+                    "train_accuracy": frame["train_accuracy"],
+                    "n_leaves": frame["n_leaves"],
+                    "n_nodes": frame["n_nodes"],
                 },
             })
             await asyncio.sleep(0.3)

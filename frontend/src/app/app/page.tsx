@@ -3271,6 +3271,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                   hyperparameters={hyperparameters}
                   noise={noise}
                   nSamples={nSamples}
+                  localFirstMode={localFirstMode}
                 />
               )}
               {activePanel === "recommend" && <RecommendPanel onAlgorithmSelect={(name) => { setAlgorithm(name); setActivePanel(null); }} />}

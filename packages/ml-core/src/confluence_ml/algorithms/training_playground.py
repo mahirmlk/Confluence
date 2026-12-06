@@ -26,12 +26,42 @@ SUPPORTED_TRAINING_PLAYGROUND_ALGORITHMS = frozenset({
 })
 
 
+def extract_tree_structure(model, feature_names: list[str] | None = None) -> dict:
+    """Return a bounded, JSON-compatible view of a fitted sklearn tree."""
+    tree = model.tree_
+    names = feature_names or [f"Feature {index + 1}" for index in range(model.n_features_in_)]
+
+    def build_node(node_id: int) -> dict:
+        left, right = int(tree.children_left[node_id]), int(tree.children_right[node_id])
+        value = tree.value[node_id][0]
+        common = {
+            "id": int(node_id),
+            "samples": int(tree.n_node_samples[node_id]),
+            "gini": round(float(tree.impurity[node_id]), 4),
+        }
+        if left == right:
+            return {
+                **common, "type": "leaf", "prediction": int(np.argmax(value)),
+                "class_counts": [int(v) for v in value],
+            }
+        feature_idx = int(tree.feature[node_id])
+        name = names[feature_idx] if feature_idx < len(names) else f"Feature {feature_idx + 1}"
+        return {
+            **common, "type": "split", "feature": name, "feature_idx": feature_idx,
+            "threshold": round(float(tree.threshold[node_id]), 4),
+            "left": build_node(left), "right": build_node(right),
+        }
+
+    return build_node(0)
+
+
 def iter_training_playground_frames(
     algorithm: str,
     X: np.ndarray,
     y: np.ndarray,
     params: dict,
     resolution: int = 80,
+    feature_names: list[str] | None = None,
 ) -> Iterator[dict]:
     """Yield actual fitted-estimator states rendered by the legacy lab.
 
@@ -121,6 +151,7 @@ def iter_training_playground_frames(
             yield decorate_frame({
                 "type": "frame", "depth": depth, "max_depth": max_depth,
                 "grid": surface(model).tolist(),
+                "tree": extract_tree_structure(model, feature_names),
                 "train_accuracy": round(float(accuracy_score(y, model.predict(X))), 4),
                 "n_leaves": int(model.get_n_leaves()), "n_nodes": int(model.tree_.node_count),
                 "grid_bounds": bounds_payload,
@@ -169,6 +200,7 @@ def build_training_playground_frames(
     y: np.ndarray,
     params: dict,
     resolution: int = 80,
+    feature_names: list[str] | None = None,
 ) -> list[dict]:
     """Materialize the shared frame iterator for callers with batch output."""
-    return list(iter_training_playground_frames(algorithm, X, y, params, resolution))
+    return list(iter_training_playground_frames(algorithm, X, y, params, resolution, feature_names))

@@ -37,6 +37,9 @@ def test_training_playground_frames_are_computed_and_bounded(algorithm, paramete
         assert all(0 <= value <= 1 for row in frame["grid"] for value in row)
         assert 0 <= frame["train_accuracy"] <= 1
         assert frame["grid_bounds"]["x_min"] < frame["grid_bounds"]["x_max"]
+        if algorithm == "decision-tree":
+            assert frame["tree"]["type"] in {"split", "leaf"}
+            assert frame["tree"]["samples"] == len(X)
 
 
 def test_training_playground_rejects_non_two_dimensional_input():
