@@ -210,6 +210,7 @@ export function LogisticRegressionLesson() {
     cancel();
     setConfig(DEFAULT_CONFIG);
     setRuns([]);
+    setComputeEstimate(null);
     setError("");
     setProgress("Reset. No result is displayed until you run the local experiment.");
   }, [cancel]);

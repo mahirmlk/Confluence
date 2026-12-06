@@ -178,6 +178,7 @@ export function StreamingViz({
     localRequestRef.current = null;
     localResultConfigKeyRef.current = null;
     setLocalRunning(false);
+    setComputeEstimate(null);
     if (wsRef.current) wsRef.current.close();
     setStreamError(null);
 

@@ -77,6 +77,7 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
 
   const fetchRecommendations = async () => {
     setLoading(true);
+    setComputeEstimate(null);
     try {
       const res = await fetch(`${API_URL}/api/datasets/recommend`, {
         method: "POST",
