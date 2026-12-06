@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useAppStore, FAMILY_DATASETS } from "@/lib/store";
 import { listDatasetsV2, type DatasetMetaV2 } from "@/lib/api/client";
+import { readDatasetCatalogCache, writeDatasetCatalogCache } from "@/lib/datasets/catalog-cache";
 
 type DatasetSource = "synthetic" | "real-world";
 
@@ -24,24 +25,44 @@ export function DatasetSelector({ onDatasetInfo }: DatasetSelectorProps) {
   const [realDatasets, setRealDatasets] = useState<DatasetMetaV2[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [usingCachedCatalog, setUsingCachedCatalog] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
   const syntheticDatasets = FAMILY_DATASETS[family];
 
   useEffect(() => {
     if (source === "real-world") {
+      let active = true;
+      let hasCachedCatalog = false;
+      let liveCatalogLoaded = false;
       setLoading(true);
       setError(null);
-      listDatasetsV2({ family })
+      readDatasetCatalogCache()
+        .then((cached) => {
+          if (!active || !cached || liveCatalogLoaded) return;
+          hasCachedCatalog = true;
+          setRealDatasets(cached.datasets.filter((d) => d.source !== "synthetic" && d.family === family));
+          setLoading(false);
+          setUsingCachedCatalog(true);
+          setError(null);
+        })
+        .catch(() => undefined);
+      listDatasetsV2()
         .then((res) => {
-          setRealDatasets(res.datasets.filter((d) => d.source !== "synthetic"));
+          if (!active) return;
+          liveCatalogLoaded = true;
+          setRealDatasets(res.datasets.filter((d) => d.source !== "synthetic" && d.family === family));
+          setUsingCachedCatalog(false);
+          setError(null);
+          void writeDatasetCatalogCache(res).catch(() => undefined);
         })
         .catch((err) => {
           console.error("Failed to load datasets:", err);
-          setRealDatasets([]);
-          setError("Could not load datasets. Check that the backend is running.");
+          if (!active) return;
+          setError(hasCachedCatalog ? null : "Could not load datasets. Check that the backend is running.");
         })
-        .finally(() => setLoading(false));
+        .finally(() => { if (active) setLoading(false); });
+      return () => { active = false; };
     }
   }, [source, family]);
 
@@ -140,6 +161,8 @@ export function DatasetSelector({ onDatasetInfo }: DatasetSelectorProps) {
           ) : error ? (
             <div className="text-xs text-red-500 bg-red-50 dark:bg-red-950 rounded-md p-2">{error}</div>
           ) : (
+            <>
+            {usingCachedCatalog && <p role="status" className="text-[10px] text-muted-foreground">Showing saved catalog metadata. Dataset samples still require a connection.</p>}
             <div className="space-y-1 max-h-48 overflow-y-auto">
               {filteredRealDatasets.map((ds) => (
                 <button
@@ -168,6 +191,7 @@ export function DatasetSelector({ onDatasetInfo }: DatasetSelectorProps) {
                 </button>
               ))}
             </div>
+            </>
           )}
         </div>
       )}

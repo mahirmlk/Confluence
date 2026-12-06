@@ -5,11 +5,27 @@ const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/app/datasets/studio.tsx"), "utf8");
 const worker = fs.readFileSync(path.join(__dirname, "../src/app/datasets/csv-profile.worker.ts"), "utf8");
+const selector = fs.readFileSync(path.join(__dirname, "../src/components/controls/DatasetSelector.tsx"), "utf8");
+const cache = fs.readFileSync(path.join(__dirname, "../src/lib/datasets/catalog-cache.ts"), "utf8");
 
 test("Dataset Studio reuses the catalog and existing evidence panel", () => {
   assert.match(source, /listDatasetsV2\(\)/);
   assert.match(source, /getDatasetDetailV2\(dataset\.name\)/);
   assert.match(source, /<DatasetInfoPanel dataset=\{selectedDataset\.metadata\}/);
+});
+
+test("registered dataset metadata is cached locally while sample rows retain the live detail path", () => {
+  assert.match(source, /readDatasetCatalogCache\(\)/);
+  assert.match(source, /writeDatasetCatalogCache\(response\)/);
+  assert.match(source, /getDatasetDetailV2\(dataset\.name\)/);
+  assert.match(source, /Dataset samples still require a connection/);
+  assert.match(selector, /readDatasetCatalogCache\(\)/);
+  assert.match(selector, /writeDatasetCatalogCache\(res\)/);
+  assert.match(cache, /indexedDB\.open\(DATABASE_NAME, 1\)/);
+  assert.match(cache, /MAX_CACHE_AGE_MS/);
+  assert.match(cache, /schema_version: CACHE_SCHEMA_VERSION/);
+  assert.match(cache, /response\.datasets\.every\(isDatasetMeta\)/);
+  assert.doesNotMatch(cache, /sample\s*:/);
 });
 
 test("local CSV intake requires consent and profiles bytes in-browser without invoking upload APIs", () => {

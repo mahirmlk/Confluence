@@ -6,6 +6,7 @@ import { AppNavbar } from "@/components/layout/AppNavbar";
 import { DatasetInfoPanel } from "@/components/controls/DatasetInfoPanel";
 import { getDatasetDetailV2, listDatasetsV2, type DatasetDetailV2Response, type DatasetMetaV2 } from "@/lib/api/client";
 import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
+import { readDatasetCatalogCache, writeDatasetCatalogCache } from "@/lib/datasets/catalog-cache";
 import { clearCsvHandoff, saveCsvHandoff } from "@/lib/datasets/csv-handoff";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -57,9 +58,26 @@ export function DatasetStudio() {
 
   useEffect(() => {
     let active = true;
+    let liveCatalogLoaded = false;
+    readDatasetCatalogCache()
+      .then((cached) => {
+        if (!active || !cached || liveCatalogLoaded) return;
+        setCatalog(cached.datasets);
+        setCatalogError("Showing saved catalog metadata. Dataset samples still require a connection.");
+        setCatalogLoading(false);
+      })
+      .catch(() => undefined);
     listDatasetsV2()
-      .then((response) => { if (active) setCatalog(response.datasets); })
-      .catch(() => { if (active) setCatalogError("Registered catalog metadata is unavailable. Local CSV profiling still works without the API."); })
+      .then((response) => {
+        if (!active) return;
+        liveCatalogLoaded = true;
+        setCatalog(response.datasets);
+        setCatalogError("");
+        void writeDatasetCatalogCache(response).catch(() => undefined);
+      })
+      .catch(() => {
+        if (active) setCatalogError((current) => current || "Registered catalog metadata is unavailable. Local CSV profiling still works without the API.");
+      })
       .finally(() => { if (active) setCatalogLoading(false); });
     return () => {
       active = false;
