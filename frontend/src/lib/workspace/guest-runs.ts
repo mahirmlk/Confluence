@@ -1835,6 +1835,9 @@ export async function setGuestRunExperiment(runId: string, experimentId: string 
       if (experimentId && (!experiment || experiment.project_id !== projectId)) {
         failure = new Error("The selected experiment must belong to the same project as this run."); tx.abort(); return;
       }
+      if (allDrafts.some((draft) => draft.parent_run_id === runId)) {
+        failure = new Error("Save or delete this run's fork drafts before changing its experiment."); tx.abort(); return;
+      }
       try {
         output = createGuestRunAnnotation(runId, { notes: annotation?.notes ?? "", tags: annotation?.tags ?? [], project_id: projectId,
           ...(experimentId ? { experiment_id: experimentId } : {}) });
@@ -2397,8 +2400,8 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
   });
 }
 
-/** Import an explicitly downloaded cloud snapshot without recomputing or changing its immutable run ID. */
-export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId: string | null = null, project?: GuestProject): Promise<void> {
+/** Import a downloaded snapshot without recomputing or changing its immutable run ID. */
+export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId: string | null = null, project?: GuestProject, experimentId: string | null = null): Promise<void> {
   validateSavedRunForExport(run);
   const destination = project ?? { schema_version: 1 as const, id: DEFAULT_GUEST_PROJECT_ID, name: "My experiments", created_at: "1970-01-01T00:00:00.000Z" };
   if (destination.schema_version !== 1 || (destination.id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(destination.id))
@@ -2408,13 +2411,13 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
   if (parentRunId !== null && (!/^[0-9a-f-]{36}$/i.test(parentRunId) || parentRunId === run.id)) {
     throw new Error("The downloaded run has invalid lineage metadata.");
   }
+  if (experimentId !== null && !/^[0-9a-f-]{36}$/i.test(experimentId)) throw new Error("Select a valid local experiment before importing the run.");
   const snapshotBytes = estimateBytes(run);
   if (snapshotBytes > GUEST_RUN_BYTES_LIMIT) throw new Error("This downloaded run exceeds the local 2 MB per-run limit.");
-  const annotation = createGuestRunAnnotation(run.id, { notes: "", tags: [], project_id: destination.id });
   const lineage = createGuestRunLineage(run.id, parentRunId);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, PROJECT_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
     const runs = tx.objectStore(STORE_NAME);
     const existing = runs.get(run.id);
     const allRuns = runs.getAll();
@@ -2422,20 +2425,27 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
     const allLineage = tx.objectStore(LINEAGE_STORE_NAME).getAll();
     const allDrafts = tx.objectStore(DRAFT_STORE_NAME).getAll();
     const projects = tx.objectStore(PROJECT_STORE_NAME);
+    const experiments = tx.objectStore(EXPERIMENT_STORE_NAME);
     const existingProject = destination.id === DEFAULT_GUEST_PROJECT_ID ? null : projects.get(destination.id);
     const allProjects = projects.getAll();
+    const allExperiments = experiments.getAll();
+    const selectedExperimentLookup = experimentId ? experiments.get(experimentId) : null;
     let savedRuns: GuestRunSnapshot[] | null = null;
     let savedAnnotations: GuestRunAnnotation[] | null = null;
     let savedLineage: GuestRunLineage[] | null = null;
     let savedDrafts: GuestRunDraft[] | null = null;
     let savedProjects: GuestProject[] | null = null;
+    let savedExperiments: GuestExperiment[] | null = null;
     let projectReady = destination.id === DEFAULT_GUEST_PROJECT_ID;
     let projectExists = projectReady;
+    let selectedExperiment: GuestExperiment | null = null;
+    let selectedExperimentReady = !experimentId;
     let existingRun: GuestRunSnapshot | undefined;
     let failure: Error | null = null;
     let complete = false;
     const commit = () => {
-      if (complete || savedRuns === null || savedAnnotations === null || savedLineage === null || savedDrafts === null || savedProjects === null || !projectReady) return;
+      if (complete || savedRuns === null || savedAnnotations === null || savedLineage === null || savedDrafts === null || savedProjects === null
+        || savedExperiments === null || !projectReady || !selectedExperimentReady) return;
       complete = true;
       if (!projectExists) {
         if (destination.id !== DEFAULT_GUEST_PROJECT_ID && savedProjects.length >= GUEST_PROJECT_LIMIT) {
@@ -2453,12 +2463,18 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
         }
         return;
       }
+      if (experimentId && (!selectedExperiment || selectedExperiment.project_id !== destination.id)) {
+        failure = new Error("The selected experiment must belong to the import destination project.");
+        tx.abort();
+        return;
+      }
       if (savedRuns.length >= GUEST_RUN_LIMIT) {
         failure = new Error("Guest history is full (25 runs). Export or clear local history before importing.");
         tx.abort();
         return;
       }
-      const usedBytes = estimateGuestWorkspaceBytes(savedRuns, savedAnnotations, savedLineage, savedDrafts);
+      const annotation = createGuestRunAnnotation(run.id, { notes: "", tags: [], project_id: destination.id, ...(experimentId ? { experiment_id: experimentId } : {}) });
+      const usedBytes = estimateGuestWorkspaceBytes(savedRuns, savedAnnotations, savedLineage, savedDrafts, savedExperiments);
       if (usedBytes + snapshotBytes + estimateBytes(annotation) + estimateBytes(lineage) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export or clear local history before importing.");
         tx.abort();
@@ -2474,6 +2490,8 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
     allAnnotations.onsuccess = () => { savedAnnotations = allAnnotations.result as GuestRunAnnotation[]; commit(); };
     allLineage.onsuccess = () => { savedLineage = allLineage.result as GuestRunLineage[]; commit(); };
     allDrafts.onsuccess = () => { savedDrafts = allDrafts.result as GuestRunDraft[]; commit(); };
+    allExperiments.onsuccess = () => { savedExperiments = allExperiments.result as GuestExperiment[]; commit(); };
+    allExperiments.onerror = () => { failure = allExperiments.error ?? new Error("Could not inspect local experiments before importing."); tx.abort(); };
     allProjects.onsuccess = () => { savedProjects = allProjects.result as GuestProject[]; commit(); };
     allProjects.onerror = () => { failure = allProjects.error ?? new Error("Could not inspect local projects before importing."); tx.abort(); };
     if (existingProject) {
@@ -2489,6 +2507,10 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
         commit();
       };
       existingProject.onerror = () => { failure = existingProject.error ?? new Error("Could not inspect the destination project."); tx.abort(); };
+    }
+    if (selectedExperimentLookup) {
+      selectedExperimentLookup.onsuccess = () => { selectedExperiment = selectedExperimentLookup.result as GuestExperiment | undefined ?? null; selectedExperimentReady = true; commit(); };
+      selectedExperimentLookup.onerror = () => { failure = selectedExperimentLookup.error ?? new Error("Could not verify the destination experiment."); tx.abort(); };
     }
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not import the cloud run into this browser.")); };

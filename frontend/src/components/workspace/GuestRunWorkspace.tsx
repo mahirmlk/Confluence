@@ -403,7 +403,8 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
       if (!sourceProject) throw new Error("The selected cloud project is no longer available. Refresh and try again.");
       await importGuestRunSnapshot(run, manifest.parentRunId, {
         schema_version: 1, id: sourceProject.id, name: sourceProject.name, created_at: sourceProject.createdAt,
-      });
+      }, sourceProject.id === projectId ? experimentId || null : null);
+      if (sourceProject.id === projectId && !experimentId) setExperimentId("");
       await refresh();
     } catch (importError) { setCloudError(importError instanceof Error ? importError.message : String(importError)); }
     finally { setBusy(false); }
@@ -450,7 +451,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
       ) as unknown as GuestRunSnapshot;
       const destination = projectId === DEFAULT_GUEST_PROJECT_ID ? undefined : projects.find((project) => project.id === projectId);
       if (projectId !== DEFAULT_GUEST_PROJECT_ID && !destination) throw new Error("The selected local project is unavailable. Refresh the workspace and retry.");
-      await importGuestRunSnapshot(snapshot, parentRunId, destination);
+      await importGuestRunSnapshot(snapshot, parentRunId, destination, experimentId || null);
       await refresh();
       setOpened(true);
       setError("");

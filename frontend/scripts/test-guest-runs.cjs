@@ -949,6 +949,7 @@ test("guest workspace exposes project experiment grouping and immutable run assi
   assert.match(source, /saveGuestRun\([\s\S]*?experimentId \|\| null/u);
   assert.match(source, /setGuestRunExperiment\(run\.id, nextExperimentId \|\| null\)/u);
   assert.match(source, /setGuestExperimentBaseline\(activeExperiment\.id, baselineId\)/u);
+  assert.match(source, /importGuestRunSnapshot\(snapshot, parentRunId, destination, experimentId \|\| null\)/u);
   assert.match(source, /parent_experiment_id &&/u);
 });
 
