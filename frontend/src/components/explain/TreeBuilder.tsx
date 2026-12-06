@@ -37,7 +37,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
   const wsRef = useRef<WebSocket | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
-  const localRequestRef = useRef<number | string | null>(null);
+  const localRequestRef = useRef<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const playTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
