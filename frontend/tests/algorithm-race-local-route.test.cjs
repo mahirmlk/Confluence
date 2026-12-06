@@ -19,6 +19,10 @@ test("Algorithm Race shares its seeded holdout core and prefers bounded local Py
   assert.match(worker, /operation === "algorithm-race"/u);
   assert.match(worker, /200_000_000/u);
   assert.match(component, /operation: "algorithm-race"/u);
+  assert.match(component, /createRunArtifactEnvelope/u);
+  assert.match(component, /artifactProvenance: output\.artifactProvenance/u);
+  assert.match(component, /Export local run JSON/u);
+  assert.match(component, /No fit ran/u);
   assert.match(component, /One stratified 80\/20 holdout/u);
   assert.match(component, /Use server fallback/u);
   assert.match(app, /<AlgorithmRace[\s\S]*localFirstMode=\{true\}/u);

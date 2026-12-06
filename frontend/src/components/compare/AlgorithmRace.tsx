@@ -8,6 +8,7 @@ import type { LocalAlgorithmRaceRequest, LocalAlgorithmRaceResult } from "@/lib/
 import type { LocalAutopsyClassifier } from "@/lib/compute/local-classifier-capabilities";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 import { CLASS_COLOR_HEX } from "@/lib/visualization/colors";
+import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
 
 interface AlgorithmRaceProps {
   datasetName: string;
@@ -47,6 +48,15 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localMessage, setLocalMessage] = useState("");
+  const [artifactContext, setArtifactContext] = useState<{
+    runId: string;
+    createdAt: string;
+    config: Record<string, unknown>;
+    provenance: Record<string, unknown>;
+    engineId: "PyodideEngine" | "ReplayEngine";
+    executionMode: "live-local" | "recorded-replay";
+    result: LocalAlgorithmRaceResult;
+  } | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const localRequestRef = useRef<number | string | null>(null);
 
@@ -61,6 +71,7 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
     localRequestRef.current = null;
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
     setResults({});
+    setArtifactContext(null);
     setRunning(true);
     setError(null);
     setLocalMessage("Using the existing server race path.");
@@ -87,6 +98,7 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
     }
     wsRef.current?.close();
     setResults({});
+    setArtifactContext(null);
     setRunning(true);
     setError(null);
     setLocalMessage("Starting local Pyodide worker…");
@@ -113,7 +125,18 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
         throw new Error("The local worker returned invalid Algorithm Race results.");
       }
       setResults(Object.fromEntries(nextResults.map((result) => [result.algorithm, result])));
-      setLocalMessage(`One stratified 80/20 holdout · seed ${output.provenance.seed} · measured on this device · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}.`);
+      setArtifactContext({
+        runId: run.requestId,
+        createdAt: new Date().toISOString(),
+        config: { ...request, algorithms: [...request.algorithms] },
+        provenance: output.artifactProvenance,
+        engineId: output.engineId,
+        executionMode: output.executionMode,
+        result: output.result,
+      });
+      setLocalMessage(output.executionMode === "recorded-replay"
+        ? `Exact race result replayed from ${output.artifactProvenance.source_run_id} · original seed ${output.provenance.seed}. No fit ran.`
+        : `One stratified 80/20 holdout · seed ${output.provenance.seed} · measured on this device · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}.`);
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -135,6 +158,28 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
     if (localFirstMode) void startLocalRace();
     else startServerRace();
   }, [localFirstMode, startLocalRace, startServerRace]);
+
+  const exportRun = useCallback(async () => {
+    if (!artifactContext) return;
+    try {
+      const envelope = await createRunArtifactEnvelope({
+        run_id: artifactContext.runId,
+        module_id: "classical-ml-workspace",
+        execution_mode: artifactContext.executionMode,
+        created_at: artifactContext.createdAt,
+        engine_id: artifactContext.engineId,
+        config_field: "config",
+        provenance: artifactContext.provenance,
+        payload: { config: artifactContext.config, result: artifactContext.result },
+      });
+      downloadRunArtifactJson(`confluence-algorithm-race-${artifactContext.runId}.json`, envelope);
+      setLocalMessage(artifactContext.executionMode === "recorded-replay"
+        ? "Checksummed race replay artifact downloaded with its source run provenance."
+        : "Checksummed local race artifact downloaded with its exact configuration and worker provenance.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The race artifact could not be exported.");
+    }
+  }, [artifactContext]);
 
   useEffect(() => () => {
     wsRef.current?.close();
@@ -160,6 +205,7 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
           {running ? "Racing…" : "Start Race"}
         </button>
         {localFirstMode && <button type="button" onClick={startServerRace} disabled={running} className="px-3 py-1.5 rounded-md border border-border text-xs">Use server fallback</button>}
+        {artifactContext && <button type="button" onClick={() => void exportRun()} className="px-3 py-1.5 rounded-md border border-border text-xs">Export local run JSON</button>}
         {running && localRequestRef.current !== null && <button type="button" onClick={cancelLocalRace} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel local race</button>}
       </div>
       {localMessage && <p className="text-[10px] text-muted-foreground" role="status">{localMessage}</p>}
