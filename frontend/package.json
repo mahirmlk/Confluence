@@ -19,6 +19,7 @@
     "test:logistic-engine-route": "node --test tests/logistic-engine-route-contract.test.cjs",
     "test:neural-engine-route": "node --test tests/neural-engine-route-contract.test.cjs",
     "test:local-classic-routes": "node --test tests/training-playground-local-route.test.cjs tests/tree-builder-local-route.test.cjs",
+    "test:algorithm-race-local-route": "node --test tests/algorithm-race-local-route.test.cjs",
     "test:local-worker-cancellation": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/local-worker-cancellation.test.mjs",
     "test:local-runtime-probe": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/local-runtime-probe.test.mjs",
     "test:lab-route-capability": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/lab-route-capability.test.mjs",

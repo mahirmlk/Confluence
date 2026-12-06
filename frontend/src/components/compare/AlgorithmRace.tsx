@@ -4,11 +4,18 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import { ALL_CLASSIFICATION_ALGORITHMS } from "./shared";
 import { WS_URL } from "@/lib/config";
+import type { LocalAlgorithmRaceRequest, LocalAlgorithmRaceResult } from "@/lib/compute/local-ml";
+import type { LocalAutopsyClassifier } from "@/lib/compute/local-classifier-capabilities";
+import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
+import { CLASS_COLOR_HEX } from "@/lib/visualization/colors";
 
 interface AlgorithmRaceProps {
   datasetName: string;
   noise: number;
   nSamples: number;
+  localFirstMode?: boolean;
+  runLocalExperiment: <T>(request: Record<string, unknown>, onProgress: (message: string) => void) => CoordinatedLocalRun<T>;
+  cancelLocalExperiment: (runHandle: number | string | null) => void;
 }
 
 interface RaceResult {
@@ -18,135 +25,184 @@ interface RaceResult {
   train_time: number;
   pred_time: number;
   grid_bounds: { x_min: number; x_max: number; y_min: number; y_max: number };
+  grid_kind?: "probability" | "predicted-class";
+  class_count?: number;
+  n_train?: number;
+  n_test?: number;
 }
 
 const ALGO_LABELS: Record<string, string> = {
-  "logistic-regression": "LR",
-  "knn": "KNN",
-  "decision-tree": "DT",
-  "rbf-svm": "SVM",
-  "random-forest": "RF",
-  "gradient-boosting": "GB",
-  "gaussian-nb": "NB",
-  "mlp": "MLP",
+  "logistic-regression": "LR", knn: "KNN", "decision-tree": "DT", "rbf-svm": "SVM",
+  "linear-svm": "Linear SVM", "poly-svm": "Polynomial SVM", "random-forest": "RF",
+  "extra-trees": "Extra Trees", adaboost: "AdaBoost", "gradient-boosting": "GB",
+  "gaussian-nb": "NB", qda: "QDA", mlp: "MLP", perceptron: "Perceptron",
 };
 
-export function AlgorithmRace({ datasetName, noise, nSamples }: AlgorithmRaceProps) {
+const LOCAL_DATASETS = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]);
+const LOCAL_ALGORITHMS = new Set(["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"]);
+
+export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = false, runLocalExperiment, cancelLocalExperiment }: AlgorithmRaceProps) {
   const [selected, setSelected] = useState<string[]>(["logistic-regression", "decision-tree", "random-forest", "rbf-svm"]);
   const [results, setResults] = useState<Record<string, RaceResult>>({});
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [localMessage, setLocalMessage] = useState("");
   const wsRef = useRef<WebSocket | null>(null);
+  const localRequestRef = useRef<number | string | null>(null);
 
   const toggleAlgo = (algo: string) => {
-    setSelected((prev) =>
-      prev.includes(algo) ? prev.filter((a) => a !== algo) : prev.length < 6 ? [...prev, algo] : prev
-    );
+    setSelected((prev) => prev.includes(algo)
+      ? prev.filter((item) => item !== algo)
+      : prev.length < 6 ? [...prev, algo] : prev);
   };
 
-  const startRace = useCallback(() => {
+  const startServerRace = useCallback(() => {
+    if (localRequestRef.current !== null) cancelLocalExperiment(localRequestRef.current);
+    localRequestRef.current = null;
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
     setResults({});
     setRunning(true);
     setError(null);
-
-    const wsUrl = `${WS_URL}/api/compare/race`;
-    const ws = new WebSocket(wsUrl);
+    setLocalMessage("Using the existing server race path.");
+    const ws = new WebSocket(`${WS_URL}/api/compare/race`);
     wsRef.current = ws;
-
-    ws.onopen = () => {
-      ws.send(JSON.stringify({
-        algorithms: selected,
-        dataset_name: datasetName,
-        noise,
-        n_samples: nSamples,
-        resolution: 80,
-      }));
-    };
-
+    ws.onopen = () => ws.send(JSON.stringify({
+      algorithms: selected, dataset_name: datasetName, noise, n_samples: nSamples, resolution: 80,
+    }));
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
-      if (data.type === "algorithm_done") {
-        setResults((prev) => ({ ...prev, [data.algorithm]: data.result }));
-      } else if (data.type === "race_complete") {
-        setRunning(false);
-      } else if (data.type === "error") {
-        setError(data.message);
-        setRunning(false);
-      }
+      if (data.type === "algorithm_done") setResults((prev) => ({ ...prev, [data.algorithm]: data.result }));
+      else if (data.type === "race_complete") setRunning(false);
+      else if (data.type === "error") { setError(data.message); setRunning(false); }
     };
-
     ws.onerror = () => { setError("Connection failed"); setRunning(false); };
     ws.onclose = () => setRunning(false);
-  }, [selected, datasetName, noise, nSamples]);
+  }, [selected, datasetName, noise, nSamples, cancelLocalExperiment]);
 
-  useEffect(() => {
-    return () => { if (wsRef.current) wsRef.current.close(); };
-  }, []);
+  const startLocalRace = useCallback(async () => {
+    if (!LOCAL_DATASETS.has(datasetName) || selected.length < 2 || selected.length > 6
+      || selected.some((algorithm) => !LOCAL_ALGORITHMS.has(algorithm)) || nSamples < 20 || nSamples > 400) {
+      setError("Local Algorithm Race supports two to six bounded classifiers, nine seeded datasets and 20–400 rows. MLP and unsupported inputs require the explicit server fallback.");
+      return;
+    }
+    wsRef.current?.close();
+    setResults({});
+    setRunning(true);
+    setError(null);
+    setLocalMessage("Starting local Pyodide worker…");
+    let requestId: number | string | null = null;
+    try {
+      const request: LocalAlgorithmRaceRequest = {
+        operation: "algorithm-race", algorithms: selected as LocalAutopsyClassifier[],
+        dataset_name: datasetName as LocalAlgorithmRaceRequest["dataset_name"],
+        noise, n_samples: nSamples, resolution: 40,
+      };
+      const run = runLocalExperiment<LocalAlgorithmRaceResult>(request as unknown as Record<string, unknown>, setLocalMessage);
+      requestId = run.requestId;
+      localRequestRef.current = requestId;
+      const output = await run.promise;
+      if (localRequestRef.current !== requestId) return;
+      const nextResults = output.result.results;
+      if (!Array.isArray(nextResults) || nextResults.length !== selected.length
+        || new Set(nextResults.map((result) => result.algorithm)).size !== selected.length
+        || nextResults.some((result) => !selected.includes(result.algorithm) || !Number.isFinite(result.accuracy)
+          || result.accuracy < 0 || result.accuracy > 1 || !Number.isFinite(result.train_time) || result.train_time < 0
+          || !Number.isFinite(result.pred_time) || result.pred_time < 0 || !Array.isArray(result.grid)
+          || result.grid.length !== output.result.resolution || result.grid.some((row) => row.length !== output.result.resolution
+            || row.some((value) => !Number.isFinite(value))))) {
+        throw new Error("The local worker returned invalid Algorithm Race results.");
+      }
+      setResults(Object.fromEntries(nextResults.map((result) => [result.algorithm, result])));
+      setLocalMessage(`One stratified 80/20 holdout · seed ${output.provenance.seed} · measured on this device · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}.`);
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (localRequestRef.current === requestId) {
+        localRequestRef.current = null;
+        setRunning(false);
+      }
+    }
+  }, [selected, datasetName, noise, nSamples, runLocalExperiment]);
+
+  const cancelLocalRace = () => {
+    if (localRequestRef.current !== null) cancelLocalExperiment(localRequestRef.current);
+    localRequestRef.current = null;
+    setRunning(false);
+    setLocalMessage("Local race canceled.");
+  };
+
+  const startRace = useCallback(() => {
+    if (localFirstMode) void startLocalRace();
+    else startServerRace();
+  }, [localFirstMode, startLocalRace, startServerRace]);
+
+  useEffect(() => () => {
+    wsRef.current?.close();
+    if (localRequestRef.current !== null) cancelLocalExperiment(localRequestRef.current);
+  }, [cancelLocalExperiment]);
 
   const sorted = Object.values(results).sort((a, b) => b.accuracy - a.accuracy);
 
   return (
     <div className="space-y-4">
       <h3 className="text-sm font-medium text-foreground">Algorithm Race</h3>
-
       <div className="flex flex-wrap gap-1">
         {ALL_CLASSIFICATION_ALGORITHMS.map((algo) => (
-          <button key={algo} onClick={() => toggleAlgo(algo)}
-            className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-              selected.includes(algo) ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-accent"
-            }`}>
+          <button key={algo} type="button" aria-pressed={selected.includes(algo)} onClick={() => toggleAlgo(algo)} disabled={running}
+            className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors disabled:opacity-50 ${selected.includes(algo) ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-accent"}`}>
             {ALGO_LABELS[algo] || algo}
           </button>
         ))}
       </div>
-
-      <button onClick={startRace} disabled={running || selected.length < 2}
-        className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50">
-        {running ? "Racing..." : "Start Race"}
-      </button>
-
-      {error && <div className="text-xs text-red-500">{error}</div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={startRace} disabled={running || selected.length < 2}
+          className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50">
+          {running ? "Racing…" : "Start Race"}
+        </button>
+        {localFirstMode && <button type="button" onClick={startServerRace} disabled={running} className="px-3 py-1.5 rounded-md border border-border text-xs">Use server fallback</button>}
+        {running && localRequestRef.current !== null && <button type="button" onClick={cancelLocalRace} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel local race</button>}
+      </div>
+      {localMessage && <p className="text-[10px] text-muted-foreground" role="status">{localMessage}</p>}
+      {localMessage && <p className="text-[10px] text-muted-foreground">Accuracy is one seeded holdout estimate, not a statistically stable ranking. Compare repeated cross-validation runs for stronger evidence.</p>}
+      {error && <div className="text-xs text-destructive" role="alert">{error}</div>}
 
       {sorted.length > 0 && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {sorted.map((r, i) => (
-              <div key={r.algorithm} className={`border rounded-lg p-2 space-y-1 ${
-                i === 0 ? "border-primary ring-1 ring-primary/20" : "border-border"
-              }`}>
+            {sorted.map((result, index) => (
+              <div key={result.algorithm} className={`border rounded-lg p-2 space-y-1 ${index === 0 ? "border-primary ring-1 ring-primary/20" : "border-border"}`}>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">{ALGO_LABELS[r.algorithm] || r.algorithm}</span>
-                  {i === 0 && <span className="text-[9px] px-1 rounded bg-primary/10 text-primary">Best</span>}
+                  <span className="text-xs font-semibold">{ALGO_LABELS[result.algorithm] || result.algorithm}</span>
+                  {index === 0 && <span className="text-[9px] px-1 rounded bg-primary/10 text-primary">Top holdout score</span>}
                 </div>
                 <div className="aspect-square bg-secondary/20 rounded overflow-hidden">
-                  <HeatmapCanvas grid={r.grid} contourLines={[]}
-                    points={{ X: [], y: [] }}
-                    gridBounds={r.grid_bounds}
-                    width={150} height={150} />
+                  <HeatmapCanvas grid={result.grid} contourLines={[]} points={{ X: [], y: [] }} gridBounds={result.grid_bounds} width={150} height={150} ariaLabel={`${result.algorithm} fitted decision surface`} />
                 </div>
+                <p className="text-[10px] text-muted-foreground">
+                  {result.grid_kind === "predicted-class"
+                    ? <span className="flex flex-wrap gap-x-2">Predicted class: {Array.from({ length: result.class_count ?? 0 }, (_, classId) => <span key={classId} className="inline-flex items-center gap-1"><i aria-hidden="true" className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: CLASS_COLOR_HEX[classId % CLASS_COLOR_HEX.length] }} />{classId}</span>)}</span>
+                    : "Color shows fitted probability for class 1; the threshold is 0.5."}
+                </p>
                 <div className="text-[10px] space-y-0.5">
-                  <div className="flex justify-between"><span className="text-muted-foreground">Accuracy</span><span className="font-mono font-semibold">{(r.accuracy * 100).toFixed(1)}%</span></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">Train</span><span className="font-mono">{r.train_time.toFixed(3)}s</span></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">Predict</span><span className="font-mono">{(r.pred_time * 1000).toFixed(1)}ms</span></div>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Holdout accuracy ({result.n_test ?? "test"} rows)</span><span className="font-mono font-semibold">{(result.accuracy * 100).toFixed(1)}%</span></div>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Fit time on current runtime</span><span className="font-mono">{result.train_time.toFixed(3)}s</span></div>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Test prediction time</span><span className="font-mono">{(result.pred_time * 1000).toFixed(1)}ms</span></div>
                 </div>
               </div>
             ))}
           </div>
-
           <div className="border border-border rounded-lg p-3 text-xs">
-            <div className="text-muted-foreground mb-2">Leaderboard:</div>
+            <div className="text-muted-foreground mb-2">Holdout comparison · larger accuracy is higher on this split</div>
             <div className="space-y-1">
-              {sorted.map((r, i) => (
-                <div key={r.algorithm} className="flex items-center gap-2">
-                  <span className="w-4 text-muted-foreground">{i + 1}.</span>
-                  <span className="w-12 font-mono">{ALGO_LABELS[r.algorithm] || r.algorithm}</span>
-                  <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
-                    <div className={`h-full rounded-full ${i === 0 ? "bg-primary" : "bg-muted-foreground/30"}`}
-                      style={{ width: `${r.accuracy * 100}%` }} />
+              {sorted.map((result, index) => (
+                <div key={result.algorithm} className="flex items-center gap-2">
+                  <span className="w-4 text-muted-foreground">{index + 1}.</span>
+                  <span className="w-20 font-mono">{ALGO_LABELS[result.algorithm] || result.algorithm}</span>
+                  <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden" aria-label={`Holdout accuracy ${(result.accuracy * 100).toFixed(1)} percent`}>
+                    <div className={`h-full rounded-full ${index === 0 ? "bg-primary" : "bg-muted-foreground/30"}`} style={{ width: `${result.accuracy * 100}%` }} />
                   </div>
-                  <span className="font-mono w-14 text-right">{(r.accuracy * 100).toFixed(1)}%</span>
-                  <span className="font-mono w-14 text-right text-muted-foreground">{r.train_time.toFixed(3)}s</span>
+                  <span className="font-mono w-14 text-right">{(result.accuracy * 100).toFixed(1)}%</span>
+                  <span className="font-mono w-14 text-right text-muted-foreground">{result.train_time.toFixed(3)}s</span>
                 </div>
               ))}
             </div>

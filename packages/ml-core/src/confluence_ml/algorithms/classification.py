@@ -7,9 +7,11 @@ import the rest of the estimator registry or server application.
 from __future__ import annotations
 
 import numpy as np
+import time
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 from confluence_ml.sanitize import sanitize_params
+from confluence_ml.grid import compute_grid_bounds, generate_meshgrid
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -103,6 +105,78 @@ def build_classification_estimator(algorithm: str, params: dict | None = None):
         from sklearn.neural_network import MLPClassifier
         return MLPClassifier(hidden_layer_sizes=(int(values.get("hidden_layer_sizes", 100)),), max_iter=500, random_state=42)
     raise ValueError(f"Unknown classification algorithm: {algorithm}")
+
+
+RACE_CLASSIFIER_NAMES = frozenset(CLASSIFICATION_ALGORITHM_NAMES)
+
+
+def iter_classification_race_from_data(
+    X: np.ndarray,
+    y: np.ndarray,
+    algorithms: list[str],
+    resolution: int = 80,
+):
+    """Yield the existing seeded holdout race results for bounded 2D data.
+
+    Fit and prediction timings cover only estimator calls, as in the legacy
+    API. They are measurements on the current runtime/device, not portable
+    performance claims. Accuracy is from one stratified 80/20 holdout.
+    """
+    from sklearn.metrics import accuracy_score
+    from sklearn.model_selection import train_test_split
+
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y)
+    if X.ndim != 2 or X.shape[1] != 2 or y.ndim != 1 or len(X) != len(y):
+        raise ValueError("Algorithm race requires matching labels and exactly two displayed features.")
+    if len(X) < 10 or not np.isfinite(X).all() or not np.isfinite(y).all():
+        raise ValueError("Algorithm race requires at least 10 finite observations.")
+    if not 1 <= len(algorithms) <= 10 or len(set(algorithms)) != len(algorithms):
+        raise ValueError("Select one to ten distinct algorithms for a comparison race.")
+    if any(algorithm not in RACE_CLASSIFIER_NAMES for algorithm in algorithms):
+        raise ValueError("One or more selected algorithms are outside the bounded race set.")
+    if not isinstance(resolution, int) or not 10 <= resolution <= 150:
+        raise ValueError("Algorithm race resolution must be between 10 and 150.")
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=y
+    )
+    bounds = compute_grid_bounds(X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), resolution)
+    grid_points = np.column_stack([xx.ravel(), yy.ravel()])
+    bounds_payload = {
+        "x_min": float(bounds[0]), "x_max": float(bounds[1]),
+        "y_min": float(bounds[2]), "y_max": float(bounds[3]),
+    }
+
+    for algorithm in algorithms:
+        model = build_classification_estimator(algorithm, {})
+        start = time.perf_counter()
+        model.fit(X_train, y_train)
+        train_time = time.perf_counter() - start
+        start = time.perf_counter()
+        y_pred = model.predict(X_test)
+        pred_time = time.perf_counter() - start
+        probabilities = model.predict_proba(grid_points)
+        if probabilities.shape[1] == 2:
+            grid = probabilities[:, 1].reshape(xx.shape)
+            grid_kind = "probability"
+        else:
+            grid = probabilities.argmax(axis=1).astype(float).reshape(xx.shape)
+            grid_kind = "predicted-class"
+        yield {
+            "algorithm": algorithm,
+            "grid": grid.tolist(),
+            "grid_kind": grid_kind,
+            "class_count": int(np.unique(y).size),
+            "accuracy": round(float(accuracy_score(y_test, y_pred)), 4),
+            "train_time": round(float(train_time), 4),
+            "pred_time": round(float(pred_time), 6),
+            "grid_bounds": bounds_payload,
+            "n_train": int(len(X_train)),
+            "n_test": int(len(X_test)),
+            "random_state": 42,
+        }
 
 
 def fit_logistic_probability_grid(

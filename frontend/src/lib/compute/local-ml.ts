@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-4d418d37346574a5db56b0654fd09b33e17f97e446880d873ae71c265387d782`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-4333261c8b4cf24365bbfc07e44dd1ef7b2a4d8d05d16e4e733c6e195f3078d2`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -193,6 +193,35 @@ export interface LocalTrainingPlaygroundResult {
     tree?: Record<string, unknown>;
     accuracy_history?: number[];
   }>;
+  resolution: number;
+  seed: 42;
+}
+
+export interface LocalAlgorithmRaceRequest {
+  operation: "algorithm-race";
+  algorithms: LocalAutopsyClassifier[];
+  dataset_name: LocalSyntheticClassificationDataset;
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+export interface LocalAlgorithmRaceResult {
+  results: Array<{
+    algorithm: LocalAutopsyClassifier;
+    grid: number[][];
+    grid_kind: "probability" | "predicted-class";
+    class_count: number;
+    accuracy: number;
+    train_time: number;
+    pred_time: number;
+    grid_bounds: { x_min: number; x_max: number; y_min: number; y_max: number };
+    n_train: number;
+    n_test: number;
+    random_state: 42;
+  }>;
+  dataset_name: LocalSyntheticClassificationDataset;
+  n_samples: number;
   resolution: number;
   seed: 42;
 }
