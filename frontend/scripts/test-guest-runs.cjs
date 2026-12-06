@@ -58,6 +58,7 @@ const {
   createGuestRunAnnotation,
   createGuestWorkspaceSettings,
   createGuestProject,
+  createGuestExperiment,
   createGuestRunLineage,
   createGuestRunDraft,
   estimateGuestWorkspaceBytes,
@@ -890,12 +891,15 @@ test("local run annotations are bounded, normalized, and separate from immutable
   assert.equal(annotation.notes, "Compare this with the baseline after changing alpha.");
   assert.deepEqual(plainJson(annotation.tags), ["baseline", "Research"]);
   assert.equal(annotation.project_id, "default");
+  const experimentId = "123e4567-e89b-42d3-a456-426614174020";
+  assert.equal(createGuestRunAnnotation(annotation.run_id, { notes: "", tags: [], experiment_id: experimentId }).experiment_id, experimentId);
   assert.equal(createGuestRunAnnotation(annotation.run_id, { notes: "", tags: [], project_id: "123e4567-e89b-42d3-a456-426614174001" }).project_id, "123e4567-e89b-42d3-a456-426614174001");
   assert.equal(Number.isFinite(Date.parse(annotation.updated_at)), true);
   assert.throws(() => createGuestRunAnnotation("bad-id", { notes: "", tags: [] }), /Run notes must be/);
   assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "n".repeat(2001), tags: [] }), /Run notes must be/);
   assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "", tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`) }), /Run notes must be/);
   assert.throws(() => createGuestRunAnnotation("123e4567-e89b-42d3-a456-426614174000", { notes: "", tags: ["tag,with,commas"] }), /Run notes must be/);
+  assert.throws(() => createGuestRunAnnotation(annotation.run_id, { notes: "", tags: [], experiment_id: "bad-id" }), /Run notes must be/);
 });
 
 test("workspace baseline references are versioned and accept only saved-run-shaped IDs", () => {
@@ -918,6 +922,34 @@ test("local project names are bounded and normalized without remote identifiers"
   assert.throws(() => createGuestProject("  "), /Project names must/);
   assert.throws(() => createGuestProject("x".repeat(61)), /Project names must/);
   assert.throws(() => createGuestProject("bad\nname"), /Project names must/);
+});
+
+test("local experiment records are bounded, project-scoped, branchable, and included in workspace storage", () => {
+  const parentId = "123e4567-e89b-42d3-a456-426614174020";
+  const experiment = createGuestExperiment("default", "  Regularization study  ");
+  const branch = createGuestExperiment("default", "Higher penalty", parentId);
+  assert.equal(experiment.title, "Regularization study");
+  assert.equal(experiment.project_id, "default");
+  assert.equal(experiment.parent_experiment_id, null);
+  assert.equal(experiment.baseline_run_id, null);
+  assert.deepEqual(plainJson(experiment.tags), []);
+  assert.equal(branch.parent_experiment_id, parentId);
+  assert.match(experiment.id, /^[0-9a-f-]{36}$/i);
+  assert.equal(Number.isFinite(Date.parse(experiment.created_at)), true);
+  assert.equal(estimateGuestWorkspaceBytes([], [], [], [], [experiment]), Buffer.byteLength(JSON.stringify(experiment)));
+  assert.throws(() => createGuestExperiment("bad-project", "Research"), /valid project/u);
+  assert.throws(() => createGuestExperiment("default", "  "), /readable characters/u);
+  assert.throws(() => createGuestExperiment("default", "x".repeat(81)), /readable characters/u);
+  assert.throws(() => createGuestExperiment("default", "bad\nname"), /readable characters/u);
+});
+
+test("guest workspace exposes project experiment grouping and immutable run assignment controls", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../src/components/workspace/GuestRunWorkspace.tsx"), "utf8");
+  assert.match(source, /id="guest-experiment-select"/u);
+  assert.match(source, /saveGuestRun\([\s\S]*?experimentId \|\| null/u);
+  assert.match(source, /setGuestRunExperiment\(run\.id, nextExperimentId \|\| null\)/u);
+  assert.match(source, /setGuestExperimentBaseline\(activeExperiment\.id, baselineId\)/u);
+  assert.match(source, /parent_experiment_id &&/u);
 });
 
 test("guest run lineage accepts roots and distinct existing-run-shaped parents", () => {

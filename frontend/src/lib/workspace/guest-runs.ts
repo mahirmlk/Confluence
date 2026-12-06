@@ -20,7 +20,8 @@ const PROJECT_STORE_NAME = "projects";
 const LINEAGE_STORE_NAME = "lineage";
 const DRAFT_STORE_NAME = "drafts";
 const SYNC_OUTBOX_STORE_NAME = "sync_outbox";
-const DB_VERSION = 7;
+const EXPERIMENT_STORE_NAME = "experiments";
+const DB_VERSION = 8;
 export const DEFAULT_GUEST_PROJECT_ID = "default";
 
 export interface GuestClassificationRunConfig {
@@ -208,6 +209,21 @@ export interface GuestRunAnnotation {
   notes: string;
   tags: string[];
   project_id: string;
+  experiment_id?: string;
+  updated_at: string;
+}
+
+/** Mutable experiment metadata stays separate from immutable scientific snapshots. */
+export interface GuestExperiment {
+  schema_version: 1;
+  id: string;
+  project_id: string;
+  title: string;
+  notes: string;
+  tags: string[];
+  baseline_run_id: string | null;
+  parent_experiment_id: string | null;
+  created_at: string;
   updated_at: string;
 }
 
@@ -276,6 +292,7 @@ export interface GuestRunAnnotationInput {
   notes: string;
   tags: string[];
   project_id?: string;
+  experiment_id?: string;
 }
 
 interface GuestWorkspaceSettings {
@@ -583,11 +600,13 @@ export function estimateGuestWorkspaceBytes(
   annotations: GuestRunAnnotation[],
   lineage: GuestRunLineage[],
   drafts: GuestRunDraft[] = [],
+  experiments: GuestExperiment[] = [],
 ): number {
   return runs.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0)
     + annotations.reduce((sum, annotation) => sum + estimateBytes(annotation), 0)
     + lineage.reduce((sum, link) => sum + estimateBytes(link), 0)
-    + drafts.reduce((sum, draft) => sum + estimateBytes(draft), 0);
+    + drafts.reduce((sum, draft) => sum + estimateBytes(draft), 0)
+    + experiments.reduce((sum, experiment) => sum + estimateBytes(experiment), 0);
 }
 
 function canonicalRecord(value: object): string {
@@ -890,7 +909,8 @@ export function createGuestRunAnnotation(runId: string, input: GuestRunAnnotatio
     || !Array.isArray(input.tags)
     || input.tags.length > 10
     || input.tags.some((tag) => typeof tag !== "string" || tag.trim().length === 0 || tag.trim().length > 30 || /[\u0000-\u001F\u007F,]/.test(tag))
-    || (projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))) {
+    || (projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))
+    || (input.experiment_id !== undefined && !/^[0-9a-f-]{36}$/i.test(input.experiment_id))) {
     throw new Error("Run notes must be at most 2,000 characters and tags must be 1–30 characters, with at most 10 tags.");
   }
   const tagMap = new Map<string, string>();
@@ -906,6 +926,7 @@ export function createGuestRunAnnotation(runId: string, input: GuestRunAnnotatio
     notes: input.notes,
     tags,
     project_id: projectId,
+    ...(input.experiment_id ? { experiment_id: input.experiment_id } : {}),
     updated_at: new Date().toISOString(),
   };
 }
@@ -1328,6 +1349,10 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(SYNC_OUTBOX_STORE_NAME)) {
         db.createObjectStore(SYNC_OUTBOX_STORE_NAME, { keyPath: "project_id" });
       }
+      if (!db.objectStoreNames.contains(EXPERIMENT_STORE_NAME)) {
+        const experiments = db.createObjectStore(EXPERIMENT_STORE_NAME, { keyPath: "id" });
+        experiments.createIndex("project_id", "project_id", { unique: false });
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => request.result.close();
@@ -1654,24 +1679,289 @@ export async function saveGuestProject(name: string): Promise<GuestProject> {
   });
 }
 
+export async function listGuestExperiments(): Promise<GuestExperiment[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(EXPERIMENT_STORE_NAME, "readonly");
+    const request = tx.objectStore(EXPERIMENT_STORE_NAME).getAll();
+    request.onsuccess = () => resolve((request.result as GuestExperiment[])
+      .filter((item) => item?.schema_version === 1 && /^[0-9a-f-]{36}$/i.test(item.id)
+        && (item.project_id === DEFAULT_GUEST_PROJECT_ID || /^[0-9a-f-]{36}$/i.test(item.project_id))
+        && typeof item.title === "string" && item.title.trim().length > 0 && item.title.length <= 80
+        && typeof item.notes === "string" && item.notes.length <= 2000
+        && Array.isArray(item.tags) && item.tags.length <= 10 && item.tags.every((tag) => typeof tag === "string" && tag.trim().length > 0 && tag.trim().length <= 30)
+        && (item.baseline_run_id === null || /^[0-9a-f-]{36}$/i.test(item.baseline_run_id))
+        && (item.parent_experiment_id === null || (/^[0-9a-f-]{36}$/i.test(item.parent_experiment_id) && item.parent_experiment_id !== item.id))
+        && Number.isFinite(Date.parse(item.created_at)) && Number.isFinite(Date.parse(item.updated_at)))
+      .sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
+    request.onerror = () => reject(request.error ?? new Error("Could not read guest experiments."));
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest experiments."));
+  });
+}
+
+export function createGuestExperiment(projectId: string, title: string, parentExperimentId: string | null = null): GuestExperiment {
+  const normalizedTitle = typeof title === "string" ? title.trim() : "";
+  if ((projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))
+    || !normalizedTitle || normalizedTitle.length > 80 || /[\u0000-\u001F\u007F]/.test(normalizedTitle)
+    || (parentExperimentId !== null && (!/^[0-9a-f-]{36}$/i.test(parentExperimentId)))) {
+    throw new Error("Experiment names must contain 1–80 readable characters, with a valid project and optional parent.");
+  }
+  const now = new Date().toISOString();
+  return {
+    schema_version: 1, id: crypto.randomUUID(), project_id: projectId, title: normalizedTitle,
+    notes: "", tags: [], baseline_run_id: null, parent_experiment_id: parentExperimentId,
+    created_at: now, updated_at: now,
+  };
+}
+
+export async function saveGuestExperiment(projectId: string, title: string, parentExperimentId: string | null = null): Promise<GuestExperiment> {
+  const experiment = createGuestExperiment(projectId, title, parentExperimentId);
+  const normalizedTitle = experiment.title;
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([EXPERIMENT_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
+    const store = tx.objectStore(EXPERIMENT_STORE_NAME);
+    const all = store.getAll();
+    const project = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
+    const parent = parentExperimentId ? store.get(parentExperimentId) : null;
+    let existing: GuestExperiment[] | null = null;
+    let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
+    let parentIsValid: boolean | null = parentExperimentId === null;
+    let failure: Error | null = null;
+    const commit = () => {
+      if (existing === null || projectExists === null || parentIsValid === null) return;
+      if (!projectExists) { failure = new Error("The selected project no longer exists."); tx.abort(); return; }
+      if (!parentIsValid) { failure = new Error("A branch experiment must have a parent in the same project."); tx.abort(); return; }
+      const projectExperiments = existing.filter((item) => item.project_id === projectId);
+      if (projectExperiments.length >= 50) { failure = new Error("A project can contain up to 50 local experiments."); tx.abort(); return; }
+      if (projectExperiments.some((item) => item.title.toLocaleLowerCase() === normalizedTitle.toLocaleLowerCase())) {
+        failure = new Error("An experiment with that name already exists in this project."); tx.abort(); return;
+      }
+      if (parentExperimentId && !existing.some((item) => item.id === parentExperimentId && item.project_id === projectId)) {
+        failure = new Error("A branch experiment must have a parent in the same project."); tx.abort(); return;
+      }
+      store.add(experiment);
+    };
+    all.onsuccess = () => { existing = all.result as GuestExperiment[]; commit(); };
+    all.onerror = () => { failure = all.error ?? new Error("Could not check existing experiments."); tx.abort(); };
+    if (project) { project.onsuccess = () => { projectExists = Boolean(project.result); commit(); }; project.onerror = () => { failure = project.error ?? new Error("Could not verify the project."); tx.abort(); }; }
+    if (parent) { parent.onsuccess = () => { parentIsValid = Boolean(parent.result && (parent.result as GuestExperiment).project_id === projectId); commit(); }; parent.onerror = () => { failure = parent.error ?? new Error("Could not verify the parent experiment."); tx.abort(); }; }
+    tx.oncomplete = () => { db.close(); resolve(experiment); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the local experiment.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the local experiment.")); };
+  });
+}
+
+export async function saveGuestExperimentNotes(experimentId: string, notes: string, tags: string[]): Promise<GuestExperiment> {
+  if (!/^[0-9a-f-]{36}$/i.test(experimentId) || typeof notes !== "string" || notes.length > 2000
+    || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(notes) || !Array.isArray(tags) || tags.length > 10
+    || tags.some((tag) => typeof tag !== "string" || !tag.trim() || tag.trim().length > 30 || /[\u0000-\u001F\u007F,]/.test(tag))) {
+    throw new Error("Experiment notes must be at most 2,000 characters and tags must be 1–30 characters, with at most 10 tags.");
+  }
+  const uniqueTags = [...new Map(tags.map((tag) => [tag.trim().toLocaleLowerCase(), tag.trim()])).values()];
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([EXPERIMENT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
+    const experiments = tx.objectStore(EXPERIMENT_STORE_NAME);
+    const lookup = experiments.get(experimentId);
+    const allExperiments = experiments.getAll();
+    const allRuns = tx.objectStore(STORE_NAME).getAll();
+    const allAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const allLineage = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const allDrafts = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    let selected: GuestExperiment | null = null;
+    let existingExperiments: GuestExperiment[] | null = null;
+    let runs: GuestRunSnapshot[] | null = null;
+    let annotations: GuestRunAnnotation[] | null = null;
+    let lineage: GuestRunLineage[] | null = null;
+    let drafts: GuestRunDraft[] | null = null;
+    let failure: Error | null = null;
+    const commit = () => {
+      if (!selected || !existingExperiments || !runs || !annotations || !lineage || !drafts) return;
+      const updated = { ...selected, notes, tags: uniqueTags, updated_at: new Date().toISOString() };
+      if (estimateGuestWorkspaceBytes(runs, annotations, lineage, drafts, existingExperiments.filter((item) => item.id !== experimentId)) + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
+        failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local workspace data before saving experiment notes."); tx.abort(); return;
+      }
+      experiments.put(updated);
+      selected = updated;
+    };
+    lookup.onsuccess = () => { selected = lookup.result as GuestExperiment | undefined ?? null; commit(); };
+    lookup.onerror = () => { failure = lookup.error ?? new Error("Could not find the local experiment."); tx.abort(); };
+    allExperiments.onsuccess = () => { existingExperiments = allExperiments.result as GuestExperiment[]; commit(); };
+    allRuns.onsuccess = () => { runs = allRuns.result as GuestRunSnapshot[]; commit(); };
+    allAnnotations.onsuccess = () => { annotations = allAnnotations.result as GuestRunAnnotation[]; commit(); };
+    allLineage.onsuccess = () => { lineage = allLineage.result as GuestRunLineage[]; commit(); };
+    allDrafts.onsuccess = () => { drafts = allDrafts.result as GuestRunDraft[]; commit(); };
+    tx.oncomplete = () => { db.close(); if (selected) resolve(selected); else reject(new Error("Could not update experiment notes.")); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not update experiment notes.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not update experiment notes.")); };
+  });
+}
+
+export async function setGuestRunExperiment(runId: string, experimentId: string | null): Promise<GuestRunAnnotation> {
+  if (!/^[0-9a-f-]{36}$/i.test(runId) || (experimentId !== null && !/^[0-9a-f-]{36}$/i.test(experimentId))) {
+    throw new Error("Select a valid run and local experiment.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, EXPERIMENT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
+    const runStore = tx.objectStore(STORE_NAME);
+    const annotationStore = tx.objectStore(ANNOTATION_STORE_NAME);
+    const experimentStore = tx.objectStore(EXPERIMENT_STORE_NAME);
+    const runRequest = runStore.get(runId);
+    const annotationRequest = annotationStore.get(runId);
+    const experimentRequest = experimentId ? experimentStore.get(experimentId) : null;
+    const allRunsRequest = runStore.getAll();
+    const allAnnotationsRequest = annotationStore.getAll();
+    const allExperimentsRequest = experimentStore.getAll();
+    const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const allDraftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    let run: GuestRunSnapshot | null = null;
+    let annotation: GuestRunAnnotation | null = null;
+    let experiment: GuestExperiment | null = null;
+    let previousExperiment: GuestExperiment | null = null;
+    let allRuns: GuestRunSnapshot[] | null = null;
+    let allAnnotations: GuestRunAnnotation[] | null = null;
+    let allExperiments: GuestExperiment[] | null = null;
+    let allLineage: GuestRunLineage[] | null = null;
+    let allDrafts: GuestRunDraft[] | null = null;
+    let runReady = false; let annotationReady = false; let experimentReady = !experimentId; let previousExperimentReady = true;
+    let output: GuestRunAnnotation | null = null; let failure: Error | null = null;
+    const commit = () => {
+      if (!runReady || !annotationReady || !experimentReady || !previousExperimentReady || !run
+        || !allRuns || !allAnnotations || !allExperiments || !allLineage || !allDrafts) return;
+      const projectId = annotation?.project_id ?? DEFAULT_GUEST_PROJECT_ID;
+      if (experimentId && (!experiment || experiment.project_id !== projectId)) {
+        failure = new Error("The selected experiment must belong to the same project as this run."); tx.abort(); return;
+      }
+      try {
+        output = createGuestRunAnnotation(runId, { notes: annotation?.notes ?? "", tags: annotation?.tags ?? [], project_id: projectId,
+          ...(experimentId ? { experiment_id: experimentId } : {}) });
+        const nextExperiments = previousExperiment?.baseline_run_id === runId
+          ? allExperiments.map((item) => item.id === previousExperiment!.id ? { ...previousExperiment!, baseline_run_id: null, updated_at: new Date().toISOString() } : item)
+          : allExperiments;
+        const usedBytes = estimateGuestWorkspaceBytes(allRuns, allAnnotations.filter((item) => item.run_id !== runId), allLineage, allDrafts, nextExperiments);
+        if (usedBytes + estimateBytes(output) > GUEST_WORKSPACE_BYTES_LIMIT) {
+          failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local workspace data before changing experiment membership."); tx.abort(); return;
+        }
+        if (previousExperiment?.baseline_run_id === runId) experimentStore.put(nextExperiments.find((item) => item.id === previousExperiment!.id)!);
+        annotationStore.put(output);
+      } catch (error) { failure = error instanceof Error ? error : new Error(String(error)); tx.abort(); }
+    };
+    runRequest.onsuccess = () => { run = runRequest.result as GuestRunSnapshot | undefined ?? null; runReady = true; commit(); };
+    runRequest.onerror = () => { failure = runRequest.error ?? new Error("Could not find the selected saved run."); tx.abort(); };
+    annotationRequest.onsuccess = () => {
+      annotation = annotationRequest.result as GuestRunAnnotation | undefined ?? null;
+      annotationReady = true;
+      const previousId = annotation?.experiment_id;
+      if (previousId && previousId !== experimentId) {
+        previousExperimentReady = false;
+        const previousRequest = experimentStore.get(previousId);
+        previousRequest.onsuccess = () => { previousExperiment = previousRequest.result as GuestExperiment | undefined ?? null; previousExperimentReady = true; commit(); };
+        previousRequest.onerror = () => { failure = previousRequest.error ?? new Error("Could not verify the run's current experiment."); tx.abort(); };
+      }
+      commit();
+    };
+    annotationRequest.onerror = () => { failure = annotationRequest.error ?? new Error("Could not read the saved run metadata."); tx.abort(); };
+    allRunsRequest.onsuccess = () => { allRuns = allRunsRequest.result as GuestRunSnapshot[]; commit(); };
+    allAnnotationsRequest.onsuccess = () => { allAnnotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commit(); };
+    allExperimentsRequest.onsuccess = () => { allExperiments = allExperimentsRequest.result as GuestExperiment[]; commit(); };
+    allLineageRequest.onsuccess = () => { allLineage = allLineageRequest.result as GuestRunLineage[]; commit(); };
+    allDraftsRequest.onsuccess = () => { allDrafts = allDraftsRequest.result as GuestRunDraft[]; commit(); };
+    if (experimentRequest) { experimentRequest.onsuccess = () => { experiment = experimentRequest.result as GuestExperiment | undefined ?? null; experimentReady = true; commit(); }; experimentRequest.onerror = () => { failure = experimentRequest.error ?? new Error("Could not find the selected experiment."); tx.abort(); }; }
+    tx.oncomplete = () => { db.close(); if (output) resolve(output); else reject(new Error("Could not assign the run to its experiment.")); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not assign the run to its experiment.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not assign the run to its experiment.")); };
+  });
+}
+
+export async function setGuestExperimentBaseline(experimentId: string, runId: string | null): Promise<GuestExperiment> {
+  if (!/^[0-9a-f-]{36}$/i.test(experimentId) || (runId !== null && !/^[0-9a-f-]{36}$/i.test(runId))) throw new Error("Select a valid experiment and baseline run.");
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([EXPERIMENT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME], "readwrite");
+    const experimentRequest = tx.objectStore(EXPERIMENT_STORE_NAME).get(experimentId);
+    const runRequest = runId ? tx.objectStore(STORE_NAME).get(runId) : null;
+    const annotationRequest = runId ? tx.objectStore(ANNOTATION_STORE_NAME).get(runId) : null;
+    let experiment: GuestExperiment | null = null; let run: GuestRunSnapshot | null = null; let annotation: GuestRunAnnotation | null = null;
+    let experimentReady = false; let runReady = !runId; let annotationReady = !runId; let failure: Error | null = null;
+    const commit = () => {
+      if (!experimentReady || !runReady || !annotationReady || !experiment) return;
+      if (runId && (!run || annotation?.experiment_id !== experimentId || annotation.project_id !== experiment.project_id)) {
+        failure = new Error("The baseline must be a saved run assigned to this experiment."); tx.abort(); return;
+      }
+      const updated = { ...experiment, baseline_run_id: runId, updated_at: new Date().toISOString() };
+      tx.objectStore(EXPERIMENT_STORE_NAME).put(updated); experiment = updated;
+    };
+    experimentRequest.onsuccess = () => { experiment = experimentRequest.result as GuestExperiment | undefined ?? null; experimentReady = true; commit(); };
+    experimentRequest.onerror = () => { failure = experimentRequest.error ?? new Error("Could not find the experiment."); tx.abort(); };
+    if (runRequest && annotationRequest) {
+      runRequest.onsuccess = () => { run = runRequest.result as GuestRunSnapshot | undefined ?? null; runReady = true; commit(); };
+      runRequest.onerror = () => { failure = runRequest.error ?? new Error("Could not find the baseline run."); tx.abort(); };
+      annotationRequest.onsuccess = () => { annotation = annotationRequest.result as GuestRunAnnotation | undefined ?? null; annotationReady = true; commit(); };
+      annotationRequest.onerror = () => { failure = annotationRequest.error ?? new Error("Could not read the baseline run metadata."); tx.abort(); };
+    }
+    tx.oncomplete = () => { db.close(); if (experiment) resolve(experiment); else reject(new Error("Could not set the experiment baseline.")); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not set the experiment baseline.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not set the experiment baseline.")); };
+  });
+}
+
+export async function deleteGuestExperiment(experimentId: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(experimentId)) throw new Error("Select a valid local experiment.");
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([EXPERIMENT_STORE_NAME, ANNOTATION_STORE_NAME], "readwrite");
+    const store = tx.objectStore(EXPERIMENT_STORE_NAME);
+    const lookup = store.get(experimentId);
+    const experimentsLookup = store.getAll();
+    const annotationsLookup = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    let selected: GuestExperiment | null = null;
+    let experiments: GuestExperiment[] | null = null;
+    let annotations: GuestRunAnnotation[] | null = null;
+    let failure: Error | null = null;
+    const removeIfReady = () => {
+      if (!experiments || !annotations) return;
+      if (!selected) { failure = new Error("This local experiment no longer exists."); tx.abort(); return; }
+      if (experiments.some((item) => item.parent_experiment_id === experimentId)
+        || annotations.some((item) => item.experiment_id === experimentId)) {
+        failure = new Error("Unassign this experiment's runs and delete its child experiments before deleting it."); tx.abort(); return;
+      }
+      store.delete(experimentId);
+    };
+    lookup.onsuccess = () => { selected = lookup.result as GuestExperiment | undefined ?? null; removeIfReady(); };
+    lookup.onerror = () => { failure = lookup.error ?? new Error("Could not find the local experiment."); tx.abort(); };
+    experimentsLookup.onsuccess = () => { experiments = experimentsLookup.result as GuestExperiment[]; removeIfReady(); };
+    experimentsLookup.onerror = () => { failure = experimentsLookup.error ?? new Error("Could not inspect experiment branches."); tx.abort(); };
+    annotationsLookup.onsuccess = () => { annotations = annotationsLookup.result as GuestRunAnnotation[]; removeIfReady(); };
+    annotationsLookup.onerror = () => { failure = annotationsLookup.error ?? new Error("Could not inspect experiment runs."); tx.abort(); };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the local experiment.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the local experiment.")); };
+  });
+}
+
 export async function deleteGuestProject(projectId: string): Promise<void> {
   if (projectId === DEFAULT_GUEST_PROJECT_ID || !/^[0-9a-f-]{36}$/i.test(projectId)) {
     throw new Error("The default project cannot be deleted.");
   }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([PROJECT_STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
+    const tx = db.transaction([PROJECT_STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
     const projects = tx.objectStore(PROJECT_STORE_NAME);
     const projectRequest = projects.get(projectId);
     const annotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
     const draftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const experimentsRequest = tx.objectStore(EXPERIMENT_STORE_NAME).getAll();
     let projectExists = false;
     let projectReady = false;
     let annotations: GuestRunAnnotation[] | null = null;
     let drafts: GuestRunDraft[] | null = null;
+    let experiments: GuestExperiment[] | null = null;
     let failure: Error | null = null;
     const deleteIfReady = () => {
-      if (!projectReady || annotations === null || drafts === null) return;
+      if (!projectReady || annotations === null || drafts === null || experiments === null) return;
       if (!projectExists) {
         failure = new Error("This guest project no longer exists.");
         tx.abort();
@@ -1687,6 +1977,11 @@ export async function deleteGuestProject(projectId: string): Promise<void> {
         tx.abort();
         return;
       }
+      if (experiments.some((experiment) => experiment.project_id === projectId)) {
+        failure = new Error("Delete this project's local experiments before deleting the project.");
+        tx.abort();
+        return;
+      }
       projects.delete(projectId);
       tx.objectStore(WORKSPACE_STORE_NAME).delete(`baseline:${projectId}`);
     };
@@ -1696,6 +1991,8 @@ export async function deleteGuestProject(projectId: string): Promise<void> {
     annotationsRequest.onerror = () => { failure = annotationsRequest.error ?? new Error("Could not inspect guest project runs."); tx.abort(); };
     draftsRequest.onsuccess = () => { drafts = draftsRequest.result as GuestRunDraft[]; deleteIfReady(); };
     draftsRequest.onerror = () => { failure = draftsRequest.error ?? new Error("Could not inspect guest project drafts."); tx.abort(); };
+    experimentsRequest.onsuccess = () => { experiments = experimentsRequest.result as GuestExperiment[]; deleteIfReady(); };
+    experimentsRequest.onerror = () => { failure = experimentsRequest.error ?? new Error("Could not inspect guest project experiments."); tx.abort(); };
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
     tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
@@ -1797,7 +2094,7 @@ export async function listGuestRunAnnotations(): Promise<Record<string, GuestRun
       for (const saved of request.result as GuestRunAnnotation[]) {
         if (!saved || typeof saved !== "object" || saved.schema_version !== 1 || !Number.isFinite(Date.parse(saved.updated_at))) continue;
         try {
-          const withProject = createGuestRunAnnotation(saved.run_id, { notes: saved.notes, tags: saved.tags, project_id: saved.project_id ?? DEFAULT_GUEST_PROJECT_ID });
+          const withProject = createGuestRunAnnotation(saved.run_id, { notes: saved.notes, tags: saved.tags, project_id: saved.project_id ?? DEFAULT_GUEST_PROJECT_ID, ...(saved.experiment_id ? { experiment_id: saved.experiment_id } : {}) });
           valid.push([saved.run_id, { ...withProject, updated_at: saved.updated_at }]);
         } catch {
           // Treat malformed same-origin storage as untrusted local input and omit it from the editor.
@@ -1812,30 +2109,35 @@ export async function listGuestRunAnnotations(): Promise<Record<string, GuestRun
 }
 
 export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnotationInput): Promise<GuestRunAnnotation> {
-  const annotation = createGuestRunAnnotation(runId, input);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
     const runs = tx.objectStore(STORE_NAME);
     const lookup = runs.get(runId);
+    const existingAnnotationRequest = tx.objectStore(ANNOTATION_STORE_NAME).get(runId);
     let failure: Error | null = null;
     let existingRuns: GuestRunSnapshot[] | null = null;
     let existingAnnotations: GuestRunAnnotation[] | null = null;
     let foundRun = false;
+    let existingAnnotation: GuestRunAnnotation | undefined;
+    let annotation: GuestRunAnnotation | null = null;
     const annotations = tx.objectStore(ANNOTATION_STORE_NAME);
     const allRunsRequest = runs.getAll();
     const allAnnotationsRequest = annotations.getAll();
     const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
     const allDraftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const allExperimentsRequest = tx.objectStore(EXPERIMENT_STORE_NAME).getAll();
     let existingLineage: GuestRunLineage[] | null = null;
     let existingDrafts: GuestRunDraft[] | null = null;
+    let existingExperiments: GuestExperiment[] | null = null;
     const commitIfReady = () => {
-      if (!foundRun || existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null) return;
+      if (!foundRun || !annotation || existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null || existingExperiments === null) return;
       const usedBytes = estimateGuestWorkspaceBytes(
         existingRuns,
         existingAnnotations.filter((item) => item.run_id !== runId),
         existingLineage,
         existingDrafts,
+        existingExperiments,
       );
       if (usedBytes + estimateBytes(annotation) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before saving notes.");
@@ -1858,6 +2160,19 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
     allAnnotationsRequest.onsuccess = () => { existingAnnotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commitIfReady(); };
     allLineageRequest.onsuccess = () => { existingLineage = allLineageRequest.result as GuestRunLineage[]; commitIfReady(); };
     allDraftsRequest.onsuccess = () => { existingDrafts = allDraftsRequest.result as GuestRunDraft[]; commitIfReady(); };
+    allExperimentsRequest.onsuccess = () => { existingExperiments = allExperimentsRequest.result as GuestExperiment[]; commitIfReady(); };
+    existingAnnotationRequest.onsuccess = () => {
+      existingAnnotation = existingAnnotationRequest.result as GuestRunAnnotation | undefined;
+      try {
+        annotation = createGuestRunAnnotation(runId, {
+          ...input,
+          project_id: input.project_id ?? existingAnnotation?.project_id ?? DEFAULT_GUEST_PROJECT_ID,
+          ...((input.experiment_id ?? existingAnnotation?.experiment_id) ? { experiment_id: input.experiment_id ?? existingAnnotation?.experiment_id } : {}),
+        });
+      } catch (error) { failure = error instanceof Error ? error : new Error(String(error)); tx.abort(); return; }
+      commitIfReady();
+    };
+    existingAnnotationRequest.onerror = () => { failure = existingAnnotationRequest.error ?? new Error("Could not read existing run metadata."); tx.abort(); };
     tx.oncomplete = () => { db.close(); resolve(annotation); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
     tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
@@ -1901,6 +2216,11 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
       }
       if (existingDrafts.some((draft) => draft.parent_run_id === runId)) {
         failure = new Error("Delete or save this run's open fork drafts before moving it to another project.");
+        tx.abort();
+        return;
+      }
+      if (annotation?.experiment_id) {
+        failure = new Error("Unassign this run from its experiment before moving it to another project.");
         tx.abort();
         return;
       }
@@ -1965,14 +2285,15 @@ export async function listGuestRuns(): Promise<GuestRunSnapshot[]> {
   });
 }
 
-export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAULT_GUEST_PROJECT_ID, parentRunId: string | null = null, replacingDraftId: string | null = null): Promise<GuestRunSnapshot> {
-  if (projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId)) throw new Error("Select a valid guest project before saving this run.");
+export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAULT_GUEST_PROJECT_ID, parentRunId: string | null = null, replacingDraftId: string | null = null, experimentId: string | null = null): Promise<GuestRunSnapshot> {
+  if ((projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))
+    || (experimentId !== null && !/^[0-9a-f-]{36}$/i.test(experimentId))) throw new Error("Select a valid guest project and local experiment before saving this run.");
   const snapshot = createGuestRunSnapshot(input);
-  const initialAnnotation = createGuestRunAnnotation(snapshot.id, { notes: "", tags: [], project_id: projectId });
+  const initialAnnotation = createGuestRunAnnotation(snapshot.id, { notes: "", tags: [], project_id: projectId, ...(experimentId ? { experiment_id: experimentId } : {}) });
   const lineage = createGuestRunLineage(snapshot.id, parentRunId);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
     const store = tx.objectStore(STORE_NAME);
     const getAll = store.getAll();
     const getAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
@@ -1980,19 +2301,24 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
     const getLineage = lineageStore.getAll();
     const draftsStore = tx.objectStore(DRAFT_STORE_NAME);
     const getDrafts = draftsStore.getAll();
+    const getExperiments = tx.objectStore(EXPERIMENT_STORE_NAME).getAll();
     const getProject = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
+    const selectedExperimentLookup = experimentId ? tx.objectStore(EXPERIMENT_STORE_NAME).get(experimentId) : null;
     const parentLookup = parentRunId ? store.get(parentRunId) : null;
     const parentAnnotationLookup = parentRunId ? tx.objectStore(ANNOTATION_STORE_NAME).get(parentRunId) : null;
     let existingRuns: GuestRunSnapshot[] | null = null;
     let existingAnnotations: GuestRunAnnotation[] | null = null;
     let existingLineage: GuestRunLineage[] | null = null;
     let existingDrafts: GuestRunDraft[] | null = null;
+    let existingExperiments: GuestExperiment[] | null = null;
+    let selectedExperiment: GuestExperiment | null | undefined = experimentId ? null : undefined;
+    let selectedExperimentReady = !experimentId;
     let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
     let parentExists: boolean | null = parentRunId === null;
     let parentProjectId = DEFAULT_GUEST_PROJECT_ID;
     let failure: Error | null = null;
     const addIfReady = () => {
-      if (existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null || projectExists === null || parentExists === null) return;
+      if (existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null || existingExperiments === null || projectExists === null || parentExists === null || !selectedExperimentReady) return;
       if (!projectExists) {
         failure = new Error("This guest project no longer exists. Refresh the workspace before saving.");
         tx.abort();
@@ -2008,6 +2334,11 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
         tx.abort();
         return;
       }
+      if (experimentId && (!selectedExperiment || selectedExperiment.project_id !== projectId)) {
+        failure = new Error("The selected experiment must belong to the active project.");
+        tx.abort();
+        return;
+      }
       const replacingDraft = replacingDraftId ? existingDrafts.find((draft) => draft.id === replacingDraftId) : undefined;
       if (replacingDraftId && (!replacingDraft || replacingDraft.parent_run_id !== parentRunId || replacingDraft.project_id !== projectId)) {
         failure = new Error("The selected draft no longer matches this project and parent. Refresh before saving.");
@@ -2015,7 +2346,7 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
         return;
       }
       const usedBytes = estimateGuestWorkspaceBytes(existingRuns, existingAnnotations, existingLineage,
-        existingDrafts.filter((draft) => draft.id !== replacingDraftId));
+        existingDrafts.filter((draft) => draft.id !== replacingDraftId), existingExperiments);
       if (existingRuns.length >= GUEST_RUN_LIMIT) {
         failure = new Error("Guest history is full (25 runs). Export a run or clear local history before saving again.");
         tx.abort();
@@ -2035,6 +2366,7 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
     getAnnotations.onsuccess = () => { existingAnnotations = getAnnotations.result as GuestRunAnnotation[]; addIfReady(); };
     getLineage.onsuccess = () => { existingLineage = getLineage.result as GuestRunLineage[]; addIfReady(); };
     getDrafts.onsuccess = () => { existingDrafts = getDrafts.result as GuestRunDraft[]; addIfReady(); };
+    getExperiments.onsuccess = () => { existingExperiments = getExperiments.result as GuestExperiment[]; addIfReady(); };
     if (getProject) {
       getProject.onsuccess = () => { projectExists = Boolean(getProject.result); addIfReady(); };
       getProject.onerror = () => { failure = getProject.error ?? new Error("Could not verify the selected guest project."); tx.abort(); };
@@ -2048,6 +2380,10 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
         addIfReady();
       };
       parentAnnotationLookup.onerror = () => { failure = parentAnnotationLookup.error ?? new Error("Could not verify the parent project."); tx.abort(); };
+    }
+    if (selectedExperimentLookup) {
+      selectedExperimentLookup.onsuccess = () => { selectedExperiment = selectedExperimentLookup.result as GuestExperiment | undefined ?? null; selectedExperimentReady = true; addIfReady(); };
+      selectedExperimentLookup.onerror = () => { failure = selectedExperimentLookup.error ?? new Error("Could not verify the selected experiment."); tx.abort(); };
     }
     tx.oncomplete = () => { db.close(); resolve(snapshot); };
     tx.onabort = () => {
@@ -2163,13 +2499,14 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
 export async function clearGuestRuns(): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, SYNC_OUTBOX_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, SYNC_OUTBOX_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
     tx.objectStore(STORE_NAME).clear();
     tx.objectStore(ANNOTATION_STORE_NAME).clear();
     tx.objectStore(WORKSPACE_STORE_NAME).clear();
     tx.objectStore(LINEAGE_STORE_NAME).clear();
     tx.objectStore(DRAFT_STORE_NAME).clear();
     tx.objectStore(SYNC_OUTBOX_STORE_NAME).clear();
+    tx.objectStore(EXPERIMENT_STORE_NAME).clear();
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
