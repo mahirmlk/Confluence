@@ -7,6 +7,8 @@ import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine } f
 import { probeLocalRuntime } from "@/lib/compute/local-runtime-probe";
 import type { LocalRuntimeProvenance, ReplayRuntimeProvenance } from "@/lib/compute/worker-contract";
 import { compareShiftHoldouts } from "@/lib/compute/robustness-metrics";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 
 type Draft = Omit<LocalPipelineRequest, "operation" | "random_state">;
 const DEFAULT: Draft = {
@@ -74,6 +76,7 @@ export default function PipelineLab() {
   const [provenance, setProvenance] = useState<LocalRuntimeProvenance | ReplayRuntimeProvenance | null>(null);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [loading, setLoading] = useState(false);
   const [threshold, setThreshold] = useState(0.5);
   const worker = useRef<LocalMlWorkerClient | null>(null);
@@ -100,7 +103,7 @@ export default function PipelineLab() {
     event.preventDefault();
     if (loading) return;
     const generation = ++generationRef.current;
-    setResult(null); setProvenance(null); setError(""); setLoading(true); setProgress("Preparing the local pipeline…");
+    setResult(null); setProvenance(null); setError(""); setComputeEstimate(null); setLoading(true); setProgress("Preparing the local pipeline…");
     let runId: string | null = null;
     let controller: AbortController | null = null;
     try {
@@ -132,6 +135,7 @@ export default function PipelineLab() {
       if (!route.engine) throw new Error(route.support.reason);
       const estimate = await route.engine.estimate(experiment);
       if (generation === generationRef.current) {
+        setComputeEstimate(estimate);
         setProgress(`The worker will enforce local command bounds; runtime and memory are not measured. ${estimate.explanation}`);
       }
       let outputResult: LocalPipelineResult | null = null;
@@ -209,7 +213,7 @@ export default function PipelineLab() {
         <label className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs leading-5"><input type="checkbox" checked={draft.leakage} onChange={(e) => update("leakage", e.target.checked)} className="mt-1 accent-amber-600" /><span><strong className="block">Run isolated leakage example</strong>Fit preprocessing and supervised selection before splitting. The resulting holdout metric is invalid.</span></label>
         <button type="submit" disabled={loading} className="min-h-11 w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{loading ? "Computing locally…" : "Run pipeline locally"}</button>
         {loading && <button type="button" onClick={cancel} className="min-h-10 w-full rounded-md border border-border px-4 py-2 text-xs">Cancel and stop worker</button>}
-        {progress && <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{progress}</p>}{error && <p role="alert" className="text-xs text-destructive">The local pipeline did not complete: {error}</p>}
+        {progress && <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{progress}</p>}{computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}{error && <p role="alert" className="text-xs text-destructive">The local pipeline did not complete: {error}</p>}
       </form>
 
       <div className="space-y-6">

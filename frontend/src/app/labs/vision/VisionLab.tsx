@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
 import {
   makeSyntheticGroundTruth,
@@ -322,7 +323,7 @@ export default function VisionLab() {
       <h1>From pixels to features</h1>
       <p className="intro">Choose a small image kernel, follow its dot product over the pixel grid, then threshold the same image into a mask and measure the result against known labels. This is image processing on a synthetic fixture, not a trained CNN or model prediction.</p>
       <p className="small" role="status">{computeStatus} · provenance: {provenance?.engine ?? "unavailable"}, {provenance?.algorithm ?? "unavailable"}{completedRun ? ` · run ${completedRun.runId} · completed ${completedRun.completedAt}` : ""}.</p>
-      {computeEstimate && <p className="small">{computeEstimate.explanation} Declared limits: {JSON.stringify(computeEstimate.resourceLimits)}.</p>}
+      {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
       <div className="provenance"><strong>Data source:</strong> generated in code as a 9×9 grayscale image. Background = 12, dim 5×5 halo = 96, bright 3×3 object = 210; ground truth marks only the bright 3×3 region. No upload, camera, external asset, model, or network request is used.</div>
 
       <section className="card" aria-labelledby="convolution-title">

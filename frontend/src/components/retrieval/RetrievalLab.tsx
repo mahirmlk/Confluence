@@ -5,6 +5,8 @@ import { assembleContext, buildChunkIndex, countByteTokens, evaluateRetrieval, g
 import { corpus, guidedQueries } from "@/lib/retrieval/corpus.mjs";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ExperimentEvent } from "@/lib/compute/worker-contract";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 
 type RetrievalComputation = {
   index: ReturnType<typeof buildChunkIndex>;
@@ -72,6 +74,7 @@ export function RetrievalLab() {
   const [computation, setComputation] = useState<RetrievalComputation | null>(null);
   const [computeStatus, setComputeStatus] = useState("Starting the bounded local retrieval worker…");
   const [computeError, setComputeError] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
 
   const activeGuidedQuery = guidedQueries.find((item) => item.id === queryId) ?? null;
@@ -107,6 +110,7 @@ export function RetrievalLab() {
     }));
     setComputation(null);
     setComputeError("");
+    setComputeEstimate(null);
     setComputeStatus("Applying the latest controls to the local retrieval run…");
     let activeRunId: string | null = null;
     const timer = window.setTimeout(() => {
@@ -117,6 +121,8 @@ export function RetrievalLab() {
         if (!current) return;
         if (event.type === "queued") setComputeStatus(event.message);
         if (event.type === "started") setComputeStatus("Chunking, BM25 scoring, evaluation, query fusion, and graph traversal are running in a dedicated local worker.");
+      }, (estimate) => {
+        if (current) setComputeEstimate(estimate);
       });
       activeRunId = run.runId;
       void run.promise.then(({ result, provenance }) => {
@@ -256,6 +262,7 @@ export function RetrievalLab() {
               </div>
               <button type="button" onClick={reset} className="min-h-10 rounded-full border border-border px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Reset experiment</button>
             </div>
+            {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
           </div>
 
           <aside className="border-t border-border bg-background/60 p-5 md:p-7 xl:border-l xl:border-t-0" aria-labelledby="lesson-title">

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { AnomalyResult, ForecastConfig, ForecastResult } from "@/lib/forecast/baselines.mjs";
 
 const DEFAULT_CONFIG: ForecastConfig = {
@@ -564,7 +565,7 @@ export default function ForecastLab() {
               </label>
             </div>
             {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">{error}</p>}
-            {forecastEstimate && <p className="text-xs leading-5 text-muted-foreground">{forecastEstimate.explanation} Device-specific time and memory are not measured.</p>}
+            {forecastEstimate && <ComputeEstimateNote estimate={forecastEstimate} />}
             <div className="flex gap-2">
               <button type="submit" disabled={isForecastRunning} className="flex-1 rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{isForecastRunning ? "Computing locally…" : "Run local forecast"}</button>
               {isForecastRunning && <button type="button" onClick={cancelForecast} className="rounded-md border border-border px-4 py-2.5 text-sm">Cancel</button>}

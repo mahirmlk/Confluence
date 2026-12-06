@@ -13,6 +13,8 @@ import {
   type TrainingResult,
 } from "@/lib/rl/gridworld";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 
@@ -46,6 +48,7 @@ export default function ReinforcementLabPage() {
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
   const [runStatus, setRunStatus] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [completedRun, setCompletedRun] = useState<CompletedGridRun | null>(null);
   const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
   const activeRunRef = useRef<string | null>(null);
@@ -113,6 +116,7 @@ export default function ReinforcementLabPage() {
     setError("");
     setRunning(true);
     setRunStatus("Starting the bounded gridworld worker…");
+    setComputeEstimate(null);
     const run = coordinator().start<{ operation: "train"; value: TrainingResult }>("reinforcement-learning", {
       operation: "train", config: { ...config, obstacles: [...config.obstacles] }, algorithm,
       options: { seed, interactionBudget: budget, alpha, epsilon, maxEpisodeSteps: 100 },
@@ -121,7 +125,7 @@ export default function ReinforcementLabPage() {
       if (event.type === "queued") setRunStatus(event.message);
       if (event.type === "started") setRunStatus("The seeded tabular learner is running in a dedicated local worker.");
     }, (estimate) => {
-      if (generation === generationRef.current) setRunStatus(`${estimate.explanation} Declared bounds: ${JSON.stringify(estimate.resourceLimits)}`);
+      if (generation === generationRef.current) setComputeEstimate(estimate);
     });
     activeRunRef.current = run.runId;
     void run.promise.then(({ result, provenance, completedAt }) => {
@@ -160,6 +164,7 @@ export default function ReinforcementLabPage() {
     setError("");
     setRunning(true);
     setRunStatus("Starting the matched-seed comparison worker…");
+    setComputeEstimate(null);
     const run = coordinator().start<{ operation: "compare"; value: ComparisonResult }>("reinforcement-learning", {
       operation: "compare", config: { ...config, obstacles: [...config.obstacles] },
       options: { seeds: [seed, seed + 1, seed + 2, seed + 3], interactionBudget: budget, alpha, epsilon, evaluationEpisodes: 30, maxEpisodeSteps: 100 },
@@ -168,7 +173,7 @@ export default function ReinforcementLabPage() {
       if (event.type === "queued") setRunStatus(event.message);
       if (event.type === "started") setRunStatus("Two algorithms are running over four paired seeds in a dedicated local worker.");
     }, (estimate) => {
-      if (generation === generationRef.current) setRunStatus(`${estimate.explanation} Declared bounds: ${JSON.stringify(estimate.resourceLimits)}`);
+      if (generation === generationRef.current) setComputeEstimate(estimate);
     });
     activeRunRef.current = run.runId;
     void run.promise.then(({ result, provenance, completedAt }) => {
@@ -304,6 +309,7 @@ export default function ReinforcementLabPage() {
               </div>
               <div className="mt-4 flex flex-wrap gap-2"><button onClick={runTraining} disabled={running} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">Train locally</button><button onClick={runComparison} disabled={running} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">Compare 4 paired seeds</button>{running && <button onClick={() => { cancelActiveRun(); setRunStatus("The dedicated worker was terminated and its result discarded."); }} className="rounded-lg border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-800">Cancel run</button>}<button onClick={reset} disabled={running} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">Clear results</button></div>
               <p role="status" aria-live="polite" aria-busy={running} className="mt-2 text-xs text-slate-600">{runStatus || "Training and comparison run only after an explicit action."}</p>
+              {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
               {completedRun && <button type="button" onClick={() => void exportCompletedRun()} className="mt-3 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium hover:bg-slate-50">Export completed run JSON</button>}
               <p className="mt-2 text-xs text-slate-500">Local worker runs are bounded to 5,000 environment interactions and 100 steps per episode so results stay responsive and within the shared event size budget. Greedy evaluation below has ε = 0 and a 100-step cap.</p>
               {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}

@@ -9,6 +9,8 @@ import lessonManifest from "./xor-lesson-manifest.cjs";
 import type { LessonManifest } from "./lesson-contract.cjs";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { ComputeEngineRegistry, createLocalExperimentIdentity, TensorFlowEngine } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 
 type Label = 0 | 1;
 type ActivationId = "tanh" | "relu" | "leaky_relu" | "sigmoid";
@@ -366,6 +368,7 @@ export function NeuralLab() {
   const [config, setConfig] = useState<TrainingConfig>(DEFAULT_CONFIG);
   const [status, setStatus] = useState<RunStatus>("idle");
   const [statusMessage, setStatusMessage] = useState("No run yet. Training is local and starts only when you press Run.");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [error, setError] = useState("");
   const [samples, setSamples] = useState<Sample[]>([]);
   const [trainCount, setTrainCount] = useState(0);
@@ -410,6 +413,7 @@ export function NeuralLab() {
     setCompletedConfig(null);
     setProvenance(null);
     setDurationMs(null);
+    setComputeEstimate(null);
     setTrainCount(0);
     setValidationCount(0);
     setStatus("running");
@@ -449,6 +453,7 @@ export function NeuralLab() {
         });
         if (route.engine !== engine) throw new Error(route.support.reason);
         const estimate = await engine.estimate(experiment);
+        setComputeEstimate(estimate);
         setStatusMessage(`CPU worker ready. ${estimate.explanation} Training starts locally now.`);
 
         computePhaseRef.current = "executing";
@@ -901,6 +906,7 @@ export function NeuralLab() {
             <span className="text-muted-foreground">{statusMessage}</span>
             {running && <span className="font-mono tabular-nums">{history.at(-1)?.epoch ?? 0}/{config.epochs} epochs</span>}
           </div>
+          {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
           {provenance && <p className="mt-2 text-[10px] text-muted-foreground">Source: local worker · TensorFlow.js {provenance.version} · {provenance.backend} backend · seed {provenance.seed} · started {new Date(provenance.started_at).toLocaleTimeString()} · no upload or provider request from this lab.</p>}
           {error && <p className="mt-2 rounded border border-destructive/40 px-3 py-2 text-xs text-destructive">{error}</p>}
         </section>

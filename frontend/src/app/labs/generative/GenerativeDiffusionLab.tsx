@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
 import {
   DEFAULT_MIXTURE,
@@ -408,7 +409,7 @@ export default function GenerativeDiffusionLab() {
               <p role="status" aria-live="polite" className="mt-3 min-h-5 text-xs text-muted-foreground">
                 {isRunning ? "Running bounded local sampling in a dedicated Web Worker." : wasCancelled ? (result ? "Run cancelled. The previous completed run remains visible with its original configuration." : "Run cancelled. No result was committed.") : result ? (isStale ? "Controls changed. Charts still show the previous completed run." : "Computed locally · " + (runId ?? "local run") + " · " + (completedAt ?? "completion time unavailable") + " · seed " + result.seed + " · " + result.sampleCount + " samples · " + result.schedule.steps + " steps.") : "No run yet. Starting a run does not upload data or use a model service."}
               </p>
-              {computeEstimate && <p role="note" className="mt-2 text-xs leading-5 text-muted-foreground">{computeEstimate.explanation} Declared limits: {JSON.stringify(computeEstimate.resourceLimits)} Device-specific wall time and peak memory are not measured.</p>}
+              {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
               {error && <p role="alert" className="mt-2 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
             </section>
 

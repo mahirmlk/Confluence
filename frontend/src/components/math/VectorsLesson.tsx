@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { formatVector, VECTOR_LIMITS, type VectorInspection } from "@/lib/math/vector-core.mjs";
 
 type Preset = "projection" | "orthogonal" | "opposite";
@@ -215,7 +216,7 @@ export function VectorsLesson() {
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <section className="rounded-xl border border-border bg-card p-5 sm:p-6" aria-labelledby="experiment-title">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div><h2 id="experiment-title" className="text-xl font-semibold">Change the vectors</h2><p className="mt-1 text-sm text-muted-foreground">All values recalculate in a local browser worker.</p>{computeEstimate && <p className="mt-1 text-xs text-muted-foreground">{computeEstimate.explanation} Device-specific time and memory are not measured.</p>}</div>
+            <div><h2 id="experiment-title" className="text-xl font-semibold">Change the vectors</h2><p className="mt-1 text-sm text-muted-foreground">All values recalculate in a local browser worker.</p>{computeEstimate && <div className="mt-2"><ComputeEstimateNote estimate={computeEstimate} /></div>}</div>
             <button type="button" onClick={() => choosePreset("projection")} className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Reset</button>
           </div>
 

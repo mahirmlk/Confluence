@@ -7,6 +7,8 @@ import { createSamplingArtifact, SAMPLING_PROVENANCE } from "@/lib/transformer/s
 import type { SamplingMode, SamplingOptions, SamplingResult } from "@/lib/transformer/sampling.mjs";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ExperimentEvent } from "@/lib/compute/worker-contract";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 
 const MAX_NEW_TOKENS = 6;
 
@@ -70,6 +72,7 @@ export function TextGenerationLab() {
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
   const [runStatus, setRunStatus] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
   const activeRunRef = useRef<string | null>(null);
   const generationRef = useRef(0);
@@ -102,10 +105,13 @@ export function TextGenerationLab() {
     setError("");
     setRunning(true);
     setRunStatus("Starting the fixed-weight local sampling worker…");
+    setComputeEstimate(null);
     const task = coordinator().start<unknown>("text-generation", { prompt, options }, (workerEvent: ExperimentEvent) => {
       if (generation !== generationRef.current) return;
       if (workerEvent.type === "queued") setRunStatus(workerEvent.message);
       if (workerEvent.type === "started") setRunStatus("The existing tiny-transformer forward pass and seeded decoding are running in a dedicated local worker.");
+    }, (estimate) => {
+      if (generation === generationRef.current) setComputeEstimate(estimate);
     });
     activeRunRef.current = task.runId;
     try {
@@ -225,6 +231,7 @@ export function TextGenerationLab() {
             <button type="submit" disabled={running} className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{running ? "Sampling locally…" : "Run local decoding"}</button>
             {running && <button type="button" onClick={cancelRun} className="w-full rounded-md border border-border px-4 py-2 text-sm">Cancel local run</button>}
             {runStatus && <p role="status" className="text-xs text-muted-foreground">{runStatus}</p>}
+            {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
             <p className="text-xs leading-5 text-muted-foreground">Sampling equations: temperature uses softmax(adjusted logit / T); top-k filters first, then top-p keeps the smallest cumulative-mass prefix (including the crossing token); the survivors are renormalized before the seeded draw. Greedy uses argmax of the model distribution.</p>
           </form>
 

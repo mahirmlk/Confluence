@@ -44,6 +44,27 @@ test("Pyodide estimate reports catalog bounds without inventing time or memory",
   assert.match(estimate.explanation, /Exact command limits are checked in the worker/u);
 });
 
+test("local compute bounds are presented accessibly without implying a measured device benchmark", async () => {
+  const read = async (path) => (await import("node:fs/promises")).readFile(new URL(path, import.meta.url), "utf8");
+  const note = await read("../../src/components/compute/ComputeEstimateNote.tsx");
+  assert.match(note, /aria-label="Local compute bounds"/u);
+  assert.match(note, /Declared input and work limits/u);
+  assert.match(note, /Device-specific run time and peak memory are not measured/u);
+  for (const path of [
+    "../../src/app/labs/neural/NeuralLab.tsx",
+    "../../src/app/labs/pipelines/PipelineLab.tsx",
+    "../../src/app/labs/reinforcement/page.tsx",
+    "../../src/app/labs/text-generation/TextGenerationLab.tsx",
+    "../../src/components/retrieval/RetrievalLab.tsx",
+    "../../src/components/math/VectorsLesson.tsx",
+    "../../src/app/labs/generative/GenerativeDiffusionLab.tsx",
+    "../../src/app/labs/forecasting/ForecastLab.tsx",
+    "../../src/app/labs/vision/VisionLab.tsx",
+  ]) {
+    assert.match(await read(path), /<ComputeEstimateNote estimate=\{computeEstimate\}/u, `${path} should render the shared bounds notice`);
+  }
+});
+
 test("engine routing follows the catalog and never falls back to hosted scientific compute", async () => {
   const client = new LocalMlWorkerClient();
   const pyodide = new PyodideEngine(client);
