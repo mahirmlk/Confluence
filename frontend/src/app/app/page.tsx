@@ -3442,9 +3442,23 @@ function AppContent() {
   const [audienceMode, setAudienceMode] = useState<AudienceMode>("explore");
   const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number; lastWidth: number } | null>(null);
   const { algorithm, hyperparameters, datasetName, resolution, noise, nSamples } = useAppStore();
+  const sharedLocalWorkerRef = useRef<LocalMlWorkerClient | null>(null);
+  const sharedLocalCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
+  const runCataloguedLocal = useCallback(<T,>(request: Record<string, unknown>, onProgress: (message: string) => void) => {
+    const worker = sharedLocalWorkerRef.current ?? (sharedLocalWorkerRef.current = new LocalMlWorkerClient());
+    const coordinator = sharedLocalCoordinatorRef.current ?? (sharedLocalCoordinatorRef.current = new PyodideRunCoordinator(worker));
+    return coordinator.start<T>(request, onProgress);
+  }, []);
+  const cancelLocalRequest = useCallback((runHandle: number | string | null) => {
+    if (runHandle === null) return;
+    if (typeof runHandle === "number") sharedLocalWorkerRef.current?.cancel(runHandle);
+    else void sharedLocalCoordinatorRef.current?.cancel(runHandle);
+  }, []);
   const { width: appWinW } = useWindowSize();
   const streamSize = Math.max(280, Math.min(600, (appWinW || 360) - 32));
   useUrlState();
+
+  useEffect(() => () => sharedLocalWorkerRef.current?.dispose(), []);
 
   useEffect(() => {
     try {
