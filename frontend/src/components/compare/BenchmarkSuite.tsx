@@ -12,7 +12,7 @@ interface BenchmarkSuiteProps {
 
 const LOCAL_DATASETS = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"]);
 const LOCAL_ALGORITHMS = new Set(["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "random-forest", "gradient-boosting", "gaussian-nb"]);
-type DisplayBenchmarkResult = Omit<BenchmarkResult, "accuracy" | "train_time" | "pred_time" | "peak_memory_kb"> & {
+type DisplayBenchmarkResult = Omit<BenchmarkResult, "accuracy" | "train_time" | "pred_time" | "peak_memory_kb" | "error"> & {
   accuracy: number | null;
   train_time: number | null;
   pred_time: number | null;

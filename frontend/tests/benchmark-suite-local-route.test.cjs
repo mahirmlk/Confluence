@@ -18,6 +18,7 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   assert.match(component, /Use server benchmark/u);
   assert.match(component, /algoScoreCounts\[r\.algorithm\] \+= 1/u);
   assert.match(component, /title=\{r\?\.error/u);
+  assert.match(component, /error\?: string \| null/u);
   assert.match(worker, /request\.n_samples > 400/u);
   assert.match(worker, /work > 600_000_000/u);
   assert.match(worker, /run_classification_benchmark/u);
