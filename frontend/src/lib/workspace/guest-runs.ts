@@ -2699,6 +2699,37 @@ export async function clearGuestRuns(): Promise<void> {
   });
 }
 
+export async function clearGuestWorkspace(): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([
+      STORE_NAME,
+      ANNOTATION_STORE_NAME,
+      WORKSPACE_STORE_NAME,
+      PROJECT_STORE_NAME,
+      LINEAGE_STORE_NAME,
+      DRAFT_STORE_NAME,
+      SYNC_OUTBOX_STORE_NAME,
+      EXPERIMENT_STORE_NAME,
+    ], "readwrite");
+    for (const storeName of [
+      STORE_NAME,
+      ANNOTATION_STORE_NAME,
+      WORKSPACE_STORE_NAME,
+      PROJECT_STORE_NAME,
+      LINEAGE_STORE_NAME,
+      DRAFT_STORE_NAME,
+      SYNC_OUTBOX_STORE_NAME,
+      EXPERIMENT_STORE_NAME,
+    ]) {
+      tx.objectStore(storeName).clear();
+    }
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not reset the guest workspace.")); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not reset the guest workspace.")); };
+  });
+}
+
 export function compareGuestRuns(baseline: GuestRunSnapshot, candidate: GuestRunSnapshot): GuestRunComparison {
   const fields = ["family", "algorithm", "dataset_name", "noise", "n_samples", "resolution", "seed"] as const;
   const changedParameters: { name: string; baseline: unknown; candidate: unknown }[] = fields.flatMap((name) => baseline.config[name] === candidate.config[name]

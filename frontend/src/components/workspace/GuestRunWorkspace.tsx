@@ -7,6 +7,7 @@ import { guestRunSvg } from "@/lib/workspace/guest-run-svg";
 import { LocalStorageStatus } from "./LocalStorageStatus";
 import { beginGitHubSignIn, deleteCloudAccount, deleteCloudRun, downloadCloudRun, getCloudCapabilities, getCloudSession, isCloudSyncAvailable, listCloudProjects, listCloudRuns, signOutCloud, syncCloudRuns, type CloudProjectManifest, type CloudRunManifest, type CloudSession } from "@/lib/workspace/cloud-sync";
 import {
+  clearGuestWorkspace,
   clearGuestRuns,
   clearGuestSyncOutbox,
   compareGuestRuns,
@@ -553,6 +554,41 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
     }
   };
 
+  const resetWorkspace = async () => {
+    if (!window.confirm("Permanently clear all Confluence guest data stored in this browser, including runs, notes, projects, experiments, drafts, saved guest workspace settings, and pending sync intents? Existing private cloud copies and exported files will not be affected.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await clearGuestWorkspace();
+      setRuns([]);
+      setProjects([]);
+      setExperiments([]);
+      setLineage({});
+      setDrafts([]);
+      setAnnotations({});
+      setSyncOutbox([]);
+      setProjectId(DEFAULT_GUEST_PROJECT_ID);
+      setExperimentId("");
+      setProjectName("");
+      setExperimentName("");
+      setProjectMoves({});
+      setAnnotationDrafts({});
+      setExperimentDrafts({});
+      setTitle("");
+      setBaselineId("");
+      setCandidateId("");
+      setPersistedBaselineId("");
+      setBranchParentId("");
+      setActiveDraftId("");
+      setDraftTitle("");
+      await refresh();
+    } catch (resetError) {
+      setError(resetError instanceof Error ? resetError.message : String(resetError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveAnnotation = async (run: GuestRunSnapshot) => {
     const draft = annotationDrafts[run.id] ?? { notes: "", tags: "" };
     setBusy(true);
@@ -943,6 +979,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
               </ul>
             )}
             <button type="button" onClick={clearHistory} disabled={busy || (runs.length === 0 && drafts.length === 0 && experiments.length === 0)} className="rounded border border-border px-2 py-1 text-xs text-destructive disabled:opacity-50">Clear local runs, experiments, and drafts</button>
+            <button type="button" onClick={resetWorkspace} disabled={busy} className="ml-2 rounded border border-border px-2 py-1 text-xs text-destructive disabled:opacity-50">Reset all local guest data</button>
           </div>
 
           <div className="min-w-0 space-y-2">

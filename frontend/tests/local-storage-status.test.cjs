@@ -23,6 +23,9 @@ test("the storage controls are in the local guest workspace beside export and cl
   assert.match(workspace, /import \{ LocalStorageStatus \} from "\.\/LocalStorageStatus"/u);
   assert.match(workspace, /<LocalStorageStatus \/>/u);
   assert.match(workspace, /Clear local runs, experiments, and drafts/u);
+  assert.match(workspace, /Reset all local guest data/u);
+  assert.match(workspace, /clearGuestWorkspace\(\)/u);
+  assert.match(workspace, /Existing private cloud copies and exported files will not be affected/u);
   assert.match(workspace, /Export .* as JSON/u);
 });
 

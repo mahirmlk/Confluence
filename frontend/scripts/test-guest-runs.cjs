@@ -1062,3 +1062,11 @@ test("guest workspace quota includes saved draft metadata", () => {
   assert.equal(estimateGuestWorkspaceBytes([], [], [], []), 0);
   assert.equal(estimateGuestWorkspaceBytes([], [], [], [draft]), Buffer.byteLength(JSON.stringify(draft)));
 });
+
+test("full guest workspace reset clears every local store in one transaction", () => {
+  const resetImplementation = source.slice(source.indexOf("export async function clearGuestWorkspace"), source.indexOf("export function compareGuestRuns", source.indexOf("export async function clearGuestWorkspace")));
+  assert.match(resetImplementation, /db\.transaction\(\[[\s\S]*?PROJECT_STORE_NAME[\s\S]*?SYNC_OUTBOX_STORE_NAME[\s\S]*?\], "readwrite"\)/u);
+  for (const storeName of ["STORE_NAME", "ANNOTATION_STORE_NAME", "WORKSPACE_STORE_NAME", "PROJECT_STORE_NAME", "LINEAGE_STORE_NAME", "DRAFT_STORE_NAME", "SYNC_OUTBOX_STORE_NAME", "EXPERIMENT_STORE_NAME"]) {
+    assert.match(resetImplementation, new RegExp(`tx\\.objectStore\\(${storeName}\\)\\.clear\\(\\)`, "u"));
+  }
+});
