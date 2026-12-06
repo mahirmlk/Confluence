@@ -58,6 +58,19 @@ const comparisonOptions = object({
   seeds: array(integer(0, 2_147_483_647), 4, 4, { uniqueItems: true }),
   evaluationEpisodes: integer(1, 100),
 });
+const pipelineRequest = (classifier, hyperparameters) => object({
+  operation: constant("pipeline"),
+  dataset_kind: enumeration("signal", "null"),
+  n_samples: integer(120, 1000),
+  n_features: integer(8, 64),
+  scaler: enumeration("standard", "robust", "minmax"),
+  select_features: integer(1, 68),
+  pca_components: integer(0, 68),
+  classifier: constant(classifier),
+  hyperparameters: object(hyperparameters, []),
+  leakage: { type: "boolean" },
+  random_state: constant(42),
+});
 
 const CONFIG_SCHEMAS = Object.freeze({
   "agent-workflow": Object.freeze({
@@ -79,6 +92,25 @@ const CONFIG_SCHEMAS = Object.freeze({
       seed: integer(0, 4_294_967_295),
       sampleCount: integer(40, 512),
     }) }),
+  }),
+  "pipeline-engineering": Object.freeze({
+    version: 1,
+    schema: alternatives(
+      pipelineRequest("logistic-regression", { C: number(0, 1000, { exclusiveMinimum: true }) }),
+      pipelineRequest("decision-tree", { max_depth: integer(1, 20) }),
+      pipelineRequest("random-forest", { n_estimators: integer(1, 100) }),
+    ),
+  }),
+  "logistic-regression": Object.freeze({
+    version: 1,
+    schema: object({
+      algorithm: constant("logistic-regression"),
+      dataset_name: constant("blobs"),
+      hyperparameters: object({ C: number(0, 10_000, { exclusiveMinimum: true }) }),
+      noise: number(0, 5),
+      n_samples: integer(10, 1000),
+      resolution: integer(20, 120),
+    }),
   }),
   "generative-diffusion": Object.freeze({
     version: 1,

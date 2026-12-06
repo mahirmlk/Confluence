@@ -24,6 +24,7 @@ test("catalogued dedicated-worker routes expose executable versioned config sche
   const schemaModules = [
     "agent-workflow", "agent-evaluation",
     "neural-network",
+    "pipeline-engineering", "logistic-regression",
     "generative-diffusion", "vectors", "forecasting", "reinforcement-learning",
     "retrieval", "text-generation", "computer-vision", "inference-efficiency",
   ];
@@ -45,6 +46,17 @@ test("catalogued dedicated-worker routes expose executable versioned config sche
   } }).valid, false);
   assert.equal(validateLabConfig("agent-workflow", 1, { query: " " }).valid, false);
   assert.equal(validateLabConfig("agent-evaluation", 1, { query: "unexpected" }).valid, false);
+  const pipeline = {
+    operation: "pipeline", dataset_kind: "signal", n_samples: 320, n_features: 24,
+    scaler: "standard", select_features: 8, pca_components: 0,
+    classifier: "logistic-regression", hyperparameters: { C: 1 }, leakage: false, random_state: 42,
+  };
+  assert.equal(validateLabConfig("pipeline-engineering", 1, pipeline).valid, true);
+  assert.equal(validateLabConfig("pipeline-engineering", 1, { ...pipeline, random_state: 0 }).valid, false);
+  assert.equal(validateLabConfig("pipeline-engineering", 1, { ...pipeline, classifier: "logistic-regression", hyperparameters: { max_iter: 100 } }).valid, false);
+  const logistic = { algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, noise: 0.5, n_samples: 240, resolution: 60 };
+  assert.equal(validateLabConfig("logistic-regression", 1, logistic).valid, true);
+  assert.equal(validateLabConfig("logistic-regression", 1, { ...logistic, resolution: 121 }).valid, false);
   assert.equal(validateLabConfig("vectors", 1, { vectorA: [3, 4], vectorB: [4, 0], executable: "run()" }).valid, false);
   assert.equal(validateLabConfig("vectors", 1, { vectorA: [3, Number.NaN], vectorB: [4, 0] }).valid, false);
   assert.equal(validateLabConfig("vectors", 2, { vectorA: [3, 4], vectorB: [4, 0] }).valid, false);

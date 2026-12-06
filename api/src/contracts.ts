@@ -36,6 +36,7 @@ const ComputeEstimateSchema = z.strictObject({
 const LabCapabilitiesSchema = z.strictObject({
   capabilitySchemaVersion: z.number().int().positive(),
   configSchemaVersion: z.number().int().positive(),
+  configSchema: z.json().optional(),
   defaultPresetId: z.string().min(1),
   lessonRoute: z.string().min(1),
   engineId: z.string().min(1),

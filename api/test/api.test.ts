@@ -44,6 +44,12 @@ test("public module catalog is sourced from the shared registry and preserves it
   assert.deepEqual(body.modules, LAB_MODULES);
   assert.equal(new Set(body.modules.map(({ id }) => id)).size, body.modules.length);
   assert.ok(body.modules.every(({ capabilities }) => capabilities?.computeEstimate.status === "not-measured"));
+  const executableSchemaModules = body.modules.filter(({ capabilities }) => capabilities?.configSchema !== undefined).map(({ id }) => id).sort();
+  assert.deepEqual(executableSchemaModules, [
+    "agent-evaluation", "agent-workflow", "computer-vision", "forecasting", "generative-diffusion",
+    "inference-efficiency", "logistic-regression", "neural-network", "pipeline-engineering",
+    "reinforcement-learning", "retrieval", "text-generation", "vectors",
+  ]);
 });
 
 test("reports the approximate rate limiter only when the binding exists", async () => {
