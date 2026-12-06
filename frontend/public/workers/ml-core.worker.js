@@ -667,23 +667,25 @@ function validate(request) {
     return { ...request, operation, X: request.X.map((row) => [...row]), y: [...request.y], feature_names: [...request.feature_names], class_names: [...request.class_names], row_ids: [...request.row_ids], hyperparameters: { ...request.hyperparameters } };
   }
   if (operation === "autopsy") {
-    const classCount = Object.hasOwn(LOCAL_SYNTHETIC_CLASS_COUNTS, request.dataset_name)
-      ? LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name]
-      : null;
+    const syntheticClassCount = Object.hasOwn(LOCAL_SYNTHETIC_CLASS_COUNTS, request.dataset_name)
+      ? LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name] : null;
+    const builtin = Object.hasOwn(LOCAL_BUILTIN_CLASSIFICATION_DATASETS, request.dataset_name)
+      ? LOCAL_BUILTIN_CLASSIFICATION_DATASETS[request.dataset_name] : null;
+    const classCount = syntheticClassCount ?? builtin?.classCount ?? null;
     if (!classCount || !LOCAL_AUTOPSY_CLASSIFIERS.includes(request.algorithm)) {
-      throw new Error("Local Model Autopsy supports the nine seeded synthetic classification datasets with 13 bounded shared classifiers; Gaussian Process and MLP remain excluded by the current fit budget.");
+      throw new Error("Local Model Autopsy supports the nine seeded synthetic datasets and registered Iris, Wine, and Breast Cancer rows with 13 bounded shared classifiers; Gaussian Process and MLP remain excluded by the current fit budget.");
     }
     if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype) {
       throw new Error("Model Autopsy hyperparameters must be a plain object.");
     }
-    if (!Number.isInteger(request.n_samples) || request.n_samples < 10 || request.n_samples > MAX_SAMPLES) {
-      throw new Error(`Choose between 10 and ${MAX_SAMPLES} samples for local Model Autopsy.`);
+    const minimumRows = Math.max(10, classCount * 4);
+    const maximumRows = builtin?.maxRows ?? MAX_SAMPLES;
+    if (!Number.isInteger(request.n_samples) || request.n_samples < minimumRows || request.n_samples > maximumRows) {
+      throw new Error(`${request.dataset_name} local Model Autopsy requires ${minimumRows} to ${maximumRows} rows.`);
     }
-    if (request.n_samples < Math.max(10, classCount * 4)) {
-      throw new Error(`${request.dataset_name} Model Autopsy requires at least ${classCount * 4} rows so each class can appear in the training and held-out splits.`);
-    }
-    if (["perceptron", "qda"].includes(request.algorithm) && request.n_samples < 12) throw new Error(`${request.algorithm} local Autopsy needs at least 12 synthetic rows for its stratified training fit.`);
-    if (["rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting"].includes(request.algorithm) && request.n_samples > 400) throw new Error("SVM and ensemble Autopsy fits are limited to 400 synthetic rows on the local browser worker.");
+    if (builtin && request.noise !== 0) throw new Error("Registered scikit-learn source rows are evaluated unchanged; bundled-data Autopsy requires noise fixed at zero.");
+    if (["perceptron", "qda"].includes(request.algorithm) && request.n_samples < 12) throw new Error(`${request.algorithm} local Autopsy needs at least 12 rows for its stratified training fit.`);
+    if (["rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting", ...(builtin ? ["random-forest"] : [])].includes(request.algorithm) && request.n_samples > 400) throw new Error("SVM and ensemble Autopsy fits are limited to 400 rows on the local browser worker.");
     if (request.algorithm === "random-forest") {
       const trees = request.hyperparameters.n_estimators ?? 100;
       if (Object.keys(request.hyperparameters).some((key) => key !== "n_estimators") || !Number.isInteger(trees) || trees < 1 || trees > 100) throw new Error("Random Forest Autopsy supports 1 to 100 trees and no other classifier parameters.");
@@ -715,7 +717,7 @@ function validate(request) {
       const v = request.hyperparameters.var_smoothing ?? 1e-9;
       if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("Gaussian Naive Bayes var_smoothing must be between 0 and 1.");
     }
-    validateSyntheticDiagnosticClassifier(request);
+    if (syntheticClassCount) validateSyntheticDiagnosticClassifier(request);
     return { ...request, operation, dataset_name: request.dataset_name };
   }
   if (operation === "training-errors") {
@@ -2025,7 +2027,9 @@ json.dumps(result)
     return;
   }
   if (request.operation === "autopsy") {
-    sendProgress(requestId, "Generating the seeded dataset and fitting on the training split locally…");
+    sendProgress(requestId, Object.hasOwn(LOCAL_BUILTIN_CLASSIFICATION_DATASETS, request.dataset_name)
+      ? `Loading bundled scikit-learn ${request.dataset_name} rows and fitting on the training split locally…`
+      : "Generating the seeded dataset and fitting on the training split locally…");
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
     const resultJson = await pyodide.runPythonAsync(`
 import json
@@ -2036,12 +2040,24 @@ from confluence_ml.algorithms.autopsy import build_failure_autopsy
 from confluence_ml.algorithms.classification import build_autopsy_classifier
 
 request = json.loads(confluence_request_json)
-X, y = generate_builtin_dataset(request["dataset_name"], n_samples=request["n_samples"], noise=request["noise"])
-estimator = build_autopsy_classifier(request["algorithm"], request["hyperparameters"])
+is_registered = request["dataset_name"] in {"iris", "wine", "breast-cancer"}
+noise = 0.0 if is_registered else request["noise"]
+X, y = generate_builtin_dataset(request["dataset_name"], n_samples=request["n_samples"], noise=noise)
+if is_registered:
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+    from confluence_ml.algorithms.classification import SYNTHETIC_SCALE_SENSITIVE_CLASSIFIERS
+    from confluence_ml.datasets.visualization import builtin_feature_names
+    feature_names = builtin_feature_names(request["dataset_name"], X.shape[1])
+    classifier = build_autopsy_classifier(request["algorithm"], request["hyperparameters"])
+    estimator = Pipeline([("scale", StandardScaler()), ("classifier", classifier)]) if request["algorithm"] in SYNTHETIC_SCALE_SENSITIVE_CLASSIFIERS else classifier
+else:
+    feature_names = ["Feature 1", "Feature 2"]
+    estimator = build_autopsy_classifier(request["algorithm"], request["hyperparameters"])
 result = build_failure_autopsy(
-    estimator, X, y, ["Feature 1", "Feature 2"],
+    estimator, X, y, feature_names,
     algorithm=request["algorithm"], hyperparameters=request["hyperparameters"],
-    dataset_name=request["dataset_name"], noise=request["noise"], n_samples=len(X),
+    dataset_name=request["dataset_name"], noise=noise, n_samples=len(X),
     requested_n_samples=request["n_samples"], test_fraction=request["test_fraction"],
     random_state=request["random_state"], max_cases=request["max_cases"],
     neighbor_count=request["neighbor_count"], engine="Pyodide Web Worker",

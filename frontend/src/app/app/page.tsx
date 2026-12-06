@@ -85,7 +85,7 @@ import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { isLocalFirstCandidate, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localFirstRunLimitReason, localRegressionEvaluationLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedPermutationImportance, supportsLocalUploadedRobustness, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
-import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability } from "@/lib/compute/local-dataset-capabilities";
+import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, guestCustomPointsEvidenceDataset, guestUploadedCsvEvidenceDataset, type GuestCsvSourceData, type GuestClassificationRunConfig, type GuestCustomPointsClassificationRunConfig, type GuestUploadedClassificationRunConfig, type GuestClusteringRunResult, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
@@ -2129,6 +2129,26 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
   const guestRunRequestMatchesDisplayedResult = resultProvenance?.mode === "local-computation"
     && guestRunRequestMatchesConfig(guestRunConfig, resultProvenance);
+  const localHeldoutBuiltinCapability = guestRunConfig?.family === "classification"
+    ? localBuiltinClassificationCapability(guestRunConfig.dataset_name)
+    : null;
+  const localHeldoutClassNames = guestRunConfig?.family === "classification"
+    ? guestRunConfig.dataset_name === "uploaded-csv" ? guestRunConfig.class_names : localHeldoutBuiltinCapability?.classNames
+    : undefined;
+  const localHeldoutDataDescription = guestRunConfig?.family === "classification"
+    ? guestRunConfig.dataset_name === "uploaded-csv"
+      ? `the ${guestRunConfig.n_samples} complete mapped CSV rows`
+      : localHeldoutBuiltinCapability
+        ? `the bundled scikit-learn ${guestRunConfig.dataset_name} rows (${localHeldoutBuiltinCapability.featureNames.join(" and ")})`
+        : `the seeded synthetic ${guestRunConfig.dataset_name} data`
+    : undefined;
+  const localHeldoutPreprocessingNote = guestRunConfig?.family === "classification"
+    ? guestRunConfig.dataset_name === "uploaded-csv"
+      ? "StandardScaler is fit on training rows only; the visualization PCA projection is not reused. Rows remain in this browser."
+      : localHeldoutBuiltinCapability
+        ? "Registered source rows are unchanged; scale-sensitive preprocessing is fit on training rows only. The visualization PCA projection is not reused."
+        : "No uploaded source rows are used; the visualization fit is not reused."
+    : undefined;
 
   const fetchLocalHeldoutMetrics = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
@@ -3345,7 +3365,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Computing held-out metrics locally…"}</p>}
               {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsError && <p className="text-xs text-destructive" role="alert">Local held-out evaluation unavailable: {localMetricsError}</p>}
               {activePanel === "metrics" && hasMappedLocalCsv && !guestRunRequestMatchesDisplayedResult && localMetricsError && <p className="text-xs text-destructive" role="alert">Local held-out evaluation unavailable: {localMetricsError}</p>}
-              {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localHeldoutMetrics && <LocalHeldoutMetrics result={localHeldoutMetrics} classNames={guestRunConfig?.family === "classification" && guestRunConfig.dataset_name === "uploaded-csv" ? guestRunConfig.class_names : undefined} />}
+              {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localHeldoutMetrics && <LocalHeldoutMetrics result={localHeldoutMetrics} classNames={localHeldoutClassNames} dataDescription={localHeldoutDataDescription} preprocessingNote={localHeldoutPreprocessingNote} />}
               {activePanel === "importance" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && <PermutationImportancePanel inputDescription={guestRunConfig.dataset_name === "uploaded-csv" ? `Mapped CSV ${guestRunConfig.source_sha256.slice(0, 12)}…, ${guestRunConfig.n_samples} rows · ${guestRunConfig.feature_names.length} features` : `Seeded ${guestRunConfig.dataset_name} · noise ${guestRunConfig.noise}`} result={permutationImportance} provenance={permutationProvenance} scoring={permutationScoring} repeats={permutationRepeats} loading={permutationLoading} error={permutationError} progress={permutationProgress} onScoringChange={setPermutationScoring} onRepeatsChange={setPermutationRepeats} onRun={fetchLocalPermutationImportance} onCancel={cancelLocalPermutationImportance} />}
               {activePanel === "importance" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing permutation importance.</p>}
               {activePanel === "calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <LocalCalibrationPanel inputDescription={guestRunConfig.dataset_name === "uploaded-csv" ? `mapped CSV ${guestRunConfig.source_sha256.slice(0, 12)}…, ${guestRunConfig.n_samples} rows, ${guestRunConfig.feature_names.length} features, positive class “${guestRunConfig.class_names[1]}”` : `seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator parameters unavailable"})`} result={calibrationResult} provenance={calibrationProvenance} bins={calibrationBins} loading={calibrationLoading} error={calibrationError} progress={calibrationProgress} onBinsChange={setCalibrationBins} onRun={fetchLocalCalibration} onCancel={cancelLocalCalibration} />}

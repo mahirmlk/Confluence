@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isLocalFirstCandidate, localFirstRunLimitReason, localRegressionEvaluationLimitReason, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localSyntheticAutopsyLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalUploadedClassification, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedRobustness, supportsLocalUploadedPermutationImportance, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "../../src/lib/compute/local-first-routing.ts";
+import { isLocalFirstCandidate, localFirstRunLimitReason, localRegressionEvaluationLimitReason, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localAutopsyLimitReason, localSyntheticAutopsyLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalUploadedClassification, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedRobustness, supportsLocalUploadedPermutationImportance, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "../../src/lib/compute/local-first-routing.ts";
 import { LOCAL_AUTOPSY_CLASSIFIERS, LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "../../src/lib/compute/local-classifier-capabilities.ts";
 import { LOCAL_BUILTIN_CLASSIFICATION_CAPABILITIES, LOCAL_DIM_REDUCTION_DATASET_CAPABILITIES, LOCAL_DIM_REDUCTION_DATASETS, LOCAL_LDA_DATASETS, isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, localBuiltin2dDatasetCapability, supportsLocalLdaDataset } from "../../src/lib/compute/local-dataset-capabilities.ts";
 
@@ -226,6 +226,32 @@ test("allows local held-out metrics only when the stratified training split can 
   }
   assert.match(localSyntheticAutopsyLimitReason(selection({ algorithm: "rbf-svm", nSamples: 401, hyperparameters: { C: 1 } })), /400 rows/u);
   assert.match(localSyntheticAutopsyLimitReason(selection({ algorithm: "mlp", nSamples: 120 })), /13 bounded classifiers/u);
+});
+
+test("routes registered scikit-learn held-out Autopsy through bounded unchanged source rows", () => {
+  const limits = { iris: 150, wine: 178, "breast-cancer": 569 };
+  const parameters = {
+    "logistic-regression": { C: 1 }, "gaussian-nb": { var_smoothing: 1e-9 }, "decision-tree": { max_depth: 5 },
+    knn: { n_neighbors: 5 }, "random-forest": { n_estimators: 100 }, "rbf-svm": { C: 1 },
+    "linear-svm": { C: 1 }, "poly-svm": { C: 1, degree: 3 }, "extra-trees": { n_estimators: 100 },
+    adaboost: { n_estimators: 50 }, "gradient-boosting": { n_estimators: 100 }, qda: { reg_param: 0.01 },
+    perceptron: { alpha: 0.0001 },
+  };
+  for (const [datasetName, rows] of Object.entries(limits)) {
+    for (const algorithm of LOCAL_AUTOPSY_CLASSIFIERS) {
+      assert.equal(localAutopsyLimitReason(selection({ datasetName, algorithm, nSamples: 120, noise: 0, hyperparameters: parameters[algorithm] })), null,
+        `${datasetName} supports bounded ${algorithm} Autopsy on the registered source rows`);
+    }
+    assert.equal(supportsLocalHeldoutMetrics(selection({ datasetName, nSamples: rows, noise: 0 })), true);
+    assert.match(localAutopsyLimitReason(selection({ datasetName, nSamples: rows + 1, noise: 0 })), /available row count/u);
+    assert.match(localAutopsyLimitReason(selection({ datasetName, nSamples: 120, noise: 0.1 })), /noise fixed at zero/u);
+  }
+  assert.match(localAutopsyLimitReason(selection({ datasetName: "breast-cancer", nSamples: 401, noise: 0, algorithm: "rbf-svm", hyperparameters: { C: 1 } })), /400 bundled rows/u);
+  assert.match(localAutopsyLimitReason(selection({ datasetName: "iris", nSamples: 120, noise: 0, dataSource: "uploaded-csv", hasUploadedDataset: true })), /registered scikit-learn datasets/u);
+  assert.match(localAutopsyLimitReason(selection({ datasetName: "iris", nSamples: 120, noise: 0, hasCustomDataset: true })), /registered scikit-learn datasets/u);
+  assert.match(localAutopsyLimitReason(selection({ datasetName: "iris", nSamples: 120, noise: 0, algorithm: "gp-classifier", hyperparameters: { length_scale: 1 } })), /13 bounded classifiers/u);
+  assert.match(localAutopsyLimitReason(selection({ datasetName: "wine", nSamples: 120, noise: 0, algorithm: "mlp", hyperparameters: { hidden_layer_sizes: 32 } })), /13 bounded classifiers/u);
+  assert.match(localAutopsyLimitReason(selection({ datasetName: "wine", nSamples: 11, noise: 0 })), /at least 12/u);
 });
 
 test("allows uploaded held-out metrics only for complete mapped rows with stratifiable classes", () => {

@@ -3,7 +3,12 @@
 import React from "react";
 import type { ModelAutopsyResponse } from "@/lib/api/client";
 
-export function LocalHeldoutMetrics({ result, classNames }: { result: ModelAutopsyResponse; classNames?: string[] }) {
+export function LocalHeldoutMetrics({ result, classNames, dataDescription, preprocessingNote }: {
+  result: ModelAutopsyResponse;
+  classNames?: string[];
+  dataDescription?: string;
+  preprocessingNote?: string;
+}) {
   const { metrics } = result;
   const className = (code: number) => classNames?.[code]
     ? `${classNames[code]} (Class ${code})`
@@ -15,9 +20,7 @@ export function LocalHeldoutMetrics({ result, classNames }: { result: ModelAutop
       <div>
         <h2 id="local-heldout-metrics-title" className="text-sm font-semibold text-foreground">Held-out metrics · local refit</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          {classNames
-            ? `Pyodide refit on ${result.config.n_samples} complete mapped CSV rows: stratified 75% train / 25% holdout, seed 42. StandardScaler is fit on training rows only; the visualization PCA projection is not reused. Rows remain in this browser.`
-            : "Pyodide refit on the seeded synthetic blobs dataset: stratified 75% train / 25% holdout, seed 42."} This is a separate evaluation fit; it does not reuse predictions from the visualization model. Accuracy and class metrics below come from the held-out labels.
+          Pyodide refit on {dataDescription ?? (classNames ? "the complete mapped CSV rows" : "the seeded synthetic classification data")}: stratified 75% train / 25% holdout, seed 42. {preprocessingNote ?? (classNames ? "StandardScaler is fit on training rows only; the visualization PCA projection is not reused. Rows remain in this browser." : "No uploaded source rows are used; the visualization fit is not reused.")} This is a separate evaluation fit. Accuracy and class metrics below come from the held-out labels.
         </p>
       </div>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">

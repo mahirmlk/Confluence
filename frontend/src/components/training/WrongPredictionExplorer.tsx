@@ -6,7 +6,8 @@ import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutops
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
-import { localSyntheticAutopsyLimitReason, supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
+import { localAutopsyLimitReason, supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
+import { isLocalBuiltinClassificationDataset, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
 
 interface UploadedCsvAutopsyData {
   X: number[][];
@@ -328,10 +329,14 @@ export function WrongPredictionExplorer({
   const baselineFailure = baseline?.failures[currentIndex];
   const sourceRowId = baselineFailure && "source_row_id" in baselineFailure
     && typeof baselineFailure.source_row_id === "string" ? baselineFailure.source_row_id : null;
-  const classLabel = (code: number) => uploadedCsv?.classNames[code]
-    ? `${uploadedCsv.classNames[code]} (Class ${code})`
-    : `Class ${code}`;
-  const syntheticAutopsyLimit = localSyntheticAutopsyLimitReason({
+  const builtinClassNames = isLocalBuiltinClassificationDataset(datasetName)
+    ? localBuiltinClassificationCapability(datasetName)?.classNames
+    : undefined;
+  const classLabel = (code: number) => {
+    const name = uploadedCsv?.classNames[code] ?? builtinClassNames?.[code];
+    return name ? `${name} (Class ${code})` : `Class ${code}`;
+  };
+  const localAutopsyLimit = localAutopsyLimitReason({
     family: "classification", algorithm, datasetName, dataSource,
     hasUploadedDataset: Boolean(uploadedCsv), hasCustomDataset: false,
     nSamples, resolution: 10, noise, hyperparameters,
@@ -397,13 +402,13 @@ export function WrongPredictionExplorer({
                   {analysis.class_probabilities.length > 0 && <div className="space-y-1">
                     <div className={label}>Class scores</div>
                     {analysis.class_probabilities.map((score, index) => <div key={index} className="flex items-center gap-2">
-                      <span className="w-12 text-muted-foreground">Class {index}</span>
+                      <span className="w-32 text-muted-foreground">{classLabel(index)}</span>
                       <div className="flex-1 h-2 bg-muted rounded overflow-hidden"><div className={`h-full ${index === analysis.expected_class ? "bg-green-500" : index === analysis.predicted_class ? "bg-blue-500" : "bg-muted-foreground/30"}`} style={{ width: `${score * 100}%` }} /></div>
                       <span className="font-mono w-12 text-right">{percent(score)}</span>
                     </div>)}
                   </div>}
                   {analysis.decision_path.length > 0 && <div className={card}><div className={`${label} mb-1`}>Fitted tree path</div><div className="font-mono space-y-0.5">{analysis.decision_path.map((step, index) => <div key={index}>{step}</div>)}</div></div>}
-                  {analysis.nearest_correct.length > 0 && <div className={card}><div className={`${label} mb-1`}>Nearest correctly predicted training samples</div><div className="space-y-1">{analysis.nearest_correct.map((neighbor, index) => <div key={index} className="flex gap-2"><span className={label}>#{neighbor.index}</span><span>Class {neighbor.label}</span><span className={`${label} ml-auto`}>distance {neighbor.distance.toFixed(3)}</span></div>)}</div></div>}
+                  {analysis.nearest_correct.length > 0 && <div className={card}><div className={`${label} mb-1`}>Nearest correctly predicted training samples</div><div className="space-y-1">{analysis.nearest_correct.map((neighbor, index) => <div key={index} className="flex gap-2"><span className={label}>#{neighbor.index}</span><span>{classLabel(neighbor.label)}</span><span className={`${label} ml-auto`}>distance {neighbor.distance.toFixed(3)}</span></div>)}</div></div>}
                 </div> : <p className="text-xs text-muted-foreground">No training-set errors were returned for this configuration.</p>}
                 {result.analyses.length > 1 && <Pager index={currentIndex} count={result.analyses.length} onChange={setCurrentIndex} />}
               </>
@@ -422,9 +427,9 @@ export function WrongPredictionExplorer({
               {!baseline && <div className="mt-3 flex flex-wrap gap-2">
                 {(uploadedCsv
                   ? supportsLocalUploadedHoldout({ algorithm, hyperparameters, X: uploadedCsv.X, y: uploadedCsv.y, testFraction: request.test_fraction })
-                  : syntheticAutopsyLimit === null)
+                  : localAutopsyLimit === null)
                   ? <button onClick={() => runLocalAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded bg-primary text-primary-foreground text-xs disabled:opacity-50 ${focusRing}`}>{autopsyLoading ? "Running held-out fit…" : "Run locally with Pyodide"}</button>
-                  : <p className={`${label} self-center`}>{uploadedCsv ? "This classifier or mapped dataset exceeds the local held-out limits." : syntheticAutopsyLimit}</p>}
+                  : <p className={`${label} self-center`}>{uploadedCsv ? "This classifier or mapped dataset exceeds the local held-out limits." : localAutopsyLimit}</p>}
                 {!uploadedCsv && <button onClick={() => runAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Use server fallback</button>}
               </div>}
               {localProgress && <p className={`${label} mt-2`} role="status">{localProgress}</p>}

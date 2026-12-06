@@ -1,5 +1,5 @@
 import { isLocalClassifierAlgorithm, localClassifierBudget, localClassifierParameterError, LOCAL_AUTOPSY_CLASSIFIERS } from "./local-classifier-capabilities.ts";
-import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationRowLimit, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset } from "./local-dataset-capabilities.ts";
+import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability, localBuiltinClassificationRowLimit, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset } from "./local-dataset-capabilities.ts";
 
 export interface LocalFirstSelection {
   family: string;
@@ -248,6 +248,43 @@ export function localSyntheticAutopsyLimitReason(selection: LocalFirstSelection)
   return null;
 }
 
+/** Explain the reviewed limits for held-out Autopsy on bundled sklearn datasets. */
+export function localBuiltinAutopsyLimitReason(selection: LocalFirstSelection): string | null {
+  const { family, algorithm, datasetName, dataSource, hasUploadedDataset, hasCustomDataset, nSamples, noise, hyperparameters } = selection;
+  if (family !== "classification" || dataSource !== "synthetic" || hasUploadedDataset || hasCustomDataset
+    || !isLocalBuiltinClassificationDataset(datasetName)) {
+    return "Local bundled-data Autopsy requires Iris, Wine, or Breast Cancer from the registered scikit-learn datasets.";
+  }
+  if (!LOCAL_AUTOPSY_CLASSIFIERS.includes(algorithm as typeof LOCAL_AUTOPSY_CLASSIFIERS[number])) {
+    return "Local bundled-data Autopsy supports 13 bounded classifiers; Gaussian Process and MLP remain excluded.";
+  }
+  const capability = localBuiltinClassificationCapability(datasetName)!;
+  const minimumRows = Math.max(10, capability.classCount * 4);
+  if (!Number.isInteger(nSamples) || nSamples < minimumRows || nSamples > capability.rows) {
+    return `${datasetName} contains ${capability.rows} registered rows; choose at least ${minimumRows} and no more than the available row count.`;
+  }
+  if (noise !== 0) return "Registered scikit-learn source rows are evaluated unchanged; bundled-data Autopsy requires noise fixed at zero.";
+  if (["rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting", "random-forest"].includes(algorithm) && nSamples > 400) {
+    return "Local SVM and ensemble Autopsy fits are limited to 400 bundled rows.";
+  }
+  const trainRows = nSamples - Math.ceil(nSamples * 0.25);
+  const parameterError = localClassifierParameterError(algorithm, hyperparameters, { rowCount: trainRows });
+  if (parameterError) return parameterError;
+  if (["qda", "perceptron"].includes(algorithm) && nSamples < 12) {
+    return `${algorithm} Autopsy needs at least 12 bundled rows for its stratified training fit.`;
+  }
+  if (algorithm === "knn" && (hyperparameters.n_neighbors ?? 5) >= trainRows) {
+    return "KNN neighbors must be lower than the stratified training row count.";
+  }
+  return null;
+}
+
+/** Explain whether the selected classification data source fits the local Autopsy path. */
+export function localAutopsyLimitReason(selection: LocalFirstSelection): string | null {
+  if (isLocalBuiltinClassificationDataset(selection.datasetName)) return localBuiltinAutopsyLimitReason(selection);
+  return localSyntheticAutopsyLimitReason(selection);
+}
+
 /** Return a reviewed reason when a legacy regression evaluation is too costly locally. */
 export function localRegressionEvaluationLimitReason(
   selection: LocalFirstSelection,
@@ -402,7 +439,7 @@ export function supportsLocalFirstRun(selection: LocalFirstSelection): boolean {
 
 /** True when the existing local Autopsy path can evaluate this bounded split. */
 export function supportsLocalHeldoutMetrics(selection: LocalFirstSelection): boolean {
-  return selection.family === "classification" && localSyntheticAutopsyLimitReason(selection) === null;
+  return selection.family === "classification" && localAutopsyLimitReason(selection) === null;
 }
 
 /** Eligibility for a stratified holdout over the mapped numeric CSV rows. */
