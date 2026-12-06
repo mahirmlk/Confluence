@@ -75,7 +75,7 @@ export const workspaceProjects = sqliteTable("workspace_projects", {
   deletedAt: integer("deletedAt"),
 }, (table) => [
   primaryKey({ columns: [table.ownerId, table.id] }),
-  index("workspace_projects_owner_updated_idx").on(table.ownerId, table.updatedAt),
+  index("workspace_projects_owner_updated_idx").on(table.ownerId, table.updatedAt.desc()),
   check("workspace_projects_revision_positive", sql`${table.revision} > 0`),
 ]);
 
@@ -83,7 +83,7 @@ export const workspaceAccountState = sqliteTable("workspace_account_state", {
   ownerId: text("ownerId").primaryKey().notNull().references(() => user.id, { onDelete: "cascade" }),
   status: text("status", { enum: ["active", "deleting"] }).notNull(),
   updatedAt: integer("updatedAt").notNull(),
-});
+}, (table) => [check("workspace_account_state_status_valid", sql`${table.status} IN ('active', 'deleting')`)]);
 
 export const workspaceSyncLeases = sqliteTable("workspace_sync_leases", {
   ownerId: text("ownerId").notNull().references(() => user.id, { onDelete: "cascade" }),
@@ -113,11 +113,12 @@ export const workspaceRuns = sqliteTable("workspace_runs", {
   primaryKey({ columns: [table.ownerId, table.id] }),
   foreignKey({ columns: [table.ownerId, table.projectId], foreignColumns: [workspaceProjects.ownerId, workspaceProjects.id] }),
   foreignKey({ columns: [table.ownerId, table.parentRunId], foreignColumns: [table.ownerId, table.id] }),
-  index("workspace_runs_owner_created_idx").on(table.ownerId, table.createdAt),
-  index("workspace_runs_owner_project_idx").on(table.ownerId, table.projectId, table.createdAt),
+  index("workspace_runs_owner_created_idx").on(table.ownerId, table.createdAt.desc()),
+  index("workspace_runs_owner_project_idx").on(table.ownerId, table.projectId, table.createdAt.desc()),
   check("workspace_runs_schema_version_supported", sql`${table.schemaVersion} = 1`),
   check("workspace_runs_payload_hash_length", sql`length(${table.payloadSha256}) = 64`),
   check("workspace_runs_payload_size_bounds", sql`${table.payloadBytes} > 0 AND ${table.payloadBytes} <= 2097152`),
+  check("workspace_runs_status_valid", sql`${table.status} IN ('pending', 'ready', 'deleting', 'deleted')`),
 ]);
 
 export const authSchema = { user, session, account, verification };

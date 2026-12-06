@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { and, count, desc, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { AuthEnvironment, D1Binding } from "./auth.js";
+import { workspaceDb } from "./db/client.js";
+import { workspaceProjects, workspaceRuns } from "./db/schema.js";
 
 export const MAX_SYNC_BATCH_RUNS = 25;
 export const MAX_SYNC_BATCH_BYTES = 12 * 1024 * 1024;
@@ -659,21 +662,36 @@ export async function listRuns(env: AuthEnvironment, ownerId: string, url: URL):
     if (!match) throw new WorkspaceError(400, "INVALID_CURSOR", "The run page cursor is invalid.");
     cursorDate = Number(match[1]); cursorId = match[2];
   }
-  const rows = projectId !== null
-    ? await env.DB.prepare(`SELECT id, projectId, parentRunId, title, schemaVersion, payloadSha256, payloadBytes, createdAt, syncedAt, status
-        FROM workspace_runs WHERE ownerId = ? AND projectId = ? AND status != 'deleted'
-        AND (? IS NULL OR createdAt < ? OR (createdAt = ? AND id < ?)) ORDER BY createdAt DESC, id DESC LIMIT ?`)
-      .bind(ownerId, projectId, cursorDate, cursorDate, cursorDate, cursorId, limit + 1).all<Record<string, unknown>>()
-    : await env.DB.prepare(`SELECT id, projectId, parentRunId, title, schemaVersion, payloadSha256, payloadBytes, createdAt, syncedAt, status
-        FROM workspace_runs WHERE ownerId = ? AND status != 'deleted'
-        AND (? IS NULL OR createdAt < ? OR (createdAt = ? AND id < ?)) ORDER BY createdAt DESC, id DESC LIMIT ?`)
-      .bind(ownerId, cursorDate, cursorDate, cursorDate, cursorId, limit + 1).all<Record<string, unknown>>();
-  const more = rows.results.length > limit;
-  const selected = rows.results.slice(0, limit).map((row) => ({
-    id: String(row.id), projectId: String(row.projectId), parentRunId: row.parentRunId === null ? null : String(row.parentRunId),
-    title: String(row.title), schemaVersion: 1 as const, payloadSha256: String(row.payloadSha256), payloadBytes: Number(row.payloadBytes),
-    createdAt: new Date(Number(row.createdAt)).toISOString(), syncedAt: new Date(Number(row.syncedAt)).toISOString(),
-    status: String(row.status) as "pending" | "ready" | "deleting",
+  const cursorPredicate = cursorDate === null || cursorId === null
+    ? undefined
+    : or(
+      lt(workspaceRuns.createdAt, cursorDate),
+      and(eq(workspaceRuns.createdAt, cursorDate), lt(workspaceRuns.id, cursorId)),
+    );
+  const db = workspaceDb(env.DB);
+  const rows = await db.select({
+    id: workspaceRuns.id,
+    projectId: workspaceRuns.projectId,
+    parentRunId: workspaceRuns.parentRunId,
+    title: workspaceRuns.title,
+    schemaVersion: workspaceRuns.schemaVersion,
+    payloadSha256: workspaceRuns.payloadSha256,
+    payloadBytes: workspaceRuns.payloadBytes,
+    createdAt: workspaceRuns.createdAt,
+    syncedAt: workspaceRuns.syncedAt,
+    status: workspaceRuns.status,
+  }).from(workspaceRuns).where(and(
+    eq(workspaceRuns.ownerId, ownerId),
+    ne(workspaceRuns.status, "deleted"),
+    projectId === null ? undefined : eq(workspaceRuns.projectId, projectId),
+    cursorPredicate,
+  )).orderBy(desc(workspaceRuns.createdAt), desc(workspaceRuns.id)).limit(limit + 1);
+  const more = rows.length > limit;
+  const selected = rows.slice(0, limit).map((row) => ({
+    id: row.id, projectId: row.projectId, parentRunId: row.parentRunId,
+    title: row.title, schemaVersion: row.schemaVersion as 1, payloadSha256: row.payloadSha256, payloadBytes: row.payloadBytes,
+    createdAt: new Date(row.createdAt).toISOString(), syncedAt: new Date(row.syncedAt).toISOString(),
+    status: row.status as "pending" | "ready" | "deleting",
   }));
   const last = selected.at(-1);
   return RunListSchema.parse({ runs: selected, nextCursor: more && last ? `${Date.parse(last.createdAt)}:${last.id}` : null });
@@ -681,12 +699,21 @@ export async function listRuns(env: AuthEnvironment, ownerId: string, url: URL):
 
 export async function listProjects(env: AuthEnvironment, ownerId: string): Promise<z.infer<typeof WorkspaceProjectListSchema>> {
   assertStorage(env);
-  const rows = await env.DB.prepare(`SELECT p.id, p.name, p.createdAt, count(CASE WHEN r.status != 'deleted' THEN 1 END) AS runCount
-    FROM workspace_projects AS p LEFT JOIN workspace_runs AS r ON r.ownerId = p.ownerId AND r.projectId = p.id
-    WHERE p.ownerId = ? AND p.deletedAt IS NULL GROUP BY p.ownerId, p.id, p.name, p.createdAt ORDER BY p.createdAt ASC, p.id ASC LIMIT 11`)
-    .bind(ownerId).all<Record<string, unknown>>();
-  return WorkspaceProjectListSchema.parse({ projects: rows.results.map((row) => ({
-    id: String(row.id), name: String(row.name), createdAt: new Date(Number(row.createdAt)).toISOString(), runCount: Number(row.runCount),
+  const rows = await workspaceDb(env.DB).select({
+    id: workspaceProjects.id,
+    name: workspaceProjects.name,
+    createdAt: workspaceProjects.createdAt,
+    runCount: count(sql`CASE WHEN ${workspaceRuns.status} != 'deleted' THEN 1 END`).mapWith(Number),
+  }).from(workspaceProjects).leftJoin(workspaceRuns, and(
+    eq(workspaceRuns.ownerId, workspaceProjects.ownerId),
+    eq(workspaceRuns.projectId, workspaceProjects.id),
+  )).where(and(
+    eq(workspaceProjects.ownerId, ownerId),
+    isNull(workspaceProjects.deletedAt),
+  )).groupBy(workspaceProjects.ownerId, workspaceProjects.id, workspaceProjects.name, workspaceProjects.createdAt)
+    .orderBy(workspaceProjects.createdAt, workspaceProjects.id).limit(11);
+  return WorkspaceProjectListSchema.parse({ projects: rows.map((row) => ({
+    id: row.id, name: row.name, createdAt: new Date(row.createdAt).toISOString(), runCount: row.runCount,
   })) });
 }
 
