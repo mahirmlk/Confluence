@@ -19,6 +19,7 @@ test("prediction explanation is a bounded local Pyodide operation using shared P
   assert.match(page, /operation: "prediction-explanation"/u);
   assert.match(page, /Use the server for this explanation/u);
   assert.match(page, /Computed locally with scikit-learn/u);
+  assert.match(page, /core SHA-256 \{explainProvenance\.ml_core_sha256\}/u);
   assert.match(worker, /operation === "prediction-explanation"/u);
   assert.match(worker, /validateSyntheticDiagnosticClassifier\(request\)/u);
   assert.match(worker, /compute_classification_prediction_explanation_from_data/u);

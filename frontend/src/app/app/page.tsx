@@ -407,6 +407,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [explainProgress, setExplainProgress] = useState("");
   const [explainError, setExplainError] = useState("");
   const [explainPoint, setExplainPoint] = useState<[number, number] | null>(null);
+  const [explainProvenance, setExplainProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const explainRequestRef = useRef<number | string | null>(null);
   const explainGenerationRef = useRef(0);
   const [learningMode, setLearningMode] = useState(false);
@@ -1121,6 +1122,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setExplainError("");
     setExplainProgress("");
     setExplainPoint(null);
+    setExplainProvenance(null);
     setLocalHeldoutMetrics(null);
     setLocalMetricsError("");
     setLocalMetricsProgress("");
@@ -2707,6 +2709,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       setExplainPoint(point);
       setExplainResult(null);
       setExplainError("");
+      setExplainProvenance(null);
       setExplainLoading(false);
       setActivePanel("explain");
       if (localFirstMode) {
@@ -2737,6 +2740,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           const output = await run.promise;
           if (generation === explainGenerationRef.current) {
             setExplainResult(output.result);
+            setExplainProvenance(output.provenance);
             setExplainProgress(`Computed locally with scikit-learn ${output.provenance.scikit_learn_version}.`);
           }
         } catch (err) {
@@ -2757,6 +2761,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         const res = await explainPrediction({ algorithm, dataset_name: datasetName, hyperparameters, point, noise, n_samples: nSamples });
         if (generation === explainGenerationRef.current) {
           setExplainResult(res);
+          setExplainProvenance(null);
           setExplainProgress("Computed by the Confluence API.");
         }
       } catch (err) {
@@ -2779,6 +2784,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     const generation = ++explainGenerationRef.current;
     setExplainLoading(true);
     setExplainError("");
+    setExplainProvenance(null);
     setExplainProgress("Sending this seeded dataset and point to the Confluence API by request…");
     try {
       const response = await explainPrediction({
@@ -2791,6 +2797,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       });
       if (generation === explainGenerationRef.current) {
         setExplainResult(response);
+        setExplainProvenance(null);
         setExplainProgress("Computed by the Confluence API at your request.");
       }
     } catch (error) {
@@ -3368,6 +3375,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "explain" && explainLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{explainProgress || "Computing the explanation…"}</p>{explainRequestRef.current !== null && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => { explainGenerationRef.current++; cancelLocalRequest(explainRequestRef.current); explainRequestRef.current = null; setExplainLoading(false); setExplainProgress("Local explanation canceled."); }}>Cancel</button>}</div>}
               {activePanel === "explain" && !explainLoading && explainProgress && <p className="text-xs text-muted-foreground" role="status">{explainProgress}</p>}
               {activePanel === "explain" && explainError && <p className="text-xs text-destructive" role="alert">{explainError}</p>}
+              {activePanel === "explain" && explainProvenance && <p className="text-[10px] text-muted-foreground">Runtime: Pyodide {explainProvenance.pyodide_version} · Python {explainProvenance.python_version} · scikit-learn {explainProvenance.scikit_learn_version} · core SHA-256 {explainProvenance.ml_core_sha256}</p>}
               {activePanel === "explain" && localFirstMode && explainPoint && dataSource === "synthetic" && <button type="button" disabled={explainLoading} onClick={() => void runServerPredictionExplanation()} className="mt-2 text-xs underline disabled:opacity-50">Use the server for this explanation</button>}
               {activePanel === "explain" && explainResult && <PredictionExplainer result={explainResult} />}
               {activePanel === "tree-build" && (
