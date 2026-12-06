@@ -21,5 +21,5 @@ test("Algorithm Race shares its seeded holdout core and prefers bounded local Py
   assert.match(component, /operation: "algorithm-race"/u);
   assert.match(component, /One stratified 80\/20 holdout/u);
   assert.match(component, /Use server fallback/u);
-  assert.match(app, /<AlgorithmRace[\s\S]*localFirstMode=\{localFirstMode\}/u);
+  assert.match(app, /<AlgorithmRace[\s\S]*localFirstMode=\{true\}/u);
 });
