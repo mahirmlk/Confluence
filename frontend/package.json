@@ -9,6 +9,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:lessons": "node --test tests/lesson-contract.test.cjs",
+    "test:education-local-explanations": "node --test tests/education-local-explanations.test.mjs",
     "test:neural": "node --test tests/neural-engine.test.cjs",
     "test:neural-activations": "node --test tests/neural-activation-substitution.test.cjs",
     "test:representation": "node --test tests/representation-debugger.test.cjs",

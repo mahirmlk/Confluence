@@ -3295,9 +3295,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         <MetricExplainerModal
           metric={metricExplainTarget.name}
           value={metricExplainTarget.value}
-          algorithm={algorithm}
-          datasetName={datasetName}
-          hyperparameters={hyperparameters}
           onClose={() => setMetricExplainTarget(null)}
         />
       )}

@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
-import { getLearningTip } from "@/lib/api/client";
+import { explainDisplayedMetric, getLearningBoundaryTip } from "@/lib/education/learning-explanations.mjs";
 
 interface LearningModeToggleProps {
   enabled: boolean;
@@ -25,32 +24,12 @@ export function LearningModeToggle({ enabled, onToggle }: LearningModeToggleProp
 
 interface LearningTooltipProps {
   algorithm: string;
-  hyperparameters: Record<string, number>;
   position: { x: number; y: number };
   element: string;
 }
 
-export function LearningTooltip({ algorithm, hyperparameters, position, element }: LearningTooltipProps) {
-  const [tip, setTip] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    getLearningTip({ algorithm, element, hyperparameters })
-      .then((res) => {
-        if (!cancelled) setTip(res.tip);
-      })
-      .catch(() => {
-        if (!cancelled) setTip(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [algorithm, element, hyperparameters]);
-
-  if (!tip && !loading) return null;
+export function LearningTooltip({ algorithm, position, element }: LearningTooltipProps) {
+  const tip = getLearningBoundaryTip(algorithm, element);
 
   return (
     <div
@@ -64,11 +43,7 @@ export function LearningTooltip({ algorithm, hyperparameters, position, element 
             {element === "boundary" ? "Decision Boundary" : "Info"}
           </span>
         </div>
-        {loading ? (
-          <div className="text-[10px] text-muted-foreground animate-pulse">Loading...</div>
-        ) : (
-          <p className="text-[11px] text-muted-foreground leading-relaxed">{tip}</p>
-        )}
+        <p className="text-[11px] text-muted-foreground leading-relaxed">{tip}</p>
       </div>
     </div>
   );
@@ -85,6 +60,12 @@ function ExplanationContent({ explanation }: { explanation: Record<string, unkno
         <div>
           <div className="text-muted-foreground mb-1">Formula:</div>
           <div className="font-mono text-foreground bg-muted px-3 py-2 rounded">{String(exp.formula)}</div>
+        </div>
+      )}
+      {typeof exp.value === "number" && Number.isFinite(exp.value) && (
+        <div>
+          <div className="text-muted-foreground mb-1">Displayed value:</div>
+          <div className="font-mono text-foreground bg-muted px-3 py-2 rounded">{exp.value.toFixed(4)}</div>
         </div>
       )}
       {exp.calculation && (
@@ -140,25 +121,11 @@ function ExplanationContent({ explanation }: { explanation: Record<string, unkno
 interface MetricExplainerModalProps {
   metric: string;
   value: number;
-  algorithm: string;
-  datasetName: string;
-  hyperparameters: Record<string, number>;
   onClose: () => void;
 }
 
-export function MetricExplainerModal({ metric, algorithm, datasetName, hyperparameters, onClose }: MetricExplainerModalProps) {
-  const [explanation, setExplanation] = useState<Record<string, unknown> | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  React.useEffect(() => {
-    setLoading(true);
-    import("@/lib/api/client").then(({ explainMetric }) => {
-      explainMetric({ metric, algorithm, dataset_name: datasetName, hyperparameters })
-        .then((res) => setExplanation(res.explanation))
-        .catch(() => setExplanation(null))
-        .finally(() => setLoading(false));
-    });
-  }, [metric, algorithm, datasetName, hyperparameters]);
+export function MetricExplainerModal({ metric, value, onClose }: MetricExplainerModalProps) {
+  const explanation = explainDisplayedMetric(metric, value);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
@@ -168,12 +135,10 @@ export function MetricExplainerModal({ metric, algorithm, datasetName, hyperpara
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm">✕</button>
         </div>
 
-        {loading ? (
-          <div className="text-sm text-muted-foreground animate-pulse py-8 text-center">Computing explanation...</div>
-        ) : explanation ? (
+        {explanation ? (
           <ExplanationContent explanation={explanation} />
         ) : (
-          <div className="text-sm text-muted-foreground py-8 text-center">Could not load explanation.</div>
+          <div className="text-sm text-muted-foreground py-8 text-center">No reviewed explanation is available for this metric yet.</div>
         )}
       </div>
     </div>
