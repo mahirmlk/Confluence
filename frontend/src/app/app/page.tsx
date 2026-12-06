@@ -3721,7 +3721,7 @@ function AppContent() {
                 />
               </div>
               <div className="border-t border-border pt-6 md:pt-8">
-                <AlgorithmRace datasetName={datasetName} noise={noise} nSamples={nSamples} localFirstMode={localFirstMode} runLocalExperiment={runCataloguedLocal} cancelLocalExperiment={cancelLocalRequest} />
+                <AlgorithmRace datasetName={datasetName} noise={noise} nSamples={nSamples} localFirstMode={true} runLocalExperiment={runCataloguedLocal} cancelLocalExperiment={cancelLocalRequest} />
               </div>
               <div className="border-t border-border pt-6 md:pt-8">
                 <BenchmarkSuite runLocalExperiment={runCataloguedLocal} cancelLocalExperiment={cancelLocalRequest} />
