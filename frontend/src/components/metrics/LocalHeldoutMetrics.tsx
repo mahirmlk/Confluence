@@ -5,7 +5,7 @@ import type { ModelAutopsyResponse } from "@/lib/api/client";
 
 export function LocalHeldoutMetrics({ result, classNames, dataDescription, preprocessingNote }: {
   result: ModelAutopsyResponse;
-  classNames?: string[];
+  classNames?: readonly string[];
   dataDescription?: string;
   preprocessingNote?: string;
 }) {
