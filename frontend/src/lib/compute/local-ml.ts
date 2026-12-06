@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-744e490b5dadb9c17523459f87271bf1205e0040d4be18e07240dc4955ce8715`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-d7236fa7b7114a86c50722eb2f952102fa7f4fbbe780cf55ef5702ac89d07726`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -261,6 +261,21 @@ export interface LocalHyperparameterComparisonResult {
   n_samples: number;
   resolution: number;
   seed: 42;
+}
+
+export interface LocalDatasetGeneratorRequest {
+  operation: "dataset-generator-preview";
+  generator: "spiral" | "xor" | "gaussian" | "swiss-roll" | "circles" | "moons" | "linearly-separable";
+  n_samples: number;
+  noise: number;
+  n_classes: number;
+}
+export interface LocalDatasetGeneratorResult {
+  X: number[][];
+  y: number[];
+  generator: LocalDatasetGeneratorRequest["generator"];
+  n_samples: number;
+  n_classes: number;
 }
 
 export interface LocalAlgorithmRaceResult {

@@ -23,6 +23,7 @@
     "test:benchmark-suite-local-route": "node --test tests/benchmark-suite-local-route.test.cjs",
     "test:hyperparameter-comparison-local-route": "node --test tests/hyperparameter-comparison-local-route.test.cjs",
     "test:comparison-mode-local-route": "node --test tests/comparison-mode-local-route.test.cjs",
+    "test:dataset-generator-local-route": "node --test tests/dataset-generator-local-route.test.cjs",
     "test:local-worker-cancellation": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/local-worker-cancellation.test.mjs",
     "test:local-runtime-probe": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/local-runtime-probe.test.mjs",
     "test:lab-route-capability": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/lab-route-capability.test.mjs",

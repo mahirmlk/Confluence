@@ -53,6 +53,39 @@ def make_checkerboard(n_samples: int = 300, noise: float = 0.1) -> tuple[np.ndar
     return X, y
 
 
+def make_interactive_dataset(generator: str, n_samples: int = 300, noise: float = 0.5, n_classes: int = 2):
+    """Run the existing bounded Data Generator Studio definitions locally.
+
+    These formulas and seeds are extracted from ``backend.app.algorithms.generators.core``.
+    """
+    if not isinstance(n_samples, int) or isinstance(n_samples, bool) or not 10 <= n_samples <= 5_000:
+        raise ValueError("Interactive dataset generation requires 10 to 5,000 rows.")
+    if not np.isfinite(noise) or not 0 <= noise <= 5:
+        raise ValueError("Interactive dataset noise must be between 0 and 5.")
+    if not isinstance(n_classes, int) or isinstance(n_classes, bool) or not 2 <= n_classes <= 5:
+        raise ValueError("Choose between two and five generated classes.")
+    if generator == "spiral":
+        return make_spirals(n_samples=n_samples, noise=noise, n_classes=n_classes)
+    if generator == "xor":
+        return make_xor(n_samples=n_samples, noise=noise)
+    if generator == "gaussian":
+        return make_blobs(n_samples=n_samples, centers=n_classes, cluster_std=noise, random_state=42)
+    if generator == "moons":
+        from sklearn.datasets import make_moons
+        return make_moons(n_samples=n_samples, noise=noise, random_state=42)
+    if generator == "circles":
+        from sklearn.datasets import make_circles
+        return make_circles(n_samples=n_samples, noise=noise, factor=0.5, random_state=42)
+    if generator == "linearly-separable":
+        return make_linearly_separable(n_samples=n_samples, noise=noise)
+    if generator == "swiss-roll":
+        t = 1.5 * np.pi * (1 + 2 * np.random.RandomState(42).rand(n_samples))
+        X = np.column_stack([t * np.cos(t), t * np.sin(t)])
+        X += np.random.RandomState(42).randn(*X.shape) * noise
+        return X, (t > np.median(t)).astype(int)
+    raise ValueError(f"Unknown interactive dataset generator: {generator}")
+
+
 def _load_two_features(loader, columns: tuple[int, int], n_samples: int, noise: float, noise_scale: str):
     data = loader()
     X = data.data[:, columns]

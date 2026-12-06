@@ -571,7 +571,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         algorithm: algorithm as LocalUploadedClassificationRequest["algorithm"],
         hyperparameters: Object.fromEntries(Object.entries(hyperparameters).filter((entry): entry is [string, number] => typeof entry[1] === "number")),
         X: points, y: labels, feature_names: ["Feature 1", "Feature 2"],
-        class_names: ["Blue class", "Red class"], resolution: Math.max(20, Math.min(120, resolution)),
+        class_names: [...new Set(labels)].sort((left, right) => left - right).map((label) => `Class ${label}`), resolution: Math.max(20, Math.min(120, resolution)),
       }, setLocalProgress);
       requestId = run.requestId;
       localRequestRef.current = requestId;
@@ -3085,8 +3085,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <DataGeneratorStudio
               onDatasetReady={(X, y, name) => {
                 useAppStore.getState().setDatasetName(name);
-                setDataSource("synthetic");
+                setCustomPoints(X.map((point, index) => ({ x: point[0], y: point[1], label: y[index] })));
+                setDataSource("custom");
               }}
+              runLocalExperiment={runCataloguedLocal}
+              cancelLocalExperiment={cancelLocalRequest}
             />
           </div>
         )}
