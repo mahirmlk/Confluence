@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-4333261c8b4cf24365bbfc07e44dd1ef7b2a4d8d05d16e4e733c6e195f3078d2`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-7665c985ffa8adca2190dbd0c24a2b9c94e46730c2bd4eed159d81f431f3a557`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -204,6 +204,33 @@ export interface LocalAlgorithmRaceRequest {
   noise: number;
   n_samples: number;
   resolution: number;
+}
+
+export interface LocalBenchmarkSuiteRequest {
+  operation: "benchmark-suite";
+  algorithms: string[];
+  datasets: string[];
+  noise: number;
+  n_samples: number;
+}
+export interface LocalBenchmarkSuiteResult {
+  results: Array<{
+    algorithm: string;
+    dataset: string;
+    accuracy: number | null;
+    train_time: number | null;
+    pred_time: number | null;
+    peak_memory_kb: null;
+    n_samples: number;
+    n_features: number;
+    n_train: number;
+    n_test: number;
+    random_state: 42;
+    error: string | null;
+  }>;
+  datasets: string[];
+  n_samples: number;
+  seed: 42;
 }
 
 export interface LocalAlgorithmRaceResult {

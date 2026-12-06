@@ -1,17 +1,39 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
-import { runBenchmark, type BenchmarkResult, ALL_CLASSIFICATION_ALGORITHMS, DEFAULT_DATASETS } from "./shared";
+import { runBenchmark as runServerBenchmark, type BenchmarkResult, ALL_CLASSIFICATION_ALGORITHMS, DEFAULT_DATASETS } from "./shared";
+import type { LocalBenchmarkSuiteRequest, LocalBenchmarkSuiteResult } from "@/lib/compute/local-ml";
+import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 
-export function BenchmarkSuite() {
+interface BenchmarkSuiteProps {
+  runLocalExperiment: <T>(request: Record<string, unknown>, onProgress: (message: string) => void) => CoordinatedLocalRun<T>;
+  cancelLocalExperiment: (runHandle: number | string | null) => void;
+}
+
+const LOCAL_DATASETS = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"]);
+const LOCAL_ALGORITHMS = new Set(["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "random-forest", "gradient-boosting", "gaussian-nb"]);
+type DisplayBenchmarkResult = Omit<BenchmarkResult, "accuracy" | "train_time" | "pred_time" | "peak_memory_kb"> & {
+  accuracy: number | null;
+  train_time: number | null;
+  pred_time: number | null;
+  peak_memory_kb: number | null;
+  n_train?: number;
+  n_test?: number;
+  random_state?: number;
+  error?: string | null;
+};
+
+export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: BenchmarkSuiteProps) {
   const [selectedAlgos, setSelectedAlgos] = useState<string[]>(["logistic-regression", "decision-tree", "random-forest", "rbf-svm"]);
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(["blobs", "moons", "iris"]);
-  const [results, setResults] = useState<BenchmarkResult[]>([]);
+  const [results, setResults] = useState<DisplayBenchmarkResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [localMessage, setLocalMessage] = useState("");
+  const [runHandle, setRunHandle] = useState<number | string | null>(null);
 
   const toggleAlgo = (algo: string) => {
-    setSelectedAlgos((prev) => prev.includes(algo) ? prev.filter((a) => a !== algo) : [...prev, algo]);
+    setSelectedAlgos((prev) => prev.includes(algo) ? prev.filter((a) => a !== algo) : prev.length < 6 ? [...prev, algo] : prev);
   };
 
   const toggleDataset = (ds: string) => {
@@ -19,20 +41,54 @@ export function BenchmarkSuite() {
   };
 
   const startBenchmark = useCallback(async () => {
+    if (selectedAlgos.length < 2 || selectedAlgos.length > 6 || selectedDatasets.length < 1 || selectedDatasets.length > 4
+      || selectedAlgos.some((algo) => !LOCAL_ALGORITHMS.has(algo)) || selectedDatasets.some((dataset) => !LOCAL_DATASETS.has(dataset))) {
+      setError("Local Benchmark supports two to six bounded classifiers across one to four bundled datasets. Use the explicit server option for other selections.");
+      return;
+    }
     setLoading(true);
     setError(null);
+    setResults([]);
+    setLocalMessage("Starting local Pyodide worker…");
+    let activeId: number | string | null = null;
     try {
-      const data = await runBenchmark({
+      const request: LocalBenchmarkSuiteRequest = {
+        operation: "benchmark-suite",
         algorithms: selectedAlgos,
         datasets: selectedDatasets,
         n_samples: 300,
         noise: 0.5,
-      });
-      setResults(data.results);
+      };
+      const run = runLocalExperiment<LocalBenchmarkSuiteResult>(request as unknown as Record<string, unknown>, setLocalMessage);
+      activeId = run.requestId;
+      setRunHandle(activeId);
+      const output = await run.promise;
+      if (!Array.isArray(output.result.results) || output.result.results.length !== selectedAlgos.length * selectedDatasets.length
+        || output.result.results.some((r) => !selectedAlgos.includes(r.algorithm) || !selectedDatasets.includes(r.dataset)
+          || (r.accuracy !== null && (!Number.isFinite(r.accuracy) || r.accuracy < 0 || r.accuracy > 1))
+          || (r.train_time !== null && (!Number.isFinite(r.train_time) || r.train_time < 0)))) {
+        throw new Error("The local worker returned invalid Benchmark results.");
+      }
+      setResults(output.result.results);
+      setLocalMessage(`One stratified 80/20 holdout per dataset · seed ${output.provenance.seed} · measured on this device · memory is not measured in Pyodide.`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Benchmark failed");
+    } finally {
+      if (activeId !== null) setRunHandle(null);
+      setLoading(false);
     }
-    setLoading(false);
+  }, [selectedAlgos, selectedDatasets, runLocalExperiment, runHandle]);
+
+  const startServerBenchmark = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await runServerBenchmark({ algorithms: selectedAlgos, datasets: selectedDatasets, n_samples: 300, noise: 0.5 });
+      setResults(data.results);
+      setLocalMessage("Existing FastAPI benchmark path selected explicitly.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Server benchmark failed");
+    } finally { setLoading(false); }
   }, [selectedAlgos, selectedDatasets]);
 
   const algoLabels: Record<string, string> = {
@@ -44,8 +100,8 @@ export function BenchmarkSuite() {
   const algoTimes: Record<string, number> = {};
   for (const r of results) {
     if (!algoScores[r.algorithm]) { algoScores[r.algorithm] = 0; algoTimes[r.algorithm] = 0; }
-    algoScores[r.algorithm] += r.accuracy;
-    algoTimes[r.algorithm] += r.train_time;
+    algoScores[r.algorithm] += r.accuracy ?? 0;
+    algoTimes[r.algorithm] += r.train_time ?? 0;
   }
   const rankedAlgos = Object.keys(algoScores).sort((a, b) => algoScores[b] - algoScores[a]);
 
@@ -57,7 +113,7 @@ export function BenchmarkSuite() {
         <div className="text-[10px] text-muted-foreground">Algorithms:</div>
         <div className="flex flex-wrap gap-1">
           {ALL_CLASSIFICATION_ALGORITHMS.map((algo) => (
-            <button key={algo} onClick={() => toggleAlgo(algo)}
+            <button key={algo} onClick={() => toggleAlgo(algo)} disabled={loading || (!selectedAlgos.includes(algo) && selectedAlgos.length >= 6)}
               className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
                 selectedAlgos.includes(algo) ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-accent"
               }`}>
@@ -71,7 +127,7 @@ export function BenchmarkSuite() {
         <div className="text-[10px] text-muted-foreground">Datasets:</div>
         <div className="flex flex-wrap gap-1">
           {DEFAULT_DATASETS.map((ds) => (
-            <button key={ds} onClick={() => toggleDataset(ds)}
+            <button key={ds} onClick={() => toggleDataset(ds)} disabled={loading || (!selectedDatasets.includes(ds) && selectedDatasets.length >= 4)}
               className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
                 selectedDatasets.includes(ds) ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-accent"
               }`}>
@@ -81,12 +137,18 @@ export function BenchmarkSuite() {
         </div>
       </div>
 
-      <button onClick={startBenchmark} disabled={loading || selectedAlgos.length === 0 || selectedDatasets.length === 0}
+      <div className="flex flex-wrap gap-2">
+      <button onClick={startBenchmark} disabled={loading || selectedAlgos.length < 2 || selectedDatasets.length === 0}
         className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50">
-        {loading ? "Running..." : "Run Benchmark"}
+        {loading ? "Running locally…" : "Run locally"}
       </button>
+      <button onClick={startServerBenchmark} disabled={loading || selectedAlgos.length === 0 || selectedDatasets.length === 0}
+        className="px-3 py-1.5 rounded-md border border-border text-xs font-medium hover:bg-accent disabled:opacity-50">Use server benchmark</button>
+      {runHandle !== null && <button onClick={() => { cancelLocalExperiment(runHandle); setRunHandle(null); setLoading(false); }} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel local run</button>}
+      </div>
 
       {error && <div className="text-xs text-red-500">{error}</div>}
+      {localMessage && <div className="text-[10px] text-muted-foreground">{localMessage}</div>}
 
       {results.length > 0 && (
         <>
@@ -116,7 +178,7 @@ export function BenchmarkSuite() {
                         return (
                           <td key={ds} className="px-2 py-1 text-center"
                             style={{ backgroundColor: `rgba(59, 130, 246, ${intensity * 0.5})` }}>
-                            {acc > 0 ? `${(acc * 100).toFixed(0)}%` : "-"}
+                            {r?.error ? "Error" : r?.accuracy != null ? `${(acc * 100).toFixed(0)}%` : "-"}
                           </td>
                         );
                       })}

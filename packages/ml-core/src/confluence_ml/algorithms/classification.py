@@ -110,6 +110,57 @@ def build_classification_estimator(algorithm: str, params: dict | None = None):
 RACE_CLASSIFIER_NAMES = frozenset(CLASSIFICATION_ALGORITHM_NAMES)
 
 
+def run_classification_benchmark(X: np.ndarray, y: np.ndarray, algorithms: list[str]) -> list[dict]:
+    """Measure seeded holdout accuracy and runtime for the existing estimator registry.
+
+    Python process memory tracing is intentionally not copied into this local
+    API: Pyodide does not expose a comparable per-fit memory measurement.
+    """
+    from sklearn.metrics import accuracy_score
+    from sklearn.model_selection import train_test_split
+
+    X = np.asarray(X, dtype=np.float64)
+    y = np.asarray(y)
+    if X.ndim != 2 or len(X) != len(y) or len(X) < 10:
+        raise ValueError("Benchmark data must contain at least 10 aligned rows and labels.")
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=y,
+    )
+    results = []
+    for algorithm in algorithms:
+        started = time.perf_counter()
+        try:
+            model = build_classification_estimator(algorithm, {})
+            model.fit(X_train, y_train)
+            trained = time.perf_counter()
+            for _ in range(10):
+                model.predict(X_test[:10])
+            predicted = time.perf_counter()
+            y_pred = model.predict(X_test)
+            results.append({
+                "algorithm": algorithm,
+                "accuracy": float(accuracy_score(y_test, y_pred)),
+                "train_time": float(trained - started),
+                "pred_time": float((predicted - trained) / 10),
+                "peak_memory_kb": None,
+                "n_samples": int(len(X)),
+                "n_features": int(X.shape[1]),
+                "n_train": int(len(X_train)),
+                "n_test": int(len(X_test)),
+                "random_state": 42,
+                "error": None,
+            })
+        except Exception as exc:
+            results.append({
+                "algorithm": algorithm, "accuracy": None, "train_time": None,
+                "pred_time": None, "peak_memory_kb": None, "n_samples": int(len(X)),
+                "n_features": int(X.shape[1]), "n_train": int(len(X_train)),
+                "n_test": int(len(X_test)), "random_state": 42,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+    return results
+
+
 def iter_classification_race_from_data(
     X: np.ndarray,
     y: np.ndarray,

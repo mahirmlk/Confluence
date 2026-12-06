@@ -50,7 +50,7 @@ export interface EngineRoute {
 const PYODIDE_OPERATIONS = new Set([
   "visualization", "synthetic-classification", "uploaded-classification", "uploaded-autopsy", "uploaded-permutation",
   "uploaded-calibration", "uploaded-fairness", "uploaded-robustness", "autopsy", "permutation",
-  "calibration", "fairness", "robustness", "pipeline", "regression", "regression-metrics", "training-errors", "training-playground", "algorithm-race",
+  "calibration", "fairness", "robustness", "pipeline", "regression", "regression-metrics", "training-errors", "training-playground", "algorithm-race", "benchmark-suite",
   "regression-learning-curve", "regression-cross-validation", "classification-metrics",
   "classification-learning-curve", "classification-cross-validation", "classification-coefficients", "recommendations",
   "clustering", "clustering-elbow", "decision-path", "dim-reduction", "pca-explore",
