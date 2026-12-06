@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { LocalMlWorkerClient, type LocalComputeResponse, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine } from "@/lib/compute/experiment-engine";
+import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine, type ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { probeLocalRuntime } from "@/lib/compute/local-runtime-probe";
 import type { ReplayRuntimeProvenance } from "@/lib/compute/worker-contract";
 import type { PredictionResponse } from "@/lib/api/client";
@@ -79,6 +80,7 @@ export function LogisticRegressionLesson() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [error, setError] = useState("");
   const clientRef = useRef<LocalMlWorkerClient | null>(null);
   const engineRef = useRef<PyodideEngine | null>(null);
@@ -115,6 +117,7 @@ export function LogisticRegressionLesson() {
     setConfig(nextConfig);
     setError("");
     setProgress("Starting local computation…");
+    setComputeEstimate(null);
     setRunning(true);
     const client = clientRef.current ?? (clientRef.current = new LocalMlWorkerClient());
     const engine = new PyodideEngine(client);
@@ -152,6 +155,7 @@ export function LogisticRegressionLesson() {
       if (!route.engine) throw new Error(route.support.reason);
       const estimate = await route.engine.estimate(experiment);
       if (generation !== generationRef.current) return;
+      setComputeEstimate(estimate);
       setProgress(`The worker will enforce local command bounds; runtime and memory are not measured. ${estimate.explanation}`);
       let result: PredictionResponse | null = null;
       let provenance: LocalRuntimeProvenance | null = null;
@@ -361,6 +365,7 @@ print(json.dumps({
                 <button type="button" onClick={reset} disabled={running && runIdRef.current === null} className="rounded-md border border-border px-3 py-2 text-xs">{lesson.challenge.resetLabel}</button>
               </div>
               <p role="status" aria-live="polite" className="min-h-5 text-xs text-muted-foreground">{progress}</p>
+              {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
               {error && <p role="alert" className="rounded border border-destructive/40 p-2 text-xs text-destructive">{error}</p>}
               <p className="text-[11px] leading-5 text-muted-foreground">First run downloads the pinned runtime from jsDelivr. No user data is uploaded. Cancel terminates the synchronous Python worker; an incomplete result is discarded.</p>
             </div>

@@ -5,6 +5,8 @@ import { useAppStore } from "@/lib/store";
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 
 interface RecommendPanelProps {
   onAlgorithmSelect: (name: string) => void;
@@ -38,6 +40,7 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
   const [recommendations, setRecommendations] = React.useState<Recommendation[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [message, setMessage] = React.useState("");
+  const [computeEstimate, setComputeEstimate] = React.useState<ComputeEstimate | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const clientRef = React.useRef<LocalMlWorkerClient | null>(null);
   const coordinatorRef = React.useRef<PyodideRunCoordinator | null>(null);
@@ -52,13 +55,14 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
     if (requestIdRef.current) void coordinatorRef.current?.cancel(requestIdRef.current);
     setLoading(true);
     setError(null);
+    setComputeEstimate(null);
     setMessage("Starting local analysis…");
     try {
       const client = clientRef.current ?? (clientRef.current = new LocalMlWorkerClient());
       const coordinator = coordinatorRef.current ?? (coordinatorRef.current = new PyodideRunCoordinator(client));
       const run = coordinator.start<{ recommendations: Recommendation[] }>({
         operation: "recommendations", dataset_name: datasetName, n_samples: nSamples, noise,
-      }, setMessage);
+      }, setMessage, undefined, setComputeEstimate);
       requestIdRef.current = run.requestId;
       const output = await run.promise;
       setRecommendations(parseRecommendations(output.result.recommendations));
@@ -108,6 +112,7 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
         No shape-based suggestions yet. Analyze the selected data to generate qualitative baselines.
       </p>}
       {message && <p className="text-[10px] text-muted-foreground" role="status">{message}</p>}
+      {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
       {error && <p className="text-[10px] text-destructive" role="alert">{error}</p>}
       <div className="space-y-2">
         {recommendations.map((rec) => (
