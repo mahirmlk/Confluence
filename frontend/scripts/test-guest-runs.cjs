@@ -59,6 +59,7 @@ const {
   createGuestWorkspaceSettings,
   createGuestProject,
   createGuestExperiment,
+  createGuestExperimentManifest,
   canAddGuestExperimentWithinBudget,
   createGuestRunLineage,
   createGuestRunDraft,
@@ -945,6 +946,43 @@ test("local experiment records are bounded, project-scoped, branchable, and incl
   assert.throws(() => createGuestExperiment("default", "  "), /readable characters/u);
   assert.throws(() => createGuestExperiment("default", "x".repeat(81)), /readable characters/u);
   assert.throws(() => createGuestExperiment("default", "bad\nname"), /readable characters/u);
+});
+
+test("experiment manifests preserve scientific metadata while excluding local notes, sample values, and result tensors", () => {
+  const experiment = createGuestExperiment("default", "Regularization study");
+  const run = makeRun({ title: "private run title" });
+  const annotation = createGuestRunAnnotation(run.id, {
+    notes: "private run note", tags: ["private-tag"], project_id: "default", experiment_id: experiment.id,
+  });
+  const parentId = "123e4567-e89b-42d3-a456-426614174022";
+  const manifest = createGuestExperimentManifest(
+    { ...experiment, notes: "private experiment note", tags: ["private-experiment-tag"], baseline_run_id: run.id },
+    [run], { [run.id]: annotation }, { [run.id]: createGuestRunLineage(run.id, parentId) },
+  );
+  assert.equal(manifest.artifact_type, "confluence-experiment-manifest");
+  assert.equal(manifest.experiment.baseline_run_id, run.id);
+  assert.equal(manifest.runs.length, 1);
+  assert.equal(manifest.runs[0].config.algorithm, run.config.algorithm);
+  assert.deepEqual(plainJson(manifest.runs[0].output.shape), [10, 10]);
+  assert.equal(manifest.runs[0].parent_run_id, parentId);
+  const serialized = JSON.stringify(manifest);
+  for (const privateValue of ["private run title", "private run note", "private-tag", "private experiment note", "private-experiment-tag"]) {
+    assert.equal(serialized.includes(privateValue), false);
+  }
+  assert.equal(Object.hasOwn(manifest.runs[0], "result"), false);
+  assert.equal(Object.hasOwn(manifest.runs[0], "source_data"), false);
+  assert.equal(manifest.runs[0].provenance.ml_core_sha256, run.provenance.ml_core_sha256);
+
+  const uploaded = makeUploadedRun({ featureNames: ["private upload feature"] });
+  const uploadedAnnotation = createGuestRunAnnotation(uploaded.id, {
+    project_id: "default", experiment_id: experiment.id,
+  });
+  const uploadedManifest = createGuestExperimentManifest(experiment, [uploaded], { [uploaded.id]: uploadedAnnotation }, {});
+  const uploadedSerialized = JSON.stringify(uploadedManifest);
+  assert.equal(uploadedSerialized.includes("b".repeat(64)), false);
+  assert.equal(uploadedSerialized.includes("private upload feature"), false);
+  assert.equal(uploadedSerialized.includes('"X"'), false);
+  assert.equal(uploadedSerialized.includes('"y"'), false);
 });
 
 test("guest workspace exposes project experiment grouping and immutable run assignment controls", () => {

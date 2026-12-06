@@ -10,6 +10,7 @@ import {
   clearGuestRuns,
   clearGuestSyncOutbox,
   compareGuestRuns,
+  createGuestExperimentManifest,
   createGuestRunDraft,
   deleteGuestRunDraft,
   deleteGuestExperiment,
@@ -77,6 +78,11 @@ async function downloadJson(run: GuestRunSnapshot, parentRunId: string | null): 
     payload,
   });
   downloadText(JSON.stringify(envelope), `confluence-run-${run.created_at.slice(0, 10)}-${run.id.slice(0, 8)}.json`, "application/json");
+}
+
+function downloadExperimentManifest(experiment: GuestExperiment, runs: GuestRunSnapshot[], annotations: Record<string, GuestRunAnnotation>, lineage: Record<string, GuestRunLineage>): void {
+  const manifest = createGuestExperimentManifest(experiment, runs, annotations, lineage);
+  downloadText(JSON.stringify(manifest, null, 2), `confluence-experiment-${experiment.id.slice(0, 8)}-manifest.json`, "application/json");
 }
 
 function downloadText(contents: string, filename: string, mediaType: string): void {
@@ -821,6 +827,8 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
                   <input value={experimentDrafts[activeExperiment.id]?.tags ?? activeExperiment.tags.join(", ")} maxLength={310} onChange={(event) => setExperimentDrafts((current) => ({ ...current, [activeExperiment.id]: { notes: current[activeExperiment.id]?.notes ?? activeExperiment.notes, tags: event.target.value } }))} className="mt-1 w-full rounded border border-border bg-background p-1.5 text-foreground" />
                 </label>
                 <button type="button" onClick={() => void saveExperimentMetadata(activeExperiment)} disabled={busy} className="rounded border border-border px-2 py-1 text-xs hover:bg-accent disabled:opacity-50">Save experiment notes</button>
+                <button type="button" onClick={() => downloadExperimentManifest(activeExperiment, runs, annotations, lineage)} className="rounded border border-border px-2 py-1 text-xs hover:bg-accent">Export manifest</button>
+                <p className="text-[10px] text-muted-foreground sm:col-span-3">The manifest includes configuration, lineage, output shapes, and runtime provenance. It excludes notes, tags, uploaded rows, point coordinates, and result tensors; export individual runs for those artifacts.</p>
                 <p className="text-[10px] text-muted-foreground sm:col-span-3">The experiment groups immutable run snapshots. Editing its notes, tags, or baseline never changes recorded results.</p>
               </div>
               {!projectRuns.some((run) => annotations[run.id]?.experiment_id === activeExperiment.id)

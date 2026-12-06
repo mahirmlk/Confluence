@@ -227,6 +227,32 @@ export interface GuestExperiment {
   updated_at: string;
 }
 
+export interface GuestExperimentManifest {
+  schema_version: 1;
+  artifact_type: "confluence-experiment-manifest";
+  exported_at: string;
+  experiment: Pick<GuestExperiment, "id" | "project_id" | "title" | "baseline_run_id" | "parent_experiment_id" | "created_at" | "updated_at">;
+  runs: Array<{
+    run_id: string;
+    created_at: string;
+    config: {
+      family: GuestRunConfig["family"];
+      algorithm: string;
+      dataset_name: string;
+      hyperparameters: GuestRunConfig["hyperparameters"];
+      noise: number;
+      n_samples: number;
+      resolution: number;
+      seed: number;
+      n_components?: number;
+    };
+    provenance: GuestRunProvenance;
+    parent_run_id: string | null;
+    output: { kind: "grid" | "cluster-label-grid" | "embedding"; shape: number[] };
+    snapshot_bytes: number;
+  }>;
+}
+
 export interface GuestProject {
   schema_version: 1;
   id: string;
@@ -1724,6 +1750,59 @@ export function createGuestExperiment(projectId: string, title: string, parentEx
     schema_version: 1, id: crypto.randomUUID(), project_id: projectId, title: normalizedTitle,
     notes: "", tags: [], baseline_run_id: null, parent_experiment_id: parentExperimentId,
     created_at: now, updated_at: now,
+  };
+}
+
+/** Export experiment structure without private notes/tags, sample rows, or result tensors. */
+export function createGuestExperimentManifest(
+  experiment: GuestExperiment,
+  runs: GuestRunSnapshot[],
+  annotations: Record<string, GuestRunAnnotation>,
+  lineage: Record<string, GuestRunLineage>,
+): GuestExperimentManifest {
+  const experimentMetadata = {
+    id: experiment.id,
+    project_id: experiment.project_id,
+    title: experiment.title,
+    baseline_run_id: experiment.baseline_run_id,
+    parent_experiment_id: experiment.parent_experiment_id,
+    created_at: experiment.created_at,
+    updated_at: experiment.updated_at,
+  };
+  const members = runs.filter((run) => annotations[run.id]?.project_id === experiment.project_id
+    && annotations[run.id]?.experiment_id === experiment.id);
+  return {
+    schema_version: 1,
+    artifact_type: "confluence-experiment-manifest",
+    exported_at: new Date().toISOString(),
+    experiment: experimentMetadata,
+    runs: members.map((run) => {
+      const config = run.config;
+      const output = "label_grid" in run.result
+        ? { kind: "cluster-label-grid" as const, shape: [run.result.label_grid.length, run.result.label_grid[0]?.length ?? 0] }
+        : "embedding" in run.result
+          ? { kind: "embedding" as const, shape: [run.result.embedding.length, run.result.embedding[0]?.length ?? 0] }
+          : { kind: "grid" as const, shape: [run.result.grid.length, run.result.grid[0]?.length ?? 0] };
+      return {
+        run_id: run.id,
+        created_at: run.created_at,
+        config: {
+          family: config.family,
+          algorithm: config.algorithm,
+          dataset_name: config.dataset_name,
+          hyperparameters: { ...config.hyperparameters },
+          noise: config.noise,
+          n_samples: config.n_samples,
+          resolution: config.resolution,
+          seed: config.seed,
+          ...(config.family === "dim-reduction" ? { n_components: config.n_components } : {}),
+        },
+        provenance: { ...run.provenance },
+        parent_run_id: lineage[run.id]?.parent_run_id ?? null,
+        output,
+        snapshot_bytes: run.byte_length,
+      };
+    }),
   };
 }
 
