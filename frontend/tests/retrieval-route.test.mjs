@@ -27,7 +27,10 @@ test("retrieval lab routes computation through its bounded local worker and shar
 
   assert.match(component, /new JavaScriptRunCoordinator/u);
   assert.match(component, /retrieval\.worker\.ts/u);
+  assert.match(component, /window\.setTimeout\(\(\) => \{/u);
+  assert.match(component, /window\.clearTimeout\(timer\)/u);
   assert.match(component, /aria-live="polite"/u);
+  assert.doesNotMatch(component, /API_URL|axios|fetch\(/u);
   assert.match(worker, /buildChunkIndex, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph/u);
   assert.match(worker, /Object\.keys\(value\)\.length === REQUEST_KEYS\.length/u);
   assert.match(worker, /algorithm: "retrieval"/u);

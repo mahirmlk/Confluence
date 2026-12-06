@@ -107,26 +107,32 @@ export function RetrievalLab() {
     }));
     setComputation(null);
     setComputeError("");
-    setComputeStatus("Indexing the fixed teaching corpus and scoring the current query locally…");
-    const run = coordinator.start<RetrievalComputation>("retrieval", {
-      operation: "retrieve", queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth,
-    }, (event: ExperimentEvent) => {
+    setComputeStatus("Applying the latest controls to the local retrieval run…");
+    let activeRunId: string | null = null;
+    const timer = window.setTimeout(() => {
       if (!current) return;
-      if (event.type === "queued") setComputeStatus(event.message);
-      if (event.type === "started") setComputeStatus("Chunking, BM25 scoring, evaluation, query fusion, and graph traversal are running in a dedicated local worker.");
-    });
-    void run.promise.then(({ result, provenance }) => {
-      if (!current) return;
-      setComputation(result);
-      setComputeStatus(`Computed by the local worker${provenance.worker_elapsed_ms !== undefined ? ` in ${provenance.worker_elapsed_ms} ms` : ""}. Device-specific estimates are not measured.`);
-    }).catch((error: unknown) => {
-      if (!current || (error instanceof DOMException && error.name === "AbortError")) return;
-      setComputeError(error instanceof Error ? error.message : "The local retrieval run failed safely.");
-      setComputeStatus("Local retrieval computation failed.");
-    });
+      const run = coordinator.start<RetrievalComputation>("retrieval", {
+        operation: "retrieve", queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth,
+      }, (event: ExperimentEvent) => {
+        if (!current) return;
+        if (event.type === "queued") setComputeStatus(event.message);
+        if (event.type === "started") setComputeStatus("Chunking, BM25 scoring, evaluation, query fusion, and graph traversal are running in a dedicated local worker.");
+      });
+      activeRunId = run.runId;
+      void run.promise.then(({ result, provenance }) => {
+        if (!current) return;
+        setComputation(result);
+        setComputeStatus(`Computed by the local worker${provenance.worker_elapsed_ms !== undefined ? ` in ${provenance.worker_elapsed_ms} ms` : ""}. Device-specific estimates are not measured.`);
+      }).catch((error: unknown) => {
+        if (!current || (error instanceof DOMException && error.name === "AbortError")) return;
+        setComputeError(error instanceof Error ? error.message : "The local retrieval run failed safely.");
+        setComputeStatus("Local retrieval computation failed.");
+      });
+    }, 120);
     return () => {
       current = false;
-      void coordinator.cancel(run.runId);
+      window.clearTimeout(timer);
+      if (activeRunId) void coordinator.cancel(activeRunId);
     };
   }, [queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth]);
 
