@@ -2161,6 +2161,7 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
     let foundRun = false;
     let existingAnnotation: GuestRunAnnotation | undefined;
     let annotation: GuestRunAnnotation | null = null;
+    let savedAnnotation: GuestRunAnnotation | null = null;
     const annotations = tx.objectStore(ANNOTATION_STORE_NAME);
     const allRunsRequest = runs.getAll();
     const allAnnotationsRequest = annotations.getAll();
@@ -2185,6 +2186,7 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
         return;
       }
       annotations.put(annotation);
+      savedAnnotation = annotation;
     };
     lookup.onsuccess = () => {
       if (!lookup.result) {
@@ -2213,7 +2215,11 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
       commitIfReady();
     };
     existingAnnotationRequest.onerror = () => { failure = existingAnnotationRequest.error ?? new Error("Could not read existing run metadata."); tx.abort(); };
-    tx.oncomplete = () => { db.close(); resolve(annotation); };
+    tx.oncomplete = () => {
+      db.close();
+      if (savedAnnotation) resolve(savedAnnotation);
+      else reject(new Error("Could not save guest run notes."));
+    };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
     tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
   });
