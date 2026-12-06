@@ -84,6 +84,17 @@ def test_synthetic_multiclass_autopsy_uses_stratified_holdout_and_class_metrics(
     assert len(result["metrics"]["confusion_matrix"]) == class_count
 
 
+@pytest.mark.parametrize("dataset_name,n_samples", [("iris", 10), ("wine", 12), ("breast-cancer", 10)])
+def test_registered_autopsy_sampling_preserves_each_class(dataset_name, n_samples):
+    X, y = generate_builtin_dataset(dataset_name, n_samples=n_samples, noise=0.0, stratified=True)
+    repeated_X, repeated_y = generate_builtin_dataset(dataset_name, n_samples=n_samples, noise=0.0, stratified=True)
+
+    assert X.shape == (n_samples, 2)
+    assert np.min(np.unique(y, return_counts=True)[1]) >= 2
+    np.testing.assert_array_equal(X, repeated_X)
+    np.testing.assert_array_equal(y, repeated_y)
+
+
 def test_autopsy_fits_pipeline_preprocessing_only_on_training_rows():
     rng = np.random.default_rng(31)
     X = rng.normal(size=(120, 3)) * np.array([1.0, 100.0, 0.01])

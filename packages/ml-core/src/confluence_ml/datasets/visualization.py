@@ -141,9 +141,45 @@ BUILTIN_FEATURE_NAMES = {
 }
 
 
-def generate_builtin_dataset(name: str, n_samples: int = 300, noise: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
-    """Generate one of the existing fixed dataset IDs without backend services."""
+def generate_builtin_dataset(
+    name: str,
+    n_samples: int = 300,
+    noise: float = 0.5,
+    *,
+    stratified: bool = False,
+    random_state: int = 42,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Generate one of the existing fixed dataset IDs without backend services.
+
+    ``stratified`` is an opt-in for held-out evaluation on registered datasets:
+    it selects a deterministic, class-stratified subset from the canonical
+    source rows. Source feature and label values are never modified.
+    """
     try:
+        if stratified and name in {"iris", "wine", "breast-cancer"}:
+            loader, columns = {
+                "iris": (load_iris, (2, 3)),
+                "wine": (load_wine, (0, 12)),
+                "breast-cancer": (load_breast_cancer, (0, 1)),
+            }[name]
+            data = loader()
+            X = data.data[:, columns]
+            y = data.target
+            if noise > 0:
+                rng = np.random.RandomState(42)
+                scale = 0.5 if name == "iris" else X.std(axis=0) * 0.3
+                X = X + rng.randn(*X.shape) * noise * scale
+            if n_samples < len(y):
+                from sklearn.model_selection import train_test_split
+
+                selected, _ = train_test_split(
+                    np.arange(len(y)),
+                    train_size=n_samples,
+                    random_state=random_state,
+                    stratify=y,
+                )
+                X, y = X[selected], y[selected]
+            return X, y
         return DATASET_GENERATORS[name](n=n_samples, noise=noise)
     except KeyError as exc:
         raise ValueError(f"Unknown built-in dataset: {name}") from exc

@@ -2,8 +2,8 @@
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = new URL(`/pyodide/v${PYODIDE_VERSION}/full/`, self.location.origin).href;
 const UPSTREAM_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.56/confluence_ml_core-0.1.56-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "40775be9cecdd35e768442f42d26a1bab9209692f87af547dc16ad0820184933";
+const CORE_WHEEL_URL = "/ml-core/v0.1.57/confluence_ml_core-0.1.57-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "a808bf86988d05e32f79b83c3e5673dca39d46e631ccdcb0b4fd716c11d71371";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -2042,7 +2042,10 @@ from confluence_ml.algorithms.classification import build_autopsy_classifier
 request = json.loads(confluence_request_json)
 is_registered = request["dataset_name"] in {"iris", "wine", "breast-cancer"}
 noise = 0.0 if is_registered else request["noise"]
-X, y = generate_builtin_dataset(request["dataset_name"], n_samples=request["n_samples"], noise=noise)
+X, y = generate_builtin_dataset(
+    request["dataset_name"], n_samples=request["n_samples"], noise=noise,
+    stratified=is_registered, random_state=request["random_state"],
+)
 if is_registered:
     from sklearn.pipeline import Pipeline
     from sklearn.preprocessing import StandardScaler
