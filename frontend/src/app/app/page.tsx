@@ -3739,7 +3739,7 @@ function AppContent() {
               <div className="border-t border-border pt-6 md:pt-8">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
                   <div>
-                    <CodeGenerator algorithm={algorithm} datasetName={datasetName} hyperparameters={hyperparameters} />
+                    <CodeGenerator algorithm={algorithm} datasetName={datasetName} hyperparameters={hyperparameters} noise={noise} nSamples={nSamples} resolution={resolution} />
                   </div>
                   <div className="h-72 md:h-96">
                     <AIAssistant algorithm={algorithm} datasetName={datasetName} />
