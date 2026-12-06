@@ -11,7 +11,7 @@ interface DataGeneratorStudioProps {
   cancelLocalExperiment: (runHandle: number | string | null) => void;
 }
 
-const GENERATORS = [
+const GENERATORS: Array<{ name: LocalDatasetGeneratorRequest["generator"]; label: string; description: string }> = [
   { name: "spiral", label: "Spiral", description: "Interleaving spiral arms" },
   { name: "xor", label: "XOR", description: "XOR pattern distribution" },
   { name: "gaussian", label: "Gaussian", description: "Gaussian blob clusters" },
@@ -22,7 +22,7 @@ const GENERATORS = [
 ];
 
 export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancelLocalExperiment }: DataGeneratorStudioProps) {
-  const [generator, setGenerator] = useState("spiral");
+  const [generator, setGenerator] = useState<LocalDatasetGeneratorRequest["generator"]>("spiral");
   const [nSamples, setNSamples] = useState(200);
   const [noise, setNoise] = useState(0.5);
   const [nClasses, setNClasses] = useState(2);
