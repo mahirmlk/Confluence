@@ -10,11 +10,16 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   const component = read("src/components/compare/BenchmarkSuite.tsx");
   const worker = read("public/workers/ml-core.worker.js");
   const engine = read("src/lib/compute/experiment-engine.ts");
+  const coordinator = read("src/lib/compute/pyodide-run-coordinator.ts");
   const core = read("../packages/ml-core/src/confluence_ml/algorithms/classification.py");
   const catalog = read("../packages/module-registry/index.cjs");
 
   assert.match(component, /operation: "benchmark-suite"/u);
   assert.match(component, /runLocalExperiment<LocalBenchmarkSuiteResult>/u);
+  assert.match(component, /createRunArtifactEnvelope/u);
+  assert.match(component, /artifactProvenance: output\.artifactProvenance/u);
+  assert.match(component, /Export local run JSON/u);
+  assert.match(component, /No fit ran/u);
   assert.match(component, /Use server benchmark/u);
   assert.match(component, /algoScoreCounts\[r\.algorithm\] \+= 1/u);
   assert.match(component, /title=\{r\?\.error/u);
@@ -24,5 +29,8 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   assert.match(worker, /run_classification_benchmark/u);
   assert.match(core, /"peak_memory_kb": None/u);
   assert.match(engine, /"algorithm-race", "benchmark-suite"/u);
+  assert.match(coordinator, /artifactProvenance = \{ \.\.\.event\.provenance \}/u);
+  assert.match(coordinator, /executionMode = "recorded-replay"/u);
+  assert.match(coordinator, /engineId = "ReplayEngine"/u);
   assert.match(catalog, /multi-dataset Benchmark Suite/u);
 });

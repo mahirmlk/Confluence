@@ -4,6 +4,7 @@ import React, { useState, useCallback } from "react";
 import { runBenchmark as runServerBenchmark, type BenchmarkResult, ALL_CLASSIFICATION_ALGORITHMS, DEFAULT_DATASETS } from "./shared";
 import type { LocalBenchmarkSuiteRequest, LocalBenchmarkSuiteResult } from "@/lib/compute/local-ml";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
+import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
 
 interface BenchmarkSuiteProps {
   runLocalExperiment: <T>(request: Record<string, unknown>, onProgress: (message: string) => void) => CoordinatedLocalRun<T>;
@@ -31,6 +32,15 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
   const [error, setError] = useState<string | null>(null);
   const [localMessage, setLocalMessage] = useState("");
   const [runHandle, setRunHandle] = useState<number | string | null>(null);
+  const [artifactContext, setArtifactContext] = useState<{
+    runId: string;
+    createdAt: string;
+    config: Record<string, unknown>;
+    provenance: Record<string, unknown>;
+    engineId: "PyodideEngine" | "ReplayEngine";
+    executionMode: "live-local" | "recorded-replay";
+    results: LocalBenchmarkSuiteResult;
+  } | null>(null);
 
   const toggleAlgo = (algo: string) => {
     setSelectedAlgos((prev) => prev.includes(algo) ? prev.filter((a) => a !== algo) : prev.length < 6 ? [...prev, algo] : prev);
@@ -49,6 +59,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
     setLoading(true);
     setError(null);
     setResults([]);
+    setArtifactContext(null);
     setLocalMessage("Starting local Pyodide worker…");
     let activeId: number | string | null = null;
     try {
@@ -70,7 +81,24 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
         throw new Error("The local worker returned invalid Benchmark results.");
       }
       setResults(output.result.results);
-      setLocalMessage(`One stratified 80/20 holdout per dataset · seed ${output.provenance.seed} · measured on this device · memory is not measured in Pyodide.`);
+      setArtifactContext({
+        runId: run.requestId,
+        createdAt: new Date().toISOString(),
+        config: {
+          operation: "benchmark-suite",
+          algorithms: [...selectedAlgos],
+          datasets: [...selectedDatasets],
+          n_samples: 300,
+          noise: 0.5,
+        },
+        provenance: output.artifactProvenance,
+        engineId: output.engineId,
+        executionMode: output.executionMode,
+        results: output.result,
+      });
+      setLocalMessage(output.executionMode === "recorded-replay"
+        ? `Exact benchmark result replayed from ${output.artifactProvenance.source_run_id} · original seed ${output.provenance.seed}. No fit ran.`
+        : `One stratified 80/20 holdout per dataset · seed ${output.provenance.seed} · measured on this device · memory is not measured in Pyodide.`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Benchmark failed");
     } finally {
@@ -82,6 +110,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
   const startServerBenchmark = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setArtifactContext(null);
     try {
       const data = await runServerBenchmark({ algorithms: selectedAlgos, datasets: selectedDatasets, n_samples: 300, noise: 0.5 });
       setResults(data.results);
@@ -90,6 +119,28 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
       setError(err instanceof Error ? err.message : "Server benchmark failed");
     } finally { setLoading(false); }
   }, [selectedAlgos, selectedDatasets]);
+
+  const exportRun = useCallback(async () => {
+    if (!artifactContext) return;
+    try {
+      const envelope = await createRunArtifactEnvelope({
+        run_id: artifactContext.runId,
+        module_id: "classical-ml-workspace",
+        execution_mode: artifactContext.executionMode,
+        created_at: artifactContext.createdAt,
+        engine_id: artifactContext.engineId,
+        config_field: "config",
+        provenance: artifactContext.provenance,
+        payload: { config: artifactContext.config, result: artifactContext.results },
+      });
+      downloadRunArtifactJson(`confluence-benchmark-${artifactContext.runId}.json`, envelope);
+      setLocalMessage(artifactContext.executionMode === "recorded-replay"
+        ? "Checksummed benchmark replay artifact downloaded with its source run provenance."
+        : "Checksummed local benchmark artifact downloaded with its exact configuration and worker provenance.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The benchmark artifact could not be exported.");
+    }
+  }, [artifactContext]);
 
   const algoLabels: Record<string, string> = {
     "logistic-regression": "LR", "knn": "KNN", "decision-tree": "DT", "rbf-svm": "SVM",
@@ -150,6 +201,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
       </button>
       <button onClick={startServerBenchmark} disabled={loading || selectedAlgos.length === 0 || selectedDatasets.length === 0}
         className="px-3 py-1.5 rounded-md border border-border text-xs font-medium hover:bg-accent disabled:opacity-50">Use server benchmark</button>
+      {artifactContext && <button type="button" onClick={() => void exportRun()} className="px-3 py-1.5 rounded-md border border-border text-xs font-medium hover:bg-accent">Export local run JSON</button>}
       {runHandle !== null && <button onClick={() => { cancelLocalExperiment(runHandle); setRunHandle(null); setLoading(false); }} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel local run</button>}
       </div>
 

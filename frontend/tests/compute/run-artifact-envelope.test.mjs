@@ -49,6 +49,38 @@ test("round-trips a bounded live TensorFlow checkpoint with exact runtime proven
   }), /provenance does not match/u);
 });
 
+test("round-trips a cached Pyodide replay without relabeling it as a live fit", async () => {
+  const replay = await createRunArtifactEnvelope({
+    run_id: "replay-run-42",
+    module_id: "classical-ml-workspace",
+    execution_mode: "recorded-replay",
+    created_at: "2026-12-06T00:00:00.000Z",
+    engine_id: "ReplayEngine",
+    config_field: "config",
+    provenance: {
+      engine: "ReplayEngine",
+      source_engine: "Pyodide Web Worker",
+      source_run_id: "source-run-41",
+      replayed_at: "2026-12-06T00:00:00.000Z",
+      source_provenance: {
+        engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7",
+        scikit_learn_version: "1.6.1", scikit_image_version: null, numpy_version: "2.2.2",
+        seed: 42, ml_core_sha256: "a".repeat(64), worker_elapsed_ms: 2100, cache_hit: false,
+      },
+    },
+    payload: { config: { operation: "benchmark-suite", algorithms: ["knn"] }, result: { accuracy: 0.9 } },
+  });
+  const decoded = await unwrapRunArtifactEnvelope(replay);
+  assert.equal(decoded.envelope.engine_id, "ReplayEngine");
+  assert.equal(decoded.envelope.execution_mode, "recorded-replay");
+  assert.equal(decoded.envelope.provenance.source_run_id, "source-run-41");
+  await assert.rejects(createRunArtifactEnvelope({ ...replay, execution_mode: "live-local" }), /execution mode does not match/u);
+  await assert.rejects(createRunArtifactEnvelope({
+    ...replay,
+    provenance: { ...replay.provenance, source_provenance: { ...replay.provenance.source_provenance, cache_hit: true } },
+  }), /provenance does not match/u);
+});
+
 test("round-trips an agent trace and evaluation with module-bound sandbox provenance", async () => {
   const workflow = await createRunArtifactEnvelope({
     run_id: "workflow-run-42",

@@ -97,6 +97,18 @@ function validateMetadata(input: Pick<RunArtifactEnvelope, "run_id" | "module_id
 
 function validateEngineProvenance(moduleId: string, engineId: string, provenance: unknown): provenance is Record<string, unknown> {
   if (!isRecord(provenance)) return false;
+  if (engineId === "ReplayEngine") {
+    if (!["classical-ml", "classical-ml-workspace", "logistic-regression", "pipeline-engineering"].includes(moduleId)
+      || Object.keys(provenance).some((key) => !["engine", "source_engine", "source_run_id", "replayed_at", "source_provenance"].includes(key))) return false;
+    const sourceProvenance = provenance.source_provenance;
+    return provenance.engine === "ReplayEngine"
+      && provenance.source_engine === "Pyodide Web Worker"
+      && typeof provenance.source_run_id === "string" && /^[A-Za-z0-9._:-]{1,96}$/.test(provenance.source_run_id)
+      && typeof provenance.replayed_at === "string" && provenance.replayed_at.length <= 40
+      && Number.isFinite(Date.parse(provenance.replayed_at)) && new Date(provenance.replayed_at).toISOString() === provenance.replayed_at
+      && validateEngineProvenance(moduleId, "PyodideEngine", sourceProvenance)
+      && sourceProvenance.cache_hit !== true;
+  }
   if (engineId === "TensorFlowEngine") {
     if (moduleId !== "neural-network") return false;
     if (Object.keys(provenance).some((key) => !["engine", "mode", "version", "backend", "started_at", "seed", "worker_elapsed_ms"].includes(key))) return false;
@@ -149,6 +161,13 @@ export async function createRunArtifactEnvelope(
 ): Promise<RunArtifactEnvelope> {
   validateMetadata(input);
   if (!validateEngineProvenance(input.module_id, input.engine_id, input.provenance)) throw new Error("Run artifact provenance does not match its module and engine.");
+  if ((input.engine_id === "ReplayEngine") !== (input.execution_mode === "recorded-replay")
+    || (input.engine_id === "PyodideEngine" && input.execution_mode !== "live-local")
+    || (input.engine_id === "TensorFlowEngine" && input.execution_mode !== "live-local")
+    || (input.engine_id === "SandboxAgentEngine" && input.execution_mode !== "deterministic-simulation")
+    || (input.engine_id === "JavaScriptEngine" && !["live-local", "deterministic-simulation"].includes(input.execution_mode))) {
+    throw new Error("Run artifact execution mode does not match its engine.");
+  }
   const config = input.payload[input.config_field];
   if (!isRecord(config)) throw new Error("The run artifact must reference its exact configuration object.");
   const serialized = payloadText(input.payload);
@@ -187,6 +206,13 @@ export async function unwrapRunArtifactEnvelope(value: unknown): Promise<{ envel
     config_field: value.config_field,
   } as Pick<RunArtifactEnvelope, "run_id" | "module_id" | "execution_mode" | "created_at" | "engine_id" | "config_field">;
   validateMetadata(metadata);
+  if ((value.engine_id === "ReplayEngine") !== (value.execution_mode === "recorded-replay")
+    || (value.engine_id === "PyodideEngine" && value.execution_mode !== "live-local")
+    || (value.engine_id === "TensorFlowEngine" && value.execution_mode !== "live-local")
+    || (value.engine_id === "SandboxAgentEngine" && value.execution_mode !== "deterministic-simulation")
+    || (value.engine_id === "JavaScriptEngine" && !["live-local", "deterministic-simulation"].includes(value.execution_mode as string))) {
+    throw new Error("The experiment artifact execution mode does not match its engine.");
+  }
   payloadText(value.provenance);
   const serialized = payloadText(value.payload);
   const bytes = new TextEncoder().encode(serialized).byteLength;
@@ -209,4 +235,17 @@ export async function unwrapRunArtifactEnvelope(value: unknown): Promise<{ envel
     payload: value.payload,
   };
   return { envelope, payload: value.payload };
+}
+
+/** Download a validated envelope without sending its contents to a service. */
+export function downloadRunArtifactJson(filename: string, envelope: RunArtifactEnvelope): void {
+  if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") {
+    throw new Error("Run artifact downloads are unavailable in this environment.");
+  }
+  const url = URL.createObjectURL(new Blob([JSON.stringify(envelope, null, 2)], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  globalThis.setTimeout(() => URL.revokeObjectURL(url), 0);
 }

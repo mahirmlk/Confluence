@@ -5,6 +5,7 @@ import { compareHyperparameters as compareOnServer, type HyperparamComparisonRes
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import type { LocalHyperparameterComparisonRequest, LocalHyperparameterComparisonResult } from "@/lib/compute/local-ml";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
+import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
 
 interface HyperparameterComparisonProps {
   algorithm: string;
@@ -25,6 +26,15 @@ export function HyperparameterComparison({ algorithm, datasetName, noise, nSampl
   const [error, setError] = useState<string | null>(null);
   const [localMessage, setLocalMessage] = useState("");
   const [runHandle, setRunHandle] = useState<number | string | null>(null);
+  const [artifactContext, setArtifactContext] = useState<{
+    runId: string;
+    createdAt: string;
+    config: Record<string, unknown>;
+    provenance: Record<string, unknown>;
+    engineId: "PyodideEngine" | "ReplayEngine";
+    executionMode: "live-local" | "recorded-replay";
+    results: LocalHyperparameterComparisonResult;
+  } | null>(null);
   const presets = HYPERPARAM_PRESETS[algorithm];
 
   const runComparison = useCallback(async () => {
@@ -37,6 +47,7 @@ export function HyperparameterComparison({ algorithm, datasetName, noise, nSampl
     setLoading(true);
     setError(null);
     setResults([]);
+    setArtifactContext(null);
     setLocalMessage("Starting local Pyodide worker…");
     let activeId: number | string | null = null;
     try {
@@ -58,7 +69,18 @@ export function HyperparameterComparison({ algorithm, datasetName, noise, nSampl
       }
       setResults(output.result.results);
       setGridBounds(output.result.grid_bounds);
-      setLocalMessage(`One stratified 80/20 holdout · seed ${output.provenance.seed} · ${output.result.n_samples} rows · Pyodide on this device.`);
+      setArtifactContext({
+        runId: run.requestId,
+        createdAt: new Date().toISOString(),
+        config: { ...request, configs: configs.map((config) => ({ ...config })) },
+        provenance: output.artifactProvenance,
+        engineId: output.engineId,
+        executionMode: output.executionMode,
+        results: output.result,
+      });
+      setLocalMessage(output.executionMode === "recorded-replay"
+        ? `Exact comparison result replayed from ${output.artifactProvenance.source_run_id} · original seed ${output.provenance.seed}. No fit ran.`
+        : `One stratified 80/20 holdout · seed ${output.provenance.seed} · ${output.result.n_samples} rows · Pyodide on this device.`);
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) {
         setError(cause instanceof Error ? cause.message : String(cause));
@@ -73,6 +95,7 @@ export function HyperparameterComparison({ algorithm, datasetName, noise, nSampl
     if (!presets) return;
     setLoading(true);
     setError(null);
+    setArtifactContext(null);
     try {
       const configs = presets.values.map((value) => ({ [presets.name]: value }));
       const data = await compareOnServer({ algorithm, dataset_name: datasetName, configs, noise, n_samples: nSamples, resolution: 80 });
@@ -83,6 +106,28 @@ export function HyperparameterComparison({ algorithm, datasetName, noise, nSampl
       setError(cause instanceof Error ? cause.message : "Failed to compare");
     } finally { setLoading(false); }
   }, [algorithm, datasetName, noise, nSamples, presets]);
+
+  const exportRun = useCallback(async () => {
+    if (!artifactContext) return;
+    try {
+      const envelope = await createRunArtifactEnvelope({
+        run_id: artifactContext.runId,
+        module_id: "classical-ml-workspace",
+        execution_mode: artifactContext.executionMode,
+        created_at: artifactContext.createdAt,
+        engine_id: artifactContext.engineId,
+        config_field: "config",
+        provenance: artifactContext.provenance,
+        payload: { config: artifactContext.config, result: artifactContext.results },
+      });
+      downloadRunArtifactJson(`confluence-hyperparameter-comparison-${artifactContext.runId}.json`, envelope);
+      setLocalMessage(artifactContext.executionMode === "recorded-replay"
+        ? "Checksummed comparison replay artifact downloaded with its source run provenance."
+        : "Checksummed local comparison artifact downloaded with its exact configuration and worker provenance.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The comparison artifact could not be exported.");
+    }
+  }, [artifactContext]);
 
   if (!presets) {
     return (
@@ -104,6 +149,7 @@ export function HyperparameterComparison({ algorithm, datasetName, noise, nSampl
           </button>
           <button onClick={runServerComparison} disabled={loading}
             className="px-3 py-1.5 rounded-md border border-border text-xs disabled:opacity-50">Use server comparison</button>
+          {artifactContext && <button type="button" onClick={() => void exportRun()} className="px-3 py-1.5 rounded-md border border-border text-xs">Export local run JSON</button>}
           {runHandle !== null && <button onClick={() => { cancelLocalExperiment(runHandle); setRunHandle(null); setLoading(false); }} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel</button>}
         </div>
       </div>

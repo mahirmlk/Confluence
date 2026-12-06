@@ -6,7 +6,13 @@ import type { ExperimentEvent } from "./worker-contract";
 export interface CoordinatedLocalRun<T> {
   /** Kept as the common UI handle; legacy callers may continue using numeric worker IDs. */
   requestId: string;
-  promise: Promise<{ result: T; provenance: LocalRuntimeProvenance }>;
+  promise: Promise<{
+    result: T;
+    provenance: LocalRuntimeProvenance;
+    artifactProvenance: Record<string, unknown>;
+    engineId: "PyodideEngine" | "ReplayEngine";
+    executionMode: "live-local" | "recorded-replay";
+  }>;
 }
 
 function formatDeclaredLimits(limits: Readonly<Record<string, unknown>>): string {
@@ -58,7 +64,13 @@ export class PyodideRunCoordinator {
     controller: AbortController,
     onProgress: (message: string) => void,
     onEstimate?: (estimate: ComputeEstimate) => void,
-  ): Promise<{ result: T; provenance: LocalRuntimeProvenance }> {
+  ): Promise<{
+    result: T;
+    provenance: LocalRuntimeProvenance;
+    artifactProvenance: Record<string, unknown>;
+    engineId: "PyodideEngine" | "ReplayEngine";
+    executionMode: "live-local" | "recorded-replay";
+  }> {
     onProgress("Checking local worker and WebAssembly support…");
     const probe = await probeLocalRuntime();
     if (controller.signal.aborted) throw new DOMException("Local computation canceled", "AbortError");
@@ -77,20 +89,35 @@ export class PyodideRunCoordinator {
 
     let result: T | null = null;
     let provenance: LocalRuntimeProvenance | null = null;
+    let artifactProvenance: Record<string, unknown> | null = null;
+    let engineId: "PyodideEngine" | "ReplayEngine" | null = null;
+    let executionMode: "live-local" | "recorded-replay" | null = null;
     for await (const event of route.engine.execute(experiment, controller.signal)) {
       if (event.type === "queued" || event.type === "progress") onProgress(event.message);
       else if (event.type === "result") {
         result = event.result as T;
-        if (event.source === "ReplayEngine") provenance = event.provenance.source_provenance;
-        else if (event.source === "Pyodide Web Worker") provenance = event.provenance;
-        else throw new Error("The Pyodide coordinator received provenance from an unsupported computation engine.");
+        if (event.source === "ReplayEngine") {
+          provenance = event.provenance.source_provenance;
+          artifactProvenance = { ...event.provenance };
+          engineId = "ReplayEngine";
+          executionMode = "recorded-replay";
+        } else if (event.source === "Pyodide Web Worker") {
+          provenance = event.provenance;
+          artifactProvenance = { ...event.provenance };
+          engineId = "PyodideEngine";
+          executionMode = "live-local";
+        } else {
+          throw new Error("The Pyodide coordinator received provenance from an unsupported computation engine.");
+        }
       } else if (event.type === "error") {
         throw new Error(event.message);
       } else if (event.type === "canceled") {
         throw new DOMException("Local computation canceled", "AbortError");
       }
     }
-    if (!result || !provenance) throw new Error("The local worker ended without a verified result and provenance.");
-    return { result, provenance };
+    if (!result || !provenance || !artifactProvenance || !engineId || !executionMode) {
+      throw new Error("The local worker ended without a verified result and provenance.");
+    }
+    return { result, provenance, artifactProvenance, engineId, executionMode };
   }
 }
