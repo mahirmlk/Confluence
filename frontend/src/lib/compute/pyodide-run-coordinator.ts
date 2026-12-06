@@ -24,12 +24,13 @@ export class PyodideRunCoordinator {
     request: Record<string, unknown>,
     onProgress: (message: string) => void,
     moduleId = "classical-ml-workspace",
+    onEstimate?: (estimate: ComputeEstimate) => void,
   ): CoordinatedLocalRun<T> {
     const runId = createLocalExperimentIdentity("run");
     const attemptId = createLocalExperimentIdentity("attempt");
     const controller = new AbortController();
     this.activeRuns.set(runId, controller);
-    const promise = this.execute<T>(moduleId, request, runId, attemptId, controller, onProgress)
+    const promise = this.execute<T>(moduleId, request, runId, attemptId, controller, onProgress, onEstimate)
       .finally(() => this.activeRuns.delete(runId));
     return { requestId: runId, promise };
   }
@@ -47,6 +48,7 @@ export class PyodideRunCoordinator {
     attemptId: string,
     controller: AbortController,
     onProgress: (message: string) => void,
+    onEstimate?: (estimate: ComputeEstimate) => void,
   ): Promise<{ result: T; provenance: LocalRuntimeProvenance }> {
     onProgress("Checking local worker and WebAssembly support…");
     const probe = await probeLocalRuntime();
@@ -60,7 +62,8 @@ export class PyodideRunCoordinator {
     });
     if (route.engine !== this.engine) throw new Error(route.support.reason);
     const estimate: ComputeEstimate = await route.engine.estimate(experiment);
-    onProgress(`${estimate.explanation} Catalog-declared bounds: ${JSON.stringify(estimate.resourceLimits)}. The worker checks exact operation and data limits before scientific packages load.`);
+    onEstimate?.(estimate);
+    onProgress(`${estimate.explanation} The worker checks exact operation and data limits before scientific packages load.`);
 
     let result: T | null = null;
     let provenance: LocalRuntimeProvenance | null = null;

@@ -82,6 +82,8 @@ import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/component
 import { API_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { isLocalFirstCandidate, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localFirstRunLimitReason, localRegressionEvaluationLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedPermutationImportance, supportsLocalUploadedRobustness, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
 import { isLocalBinarySyntheticClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability } from "@/lib/compute/local-dataset-capabilities";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
@@ -282,6 +284,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [localFirstMode, setLocalFirstMode] = useState(true);
   const [localFirstArmed, setLocalFirstArmed] = useState(false);
   const [localProgress, setLocalProgress] = useState("");
+  const [localComputeEstimate, setLocalComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [localError, setLocalError] = useState("");
   const [localProvenance, setLocalProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [resultProvenance, setResultProvenance] = useState<ResultProvenance | null>(null);
@@ -305,8 +308,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     const worker = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
     return localRunCoordinatorRef.current ?? (localRunCoordinatorRef.current = new PyodideRunCoordinator(worker));
   }, []);
-  const runCataloguedLocal = useCallback(<T,>(request: Record<string, unknown>, onProgress: (message: string) => void = setLocalProgress) =>
-    getLocalRunCoordinator().start<T>(request, onProgress), [getLocalRunCoordinator]);
+  const runCataloguedLocal = useCallback(<T,>(request: Record<string, unknown>, onProgress: (message: string) => void = setLocalProgress) => {
+    setLocalComputeEstimate(null);
+    return getLocalRunCoordinator().start<T>(request, onProgress, "classical-ml-workspace", setLocalComputeEstimate);
+  }, [getLocalRunCoordinator]);
   const cancelLocalRequest = useCallback((runHandle: number | string | null) => {
     if (runHandle === null) return;
     if (typeof runHandle === "number") localWorkerRef.current?.cancel(runHandle);
@@ -3058,6 +3063,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
         </div>
       )}
+      {localComputeEstimate && <div className="px-3 pb-2"><ComputeEstimateNote estimate={localComputeEstimate} /></div>}
 
       {result && (
         <section className="px-3 py-3 border-b border-border bg-card text-xs" aria-labelledby="result-provenance-title">
