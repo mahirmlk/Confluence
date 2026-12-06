@@ -27,11 +27,14 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
   const [noise, setNoise] = useState(0.5);
   const [nClasses, setNClasses] = useState(2);
   const [preview, setPreview] = useState<{ X: number[][]; y: number[] } | null>(null);
+  const [previewConfigKey, setPreviewConfigKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const runHandleRef = useRef<number | string | null>(null);
+  const configKey = JSON.stringify({ generator, nSamples, noise, nClasses });
+  const previewIsCurrent = preview !== null && previewConfigKey === configKey;
 
   const fetchPreview = useCallback(async () => {
     setLoading(true);
@@ -57,14 +60,17 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
         throw new Error("The local generator returned malformed samples or labels.");
       }
       setPreview({ X: output.result.X, y: output.result.y });
+      setPreviewConfigKey(configKey);
       setStatus(`Seeded ${generator} data · seed ${output.provenance.seed} · ${output.result.n_samples} samples · computed locally.`);
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : "Local generation failed.");
     } finally {
-      if (runHandleRef.current === activeId) runHandleRef.current = null;
-      setLoading(false);
+      if (runHandleRef.current === activeId) {
+        runHandleRef.current = null;
+        setLoading(false);
+      }
     }
-  }, [generator, nSamples, noise, nClasses, runLocalExperiment]);
+  }, [generator, nSamples, noise, nClasses, runLocalExperiment, configKey]);
 
   const fetchServerPreview = useCallback(async () => {
     setLoading(true);
@@ -72,21 +78,15 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
     try {
       const data = await generateDatasetV2({ generator, n_samples: nSamples, noise, n_classes: nClasses });
       setPreview({ X: data.X, y: data.y });
+      setPreviewConfigKey(configKey);
       setStatus("Existing FastAPI generator selected explicitly.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Server generation failed."); }
     finally { setLoading(false); }
-  }, [generator, nSamples, noise, nClasses]);
+  }, [generator, nSamples, noise, nClasses, configKey]);
 
-  useEffect(() => {
-    const timer = setTimeout(fetchPreview, 300);
-    return () => {
-      clearTimeout(timer);
-      if (runHandleRef.current !== null) {
-        cancelLocalExperiment(runHandleRef.current);
-        runHandleRef.current = null;
-      }
-    };
-  }, [fetchPreview, cancelLocalExperiment]);
+  useEffect(() => () => {
+    if (runHandleRef.current !== null) cancelLocalExperiment(runHandleRef.current);
+  }, [cancelLocalExperiment]);
 
   useEffect(() => {
     if (!preview || !canvasRef.current) return;
@@ -212,19 +212,22 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
         />
       </div>
 
+      {preview && !previewIsCurrent && <p className="text-[10px] text-muted-foreground" role="status">The controls changed. Generate again before using this preview.</p>}
       {loading && <div className="text-xs text-muted-foreground text-center animate-pulse">Generating...</div>}
       {status && <div className="text-[10px] text-muted-foreground" role="status">{status}</div>}
       {error && <div className="text-xs text-red-500" role="alert">{error}</div>}
+      <button type="button" onClick={() => void fetchPreview()} disabled={loading} className="w-full px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium disabled:opacity-50">{loading ? "Generating locally…" : "Generate locally"}</button>
+      {loading && runHandleRef.current !== null && <button type="button" onClick={() => { cancelLocalExperiment(runHandleRef.current); runHandleRef.current = null; setLoading(false); setStatus("Local generation canceled."); }} className="w-full px-3 py-2 rounded-md border border-border text-xs text-muted-foreground">Cancel local generation</button>}
       <button onClick={() => void fetchServerPreview()} disabled={loading} className="w-full px-3 py-2 rounded-md border border-border text-xs text-muted-foreground disabled:opacity-50">Use server generator</button>
 
       {/* Actions */}
       <button
         onClick={() => {
-          if (preview) {
+          if (previewIsCurrent && preview) {
             onDatasetReady(preview.X, preview.y, `generated-${generator}`);
           }
         }}
-        disabled={!preview || loading}
+        disabled={!previewIsCurrent || loading}
         className="w-full px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
       >
         Use This Dataset
