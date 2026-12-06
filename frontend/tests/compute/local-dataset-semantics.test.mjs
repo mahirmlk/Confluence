@@ -27,6 +27,13 @@ test("local synthetic classification documents dataset-specific perturbation sem
   assert.match(helpSource, /Other fixtures use the documented dataset-specific perturbation/u);
 });
 
+test("registered classification controls disclose unchanged rows and enforce dataset row bounds", () => {
+  assert.match(panelSource, /registeredClassificationCapability\.rows/u);
+  assert.match(panelSource, /Noise is fixed at zero/u);
+  assert.match(panelSource, /registeredClassificationCapability\.featureNames\.join/u);
+  assert.match(panelSource, /setNSamples\(registeredClassificationCapability\.rows\)/u);
+});
+
 test("local calibration presents the selected binary fixture and its actual noise semantics", () => {
   assert.match(workspaceSource, /isLocalBinarySyntheticClassificationDataset\(guestRunConfig\.dataset_name\)/u);
   assert.match(workspaceSource, /seeded \$\{guestRunConfig\.dataset_name\} fixture · noise \$\{guestRunConfig\.noise\}/u);

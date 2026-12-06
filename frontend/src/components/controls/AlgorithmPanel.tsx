@@ -6,7 +6,7 @@ import { HyperparameterSlider } from "./HyperparameterSlider";
 import { DatasetSelector } from "./DatasetSelector";
 import { DatasetInfoPanel } from "./DatasetInfoPanel";
 import type { DatasetMetaV2 } from "@/lib/api/client";
-import { isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability } from "@/lib/compute/local-dataset-capabilities";
+import { isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
 
 const FAMILY_OPTIONS: { value: AlgorithmFamily; label: string }[] = [
   { value: "classification", label: "Classification" },
@@ -29,10 +29,16 @@ export function AlgorithmPanel() {
     || (family === "classification" && isLocalSyntheticClassificationDataset(datasetName))
     ? localBuiltin2dDatasetCapability(datasetName)
     : null;
+  const registeredClassificationCapability = family === "classification" && isLocalBuiltinClassificationDataset(datasetName)
+    ? localBuiltinClassificationCapability(datasetName)
+    : null;
 
   useEffect(() => {
     if (family === "regression" && datasetName !== "sine" && nSamples > 442) setNSamples(442);
-  }, [family, datasetName, nSamples, setNSamples]);
+    if (registeredClassificationCapability && nSamples > registeredClassificationCapability.rows) {
+      setNSamples(registeredClassificationCapability.rows);
+    }
+  }, [family, datasetName, nSamples, setNSamples, registeredClassificationCapability]);
 
   const handleFamilyChange = (newFamily: AlgorithmFamily) => {
     setFamily(newFamily);
@@ -115,7 +121,9 @@ export function AlgorithmPanel() {
 
       <div className="space-y-3">
         <h2 className="text-sm font-medium text-foreground">Data Settings</h2>
-        {family !== "regression" || datasetName === "sine" ? (
+        {registeredClassificationCapability ? (
+          <p className="text-xs leading-5 text-muted-foreground">The registered scikit-learn {datasetName} observations are used unchanged. Noise is fixed at zero so plotted values retain their source semantics.</p>
+        ) : family !== "regression" || datasetName === "sine" ? (
           <HyperparameterSlider
             label={family === "dim-reduction" || (family === "classification" && isLocalSyntheticClassificationDataset(datasetName)) ? "Noise / generator scale" : "Noise"}
             value={noise}
@@ -127,6 +135,9 @@ export function AlgorithmPanel() {
         ) : (
           <p className="text-xs leading-5 text-muted-foreground">The bundled Diabetes observations are used unchanged. Synthetic target noise applies only to the sine dataset.</p>
         )}
+        {registeredClassificationCapability && (
+          <p className="text-xs leading-5 text-muted-foreground">{registeredClassificationCapability.rows} bundled rows · {registeredClassificationCapability.featureNames.join(" and ")} · {registeredClassificationCapability.classCount} target classes. Subsampling is deterministic and never fetches data from the network.</p>
+        )}
         {localDatasetCapability && (family === "dim-reduction" || family === "classification") && (
           <p className="text-xs leading-5 text-muted-foreground">
             {localDatasetCapability.source} · {localDatasetCapability.classCount} classes · {localDatasetCapability.inputFeatures} numeric input features. {localDatasetCapability.generatorParameter}
@@ -136,8 +147,8 @@ export function AlgorithmPanel() {
           label="Samples"
           value={nSamples}
           min={50}
-          max={family === "regression" && datasetName !== "sine" ? 442 : 2000}
-          step={50}
+          max={registeredClassificationCapability?.rows ?? (family === "regression" && datasetName !== "sine" ? 442 : 2000)}
+          step={registeredClassificationCapability ? 1 : 50}
           onChange={(v) => setNSamples(v)}
         />
       </div>
