@@ -15,7 +15,7 @@ test("Hyperparameter comparison uses the catalogued bounded local worker and kee
   assert.match(component, /operation: "hyperparameter-comparison"/u);
   assert.match(component, /runLocalExperiment<LocalHyperparameterComparisonResult>/u);
   assert.match(component, /createRunArtifactEnvelope/u);
-  assert.match(component, /artifactProvenance: output\.artifactProvenance/u);
+  assert.match(component, /provenance: output\.artifactProvenance/u);
   assert.match(component, /Export local run JSON/u);
   assert.match(component, /No fit ran/u);
   assert.match(component, /Use server comparison/u);

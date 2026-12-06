@@ -16,7 +16,7 @@ test("Comparison Mode runs each selected family through the catalogued local coo
   assert.match(component, /operation: "dim-reduction"/u);
   assert.match(component, /runLocalExperiment<ComparisonSlot\["result"\]>/u);
   assert.match(component, /createRunArtifactEnvelope/u);
-  assert.match(component, /artifactProvenance: output\.artifactProvenance/u);
+  assert.match(component, /provenance: output\.artifactProvenance/u);
   assert.match(component, /Export run JSON/u);
   assert.match(component, /no fit ran/u);
   assert.match(component, /Use Server for All/u);

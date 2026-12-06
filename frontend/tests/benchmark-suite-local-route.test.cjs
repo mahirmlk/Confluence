@@ -17,7 +17,7 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   assert.match(component, /operation: "benchmark-suite"/u);
   assert.match(component, /runLocalExperiment<LocalBenchmarkSuiteResult>/u);
   assert.match(component, /createRunArtifactEnvelope/u);
-  assert.match(component, /artifactProvenance: output\.artifactProvenance/u);
+  assert.match(component, /provenance: output\.artifactProvenance/u);
   assert.match(component, /Export local run JSON/u);
   assert.match(component, /No fit ran/u);
   assert.match(component, /Use server benchmark/u);
