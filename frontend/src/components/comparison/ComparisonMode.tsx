@@ -75,7 +75,7 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
         const request = slot.family === "classification"
           ? { operation: "synthetic-classification", algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters: pickParameters(localClassifierParameterKeys(slot.algorithm) ?? []), noise, n_samples: nSamples, resolution }
           : slot.family === "regression"
-            ? { operation: "regression", algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters: pickParameters(regressionKeys[slot.algorithm] ?? []), noise, n_samples: nSamples, resolution }
+            ? { operation: "regression", algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters: pickParameters(regressionKeys[slot.algorithm] ?? []), noise: datasetName === "sine" ? noise : 0, n_samples: nSamples, resolution }
             : slot.family === "clustering"
               ? { operation: "clustering", algorithm: slot.algorithm, dataset_name: "blobs", hyperparameters: pickParameters(clusterKeys), noise, n_samples: nSamples, resolution }
               : { operation: "dim-reduction", algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters: pickParameters(["perplexity", "n_neighbors"]), noise, n_samples: nSamples, n_components: 2 };
