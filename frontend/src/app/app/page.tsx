@@ -77,6 +77,7 @@ import {
   type DecisionPathResponse,
   type ModelAutopsyResponse,
   type PermutationImportanceResponse,
+  type PCAResponse,
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
