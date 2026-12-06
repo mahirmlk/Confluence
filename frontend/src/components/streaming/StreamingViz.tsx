@@ -94,7 +94,7 @@ export function StreamingViz({
   const wsRef = useRef<WebSocket | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
-  const localRequestRef = useRef<number | string | null>(null);
+  const localRequestRef = useRef<string | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const playbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reducedMotionRef = useRef(false);
