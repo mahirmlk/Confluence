@@ -45,6 +45,15 @@ export const LOCAL_AUTOPSY_CLASSIFIERS = Object.freeze(
   LOCAL_CLASSIFIER_ALGORITHMS.filter((algorithm) => LOCAL_CLASSIFIER_CAPABILITIES[algorithm].autopsy),
 ) as readonly LocalAutopsyClassifier[];
 
+/** Registered held-out Autopsy fits that standardize inside the training-fold pipeline. */
+export const LOCAL_AUTOPSY_STANDARDIZED_CLASSIFIERS = Object.freeze([
+  "logistic-regression", "knn", "linear-svm", "rbf-svm", "poly-svm", "perceptron",
+] as const satisfies readonly LocalAutopsyClassifier[]);
+
+export function localAutopsyUsesStandardScaling(algorithm: string): boolean {
+  return LOCAL_AUTOPSY_STANDARDIZED_CLASSIFIERS.includes(algorithm as typeof LOCAL_AUTOPSY_STANDARDIZED_CLASSIFIERS[number]);
+}
+
 export function isLocalClassifierAlgorithm(algorithm: string): algorithm is LocalClassifierAlgorithm {
   return Object.prototype.hasOwnProperty.call(LOCAL_CLASSIFIER_CAPABILITIES, algorithm);
 }

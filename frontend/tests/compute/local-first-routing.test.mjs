@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isLocalFirstCandidate, localFirstRunLimitReason, localRegressionEvaluationLimitReason, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localAutopsyLimitReason, localSyntheticAutopsyLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalUploadedClassification, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedRobustness, supportsLocalUploadedPermutationImportance, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "../../src/lib/compute/local-first-routing.ts";
-import { LOCAL_AUTOPSY_CLASSIFIERS, LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "../../src/lib/compute/local-classifier-capabilities.ts";
+import { LOCAL_AUTOPSY_CLASSIFIERS, LOCAL_AUTOPSY_STANDARDIZED_CLASSIFIERS, LOCAL_CLASSIFIER_ALGORITHMS, localAutopsyUsesStandardScaling, localClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "../../src/lib/compute/local-classifier-capabilities.ts";
 import { LOCAL_BUILTIN_CLASSIFICATION_CAPABILITIES, LOCAL_DIM_REDUCTION_DATASET_CAPABILITIES, LOCAL_DIM_REDUCTION_DATASETS, LOCAL_LDA_DATASETS, isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, localBuiltin2dDatasetCapability, supportsLocalLdaDataset } from "../../src/lib/compute/local-dataset-capabilities.ts";
 
 test("classifier capability registry covers worker and diagnostic contracts with bounded dataset budgets", () => {
@@ -11,6 +11,9 @@ test("classifier capability registry covers worker and diagnostic contracts with
   assert.equal(LOCAL_AUTOPSY_CLASSIFIERS.includes("gp-classifier"), false);
   assert.equal(LOCAL_AUTOPSY_CLASSIFIERS.includes("mlp"), false);
   assert.deepEqual(localClassifierParameterKeys("poly-svm"), ["C", "degree"]);
+  assert.deepEqual(LOCAL_AUTOPSY_STANDARDIZED_CLASSIFIERS, ["logistic-regression", "knn", "linear-svm", "rbf-svm", "poly-svm", "perceptron"]);
+  assert.equal(localAutopsyUsesStandardScaling("logistic-regression"), true);
+  assert.equal(localAutopsyUsesStandardScaling("decision-tree"), false);
   assert.equal(localClassifierParameterError("logistic-regression", { C: 0.01 }), null);
   assert.notEqual(localClassifierParameterError("logistic-regression", { C: 0 }), null);
   assert.notEqual(localClassifierParameterError("poly-svm", { C: 1, degree: 5.5 }), null);

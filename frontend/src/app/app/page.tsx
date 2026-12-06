@@ -85,6 +85,7 @@ import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { isLocalFirstCandidate, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localFirstRunLimitReason, localRegressionEvaluationLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedPermutationImportance, supportsLocalUploadedRobustness, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
+import { localAutopsyUsesStandardScaling } from "@/lib/compute/local-classifier-capabilities";
 import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
@@ -2146,7 +2147,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     ? guestRunConfig.dataset_name === "uploaded-csv"
       ? "StandardScaler is fit on training rows only; the visualization PCA projection is not reused. Rows remain in this browser."
       : localHeldoutBuiltinCapability
-        ? "Registered source rows are unchanged; scale-sensitive preprocessing is fit on training rows only. The visualization PCA projection is not reused."
+        ? localAutopsyUsesStandardScaling(guestRunConfig.algorithm)
+          ? "Registered source rows are unchanged. StandardScaler is fitted on the training split and applied to its holdout; the FastAPI fallback currently uses raw feature scales, so its metrics can differ. The visualization PCA projection is not reused."
+          : "Registered source rows are unchanged and this classifier uses their original feature scales. The visualization PCA projection is not reused."
         : "No uploaded source rows are used; the visualization fit is not reused."
     : undefined;
 
