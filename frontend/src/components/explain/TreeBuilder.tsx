@@ -38,8 +38,26 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
   const localRequestRef = useRef<string | null>(null);
+  const localConfigKey = JSON.stringify([datasetName, hyperparameters, noise, nSamples]);
+  const localConfigKeyRef = useRef(localConfigKey);
+  const localResultConfigKeyRef = useRef<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const playTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (localConfigKeyRef.current === localConfigKey) return;
+    localConfigKeyRef.current = localConfigKey;
+    const staleRequest = localRequestRef.current;
+    if (staleRequest !== null) void localCoordinatorRef.current?.cancel(staleRequest);
+    localRequestRef.current = null;
+    setLocalRunning(false);
+    if (staleRequest !== null || localResultConfigKeyRef.current !== null) {
+      setSteps([]);
+      setCurrentStep(0);
+      setLocalMessage("Configuration changed. Build the tree again to inspect its current fitted depths.");
+    }
+    localResultConfigKeyRef.current = null;
+  }, [localConfigKey]);
 
   const connect = useCallback(() => {
     if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
@@ -84,6 +102,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
   }, [datasetName, hyperparameters, noise, nSamples]);
 
   const startBuild = () => {
+    localResultConfigKeyRef.current = null;
     setSteps([]);
     setCurrentStep(0);
     connect();
@@ -136,6 +155,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
       });
       setSteps(nextSteps);
       setCurrentStep(0);
+      localResultConfigKeyRef.current = localConfigKey;
       setLocalMessage(`Computed five fitted tree depths locally · ${datasetName} · ${nSamples} rows · seed ${output.provenance.seed} · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}.`);
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : String(cause));

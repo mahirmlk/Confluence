@@ -55,7 +55,25 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
   const localRequestRef = useRef<number | string | null>(null);
+  const localConfigKey = JSON.stringify([algorithm, datasetName, hyperparameters, noise, nSamples]);
+  const localConfigKeyRef = useRef(localConfigKey);
+  const localResultConfigKeyRef = useRef<string | null>(null);
   const playTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (localConfigKeyRef.current === localConfigKey) return;
+    localConfigKeyRef.current = localConfigKey;
+    const staleRequest = localRequestRef.current;
+    if (staleRequest !== null) void localCoordinatorRef.current?.cancel(String(staleRequest));
+    localRequestRef.current = null;
+    setLocalRunning(false);
+    if (staleRequest !== null || localResultConfigKeyRef.current !== null) {
+      setFrames([]);
+      setCurrentFrame(0);
+      setLocalMessage("Configuration changed. Run the experiment again to inspect its current model states.");
+    }
+    localResultConfigKeyRef.current = null;
+  }, [localConfigKey]);
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
@@ -99,6 +117,7 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
   const startServerTraining = () => {
     if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
     localRequestRef.current = null;
+    localResultConfigKeyRef.current = null;
     setLocalRunning(false);
     setLocalMessage("Using the existing server WebSocket path.");
     setFrames([]);
@@ -145,6 +164,7 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
       }
       setFrames(output.result.frames);
       setCurrentFrame(0);
+      localResultConfigKeyRef.current = localConfigKey;
       setLocalMessage(`Computed model states on ${datasetName} · ${nSamples} rows · noise ${noise} · seed ${output.provenance.seed} · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}. Playback uses fitted-estimator outputs at ${output.result.resolution} × ${output.result.resolution} grid resolution.`);
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : String(cause));

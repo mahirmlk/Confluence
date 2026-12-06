@@ -95,9 +95,28 @@ export function StreamingViz({
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
   const localRequestRef = useRef<string | null>(null);
+  const localConfigKey = JSON.stringify([algorithm, hyperparameters, datasetName, resolution, noise, nSamples]);
+  const localConfigKeyRef = useRef(localConfigKey);
+  const localResultConfigKeyRef = useRef<string | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const playbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reducedMotionRef = useRef(false);
+
+  useEffect(() => {
+    if (localConfigKeyRef.current === localConfigKey) return;
+    localConfigKeyRef.current = localConfigKey;
+    const staleRequest = localRequestRef.current;
+    if (staleRequest !== null) void localCoordinatorRef.current?.cancel(staleRequest);
+    localRequestRef.current = null;
+    setLocalRunning(false);
+    if (staleRequest !== null || localResultConfigKeyRef.current !== null) {
+      framesRef.current = [];
+      setCurrentStep(0);
+      setTotalSteps(0);
+      setLocalMessage("Configuration changed. Run the experiment again to inspect its current fitted-estimator frames.");
+    }
+    localResultConfigKeyRef.current = null;
+  }, [localConfigKey]);
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -153,6 +172,7 @@ export function StreamingViz({
   const startStream = useCallback(() => {
     if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
     localRequestRef.current = null;
+    localResultConfigKeyRef.current = null;
     setLocalRunning(false);
     if (wsRef.current) wsRef.current.close();
     setStreamError(null);
@@ -223,7 +243,7 @@ export function StreamingViz({
       const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
       const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
       const localAlgorithm = algorithm === "sgd" ? "logistic-regression" : algorithm;
-      const modelParameters = algorithm === "sgd"
+      const modelParameters: Record<string, number> = algorithm === "sgd"
         ? { n_epochs: Math.min(hyperparameters.n_epochs ?? 20, 100) }
         : localAlgorithm === "mlp"
         ? { max_epochs: Math.min(hyperparameters.max_epochs ?? 50, 100), hidden_layer_sizes: Math.min(hyperparameters.hidden_layer_sizes ?? 100, 100) }
@@ -246,6 +266,7 @@ export function StreamingViz({
         throw new Error("The local worker returned invalid streaming frames.");
       }
       framesRef.current = frames;
+      localResultConfigKeyRef.current = localConfigKey;
       setTotalSteps(frames.length);
       setCurrentStep(1);
       drawGrid(frames[0].grid, frames[0].grid_kind, frames[0].class_count);
