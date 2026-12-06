@@ -403,6 +403,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
   const [showPointEditor, setShowPointEditor] = useState(false);
   const [explainResult, setExplainResult] = useState<ExplainPredictionResponse | null>(null);
+  const [explainLoading, setExplainLoading] = useState(false);
+  const [explainProgress, setExplainProgress] = useState("");
+  const [explainError, setExplainError] = useState("");
+  const [explainPoint, setExplainPoint] = useState<[number, number] | null>(null);
+  const explainRequestRef = useRef<number | string | null>(null);
+  const explainGenerationRef = useRef(0);
   const [learningMode, setLearningMode] = useState(false);
   const [metricExplainTarget, setMetricExplainTarget] = useState<{ name: string; value: number } | null>(null);
   const [showWrongPredictions, setShowWrongPredictions] = useState(false);
@@ -1105,6 +1111,16 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       analysisRequestRef.current = null;
       setAnalysisLoading(false);
     }
+    explainGenerationRef.current++;
+    if (explainRequestRef.current !== null) {
+      cancelLocalRequest(explainRequestRef.current);
+      explainRequestRef.current = null;
+      setExplainLoading(false);
+    }
+    setExplainResult(null);
+    setExplainError("");
+    setExplainProgress("");
+    setExplainPoint(null);
     setLocalHeldoutMetrics(null);
     setLocalMetricsError("");
     setLocalMetricsProgress("");
@@ -2681,24 +2697,103 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     if (learningMode && family === "classification") {
       if ((dataSource === "upload" && localCsvInput) || dataSource === "custom") {
         setExplainResult(null);
+        setExplainPoint(null);
+        setExplainError("Point explanations are unavailable for this data source because the plotted axes do not preserve the fitted model's original feature space.");
+        setExplainLoading(false);
         setActivePanel("explain");
         return;
       }
+      const point: [number, number] = [dataX, dataY];
+      setExplainPoint(point);
+      setExplainResult(null);
+      setExplainError("");
+      setExplainLoading(false);
+      setActivePanel("explain");
+      if (localFirstMode) {
+        if (explainRequestRef.current !== null) cancelLocalRequest(explainRequestRef.current);
+        explainRequestRef.current = null;
+        const generation = ++explainGenerationRef.current;
+        const datasets = ["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"];
+        const classifiers = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"];
+        if (!datasets.includes(datasetName) || !classifiers.includes(algorithm) || !localFirstEligible) {
+          setExplainProgress("Local explanation is unavailable for this setup. Use the explicit server action below if you want to send this seeded request to the API.");
+          return;
+        }
+        setExplainLoading(true);
+        setExplainProgress("Starting the bounded local prediction explanation…");
+        try {
+          const run = runCataloguedLocal<ExplainPredictionResponse>({
+            operation: "prediction-explanation",
+            algorithm,
+            dataset_name: datasetName,
+            hyperparameters: localClassificationParameters(algorithm, hyperparameters),
+            point,
+            noise,
+            n_samples: nSamples,
+          }, (message) => {
+            if (generation === explainGenerationRef.current) setExplainProgress(message);
+          });
+          explainRequestRef.current = run.requestId;
+          const output = await run.promise;
+          if (generation === explainGenerationRef.current) {
+            setExplainResult(output.result);
+            setExplainProgress(`Computed locally with scikit-learn ${output.provenance.scikit_learn_version}.`);
+          }
+        } catch (err) {
+          if (!(err instanceof DOMException && err.name === "AbortError") && generation === explainGenerationRef.current) {
+            setExplainError(err instanceof Error ? err.message : String(err));
+          }
+        } finally {
+          if (generation === explainGenerationRef.current) {
+            explainRequestRef.current = null;
+            setExplainLoading(false);
+          }
+        }
+        return;
+      }
       try {
-        const res = await explainPrediction({
-          algorithm,
-          dataset_name: datasetName,
-          hyperparameters,
-          point: [dataX, dataY],
-          noise,
-          n_samples: nSamples,
-        });
+        setExplainLoading(true);
+        const res = await explainPrediction({ algorithm, dataset_name: datasetName, hyperparameters, point, noise, n_samples: nSamples });
         setExplainResult(res);
-        setActivePanel("explain");
-      } catch (err) { console.error(err); }
+        setExplainProgress("Computed by the Confluence API.");
+      } catch (err) {
+        setExplainError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setExplainLoading(false);
+      }
     } else if (showPointEditor) {
       if (hasMappedLocalCsv || dataSource === "custom") setActivePanel("decision");
       else fetchDecisionPath([dataX, dataY]);
+    }
+  };
+
+  const runServerPredictionExplanation = async () => {
+    if (!explainPoint) return;
+    if (explainRequestRef.current !== null) {
+      cancelLocalRequest(explainRequestRef.current);
+      explainRequestRef.current = null;
+    }
+    const generation = ++explainGenerationRef.current;
+    setExplainLoading(true);
+    setExplainError("");
+    setExplainProgress("Sending this seeded dataset and point to the Confluence API by request…");
+    try {
+      const response = await explainPrediction({
+        algorithm,
+        dataset_name: datasetName,
+        hyperparameters,
+        point: explainPoint,
+        noise,
+        n_samples: nSamples,
+      });
+      if (generation === explainGenerationRef.current) {
+        setExplainResult(response);
+        setExplainProgress("Computed by the Confluence API at your request.");
+      }
+    } catch (error) {
+      if (generation === explainGenerationRef.current) setExplainError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (generation === explainGenerationRef.current) setExplainLoading(false);
     }
   };
 
@@ -3267,6 +3362,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               </>}
               {activePanel === "explain" && dataSource === "upload" && localCsvInput && <p className="text-xs text-muted-foreground" role="status">Point explanations are unavailable for this mapped CSV view. Its axes are standardized features or PCA components, and the worker does not retain a fitted estimator for arbitrary point queries. Use held-out Model Autopsy to inspect real mapped rows locally.</p>}
               {activePanel === "explain" && dataSource === "custom" && <p className="text-xs text-muted-foreground" role="status">Point explanations are unavailable for the custom point editor because the local worker does not retain its fitted estimator for arbitrary point queries. The plotted training points and decision surface remain available for inspection.</p>}
+              {activePanel === "explain" && explainLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{explainProgress || "Computing the explanation…"}</p>{explainRequestRef.current !== null && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => { explainGenerationRef.current++; cancelLocalRequest(explainRequestRef.current); explainRequestRef.current = null; setExplainLoading(false); setExplainProgress("Local explanation canceled."); }}>Cancel</button>}</div>}
+              {activePanel === "explain" && !explainLoading && explainProgress && <p className="text-xs text-muted-foreground" role="status">{explainProgress}</p>}
+              {activePanel === "explain" && explainError && <p className="text-xs text-destructive" role="alert">{explainError}</p>}
+              {activePanel === "explain" && localFirstMode && explainPoint && dataSource === "synthetic" && <button type="button" disabled={explainLoading} onClick={() => void runServerPredictionExplanation()} className="mt-2 text-xs underline disabled:opacity-50">Use the server for this explanation</button>}
               {activePanel === "explain" && explainResult && <PredictionExplainer result={explainResult} />}
               {activePanel === "tree-build" && (
                 <TreeBuilder

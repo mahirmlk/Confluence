@@ -53,7 +53,7 @@ const PYODIDE_OPERATIONS = new Set([
   "calibration", "fairness", "robustness", "pipeline", "regression", "regression-metrics", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview",
   "regression-learning-curve", "regression-cross-validation", "classification-metrics",
   "classification-learning-curve", "classification-cross-validation", "classification-coefficients", "recommendations",
-  "clustering", "clustering-elbow", "decision-path", "dim-reduction", "pca-explore",
+  "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "dim-reduction", "pca-explore",
 ]);
 
 const moduleFor = (id: string): LabModule | undefined => LAB_MODULES.find((labModule) => labModule.id === id);

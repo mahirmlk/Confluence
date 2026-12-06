@@ -29,6 +29,7 @@ test("Pyodide engine support is catalogued, probe-gated, and fixed-command only"
   assert.equal((await engine.supports(experiment({ request: { algorithm: "logistic-regression" } }), ready)).supported, true);
   assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "clustering-elbow" } }), ready)).supported, true);
   assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "decision-path" } }), ready)).supported, true);
+  assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "prediction-explanation" } }), ready)).supported, true);
   assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "algorithm-race" } }), ready)).supported, true);
   assert.equal((await engine.supports(experiment({ request: { operation: "unreviewed-elbow" } }), ready)).supported, false);
 });
