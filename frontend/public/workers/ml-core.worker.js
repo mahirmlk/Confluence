@@ -88,6 +88,11 @@ const LOCAL_SYNTHETIC_CLASS_COUNTS = {
   blobs: 2, "blobs-3class": 3, "blobs-4class": 4,
   moons: 2, circles: 2, spirals: 2, xor: 2, "linearly-separable": 2, checkerboard: 2,
 };
+const LOCAL_BUILTIN_CLASSIFICATION_DATASETS = {
+  iris: { classCount: 3, maxRows: 150, loader: "load_iris", columns: [2, 3] },
+  wine: { classCount: 3, maxRows: 178, loader: "load_wine", columns: [0, 12] },
+  "breast-cancer": { classCount: 2, maxRows: 569, loader: "load_breast_cancer", columns: [0, 1] },
+};
 
 function validateUploadedClassifierBudget(request, classCount) {
   const algorithm = request.algorithm;
@@ -159,6 +164,8 @@ function validate(request) {
   const allowedKeys = operation === "uploaded-classification"
     ? ["operation", "algorithm", "hyperparameters", "X", "y", "feature_names", "class_names", "resolution"]
     : operation === "synthetic-classification"
+      ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"]
+    : operation === "builtin-classification"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "resolution"]
     : operation === "classification-metrics"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples"]
@@ -310,6 +317,22 @@ function validate(request) {
     } else {
       validateUploadedClassifierBudget(request, classCount);
     }
+    return { ...request, operation, hyperparameters: { ...request.hyperparameters } };
+  }
+  if (operation === "builtin-classification") {
+    const dataset = LOCAL_BUILTIN_CLASSIFICATION_DATASETS[request.dataset_name];
+    if (!dataset || !LOCAL_CSV_CLASSIFIERS.includes(request.algorithm)) {
+      throw new Error("Choose one of the shared classifiers and a bundled two-feature scikit-learn dataset.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 10 || request.n_samples > dataset.maxRows
+      || !Number.isInteger(request.resolution) || request.resolution < 10 || request.resolution > MAX_RESOLUTION
+      || request.noise !== 0) {
+      throw new Error(`The bundled ${request.dataset_name} preview supports 10 to ${dataset.maxRows} sampled rows, grid resolution 10 to ${MAX_RESOLUTION}, and preserves the registered dataset values without added noise.`);
+    }
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype) {
+      throw new Error("Built-in classification parameters must be a plain object.");
+    }
+    validateUploadedClassifierBudget(request, dataset.classCount);
     return { ...request, operation, hyperparameters: { ...request.hyperparameters } };
   }
   if (operation === "classification-metrics") {
@@ -1383,7 +1406,7 @@ async function getRuntime(requestId) {
 }
 
 async function ensurePackages(pyodide, requestId, algorithm) {
-  const required = ["kmeans", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression", "dim-reduction", "pca-explore"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
+  const required = ["kmeans", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "permutation", "calibration", "fairness", "robustness", "pipeline", "regression", "dim-reduction", "pca-explore", "builtin-classification"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
   const missing = required.filter((name) => !loadedPackages.has(name));
   if (!missing.length) return;
   sendProgress(requestId, `Loading required local packages: ${missing.join(", ")}…`);
@@ -1394,7 +1417,7 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "uploaded-autopsy", "permutation", "uploaded-permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
+  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "uploaded-autopsy", "permutation", "uploaded-permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-classification", "builtin-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
   if (request.operation === "dataset-generator-preview") {
     sendProgress(requestId, `Generating ${request.n_samples} seeded ${request.generator} samples in the local worker…`);
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
@@ -1903,8 +1926,11 @@ json.dumps({
     sendEvent(requestId, "result", output);
     return;
   }
-  if (request.operation === "synthetic-classification") {
-    sendProgress(requestId, `Generating seeded ${request.dataset_name} data and fitting ${request.algorithm} locally…`);
+  if (request.operation === "synthetic-classification" || request.operation === "builtin-classification") {
+    const isBuiltin = request.operation === "builtin-classification";
+    sendProgress(requestId, isBuiltin
+      ? `Loading the bundled scikit-learn ${request.dataset_name} rows and fitting ${request.algorithm} locally…`
+      : `Generating seeded ${request.dataset_name} data and fitting ${request.algorithm} locally…`);
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
     const resultJson = await pyodide.runPythonAsync(`
 import json
@@ -1913,10 +1939,22 @@ import sklearn
 import skimage
 from skimage.measure import find_contours
 from confluence_ml.algorithms.classification import run_uploaded_classification_visualization, SYNTHETIC_SCALE_SENSITIVE_CLASSIFIERS
-from confluence_ml.datasets.visualization import generate_builtin_dataset
+from confluence_ml.datasets.visualization import generate_builtin_dataset, builtin_feature_names
 
 request = json.loads(confluence_request_json)
 X, y = generate_builtin_dataset(request["dataset_name"], n_samples=request["n_samples"], noise=request["noise"])
+if request["operation"] == "builtin-classification":
+    from sklearn.datasets import load_breast_cancer, load_iris, load_wine
+    loaders = {"iris": load_iris, "wine": load_wine, "breast-cancer": load_breast_cancer}
+    loader = loaders[request["dataset_name"]]
+    registered_data = loader()
+    source_labels = np.unique(y)
+    y = np.searchsorted(source_labels, y).astype(int)
+    class_names = [str(registered_data.target_names[int(label)]) for label in source_labels]
+    feature_names = [builtin_feature_names(request["dataset_name"], X.shape[1])[index] for index in range(X.shape[1])]
+else:
+    class_names = [f"Class {index}" for index in range(int(len(np.unique(y))))]
+    feature_names = builtin_feature_names(request["dataset_name"], X.shape[1])
 output = run_uploaded_classification_visualization(
     X, y, request["algorithm"], request["hyperparameters"], request["resolution"],
     minimum_resolution=10,
@@ -1924,7 +1962,8 @@ output = run_uploaded_classification_visualization(
 )
 grid = np.asarray(output["grid"], dtype=float)
 class_count = int(len(np.unique(y)))
-output["viz_metadata"]["class_names"] = [f"Class {index}" for index in range(class_count)]
+output["viz_metadata"]["class_names"] = class_names
+output["viz_metadata"]["feature_names"] = feature_names
 json.dumps({
     "result": {
         "grid": output["grid"],

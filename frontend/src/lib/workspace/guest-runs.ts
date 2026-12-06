@@ -1,6 +1,6 @@
 
 import { LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget as getLocalClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "../compute/local-classifier-capabilities.ts";
-import { isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "../compute/local-dataset-capabilities.ts";
+import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltinClassificationCapability, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalBuiltinClassificationDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "../compute/local-dataset-capabilities.ts";
 
 export const GUEST_RUN_SCHEMA_VERSION = 1;
 export const GUEST_RUN_LIMIT = 25;
@@ -27,7 +27,7 @@ export const DEFAULT_GUEST_PROJECT_ID = "default";
 export interface GuestClassificationRunConfig {
   family: "classification";
   algorithm: GuestUploadedClassifier;
-  dataset_name: LocalSyntheticClassificationDataset;
+  dataset_name: LocalSyntheticClassificationDataset | LocalBuiltinClassificationDataset;
   hyperparameters: { C?: number; var_smoothing?: number; max_depth?: number; n_neighbors?: number; n_estimators?: number; degree?: number; reg_param?: number; length_scale?: number; alpha?: number; hidden_layer_sizes?: number };
   noise: number;
   n_samples: number;
@@ -364,14 +364,18 @@ function validateGuestRunConfig(config: GuestRunConfig): void {
       ? (GUEST_UPLOADED_CLASSIFIERS as readonly string[]).includes(config.algorithm)
       : isCustomPointsConfig
         ? (GUEST_UPLOADED_CLASSIFIERS as readonly string[]).includes(config.algorithm)
-      : isLocalSyntheticClassificationDataset(config.dataset_name) && (GUEST_SYNTHETIC_CLASSIFIERS as readonly string[]).includes(config.algorithm)
+      : (isLocalSyntheticClassificationDataset(config.dataset_name) || isLocalBuiltinClassificationDataset(config.dataset_name)) && (GUEST_SYNTHETIC_CLASSIFIERS as readonly string[]).includes(config.algorithm)
     : ["sine", "diabetes", "diabetes-full"].includes(config.dataset_name) && (["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor", "knn-regressor", "random-forest-regressor", "gradient-boosting-regressor", "gaussian-process-regressor", "mlp-regressor"] as const).includes(config.algorithm);
   if (!supportedConfig) {
     throw new Error("This guest workspace configuration is outside the supported local preview contract.");
   }
-  if (config.family === "classification" && !isUploadedCsvConfig && !isCustomPointsConfig
+  if (config.family === "classification" && !isUploadedCsvConfig && !isCustomPointsConfig && isLocalSyntheticClassificationDataset(config.dataset_name)
     && config.n_samples < (localSyntheticClassificationMinimumRows(config.dataset_name) ?? Infinity)) {
     throw new Error("The synthetic classifier run does not contain enough examples for every class.");
+  }
+  if (config.family === "classification" && isLocalBuiltinClassificationDataset(config.dataset_name)
+    && (config.noise !== 0 || config.n_samples < 10 || config.n_samples > localBuiltinClassificationCapability(config.dataset_name)!.rows)) {
+    throw new Error("The bundled scikit-learn preview must use 10 to the registered dataset row count and zero noise.");
   }
   if (isUploadedCsvConfig && (
     !/^[a-f0-9]{64}$/i.test(config.source_sha256)
@@ -666,7 +670,9 @@ export function guestRunRequestMatchesConfig(config: GuestRunConfig | null, evid
       ? evidence?.dataset === guestCustomPointsEvidenceDataset(config)
     : config?.family === "dim-reduction"
       ? evidence?.dataset === `built-in ${config.dataset_name}`
-    : Boolean(config && evidence?.dataset === `synthetic ${config.dataset_name}`);
+    : config?.family === "classification" && isLocalBuiltinClassificationDataset(config.dataset_name)
+      ? evidence?.dataset === `scikit-learn ${config.dataset_name} (registered built-in)`
+      : Boolean(config && evidence?.dataset === `synthetic ${config.dataset_name}`);
   return Boolean(config
     && evidence
     && evidence.algorithm === config.algorithm
@@ -804,10 +810,13 @@ export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnap
     validateGuestClusteringResult(input.config, input.result as GuestClusteringRunResult);
   } else {
   const result = input.result as GuestClassificationRunResult | GuestRegressionRunResult;
-  const syntheticClassCount = input.config.family === "classification" && !uploadedCsvConfig && !customPointsConfig
+  const syntheticClassCount = input.config.family === "classification" && !uploadedCsvConfig && !customPointsConfig && isLocalSyntheticClassificationDataset(input.config.dataset_name)
     ? localSyntheticClassificationClassCount(input.config.dataset_name)
     : null;
-  const classificationClassCount = uploadedCsvConfig?.class_names.length ?? (customPointsConfig ? customPointsConfig.class_names.length : syntheticClassCount);
+  const builtinCapability = input.config.family === "classification" && isLocalBuiltinClassificationDataset(input.config.dataset_name)
+    ? localBuiltinClassificationCapability(input.config.dataset_name)
+    : null;
+  const classificationClassCount = uploadedCsvConfig?.class_names.length ?? (customPointsConfig ? customPointsConfig.class_names.length : syntheticClassCount ?? builtinCapability?.classCount ?? null);
   if (!isFiniteGrid(result?.grid)) {
     throw new Error("This result has an unsupported grid shape.");
   }
@@ -856,7 +865,7 @@ export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnap
   if (result.points.X.length !== input.config.n_samples
     || result.points.y.length !== result.points.X.length
     || result.points.X.some((point) => point.length !== 2 || point.some((value) => !Number.isFinite(value)))
-    || (input.config.family === "classification" && !uploadedCsvConfig && !customPointsConfig
+    || (input.config.family === "classification" && !uploadedCsvConfig && !customPointsConfig && syntheticClassCount !== null
       && result.points.y.some((value) => !Number.isInteger(value) || value < 0 || value >= (syntheticClassCount ?? 0)))
     || ((uploadedCsvConfig || customPointsConfig) && result.points.y.some((value) => value >= (uploadedCsvConfig?.class_names.length ?? customPointsConfig?.class_names.length ?? 0)))) {
     throw new Error("The saved sample rows do not match the guest workspace configuration.");
@@ -900,6 +909,17 @@ export function createGuestRunSnapshot(input: CreateGuestRunInput): GuestRunSnap
       || JSON.stringify(uploadedMetadata.class_names) !== JSON.stringify(Array.from({ length: syntheticClassCount }, (_, index) => `Class ${index}`))
       || new Set(result.points.y).size !== syntheticClassCount)) {
     throw new Error("The synthetic multi-class plot must retain its exact encoded class labels.");
+  }
+  if (builtinCapability) {
+    const observedLabels = [...new Set(result.points.y)].sort((a, b) => a - b);
+    const expectedClassNames = observedLabels.map((label) => builtinCapability.classNames[label]);
+    if (!uploadedMetadata || uploadedMetadata.original_features !== 2 || uploadedMetadata.displayed_dimensions !== 2
+      || !uploadedMetadata.scaled || uploadedMetadata.pca_applied
+      || JSON.stringify(uploadedMetadata.feature_names) !== JSON.stringify(builtinCapability.featureNames)
+      || JSON.stringify(uploadedMetadata.class_names) !== JSON.stringify(expectedClassNames)
+      || result.points.y.some((label) => !Number.isInteger(label) || label < 0 || label >= builtinCapability.classCount)) {
+      throw new Error("The registered dataset preview metadata or encoded source labels do not match the bundled scikit-learn dataset.");
+    }
   }
   if (![result.grid_bounds.x_min, result.grid_bounds.x_max, result.grid_bounds.y_min, result.grid_bounds.y_max].every(Number.isFinite)
     || result.grid_bounds.x_min >= result.grid_bounds.x_max
@@ -1206,10 +1226,13 @@ export function guestRunPythonSource(run: GuestRunSnapshot): string {
   const customPointsConfig = config.family === "classification" && config.dataset_name === "custom-points" ? config : null;
   // Snapshot validation has already enforced the per-algorithm parameter allowlist.
   const h = config.hyperparameters as Record<string, number>;
-  const syntheticClassCount = config.family === "classification" && !uploadedCsvConfig && !customPointsConfig
+  const syntheticClassCount = config.family === "classification" && !uploadedCsvConfig && !customPointsConfig && isLocalSyntheticClassificationDataset(config.dataset_name)
     ? localSyntheticClassificationClassCount(config.dataset_name)
     : null;
-  const isMulticlass = (uploadedCsvConfig?.class_names.length ?? syntheticClassCount ?? 2) > 2;
+  const builtinCapability = config.family === "classification" && isLocalBuiltinClassificationDataset(config.dataset_name)
+    ? localBuiltinClassificationCapability(config.dataset_name)
+    : null;
+  const isMulticlass = (uploadedCsvConfig?.class_names.length ?? syntheticClassCount ?? builtinCapability?.classCount ?? 2) > 2;
   let estimator: string;
   let prediction: string;
   if (config.family === "classification") {
@@ -1273,6 +1296,7 @@ export function guestRunPythonSource(run: GuestRunSnapshot): string {
     : [
       `X = np.asarray(${JSON.stringify(result.points.X)}, dtype=np.float64)`,
       `targets = np.asarray(${JSON.stringify(result.points.y)}, dtype=np.float64)`,
+      ...(builtinCapability ? [`# Registered scikit-learn ${config.dataset_name} rows; plotted ${builtinCapability.featureNames.join(" and ")} values are retained exactly from the deterministic local sample.`] : []),
       ...(config.family === "regression" && config.dataset_name !== "sine"
         ? ["# Bundled Diabetes rows are shown as standardized BMI/S5 features or as all-feature standardized PCA coordinates in this saved run."]
         : []),

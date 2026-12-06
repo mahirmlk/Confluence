@@ -1,6 +1,6 @@
 import type { ClassificationCrossValidationResponse, ClassificationMetrics, ClusteringResponse, CoefficientResponse, DimReductionResponse, ModelAutopsyRequest, ModelAutopsyResponse, PermutationImportanceResponse, PredictionResponse, RegressionMetricsResponse, RegressionResponse } from "@/lib/api/client";
 import type { LocalAutopsyClassifier, LocalClassifierAlgorithm } from "./local-classifier-capabilities.ts";
-import type { LocalBinarySyntheticClassificationDataset, LocalSyntheticClassificationDataset } from "./local-dataset-capabilities.ts";
+import type { LocalBinarySyntheticClassificationDataset, LocalBuiltinClassificationDataset, LocalSyntheticClassificationDataset } from "./local-dataset-capabilities.ts";
 import { probeLocalRuntime } from "./local-runtime-probe.ts";
 import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
@@ -75,6 +75,17 @@ export interface LocalSyntheticClassificationRequest {
   operation: "synthetic-classification";
   algorithm: LocalClassifierAlgorithm;
   dataset_name: LocalSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+
+/** The exact extracted built-in two-feature scikit-learn datasets (not generated synthetic data). */
+export interface LocalBuiltinClassificationRequest {
+  operation: "builtin-classification";
+  algorithm: LocalClassifierAlgorithm;
+  dataset_name: LocalBuiltinClassificationDataset;
   hyperparameters: Record<string, number>;
   noise: number;
   n_samples: number;
@@ -298,7 +309,7 @@ export interface LocalAlgorithmRaceResult {
   seed: 42;
 }
 
-export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalSyntheticClassificationRequest | LocalClusteringRequest | LocalLegacyKMeansRequest;
+export type LocalComputeRequest = LocalLogisticRequest | LocalGaussianNBRequest | LocalDecisionTreeRequest | LocalKNNRequest | LocalRandomForestRequest | LocalSyntheticClassificationRequest | LocalBuiltinClassificationRequest | LocalClusteringRequest | LocalLegacyKMeansRequest;
 export interface LocalUploadedClassificationRequest {
   operation: "uploaded-classification";
   algorithm: LocalClassifierAlgorithm;

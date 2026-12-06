@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isLocalFirstCandidate, localFirstRunLimitReason, localRegressionEvaluationLimitReason, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localSyntheticAutopsyLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, supportsLocalUploadedClassification, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedRobustness, supportsLocalUploadedPermutationImportance, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "../../src/lib/compute/local-first-routing.ts";
 import { LOCAL_AUTOPSY_CLASSIFIERS, LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "../../src/lib/compute/local-classifier-capabilities.ts";
-import { LOCAL_DIM_REDUCTION_DATASET_CAPABILITIES, LOCAL_DIM_REDUCTION_DATASETS, LOCAL_LDA_DATASETS, isLocalDimReductionDataset, localBuiltin2dDatasetCapability, supportsLocalLdaDataset } from "../../src/lib/compute/local-dataset-capabilities.ts";
+import { LOCAL_BUILTIN_CLASSIFICATION_CAPABILITIES, LOCAL_DIM_REDUCTION_DATASET_CAPABILITIES, LOCAL_DIM_REDUCTION_DATASETS, LOCAL_LDA_DATASETS, isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, localBuiltin2dDatasetCapability, supportsLocalLdaDataset } from "../../src/lib/compute/local-dataset-capabilities.ts";
 
 test("classifier capability registry covers worker and diagnostic contracts with bounded dataset budgets", () => {
   assert.equal(LOCAL_CLASSIFIER_ALGORITHMS.length, 15);
@@ -142,6 +142,16 @@ test("routes supported bounded classification, regression and clustering presets
   }
   assert.equal(supportsLocalFirstRun(selection({ datasetName: "moons", nSamples: 9 })), false);
   assert.match(localFirstRunLimitReason(selection({ datasetName: "blobs-4class", nSamples: 15 })), /at least 16 samples/u);
+});
+
+test("routes registered scikit-learn classification datasets with exact row bounds", () => {
+  for (const [datasetName, capability] of Object.entries(LOCAL_BUILTIN_CLASSIFICATION_CAPABILITIES)) {
+    assert.equal(isLocalBuiltinClassificationDataset(datasetName), true);
+    assert.equal(supportsLocalFirstRun(selection({ datasetName, nSamples: capability.rows, noise: 0 })), true);
+    assert.equal(supportsLocalFirstRun(selection({ datasetName, nSamples: capability.rows + 1, noise: 0 })), false);
+    assert.match(localFirstRunLimitReason(selection({ datasetName, nSamples: capability.rows + 1, noise: 0 })), /bundled scikit-learn.*rows/u);
+  }
+  assert.equal(isLocalBuiltinClassificationDataset("not-registered"), false);
 });
 
 test("bounds repeated-fit regression evaluations by data, model and fold budget", () => {

@@ -1,5 +1,5 @@
 import { isLocalClassifierAlgorithm, localClassifierBudget, localClassifierParameterError, LOCAL_AUTOPSY_CLASSIFIERS } from "./local-classifier-capabilities.ts";
-import { isLocalBinarySyntheticClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset } from "./local-dataset-capabilities.ts";
+import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationRowLimit, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset } from "./local-dataset-capabilities.ts";
 
 export interface LocalFirstSelection {
   family: string;
@@ -70,7 +70,7 @@ export function localCustomPointsLimitReason(input: {
 export function isLocalFirstCandidate(selection: LocalFirstSelection): boolean {
   const { family, algorithm, datasetName, dataSource, hasUploadedDataset, hasCustomDataset } = selection;
   if (dataSource !== "synthetic" || hasUploadedDataset || hasCustomDataset) return false;
-  if (family === "classification" && isLocalSyntheticClassificationDataset(datasetName)) {
+  if (family === "classification" && (isLocalSyntheticClassificationDataset(datasetName) || isLocalBuiltinClassificationDataset(datasetName))) {
     return isLocalClassifierAlgorithm(algorithm);
   }
   if (family === "regression" && ["sine", "diabetes", "diabetes-full"].includes(datasetName)) {
@@ -112,7 +112,7 @@ export function localFirstRunLimitReason(selection: LocalFirstSelection): string
   }
 
   if (family === "classification" && isLocalSyntheticClassificationDataset(datasetName)) {
-    const classCount = localSyntheticClassificationClassCount(datasetName)!;
+    const classCount = localBuiltin2dDatasetCapability(datasetName)!.classCount;
     const minimumRows = localSyntheticClassificationMinimumRows(datasetName)!;
     if (nSamples < minimumRows) return `${datasetName} requires at least ${minimumRows} samples so each of its ${classCount} classes has enough examples for the local classifier fit.`;
     if (algorithm === "random-forest") {
@@ -122,6 +122,13 @@ export function localFirstRunLimitReason(selection: LocalFirstSelection): string
       if (trees * resolution * resolution > 1_500_000) return "Local Random Forest prediction work exceeds its reviewed cap; reduce tree count or grid resolution.";
       return null;
     }
+    return localUploadedClassificationLimitReason({ algorithm, hyperparameters, rowCount: nSamples, resolution, classCount });
+  }
+
+  if (family === "classification" && isLocalBuiltinClassificationDataset(datasetName)) {
+    const rowLimit = localBuiltinClassificationRowLimit(datasetName)!;
+    if (nSamples > rowLimit) return `The bundled scikit-learn ${datasetName} dataset has ${rowLimit} rows; choose between 10 and ${rowLimit} samples.`;
+    const classCount = localBuiltin2dDatasetCapability(datasetName)!.classCount;
     return localUploadedClassificationLimitReason({ algorithm, hyperparameters, rowCount: nSamples, resolution, classCount });
   }
 

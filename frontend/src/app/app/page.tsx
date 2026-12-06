@@ -85,7 +85,7 @@ import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { isLocalFirstCandidate, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localFirstRunLimitReason, localRegressionEvaluationLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedPermutationImportance, supportsLocalUploadedRobustness, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
-import { isLocalBinarySyntheticClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability } from "@/lib/compute/local-dataset-capabilities";
+import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability } from "@/lib/compute/local-dataset-capabilities";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, guestCustomPointsEvidenceDataset, guestUploadedCsvEvidenceDataset, type GuestCsvSourceData, type GuestClassificationRunConfig, type GuestCustomPointsClassificationRunConfig, type GuestUploadedClassificationRunConfig, type GuestClusteringRunResult, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
@@ -954,7 +954,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   }, [hyperparameters.n_estimators, noise, nSamples, resolution, runCataloguedLocal]);
 
   const runLocalClassificationPreview = useCallback(async () => {
-    if (dataSource !== "synthetic" || uploadedDatasetId || customDatasetId) return;
+    const isBuiltinDataset = isLocalBuiltinClassificationDataset(datasetName);
+    if (dataSource !== "synthetic" || uploadedDatasetId || customDatasetId
+      || (!isBuiltinDataset && !isLocalSyntheticClassificationDataset(datasetName))) return;
     const classifierParameters: Record<string, Record<string, number>> = {
       "logistic-regression": { C: hyperparameters.C ?? 1 },
       knn: { n_neighbors: hyperparameters.n_neighbors ?? 5 },
@@ -1004,7 +1006,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         seed: 42,
       };
     }
-    if (family !== "classification" || !isLocalSyntheticClassificationDataset(datasetName)) return;
+    if (family !== "classification" || (!isBuiltinDataset && !isLocalSyntheticClassificationDataset(datasetName))) return;
     const params = classifierParameters[algorithm];
     if (!params) return;
     setLocalError("");
@@ -1016,10 +1018,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     const generation = ++resultGenerationRef.current;
     let requestId: number | string | null = null;
     try {
-      const request: LocalSyntheticClassificationRequest = {
-        operation: "synthetic-classification",
+      const request = {
+        operation: isBuiltinDataset ? "builtin-classification" : "synthetic-classification",
         algorithm: algorithm as LocalSyntheticClassificationRequest["algorithm"],
-        dataset_name: datasetName, hyperparameters: params, noise, n_samples: nSamples, resolution,
+        dataset_name: datasetName, hyperparameters: params, noise: isBuiltinDataset ? 0 : noise, n_samples: nSamples, resolution,
       };
       const run = runCataloguedLocal<LocalComputeResponse>(request as unknown as Record<string, unknown>, setLocalProgress);
       requestId = run.requestId;
@@ -1028,7 +1030,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       if (generation === resultGenerationRef.current) {
         setResult(output.result);
         setLocalProvenance(output.provenance);
-        setResultProvenance(makeLocalResultProvenance(algorithm, params, noise, nSamples, resolution, output.provenance, `synthetic ${datasetName}`));
+        setResultProvenance(makeLocalResultProvenance(algorithm, params, isBuiltinDataset ? 0 : noise, nSamples, resolution, output.provenance,
+          isBuiltinDataset ? `scikit-learn ${datasetName} (registered built-in)` : `synthetic ${datasetName}`));
         setLocalProgress(`Local ${algorithm} preview completed.`);
       }
     } catch (error) {
@@ -1062,6 +1065,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       void runLocalRegressionPreview();
     } else if (family === "clustering") {
       void runLocalKMeansPreview();
+    } else if (family === "classification" && isLocalBuiltinClassificationDataset(datasetName)) {
+      void runLocalClassificationPreview();
     } else if (family === "classification" && !["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm)) {
       void runLocalClassificationPreview();
     } else if (algorithm === "gaussian-nb") {
@@ -1075,7 +1080,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     } else if (family === "classification" && algorithm === "logistic-regression") {
       void runLocalPreview();
     }
-  }, [family, algorithm, dataSource, runLocalCustomPointsPreview, runLocalDimReductionPreview, runLocalRegressionPreview, runLocalKMeansPreview, runLocalClassificationPreview, runLocalGaussianNBPreview, runLocalDecisionTreePreview, runLocalKNNPreview, runLocalRandomForestPreview, runLocalPreview]);
+  }, [family, algorithm, datasetName, dataSource, runLocalCustomPointsPreview, runLocalDimReductionPreview, runLocalRegressionPreview, runLocalKMeansPreview, runLocalClassificationPreview, runLocalGaussianNBPreview, runLocalDecisionTreePreview, runLocalKNNPreview, runLocalRandomForestPreview, runLocalPreview]);
 
   const startLocalFirstRun = useCallback(() => {
     setLocalFirstMode(true);
@@ -2110,14 +2115,14 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           noise: datasetName === "sine" ? noise : 0, n_samples: nSamples, resolution, seed: 42,
         }
       : null
-    : isLocalSyntheticClassificationDataset(datasetName) && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
+              : (isLocalSyntheticClassificationDataset(datasetName) || isLocalBuiltinClassificationDataset(datasetName)) && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
       && uploadedClassifierHyperparameters[algorithm]
       ? {
           family: "classification",
           algorithm: algorithm as Extract<GuestRunConfig, { family: "classification" }>["algorithm"],
           dataset_name: datasetName as GuestClassificationRunConfig["dataset_name"],
           hyperparameters: uploadedClassifierHyperparameters[algorithm] as GuestClassificationRunConfig["hyperparameters"],
-          noise, n_samples: nSamples, resolution, seed: 42,
+          noise: isLocalBuiltinClassificationDataset(datasetName) ? 0 : noise, n_samples: nSamples, resolution, seed: 42,
         }
       : null;
   }, [family, algorithm, hyperparameters, datasetName, noise, nSamples, resolution, dataSource, uploadedDatasetId, customDatasetId, localCsvInput, localCsvRunEligible, customPoints, localCustomPointsRunEligible]);
@@ -2846,7 +2851,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               <p className="mt-1 text-xs text-muted-foreground">{audienceModeIntro}</p>
               <dl className="mt-3 grid gap-x-5 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
                 <div><dt className="text-muted-foreground">Algorithm</dt><dd>{algorithmInfo?.label ?? algorithm} ({algorithm})</dd></div>
-                <div><dt className="text-muted-foreground">Data selection</dt><dd>{dataSource} · {datasetName}{uploadedDatasetId ? ` · ${uploadedDatasetId}` : customDatasetId ? ` · ${customDatasetId}` : ""}</dd></div>
+                <div><dt className="text-muted-foreground">Data selection</dt><dd>{isLocalBuiltinClassificationDataset(datasetName) && dataSource === "synthetic" ? "registered scikit-learn built-in" : dataSource} · {datasetName}{uploadedDatasetId ? ` · ${uploadedDatasetId}` : customDatasetId ? ` · ${customDatasetId}` : ""}</dd></div>
                 <div><dt className="text-muted-foreground">Rows / grid resolution</dt><dd>{nSamples} · {resolution} × {resolution}</dd></div>
                 <div><dt className="text-muted-foreground">Hyperparameters</dt><dd className="break-all font-mono">{JSON.stringify(hyperparameters)}</dd></div>
               </dl>
