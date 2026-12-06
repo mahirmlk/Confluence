@@ -1698,7 +1698,7 @@ test("synthetic Model Autopsy uses seeded multiclass fixtures and enforces rows 
     noise: 0.4, n_samples: 15, test_fraction: 0.25, random_state: 42, max_cases: 1, neighbor_count: 1,
   } });
   assert.equal(harness.messages.at(-1).type, "error");
-  assert.match(harness.messages.at(-1).message, /at least 16 rows/u);
+  assert.match(harness.messages.at(-1).message, /16 to 1000 rows/u);
 });
 
 test("local Model Autopsy rejects unsupported synthetic data before loading Pyodide", async () => {
@@ -1709,7 +1709,7 @@ test("local Model Autopsy rejects unsupported synthetic data before loading Pyod
     test_fraction: 0.25, random_state: 42, max_cases: 10, neighbor_count: 3,
   } });
   const error = harness.messages.find((message) => message.request_id === 19 && message.type === "error");
-  assert.match(error.message, /nine seeded synthetic classification datasets/u);
+  assert.match(error.message, /nine seeded synthetic datasets and registered Iris, Wine, and Breast Cancer rows/u);
   assert.equal(harness.fetchCount, 0);
 });
 
