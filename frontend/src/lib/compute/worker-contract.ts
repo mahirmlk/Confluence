@@ -104,6 +104,10 @@ function isBoundedResult(value: unknown): value is Record<string, unknown> {
       continue;
     }
     if (current.value === null || typeof current.value === "boolean") continue;
+    if (typeof current.value === "bigint") {
+      if (current.value.toString(10).length > MAX_RESULT_TEXT) return false;
+      continue;
+    }
     if (typeof current.value === "number") {
       if (!Number.isFinite(current.value)) return false;
       continue;

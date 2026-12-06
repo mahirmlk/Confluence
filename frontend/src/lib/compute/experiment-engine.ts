@@ -4,6 +4,7 @@ import { resolveLabRouteReadiness, type BrowserComputeCapabilities, type LabRout
 import { bindDedicatedWorkerEvents } from "./dedicated-worker-events.ts";
 import type { ExperimentEvent } from "./worker-contract.ts";
 import { validateGrid, type GridConfig } from "../rl/gridworld.ts";
+import { validateEfficiencyConfig, type EfficiencyConfig } from "../llm/inference-efficiency.mjs";
 
 export interface ComputeExperiment {
   moduleId: string;
@@ -360,7 +361,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval";
+export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -394,7 +395,9 @@ export class JavaScriptEngine implements ComputeEngine {
     return {
       supported: true,
       status: "ready",
-      reason: experiment.moduleId === "generative-diffusion"
+      reason: experiment.moduleId === "inference-efficiency"
+        ? "The bounded inference-efficiency worker is available; it returns exact analytic size and operation estimates, not device benchmarks."
+        : experiment.moduleId === "generative-diffusion"
         ? "The bounded analytic diffusion worker is available; the run is a known-mixture simulation, not a trained model."
         : experiment.moduleId === "vectors"
           ? "The bounded vector-geometry worker is available; results use the existing double-precision formulas."
@@ -418,13 +421,15 @@ export class JavaScriptEngine implements ComputeEngine {
       throw new Error("A catalogued fixed JavaScript labModule is required for a local estimate.");
     }
     return {
-      kind: "bounded-local",
       basis: "resourceLimits",
       status: "not-measured",
       wallClockMs: null,
       peakMemoryBytes: null,
       resourceLimits: labModule.capabilities.resourceLimits,
-      explanation: labModule.id === "generative-diffusion"
+      kind: labModule.capabilities.computeEstimate.kind,
+      explanation: labModule.id === "inference-efficiency"
+        ? "These are closed-form architecture estimates computed in a local worker. They do not measure model latency, throughput, or device memory."
+        : labModule.id === "generative-diffusion"
         ? "This is the diffusion lab's declared sample, step, and seed bound; execution time and memory are not estimated for this device."
         : labModule.id === "vectors"
           ? "This is the vector lesson's declared two-dimensional input bound; execution time and memory are not estimated for this device."
@@ -535,6 +540,7 @@ export class JavaScriptEngine implements ComputeEngine {
       signal.removeEventListener("abort", abort);
       this.activeRuns.delete(experiment.runId);
       dispose();
+      worker.terminate();
     }
   }
 
@@ -545,6 +551,16 @@ export class JavaScriptEngine implements ComputeEngine {
   private validRequest(moduleId: string, request: Record<string, unknown>): boolean {
     if (typeof request !== "object" || request === null || Array.isArray(request)
       || Object.getPrototypeOf(request) !== Object.prototype) return false;
+    if (moduleId === "inference-efficiency") {
+      if (Object.keys(request).length !== 1 || !Object.hasOwn(request, "config")
+        || !request.config || typeof request.config !== "object" || Array.isArray(request.config)) return false;
+      try {
+        validateEfficiencyConfig(request.config as EfficiencyConfig);
+        return true;
+      } catch {
+        return false;
+      }
+    }
     if (moduleId === "generative-diffusion") {
       if (Object.keys(request).length !== 1 || !Object.hasOwn(request, "options")
         || typeof request.options !== "object" || request.options === null || Array.isArray(request.options)) return false;
