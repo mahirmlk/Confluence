@@ -16,7 +16,7 @@ export interface LocalRuntimeProvenance {
   cache_hit?: boolean;
 }
 
-export interface JavaScriptRuntimeProvenance {
+export interface JavaScriptRuntimeProvenance extends Record<string, unknown> {
   engine: "JavaScript Web Worker";
   algorithm: string;
   /** Present only when this operation actually uses a reproducible seed. */
