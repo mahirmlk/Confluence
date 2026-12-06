@@ -3591,6 +3591,8 @@ function AppContent() {
                   datasetName={datasetName}
                   noise={noise}
                   nSamples={nSamples}
+                  runLocalExperiment={runCataloguedLocal}
+                  cancelLocalExperiment={cancelLocalRequest}
                 />
               </div>
               <div className="border-t border-border pt-6 md:pt-8">

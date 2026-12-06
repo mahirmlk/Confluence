@@ -161,6 +161,65 @@ def run_classification_benchmark(X: np.ndarray, y: np.ndarray, algorithms: list[
     return results
 
 
+def run_hyperparameter_comparison(
+    X: np.ndarray,
+    y: np.ndarray,
+    algorithm: str,
+    configs: list[dict],
+    resolution: int = 40,
+) -> dict:
+    """Fit the existing estimator on a shared holdout split and measure its surface."""
+    from sklearn.metrics import accuracy_score
+    from sklearn.model_selection import train_test_split
+    from confluence_ml.grid import compute_grid_bounds, generate_meshgrid
+
+    X = np.asarray(X, dtype=np.float64)
+    y = np.asarray(y)
+    if X.ndim != 2 or X.shape[1] != 2 or len(X) != len(y) or len(X) < 10:
+        raise ValueError("Local hyperparameter comparison requires aligned two-feature data with at least 10 rows.")
+    if algorithm not in RACE_CLASSIFIER_NAMES:
+        raise ValueError(f"Unknown classification algorithm: {algorithm}")
+    if not isinstance(resolution, int) or not 10 <= resolution <= 48:
+        raise ValueError("Local hyperparameter comparison grid resolution must be between 10 and 48.")
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=y,
+    )
+    bounds = compute_grid_bounds(X)
+    xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), resolution)
+    grid_points = np.column_stack([xx.ravel(), yy.ravel()])
+    results = []
+    for config in configs:
+        model = build_classification_estimator(algorithm, config)
+        model.fit(X_train, y_train)
+        probabilities = model.predict_proba(grid_points)
+        if probabilities.shape[1] == 2:
+            surface = probabilities[:, 1].reshape(xx.shape)
+            surface_kind = "probability"
+        else:
+            surface = model.classes_[np.argmax(probabilities, axis=1)].reshape(xx.shape)
+            surface_kind = "predicted-class"
+        train_accuracy = float(accuracy_score(y_train, model.predict(X_train)))
+        test_accuracy = float(accuracy_score(y_test, model.predict(X_test)))
+        results.append({
+            "config": config,
+            "config_label": ", ".join(f"{key}={value}" for key, value in config.items()),
+            "grid": np.asarray(surface, dtype=np.float64).tolist(),
+            "grid_kind": surface_kind,
+            "contour_lines": [],
+            "train_accuracy": train_accuracy,
+            "test_accuracy": test_accuracy,
+            "gap": train_accuracy - test_accuracy,
+            "n_train": int(len(X_train)),
+            "n_test": int(len(X_test)),
+            "random_state": 42,
+        })
+    return {
+        "results": results,
+        "grid_bounds": {"x_min": float(bounds[0]), "x_max": float(bounds[1]), "y_min": float(bounds[2]), "y_max": float(bounds[3])},
+    }
+
+
 def iter_classification_race_from_data(
     X: np.ndarray,
     y: np.ndarray,

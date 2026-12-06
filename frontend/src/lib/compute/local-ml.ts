@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-7665c985ffa8adca2190dbd0c24a2b9c94e46730c2bd4eed159d81f431f3a557`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-744e490b5dadb9c17523459f87271bf1205e0040d4be18e07240dc4955ce8715`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -230,6 +230,36 @@ export interface LocalBenchmarkSuiteResult {
   }>;
   datasets: string[];
   n_samples: number;
+  seed: 42;
+}
+
+export interface LocalHyperparameterComparisonRequest {
+  operation: "hyperparameter-comparison";
+  algorithm: string;
+  dataset_name: string;
+  configs: Record<string, number>[];
+  noise: number;
+  n_samples: number;
+  resolution: number;
+}
+export interface LocalHyperparameterComparisonResult {
+  results: Array<{
+    config: Record<string, number>;
+    config_label: string;
+    grid: number[][];
+    grid_kind: "probability" | "predicted-class";
+    contour_lines: number[][][];
+    train_accuracy: number;
+    test_accuracy: number;
+    gap: number;
+    n_train: number;
+    n_test: number;
+    random_state: 42;
+  }>;
+  grid_bounds: { x_min: number; x_max: number; y_min: number; y_max: number };
+  dataset_name: string;
+  n_samples: number;
+  resolution: number;
   seed: 42;
 }
 

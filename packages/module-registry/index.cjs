@@ -155,7 +155,7 @@ const RAW_LAB_MODULES = [
     compute: "pyodide",
     evidence: "Local results come from the fixed Pyodide worker; the existing explicit server-backed mode remains available in /app during migration.",
     capabilities: {
-      supportedModes: ["bounded local classification, regression, clustering, dimensionality reduction, seeded Algorithm Race, and multi-dataset Benchmark Suite", "held-out local diagnostics and evaluation", "mapped numeric CSV classification held in browser memory", "existing explicit server-backed /app mode"],
+      supportedModes: ["bounded local classification, regression, clustering, dimensionality reduction, hyperparameter comparison, seeded Algorithm Race, and multi-dataset Benchmark Suite", "held-out local diagnostics and evaluation", "mapped numeric CSV classification held in browser memory", "existing explicit server-backed /app mode"],
       inputModalities: ["seeded built-in synthetic fixtures", "bundled sklearn Diabetes observations", "user-mapped numeric CSV classification"],
       resourceLimits: { rows: { min: 10, max: 1000 }, gridResolution: { min: 10, max: 120 }, uploadedCsvBytes: { max: 10485760 }, commandSpecificWorkCaps: true },
       presets: ["bounded-classical-workspace-v1"],
