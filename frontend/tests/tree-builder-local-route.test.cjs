@@ -13,7 +13,7 @@ test("tree builder reuses fitted shared frames in local Pyodide and keeps explic
   const app = read("frontend/src/app/app/page.tsx");
 
   assert.match(core, /def extract_tree_structure/u);
-  assert.match(core, /"tree": extract_tree_structure\(model\)/u);
+  assert.match(core, /"tree": extract_tree_structure\(model, feature_names\)/u);
   assert.match(backend, /iter_training_playground_frames\(\s*"decision-tree"/u);
   assert.match(component, /operation: "training-playground", algorithm: "decision-tree"/u);
   assert.match(component, /Use server fallback/u);

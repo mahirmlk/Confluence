@@ -32,7 +32,7 @@ test("retrieval lab routes computation through its bounded local worker and shar
   assert.match(component, /aria-live="polite"/u);
   assert.doesNotMatch(component, /API_URL|axios|fetch\(/u);
   assert.match(worker, /buildChunkIndex, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph/u);
-  assert.match(worker, /Object\.keys\(value\)\.length === REQUEST_KEYS\.length/u);
+  assert.match(worker, /Object\.keys\(value\)\.length !== REQUEST_KEYS\.length/u);
   assert.match(worker, /algorithm: "retrieval"/u);
   assert.match(registry, /id: "retrieval"[\s\S]*?compute: "javascript"/u);
 });

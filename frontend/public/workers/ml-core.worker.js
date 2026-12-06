@@ -2,8 +2,8 @@
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = new URL(`/pyodide/v${PYODIDE_VERSION}/full/`, self.location.origin).href;
 const UPSTREAM_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.55/confluence_ml_core-0.1.55-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "7276db172fe255ec3fd728b98fc29f865eff8067b09e08be17f20af88eaad9d5";
+const CORE_WHEEL_URL = "/ml-core/v0.1.56/confluence_ml_core-0.1.56-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "40775be9cecdd35e768442f42d26a1bab9209692f87af547dc16ad0820184933";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -261,6 +261,7 @@ function validate(request) {
       || ![2, 3].includes(request.n_components)) {
       throw new Error("Local PCA Explorer supports 10–1,000 rows, noise from 0 to 5, and two or three requested components.");
     }
+    return { ...request, operation };
   }
   if (operation === "uploaded-classification") {
     if (!LOCAL_CSV_CLASSIFIERS.includes(request.algorithm)) throw new Error("Choose one of the reviewed local classifiers.");

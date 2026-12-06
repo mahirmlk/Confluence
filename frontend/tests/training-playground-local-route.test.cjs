@@ -19,7 +19,7 @@ test("training playback reuses shared measured frames in Pyodide and retains the
   assert.match(worker, /build_training_playground_frames/u);
   assert.match(component, /operation: "training-playground"/u);
   assert.match(component, /Server fallback/u);
-  assert.match(component, /coordinator\.cancel/u);
+  assert.match(component, /localCoordinatorRef\.current\?\.cancel/u);
   assert.match(backend, /iter_training_playground_frames/u);
   assert.match(backend, /@router\.websocket\("\/ws\/training-playground"\)/u);
 });

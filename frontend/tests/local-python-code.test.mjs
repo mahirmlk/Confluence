@@ -25,7 +25,7 @@ test("local Python export preserves bounded diabetes sampling and ignores synthe
     algorithm: "ridge", datasetName: "diabetes-full", hyperparameters: { alpha: 1.25 }, noise: 4, nSamples: 900, resolution: 60,
   });
   assert.equal(output.supported, true);
-  assert.match(output.code, /make_regression_dataset\("diabetes-full"/u);
+  assert.match(output.code, /dataset_name = "diabetes-full"[\s\S]*make_regression_dataset\(dataset_name/u);
   assert.match(output.code, /n_samples = 442/u);
   assert.match(output.code, /noise = 0/u);
   assert.match(output.code, /hyperparameters = \{"alpha": 1\.25\}/u);

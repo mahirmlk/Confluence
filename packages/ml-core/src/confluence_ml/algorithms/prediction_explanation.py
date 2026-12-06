@@ -54,7 +54,7 @@ class PredictionExplainer:
         coef = model.coef_[0] if model.coef_.ndim > 1 else model.coef_
         intercept = float(model.intercept_[0]) if hasattr(model.intercept_, '__len__') else float(model.intercept_)
         classes = getattr(model, "classes_", None)
-        if classes is not None and model.coef_.ndim > 1:
+        if classes is not None and model.coef_.ndim > 1 and model.coef_.shape[0] == len(classes):
             class_index = int(np.flatnonzero(classes == prediction)[0])
             coef = model.coef_[class_index]
             intercept = float(model.intercept_[class_index])

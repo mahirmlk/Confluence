@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import {
   check,
   foreignKey,
@@ -75,7 +75,7 @@ export const workspaceProjects = sqliteTable("workspace_projects", {
   deletedAt: integer("deletedAt"),
 }, (table) => [
   primaryKey({ columns: [table.ownerId, table.id] }),
-  index("workspace_projects_owner_updated_idx").on(table.ownerId, table.updatedAt.desc()),
+  index("workspace_projects_owner_updated_idx").on(table.ownerId, desc(table.updatedAt)),
   check("workspace_projects_revision_positive", sql`${table.revision} > 0`),
 ]);
 
@@ -113,8 +113,8 @@ export const workspaceRuns = sqliteTable("workspace_runs", {
   primaryKey({ columns: [table.ownerId, table.id] }),
   foreignKey({ columns: [table.ownerId, table.projectId], foreignColumns: [workspaceProjects.ownerId, workspaceProjects.id] }),
   foreignKey({ columns: [table.ownerId, table.parentRunId], foreignColumns: [table.ownerId, table.id] }),
-  index("workspace_runs_owner_created_idx").on(table.ownerId, table.createdAt.desc()),
-  index("workspace_runs_owner_project_idx").on(table.ownerId, table.projectId, table.createdAt.desc()),
+  index("workspace_runs_owner_created_idx").on(table.ownerId, desc(table.createdAt)),
+  index("workspace_runs_owner_project_idx").on(table.ownerId, table.projectId, desc(table.createdAt)),
   check("workspace_runs_schema_version_supported", sql`${table.schemaVersion} = 1`),
   check("workspace_runs_payload_hash_length", sql`length(${table.payloadSha256}) = 64`),
   check("workspace_runs_payload_size_bounds", sql`${table.payloadBytes} > 0 AND ${table.payloadBytes} <= 2097152`),

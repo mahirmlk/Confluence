@@ -251,6 +251,26 @@ test("JavaScript engine accepts only the catalogued bounded module schemas", asy
   assert.deepEqual(retrievalEstimate.resourceLimits, { chunkChars: { min: 240, max: 760 }, overlapChars: { min: 0, max: 180 }, topK: { min: 1, max: 5 }, contextByteTokens: { min: 128, max: 4096 }, graphDepth: { min: 1, max: 3 }, queryChars: { max: 240 }, curatedSources: { max: 5 } });
 });
 
+test("inference efficiency is routed only with its exact bounded analytic config", async () => {
+  const engine = new JavaScriptEngine({ "inference-efficiency": () => { throw new Error("support does not construct a worker"); } });
+  const config = {
+    hiddenSize: 32, layers: 2, queryHeads: 4, kvHeads: 2, batchSize: 1,
+    promptTokens: 3, generatedTokens: 2, vocabularySize: 16, ffnMultiplier: 4, tileSize: 8,
+  };
+  const inference = experiment({ moduleId: "inference-efficiency", request: { config } });
+  assert.equal((await engine.supports(inference, ready)).supported, true);
+  assert.equal((await engine.supports({ ...inference, preference: "hosted-ai" }, ready)).supported, false);
+  assert.equal((await engine.supports({ ...inference, request: { config: { ...config, hiddenSize: 42 } } }, ready)).supported, false);
+  assert.equal((await engine.supports({ ...inference, request: { config: { ...config, extra: true } } }, ready)).supported, false);
+  assert.equal((await engine.supports({ ...inference, request: { config, source: "remote" } }, ready)).supported, false);
+  assert.equal((await engine.supports(inference, { ...ready, worker: false })).status, "unavailable");
+  const estimate = await engine.estimate(inference);
+  assert.equal(estimate.status, "not-measured");
+  assert.equal(estimate.wallClockMs, null);
+  assert.equal(estimate.peakMemoryBytes, null);
+  assert.match(estimate.explanation, /closed-form architecture estimates/u);
+});
+
 test("JavaScript engine cancellation terminates the diffusion worker", async () => {
   let worker;
   class StubWorker {
