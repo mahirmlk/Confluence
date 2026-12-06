@@ -123,7 +123,7 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
     try {
       const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
       const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
-      const modelParameters = algorithm === "mlp"
+      const modelParameters: Record<string, number> = algorithm === "mlp"
         ? { max_epochs: hyperparameters.max_epochs ?? 50, hidden_layer_sizes: hyperparameters.hidden_layer_sizes ?? 50 }
         : algorithm === "decision-tree" ? { max_depth: hyperparameters.max_depth ?? 10 }
           : ["random-forest", "adaboost", "gradient-boosting"].includes(algorithm) ? { n_estimators: hyperparameters.n_estimators ?? 50 }
