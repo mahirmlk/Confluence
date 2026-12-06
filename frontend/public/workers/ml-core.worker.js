@@ -320,7 +320,9 @@ function validate(request) {
     return { ...request, operation, hyperparameters: { ...request.hyperparameters } };
   }
   if (operation === "builtin-classification") {
-    const dataset = LOCAL_BUILTIN_CLASSIFICATION_DATASETS[request.dataset_name];
+    const dataset = Object.hasOwn(LOCAL_BUILTIN_CLASSIFICATION_DATASETS, request.dataset_name)
+      ? LOCAL_BUILTIN_CLASSIFICATION_DATASETS[request.dataset_name]
+      : null;
     if (!dataset || !LOCAL_CSV_CLASSIFIERS.includes(request.algorithm)) {
       throw new Error("Choose one of the shared classifiers and a bundled two-feature scikit-learn dataset.");
     }
