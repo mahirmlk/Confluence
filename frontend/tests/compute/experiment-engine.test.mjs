@@ -232,6 +232,22 @@ test("JavaScript engine accepts only the catalogued bounded module schemas", asy
   assert.equal(visionEstimate.wallClockMs, null);
   assert.equal(visionEstimate.peakMemoryBytes, null);
   assert.deepEqual(visionEstimate.resourceLimits, { imageEdgePixels: { max: 64 }, imagePixels: { max: 4096 }, threshold: { min: 0, max: 255 } });
+
+  const retrievalEngine = new JavaScriptEngine({ retrieval: noWorker });
+  const retrieval = experiment({ moduleId: "retrieval", request: {
+    operation: "retrieve", queryId: "split-evidence", customQuery: "", chunkSize: 420, overlap: 64,
+    topK: 5, topic: "all", k1: 1.2, b: 0.75, graphDepth: 2,
+  } });
+  assert.equal((await retrievalEngine.supports(retrieval, ready)).supported, true);
+  assert.equal((await retrievalEngine.supports({ ...retrieval, preference: "hosted-ai" }, ready)).supported, false);
+  assert.equal((await retrievalEngine.supports({ ...retrieval, request: { ...retrieval.request, topK: 6 } }, ready)).supported, false);
+  assert.equal((await retrievalEngine.supports({ ...retrieval, request: { ...retrieval.request, topic: "private-corpus" } }, ready)).supported, false);
+  assert.equal((await retrievalEngine.supports({ ...retrieval, request: { ...retrieval.request, executable: "run()" } }, ready)).supported, false);
+  const retrievalEstimate = await retrievalEngine.estimate(retrieval);
+  assert.equal(retrievalEstimate.status, "not-measured");
+  assert.equal(retrievalEstimate.wallClockMs, null);
+  assert.equal(retrievalEstimate.peakMemoryBytes, null);
+  assert.deepEqual(retrievalEstimate.resourceLimits, { chunkChars: { min: 240, max: 760 }, overlapChars: { min: 0, max: 180 }, topK: { min: 1, max: 5 }, contextByteTokens: { min: 128, max: 4096 }, graphDepth: { min: 1, max: 3 }, queryChars: { max: 240 }, curatedSources: { max: 5 } });
 });
 
 test("JavaScript engine cancellation terminates the diffusion worker", async () => {

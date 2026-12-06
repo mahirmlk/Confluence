@@ -360,7 +360,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision";
+export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -404,7 +404,9 @@ export class JavaScriptEngine implements ComputeEngine {
               ? "The bounded gridworld worker is available; it reuses the validated seeded tabular RL implementation."
               : experiment.moduleId === "text-generation"
                 ? "The bounded sampling worker runs the existing fixed-weight teaching transformer and seeded decoding implementation."
-                : "The bounded vision worker reuses the existing convolution, pooling, segmentation, and connected-component kernels on its fixed synthetic image.",
+                : experiment.moduleId === "retrieval"
+                  ? "The bounded retrieval worker reuses the existing deterministic chunking, BM25, labeled evaluation, fusion, and curated graph implementation."
+                  : "The bounded vision worker reuses the existing convolution, pooling, segmentation, and connected-component kernels on its fixed synthetic image.",
       engineId: this.id,
       commandValidation: "worker-boundary",
     };
@@ -432,6 +434,8 @@ export class JavaScriptEngine implements ComputeEngine {
               ? "This is the gridworld module's declared state and interaction bound; execution time and memory are not estimated for this device."
               : labModule.id === "text-generation"
                 ? "This is the sampling module's declared prompt, context, and token budget; execution time and memory are not estimated for this device."
+              : labModule.id === "retrieval"
+                ? "This is the retrieval lab's declared corpus and query bound; execution time and memory are not estimated for this device."
                 : "This is the vision module's declared image pixel and threshold bound; execution time and memory are not estimated for this device.",
     };
   }
@@ -562,6 +566,7 @@ export class JavaScriptEngine implements ComputeEngine {
     if (moduleId === "reinforcement-learning") return this.validGridworldRequest(request);
     if (moduleId === "forecasting") return this.validForecastRequest(request);
     if (moduleId === "text-generation") return this.validSamplingRequest(request);
+    if (moduleId === "retrieval") return this.validRetrievalRequest(request);
     if (moduleId === "computer-vision") return Object.keys(request).length === 4
       && ["operation", "kernel", "stride", "threshold"].every((key) => Object.hasOwn(request, key))
       && Object.keys(request).every((key) => ["operation", "kernel", "stride", "threshold"].includes(key))
@@ -571,6 +576,23 @@ export class JavaScriptEngine implements ComputeEngine {
       && Object.hasOwn(request, "threshold") && Number.isInteger(request.threshold)
       && (request.threshold as number) >= 0 && (request.threshold as number) <= 255;
     return false;
+  }
+
+  private validRetrievalRequest(request: Record<string, unknown>): boolean {
+    const keys = ["operation", "queryId", "customQuery", "chunkSize", "overlap", "topK", "topic", "k1", "b", "graphDepth"];
+    const topics = ["all", "chunking", "ranking", "evaluation", "context", "filtering"];
+    return Object.keys(request).length === keys.length && keys.every((key) => Object.hasOwn(request, key))
+      && Object.keys(request).every((key) => keys.includes(key))
+      && request.operation === "retrieve"
+      && ["overlap", "bm25", "metrics", "split-evidence", "custom"].includes(String(request.queryId))
+      && typeof request.customQuery === "string" && request.customQuery.length <= 240
+      && Number.isInteger(request.chunkSize) && (request.chunkSize as number) >= 240 && (request.chunkSize as number) <= 760
+      && Number.isInteger(request.overlap) && (request.overlap as number) >= 0 && (request.overlap as number) <= 180 && (request.overlap as number) < (request.chunkSize as number)
+      && Number.isInteger(request.topK) && (request.topK as number) >= 1 && (request.topK as number) <= 5
+      && typeof request.topic === "string" && topics.includes(request.topic)
+      && typeof request.k1 === "number" && Number.isFinite(request.k1) && request.k1 >= 0.2 && request.k1 <= 3
+      && typeof request.b === "number" && Number.isFinite(request.b) && request.b >= 0 && request.b <= 1
+      && Number.isInteger(request.graphDepth) && (request.graphDepth as number) >= 1 && (request.graphDepth as number) <= 3;
   }
 
   private validSamplingRequest(request: Record<string, unknown>): boolean {

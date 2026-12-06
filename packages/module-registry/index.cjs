@@ -260,7 +260,7 @@ const RAW_LAB_MODULES = [
     capabilities: {
       supportedModes: ["whitespace-aware fixed character chunking", "BM25 lexical retrieval", "context packing and curated graph traversal"],
       inputModalities: ["bounded user query over authored local corpus"],
-      resourceLimits: { chunkChars: { min: 120, max: 1200 }, overlapChars: { min: 0, max: 300 }, topK: { min: 1, max: 10 }, contextByteTokens: { min: 128, max: 4096 }, graphDepth: { max: 2 } },
+      resourceLimits: { chunkChars: { min: 240, max: 760 }, overlapChars: { min: 0, max: 180 }, topK: { min: 1, max: 5 }, contextByteTokens: { min: 128, max: 4096 }, graphDepth: { min: 1, max: 3 }, queryChars: { max: 240 }, curatedSources: { max: 5 } },
       presets: ["curated local retrieval corpus", "authored relevance queries"],
       visualArtifacts: ["source-offset-preserving chunks", "ranked BM25 results", "packed citation context", "curated evidence graph"],
       evaluators: ["precision@k", "recall@k", "mean reciprocal rank", "nDCG@k over authored relevance labels"],
