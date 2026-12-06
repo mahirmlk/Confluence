@@ -5,6 +5,8 @@ import { TreeVisualization } from "./TreeVisualization";
 import { WS_URL } from "@/lib/config";
 import { LocalMlWorkerClient, type LocalTrainingPlaygroundRequest, type LocalTrainingPlaygroundResult } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 
 interface TreeStep {
   type: string;
@@ -33,6 +35,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
   const [connected, setConnected] = useState(false);
   const [localRunning, setLocalRunning] = useState(false);
   const [localMessage, setLocalMessage] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
@@ -51,6 +54,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
     if (staleRequest !== null) void localCoordinatorRef.current?.cancel(staleRequest);
     localRequestRef.current = null;
     setLocalRunning(false);
+    setComputeEstimate(null);
     if (staleRequest !== null || localResultConfigKeyRef.current !== null) {
       setSteps([]);
       setCurrentStep(0);
@@ -131,7 +135,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
         dataset_name: datasetName as LocalTrainingPlaygroundRequest["dataset_name"],
         hyperparameters: { max_depth: 5 }, noise, n_samples: nSamples, resolution: 40,
       };
-      const run = coordinator.start<LocalTrainingPlaygroundResult>(request as unknown as Record<string, unknown>, setLocalMessage);
+      const run = coordinator.start<LocalTrainingPlaygroundResult>(request as unknown as Record<string, unknown>, setLocalMessage, undefined, setComputeEstimate);
       requestId = run.requestId;
       localRequestRef.current = requestId;
       const output = await run.promise;
@@ -285,6 +289,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
           </>
         )}
       </div>
+      {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
 
       {error && <div className="text-xs text-red-500">{error}</div>}
 
