@@ -1043,7 +1043,7 @@ export function guestRunRowsCsv(run: GuestRunSnapshot): string {
       throw new Error("The registered dataset run is missing its validated source class names.");
     }
     return [
-      [...capability.featureNames, "class"].map(csvCell).join(","),
+      [...capability.featureNames.map((name) => `${name} (standardized)`), "class"].map(csvCell).join(","),
       ...run.result.points.X.map((point, index) => {
         const className = classNames[run.result.points.y[index]];
         if (typeof className !== "string") throw new Error("The registered dataset row has no matching source class name.");

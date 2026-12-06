@@ -309,7 +309,7 @@ test("registered scikit-learn dataset row exports retain source feature and clas
     config: { dataset_name: "iris", noise: 0, n_samples: 12 },
     input: { result },
   });
-  assert.match(guestRunRowsCsv(run), /^petal_length,petal_width,class\n/u);
+  assert.match(guestRunRowsCsv(run), /^petal_length \(standardized\),petal_width \(standardized\),class\n/u);
   assert.match(guestRunRowsCsv(run), /1\.2,2\.4,setosa/u);
   assert.match(guestRunRowsCsv(run), /3\.4,4\.5,versicolor/u);
   assert.match(guestRunRowsCsv(run), /5\.6,6\.7,virginica/u);
