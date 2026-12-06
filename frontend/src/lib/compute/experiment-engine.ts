@@ -348,6 +348,8 @@ export class SandboxAgentEngine implements ComputeEngine {
     if (typeof request !== "object" || request === null || Array.isArray(request)) return false;
     const prototype = Object.getPrototypeOf(request);
     if (prototype !== Object.prototype && prototype !== null) return false;
+    const configSchemaVersion = moduleFor(moduleId)?.capabilities?.configSchemaVersion ?? 0;
+    if (!validateLabConfig(moduleId, configSchemaVersion, request).valid) return false;
     if (moduleId === "agent-workflow") {
       return Object.keys(request).length === 1 && Object.hasOwn(request, "query")
         && typeof request.query === "string" && request.query.trim().length > 0 && request.query.length <= 180;
@@ -748,7 +750,8 @@ export class TensorFlowEngine implements ComputeEngine {
     if (experiment.preference !== "automatic-local-first" && experiment.preference !== "local-only") {
       return this.unsupported("TensorFlow.js runs only under an explicit local-first or local-only preference.");
     }
-    if (Object.keys(experiment.request).some((key) => key !== "config") || !experiment.request.config || typeof experiment.request.config !== "object") {
+    const configSchemaVersion = labModule.capabilities?.configSchemaVersion ?? 0;
+    if (!validateLabConfig(experiment.moduleId, configSchemaVersion, experiment.request).valid) {
       return this.unsupported("The TensorFlow worker accepts only its bounded training configuration.");
     }
     const readiness = resolveLabRouteReadiness("tensorflow-worker", caps);
@@ -785,7 +788,8 @@ export class TensorFlowEngine implements ComputeEngine {
     if (this.activeRuns.has(experiment.runId)) throw new Error("This run ID already has an active TensorFlow.js attempt.");
     if (signal.aborted) throw new DOMException("Local computation canceled", "AbortError");
     const labModule = moduleFor(experiment.moduleId);
-    if (!labModule || labModule.compute !== "tensorflow-worker" || !("config" in experiment.request)
+    if (!labModule || labModule.compute !== "tensorflow-worker"
+      || !validateLabConfig(experiment.moduleId, labModule.capabilities?.configSchemaVersion ?? 0, experiment.request).valid
       || !["automatic-local-first", "local-only"].includes(experiment.preference)) {
       throw new Error("The experiment is not eligible for the fixed TensorFlow.js worker.");
     }

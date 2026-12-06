@@ -2,7 +2,7 @@
 
 const integer = (minimum, maximum) => ({ type: "integer", minimum, maximum });
 const number = (minimum, maximum, options = {}) => ({ type: "number", minimum, maximum, ...options });
-const string = (maximum, minimum = 0) => ({ type: "string", minLength: minimum, maxLength: maximum });
+const string = (maximum, minimum = 0, options = {}) => ({ type: "string", minLength: minimum, maxLength: maximum, ...options });
 const enumeration = (...values) => ({ enum: values });
 const array = (items, minimum, maximum, options = {}) => ({ type: "array", items, minItems: minimum, maxItems: maximum, ...options });
 const object = (properties, required = Object.keys(properties)) => ({
@@ -60,6 +60,26 @@ const comparisonOptions = object({
 });
 
 const CONFIG_SCHEMAS = Object.freeze({
+  "agent-workflow": Object.freeze({
+    version: 1,
+    schema: object({ query: string(180, 1, { pattern: "\\S" }) }),
+  }),
+  "agent-evaluation": Object.freeze({
+    version: 1,
+    schema: object({}),
+  }),
+  "neural-network": Object.freeze({
+    version: 1,
+    schema: object({ config: object({
+      hiddenUnits: integer(2, 16),
+      epochs: integer(10, 200),
+      batchSize: integer(4, 64),
+      learningRate: number(0.001, 0.3),
+      optimizer: enumeration("adam", "sgd"),
+      seed: integer(0, 4_294_967_295),
+      sampleCount: integer(40, 512),
+    }) }),
+  }),
   "generative-diffusion": Object.freeze({
     version: 1,
     schema: object({ options: diffusionOptions }),
@@ -181,6 +201,7 @@ function matchesSchema(schema, value) {
   if (typeof value === "string") {
     if (schema.minLength !== undefined && value.length < schema.minLength) return false;
     if (schema.maxLength !== undefined && value.length > schema.maxLength) return false;
+    if (schema.pattern !== undefined && !new RegExp(schema.pattern, "u").test(value)) return false;
   }
   if (Array.isArray(value)) {
     if (schema.minItems !== undefined && value.length < schema.minItems) return false;

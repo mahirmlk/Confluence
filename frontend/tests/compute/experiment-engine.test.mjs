@@ -20,8 +20,10 @@ const experiment = (overrides = {}) => ({
   ...overrides,
 });
 
-test("catalogued JavaScript routes expose executable versioned config schemas", () => {
+test("catalogued dedicated-worker routes expose executable versioned config schemas", () => {
   const schemaModules = [
+    "agent-workflow", "agent-evaluation",
+    "neural-network",
     "generative-diffusion", "vectors", "forecasting", "reinforcement-learning",
     "retrieval", "text-generation", "computer-vision", "inference-efficiency",
   ];
@@ -33,6 +35,16 @@ test("catalogued JavaScript routes expose executable versioned config schemas", 
   }
 
   assert.deepEqual(validateLabConfig("vectors", 1, { vectorA: [3, 4], vectorB: [4, 0] }), { valid: true, version: 1 });
+  assert.deepEqual(validateLabConfig("agent-workflow", 1, { query: "find evidence" }), { valid: true, version: 1 });
+  assert.deepEqual(validateLabConfig("agent-evaluation", 1, {}), { valid: true, version: 1 });
+  assert.deepEqual(validateLabConfig("neural-network", 1, { config: {
+    hiddenUnits: 4, epochs: 120, batchSize: 16, learningRate: 0.03, optimizer: "adam", seed: 42, sampleCount: 240,
+  } }), { valid: true, version: 1 });
+  assert.equal(validateLabConfig("neural-network", 1, { config: {
+    hiddenUnits: 17, epochs: 120, batchSize: 16, learningRate: 0.03, optimizer: "adam", seed: 42, sampleCount: 240,
+  } }).valid, false);
+  assert.equal(validateLabConfig("agent-workflow", 1, { query: " " }).valid, false);
+  assert.equal(validateLabConfig("agent-evaluation", 1, { query: "unexpected" }).valid, false);
   assert.equal(validateLabConfig("vectors", 1, { vectorA: [3, 4], vectorB: [4, 0], executable: "run()" }).valid, false);
   assert.equal(validateLabConfig("vectors", 1, { vectorA: [3, Number.NaN], vectorB: [4, 0] }).valid, false);
   assert.equal(validateLabConfig("vectors", 2, { vectorA: [3, 4], vectorB: [4, 0] }).valid, false);
@@ -127,6 +139,7 @@ test("TensorFlow engine support and estimate follow the catalog and CPU canary",
   assert.equal((await engine.supports(neural, ready)).status, "unverified");
   assert.equal((await engine.supports(neuralExperiment({ preference: "hosted-ai" }), tensorflowReady)).supported, false);
   assert.equal((await engine.supports(neuralExperiment({ request: { config: {}, source: "remote" } }), tensorflowReady)).supported, false);
+  assert.equal((await engine.supports(neuralExperiment({ request: { config: { ...neural.request.config, unknown: true } } }), tensorflowReady)).supported, false);
   const estimate = await engine.estimate(neural);
   assert.equal(estimate.status, "not-measured");
   assert.equal(estimate.wallClockMs, null);
@@ -146,6 +159,8 @@ test("sandbox engine is restricted to catalogued agent requests and worker capab
   assert.equal((await engine.supports(workflow, ready)).supported, true);
   assert.equal((await engine.supports({ ...workflow, request: { query: "x", command: "execute" } }, ready)).supported, false);
   assert.equal((await engine.supports({ ...workflow, request: { query: " " } }, ready)).supported, false);
+  assert.equal((await engine.supports(experiment({ moduleId: "agent-evaluation", request: {} }), ready)).supported, true);
+  assert.equal((await engine.supports(experiment({ moduleId: "agent-evaluation", request: { extra: true } }), ready)).supported, false);
   assert.equal((await engine.supports({ ...workflow, preference: "hosted-ai" }, ready)).supported, false);
   assert.equal((await engine.supports(workflow, { ...ready, worker: false })).status, "unavailable");
   assert.equal((await engine.supports(experiment({ moduleId: "agent-guardrails", request: {} }), ready)).supported, false);
