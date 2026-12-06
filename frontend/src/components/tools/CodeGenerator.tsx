@@ -33,12 +33,12 @@ export function CodeGenerator({ algorithm, datasetName, hyperparameters, noise, 
       if (generation === generationRef.current) setLoading(false);
       return;
     }
-    if (generated.supported) {
+    if (generated.supported && typeof generated.code === "string" && generated.code.length > 0) {
       setResult({ code: generated.code, language: generated.language });
       setLocalNotice("Generated in this browser from the current seeded dataset and estimator configuration.");
     } else {
       setResult(null);
-      setLocalNotice(generated.reason);
+      setLocalNotice(generated.reason ?? "The local generator did not return a complete Python source file.");
     }
     if (generation === generationRef.current) setLoading(false);
   }, [algorithm, datasetName, hyperparameters, noise, nSamples, resolution]);
