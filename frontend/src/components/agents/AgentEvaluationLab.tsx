@@ -10,6 +10,7 @@ import { getWorkflowDefinition } from "@/lib/agents/workflow";
 import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 
 const workflowTemplate = getWorkflowDefinition();
 
@@ -77,8 +78,24 @@ function isAgentEvaluationResult(value: unknown): value is AgentEvaluationResult
   return validCases && completedCases === summary.completedCases;
 }
 
+function downloadJson(filename: string, contents: string) {
+  const url = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  globalThis.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+interface EvaluationArtifactContext {
+  runId: string;
+  createdAt: string;
+  provenance: Record<string, unknown>;
+}
+
 export function AgentEvaluationLab() {
   const [result, setResult] = useState<AgentEvaluationResult | null>(null);
+  const [artifactContext, setArtifactContext] = useState<EvaluationArtifactContext | null>(null);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
@@ -106,6 +123,7 @@ export function AgentEvaluationLab() {
     setMessage("Starting the local evaluation worker…");
     setComputeEstimate(null);
     setResult(null);
+    setArtifactContext(null);
     const runner = getCoordinator();
     const run = runner.start<{ evaluation: unknown }>("agent-evaluation", {}, (received) => {
       if (requestId !== requestRef.current) return;
@@ -135,6 +153,7 @@ export function AgentEvaluationLab() {
         return;
       }
       setResult(evaluation);
+      setArtifactContext({ runId: run.runId, createdAt: new Date().toISOString(), provenance });
     }).catch((error: unknown) => {
       if (requestId !== requestRef.current) return;
       setMessage(error instanceof DOMException && error.name === "AbortError"
@@ -155,6 +174,26 @@ export function AgentEvaluationLab() {
     requestRef.current += 1;
     setRunning(false);
     setMessage("Cancelled. Worker termination stops later cases from running.");
+  };
+
+  const exportRun = async () => {
+    if (!result || !artifactContext) return;
+    try {
+      const envelope = await createRunArtifactEnvelope({
+        run_id: artifactContext.runId,
+        module_id: "agent-evaluation",
+        execution_mode: "deterministic-simulation",
+        created_at: artifactContext.createdAt,
+        engine_id: "SandboxAgentEngine",
+        config_field: "config",
+        provenance: artifactContext.provenance,
+        payload: { config: {}, result },
+      });
+      downloadJson(`confluence-agent-evaluation-${artifactContext.runId}.json`, JSON.stringify(envelope, null, 2));
+      setMessage("Checksummed evaluation artifact downloaded with all four outcomes and exact worker provenance.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The evaluation artifact could not be exported.");
+    }
   };
 
   return (
@@ -211,7 +250,7 @@ export function AgentEvaluationLab() {
         <section className="mt-5 rounded-lg border border-border bg-card p-5" aria-labelledby="results-heading" aria-live="polite">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="results-heading" className="text-lg font-semibold">Per-case outcomes</h2>
-            <span className="text-xs text-muted-foreground">{result.elapsedMs.toFixed(2)} ms total · {result.timingNote}</span>
+            <div className="flex flex-wrap items-center gap-3"><span className="text-xs text-muted-foreground">{result.elapsedMs.toFixed(2)} ms total · {result.timingNote}</span><button type="button" onClick={() => void exportRun()} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export checksummed evaluation JSON</button></div>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">Mean trace length: {formatNumber(result.summary.meanSteps)} steps · mean depth: {formatNumber(result.summary.meanTraceDepth)} · mean case duration: {formatNumber(result.summary.meanDurationMs)} ms. Durations are a single local observation, not a performance benchmark.</p>
           <div className="mt-4 grid gap-3">

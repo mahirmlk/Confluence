@@ -6,6 +6,7 @@ import { getWorkflowDefinition, replayAt, type TraceSpan, type WorkflowResult } 
 import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 
 const template = getWorkflowDefinition();
 const presets = ["How do workflow traces work?", "Why are tool permissions fixed?", "How do bounded workflows stop?"];
@@ -43,9 +44,26 @@ function isWorkflowResult(value: unknown, runId: string): value is WorkflowResul
   });
 }
 
+function downloadJson(filename: string, contents: string) {
+  const url = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  globalThis.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+interface WorkflowArtifactContext {
+  runId: string;
+  createdAt: string;
+  query: string;
+  provenance: Record<string, unknown>;
+}
+
 export function AgentWorkflowLab() {
   const [query, setQuery] = useState(presets[0]);
   const [result, setResult] = useState<WorkflowResult | null>(null);
+  const [artifactContext, setArtifactContext] = useState<WorkflowArtifactContext | null>(null);
   const [selected, setSelected] = useState(1);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
@@ -74,8 +92,10 @@ export function AgentWorkflowLab() {
     setMessage("Starting the local worker…");
     setComputeEstimate(null);
     setResult(null);
+    setArtifactContext(null);
     const runner = getCoordinator();
-    const run = runner.start<{ workflow: unknown }>("agent-workflow", { query }, (received) => {
+    const runQuery = query;
+    const run = runner.start<{ workflow: unknown }>("agent-workflow", { query: runQuery }, (received) => {
       if (requestId !== requestRef.current) return;
       if (received.type === "queued") {
         setMessage(received.message);
@@ -103,6 +123,7 @@ export function AgentWorkflowLab() {
         return;
       }
       setResult(workflow);
+      setArtifactContext({ runId: run.runId, createdAt: new Date().toISOString(), query: runQuery, provenance });
       setSelected(1);
     }).catch((error: unknown) => {
       if (requestId !== requestRef.current) return;
@@ -127,6 +148,26 @@ export function AgentWorkflowLab() {
   };
 
   const selectedSpan: TraceSpan | null = result ? replayAt(result, selected) : null;
+
+  const exportRun = async () => {
+    if (!result || !artifactContext) return;
+    try {
+      const envelope = await createRunArtifactEnvelope({
+        run_id: artifactContext.runId,
+        module_id: "agent-workflow",
+        execution_mode: "deterministic-simulation",
+        created_at: artifactContext.createdAt,
+        engine_id: "SandboxAgentEngine",
+        config_field: "config",
+        provenance: artifactContext.provenance,
+        payload: { config: { query: artifactContext.query }, result },
+      });
+      downloadJson(`confluence-agent-workflow-${artifactContext.runId}.json`, JSON.stringify(envelope, null, 2));
+      setMessage("Checksummed workflow artifact downloaded with the original query, observed trace and worker provenance.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The workflow artifact could not be exported.");
+    }
+  };
 
   return (
     <main className="mx-auto w-full max-w-6xl px-5 py-10 md:px-8">
@@ -162,6 +203,7 @@ export function AgentWorkflowLab() {
             <div className="text-xs uppercase tracking-wide text-muted-foreground">Observed output · {result.status}</div>
             <p className="mt-2 text-sm leading-6">{result.answer}</p>
             {result.evidence && <p className="mt-2 text-xs text-muted-foreground">Source: {result.evidence.title} · curated local record · {result.evidence.id}</p>}
+            <button type="button" onClick={() => void exportRun()} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export checksummed trace JSON</button>
           </div>}
         </div>
 

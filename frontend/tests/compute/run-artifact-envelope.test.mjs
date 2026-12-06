@@ -20,12 +20,6 @@ test("round-trips one run-specific payload through a checksummed common envelope
   assert.equal(decoded.envelope.run_id, metadata.run_id);
   assert.equal(decoded.envelope.execution_mode, metadata.execution_mode);
   assert.equal(envelope.payload_bytes, Buffer.byteLength(JSON.stringify(payload)));
-  const seedless = await createRunArtifactEnvelope({
-    ...metadata,
-    provenance: { engine: "JavaScript Web Worker", algorithm: "agent-workflow", worker_elapsed_ms: 8 },
-    payload: { configuration: { query: "How do workflow traces work?" }, result: { trace: [] } },
-  });
-  assert.equal((await unwrapRunArtifactEnvelope(seedless)).envelope.provenance.algorithm, "agent-workflow");
 });
 
 test("round-trips a bounded live TensorFlow checkpoint with exact runtime provenance", async () => {
@@ -55,6 +49,42 @@ test("round-trips a bounded live TensorFlow checkpoint with exact runtime proven
   }), /provenance does not match/u);
 });
 
+test("round-trips an agent trace and evaluation with module-bound sandbox provenance", async () => {
+  const workflow = await createRunArtifactEnvelope({
+    run_id: "workflow-run-42",
+    module_id: "agent-workflow",
+    execution_mode: "deterministic-simulation",
+    created_at: "2026-12-06T00:00:00.000Z",
+    engine_id: "SandboxAgentEngine",
+    config_field: "config",
+    provenance: { engine: "JavaScript Web Worker", algorithm: "agent-workflow", worker_elapsed_ms: 8 },
+    payload: { config: { query: "How do workflow traces work?" }, result: { trace: [{ spanId: "normalize" }] } },
+  });
+  const decodedWorkflow = await unwrapRunArtifactEnvelope(workflow);
+  assert.equal(decodedWorkflow.envelope.engine_id, "SandboxAgentEngine");
+  assert.equal(decodedWorkflow.payload.config.query, "How do workflow traces work?");
+
+  const evaluation = await createRunArtifactEnvelope({
+    run_id: "evaluation-run-42",
+    module_id: "agent-evaluation",
+    execution_mode: "deterministic-simulation",
+    created_at: "2026-12-06T00:00:00.000Z",
+    engine_id: "SandboxAgentEngine",
+    config_field: "config",
+    provenance: { engine: "JavaScript Web Worker", algorithm: "agent-evaluation", worker_elapsed_ms: 31 },
+    payload: { config: {}, result: { suiteVersion: "agent-workflow-fixed-v1", cases: [] } },
+  });
+  assert.equal((await unwrapRunArtifactEnvelope(evaluation)).payload.result.suiteVersion, "agent-workflow-fixed-v1");
+  await assert.rejects(createRunArtifactEnvelope({
+    ...workflow,
+    module_id: "agent-evaluation",
+  }), /module and engine/u);
+  await assert.rejects(createRunArtifactEnvelope({
+    ...workflow,
+    provenance: { ...workflow.provenance, algorithm: "agent-evaluation" },
+  }), /module and engine/u);
+});
+
 test("rejects tampered payloads and malformed run metadata", async () => {
   const envelope = await createRunArtifactEnvelope({ ...metadata, payload: { configuration: { seed: 42 }, result: [1, 2, 3] } });
   await assert.rejects(unwrapRunArtifactEnvelope({ ...envelope, payload: { result: [1, 2, 4] } }), /checksum or payload size/u);
@@ -62,6 +92,7 @@ test("rejects tampered payloads and malformed run metadata", async () => {
   await assert.rejects(createRunArtifactEnvelope({ ...metadata, run_id: "bad id", payload: {} }), /metadata is invalid/u);
   await assert.rejects(createRunArtifactEnvelope({ ...metadata, execution_mode: "live-ish", payload: {} }), /metadata is invalid/u);
   await assert.rejects(createRunArtifactEnvelope({ ...metadata, provenance: { engine: "JavaScript Web Worker", algorithm: "", seed: 42 }, payload: { configuration: {} } }), /provenance does not match/u);
+  await assert.rejects(createRunArtifactEnvelope({ ...metadata, module_id: "forecasting", payload: { configuration: {} } }), /module and engine/u);
   await assert.rejects(createRunArtifactEnvelope({ ...metadata, provenance: { ...metadata.provenance, extra: "untrusted" }, payload: { configuration: {} } }), /provenance does not match/u);
 });
 

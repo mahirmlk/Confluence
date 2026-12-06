@@ -27,6 +27,10 @@ test("agent workflow UI routes through the sandbox engine and validates the save
   assert.match(client, /isWorkflowResult\(workflow, run\.runId\)/u);
   assert.match(client, /provenance\.algorithm !== "agent-workflow"/u);
   assert.match(client, /coordinatorRef\.current\?\.cancel\(runId\)/u);
+  assert.match(client, /createRunArtifactEnvelope/u);
+  assert.match(client, /module_id: "agent-workflow"/u);
+  assert.match(client, /payload: \{ config: \{ query: artifactContext\.query \}, result \}/u);
+  assert.match(client, /Export checksummed trace JSON/u);
 });
 
 test("fixed Agent Evaluation worker and UI use the common lifecycle and validate case evidence", () => {
@@ -43,4 +47,8 @@ test("fixed Agent Evaluation worker and UI use the common lifecycle and validate
   assert.match(evaluationClient, /provenance\.algorithm !== "agent-evaluation"/u);
   assert.match(evaluationClient, /coordinatorRef\.current\?\.cancel\(runId\)/u);
   assert.match(evaluationClient, /workflowTemplate\[spanIndex\]/u);
+  assert.match(evaluationClient, /createRunArtifactEnvelope/u);
+  assert.match(evaluationClient, /module_id: "agent-evaluation"/u);
+  assert.match(evaluationClient, /payload: \{ config: \{\}, result \}/u);
+  assert.match(evaluationClient, /Export checksummed evaluation JSON/u);
 });

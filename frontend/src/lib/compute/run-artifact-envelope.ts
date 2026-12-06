@@ -95,9 +95,10 @@ function validateMetadata(input: Pick<RunArtifactEnvelope, "run_id" | "module_id
   }
 }
 
-function validateEngineProvenance(engineId: string, provenance: unknown): provenance is Record<string, unknown> {
+function validateEngineProvenance(moduleId: string, engineId: string, provenance: unknown): provenance is Record<string, unknown> {
   if (!isRecord(provenance)) return false;
   if (engineId === "TensorFlowEngine") {
+    if (moduleId !== "neural-network") return false;
     if (Object.keys(provenance).some((key) => !["engine", "mode", "version", "backend", "started_at", "seed", "worker_elapsed_ms"].includes(key))) return false;
     return provenance.engine === "TensorFlow.js"
       && provenance.mode === "live-local"
@@ -109,15 +110,25 @@ function validateEngineProvenance(engineId: string, provenance: unknown): proven
       && (provenance.worker_elapsed_ms === undefined
         || (Number.isInteger(provenance.worker_elapsed_ms) && (provenance.worker_elapsed_ms as number) >= 0 && (provenance.worker_elapsed_ms as number) <= 86_400_000));
   }
+  if (engineId === "SandboxAgentEngine") {
+    if (moduleId !== "agent-workflow" && moduleId !== "agent-evaluation") return false;
+    if (Object.keys(provenance).some((key) => !["engine", "algorithm", "worker_elapsed_ms"].includes(key))) return false;
+    return provenance.engine === "JavaScript Web Worker"
+      && provenance.algorithm === moduleId
+      && (provenance.worker_elapsed_ms === undefined
+        || (Number.isInteger(provenance.worker_elapsed_ms) && (provenance.worker_elapsed_ms as number) >= 0 && (provenance.worker_elapsed_ms as number) <= 86_400_000));
+  }
   if (engineId === "JavaScriptEngine") {
+    if (!["generative-diffusion", "vectors", "forecasting", "reinforcement-learning", "text-generation", "computer-vision", "retrieval", "inference-efficiency"].includes(moduleId)) return false;
     if (Object.keys(provenance).some((key) => !["engine", "algorithm", "seed", "worker_elapsed_ms"].includes(key))) return false;
     return provenance.engine === "JavaScript Web Worker"
-      && typeof provenance.algorithm === "string" && provenance.algorithm.length > 0 && provenance.algorithm.length <= 128
+      && provenance.algorithm === moduleId
       && (provenance.seed === undefined || (Number.isInteger(provenance.seed) && (provenance.seed as number) >= 0 && (provenance.seed as number) <= 2147483647))
       && (provenance.worker_elapsed_ms === undefined
         || (Number.isInteger(provenance.worker_elapsed_ms) && (provenance.worker_elapsed_ms as number) >= 0 && (provenance.worker_elapsed_ms as number) <= 86_400_000));
   }
-  if (engineId !== "PyodideEngine") return false;
+  if (engineId !== "PyodideEngine"
+    || !["classical-ml", "classical-ml-workspace", "logistic-regression", "pipeline-engineering"].includes(moduleId)) return false;
   if (Object.keys(provenance).some((key) => ![
     "engine", "pyodide_version", "python_version", "scikit_learn_version", "scikit_image_version",
     "numpy_version", "seed", "ml_core_sha256", "worker_elapsed_ms", "cache_hit",
@@ -137,7 +148,7 @@ export async function createRunArtifactEnvelope(
   input: Pick<RunArtifactEnvelope, "run_id" | "module_id" | "execution_mode" | "created_at" | "engine_id" | "config_field" | "provenance"> & { payload: Record<string, unknown> },
 ): Promise<RunArtifactEnvelope> {
   validateMetadata(input);
-  if (!validateEngineProvenance(input.engine_id, input.provenance)) throw new Error("Run artifact provenance does not match its engine.");
+  if (!validateEngineProvenance(input.module_id, input.engine_id, input.provenance)) throw new Error("Run artifact provenance does not match its module and engine.");
   const config = input.payload[input.config_field];
   if (!isRecord(config)) throw new Error("The run artifact must reference its exact configuration object.");
   const serialized = payloadText(input.payload);
@@ -164,7 +175,7 @@ export async function unwrapRunArtifactEnvelope(value: unknown): Promise<{ envel
     || !Number.isInteger(value.payload_bytes) || (value.payload_bytes as number) < 2 || (value.payload_bytes as number) > RUN_ARTIFACT_PAYLOAD_BYTES_LIMIT
     || typeof value.payload_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.payload_sha256)
     || typeof value.config_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.config_sha256)
-    || !validateEngineProvenance(value.engine_id as string, value.provenance)
+    || !validateEngineProvenance(value.module_id as string, value.engine_id as string, value.provenance)
     || (value.config_field !== "config" && value.config_field !== "configuration")
     || !isRecord(value.payload)) throw new Error("The experiment artifact envelope is malformed or unsupported.");
   const metadata = {
