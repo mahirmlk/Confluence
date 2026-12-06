@@ -1036,6 +1036,22 @@ export function guestRunRowsCsv(run: GuestRunSnapshot): string {
       "",
     ].join("\n");
   }
+  if (run.config.family === "classification" && isLocalBuiltinClassificationDataset(run.config.dataset_name)) {
+    const capability = localBuiltinClassificationCapability(run.config.dataset_name)!;
+    const classNames = run.result.viz_metadata?.class_names;
+    if (!Array.isArray(classNames) || classNames.some((name) => typeof name !== "string")) {
+      throw new Error("The registered dataset run is missing its validated source class names.");
+    }
+    return [
+      [...capability.featureNames, "class"].map(csvCell).join(","),
+      ...run.result.points.X.map((point, index) => {
+        const className = classNames[run.result.points.y[index]];
+        if (typeof className !== "string") throw new Error("The registered dataset row has no matching source class name.");
+        return [...point.map(csvCell), csvCell(className)].join(",");
+      }),
+      "",
+    ].join("\n");
+  }
   if (run.config.family === "clustering") {
     if (!("label_grid" in run.result) || !("metrics" in run.result)) throw new Error("The saved cluster output is invalid.");
     const clusterResult = run.result as GuestClusteringRunResult;

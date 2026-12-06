@@ -290,6 +290,31 @@ test("uploaded CSV with more than two features records its measured PCA projecti
   }), /feature axes/);
 });
 
+test("registered scikit-learn dataset row exports retain source feature and class names", () => {
+  const result = {
+    grid: Array.from({ length: 10 }, (_, row) => Array.from({ length: 10 }, (_, column) => (row + column) % 3)),
+    contour_lines: [], algorithm: "logistic-regression", cache_hit: false,
+    points: {
+      X: Array.from({ length: 12 }, (_, index) => [1.2 + index, 2.4 + index]),
+      y: Array.from({ length: 12 }, (_, index) => index % 3),
+    },
+    grid_bounds: { x_min: 0, x_max: 14, y_min: 0, y_max: 15 },
+    viz_metadata: {
+      original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false,
+      explained_variance_ratio: null, total_variance_explained: null,
+      feature_names: ["petal_length", "petal_width"], class_names: ["setosa", "versicolor", "virginica"],
+    },
+  };
+  const run = makeRun({
+    config: { dataset_name: "iris", noise: 0, n_samples: 12 },
+    input: { result },
+  });
+  assert.match(guestRunRowsCsv(run), /^petal_length,petal_width,class\n/u);
+  assert.match(guestRunRowsCsv(run), /1\.2,2\.4,setosa/u);
+  assert.match(guestRunRowsCsv(run), /3\.4,4\.5,versicolor/u);
+  assert.match(guestRunRowsCsv(run), /5\.6,6\.7,virginica/u);
+});
+
 test("uploaded classifier run configs preserve every shared classifier through save, replay metadata and exports", () => {
   const expected = [
     ["logistic-regression", "LogisticRegression("], ["knn", "KNeighborsClassifier("],
