@@ -54,7 +54,7 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
   const wsRef = useRef<WebSocket | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
-  const localRequestRef = useRef<number | string | null>(null);
+  const localRequestRef = useRef<string | null>(null);
   const localConfigKey = JSON.stringify([algorithm, datasetName, hyperparameters, noise, nSamples]);
   const localConfigKeyRef = useRef(localConfigKey);
   const localResultConfigKeyRef = useRef<string | null>(null);
@@ -64,7 +64,7 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
     if (localConfigKeyRef.current === localConfigKey) return;
     localConfigKeyRef.current = localConfigKey;
     const staleRequest = localRequestRef.current;
-    if (staleRequest !== null) void localCoordinatorRef.current?.cancel(String(staleRequest));
+    if (staleRequest !== null) void localCoordinatorRef.current?.cancel(staleRequest);
     localRequestRef.current = null;
     setLocalRunning(false);
     if (staleRequest !== null || localResultConfigKeyRef.current !== null) {
@@ -138,7 +138,7 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
     setError(null);
     setLocalMessage("Starting local Pyodide worker…");
     setLocalRunning(true);
-    let requestId: number | string | null = null;
+    let requestId: string | null = null;
     try {
       const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
       const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
