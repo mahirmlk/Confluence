@@ -162,7 +162,7 @@ export function DatasetSelector({ onDatasetInfo }: DatasetSelectorProps) {
             <div className="text-xs text-red-500 bg-red-50 dark:bg-red-950 rounded-md p-2">{error}</div>
           ) : (
             <>
-            {usingCachedCatalog && <p role="status" className="text-[10px] text-muted-foreground">Showing saved catalog metadata. Dataset samples still require a connection.</p>}
+            {usingCachedCatalog && <p role="status" className="text-[10px] text-muted-foreground">Showing saved catalog metadata. Previously opened sample previews may be available offline; otherwise a connection is needed.</p>}
             <div className="space-y-1 max-h-48 overflow-y-auto">
               {filteredRealDatasets.map((ds) => (
                 <button

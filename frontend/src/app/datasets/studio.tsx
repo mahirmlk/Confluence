@@ -6,7 +6,7 @@ import { AppNavbar } from "@/components/layout/AppNavbar";
 import { DatasetInfoPanel } from "@/components/controls/DatasetInfoPanel";
 import { getDatasetDetailV2, listDatasetsV2, type DatasetDetailV2Response, type DatasetMetaV2 } from "@/lib/api/client";
 import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
-import { readDatasetCatalogCache, writeDatasetCatalogCache } from "@/lib/datasets/catalog-cache";
+import { readDatasetCatalogCache, readDatasetDetailCache, writeDatasetCatalogCache, writeDatasetDetailCache } from "@/lib/datasets/catalog-cache";
 import { clearCsvHandoff, saveCsvHandoff } from "@/lib/datasets/csv-handoff";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -36,6 +36,7 @@ export function DatasetStudio() {
   const [catalogQuery, setCatalogQuery] = useState("");
   const [selectedDataset, setSelectedDataset] = useState<DatasetDetailV2Response | null>(null);
   const [selectedDatasetName, setSelectedDatasetName] = useState("");
+  const [selectedDatasetIsCached, setSelectedDatasetIsCached] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const detailRequestRef = useRef(0);
 
@@ -63,7 +64,7 @@ export function DatasetStudio() {
       .then((cached) => {
         if (!active || !cached || liveCatalogLoaded) return;
         setCatalog(cached.datasets);
-        setCatalogError("Showing saved catalog metadata. Dataset samples still require a connection.");
+        setCatalogError("Showing saved catalog metadata. Opened sample previews may be available offline; other dataset detail requests need a connection.");
         setCatalogLoading(false);
       })
       .catch(() => undefined);
@@ -97,12 +98,41 @@ export function DatasetStudio() {
     setSelectedDatasetName(dataset.name);
     setSelectedDataset(null);
     setDetailLoading(true);
+    setSelectedDatasetIsCached(false);
     const requestId = ++detailRequestRef.current;
+    let cachedLookupSettled = false;
+    let cachedDetailAvailable = false;
+    let liveDetailLoaded = false;
+    let liveDetailFailed = false;
+    const reportMissingDetail = () => {
+      if (detailRequestRef.current === requestId && cachedLookupSettled && liveDetailFailed && !cachedDetailAvailable) {
+        setCatalogError("Dataset detail could not be loaded from the registered catalog.");
+      }
+    };
+    void readDatasetDetailCache(dataset.name)
+      .then((detail) => {
+        cachedLookupSettled = true;
+        if (detailRequestRef.current !== requestId) return;
+        if (detail && !liveDetailLoaded) {
+          cachedDetailAvailable = true;
+          setSelectedDataset(detail);
+          setSelectedDatasetIsCached(true);
+          setDetailLoading(false);
+        }
+        reportMissingDetail();
+      })
+      .catch(() => { cachedLookupSettled = true; reportMissingDetail(); });
     try {
       const detail = await getDatasetDetailV2(dataset.name);
-      if (detailRequestRef.current === requestId) setSelectedDataset(detail);
+      liveDetailLoaded = true;
+      if (detailRequestRef.current === requestId) {
+        setSelectedDataset(detail);
+        setSelectedDatasetIsCached(false);
+        void writeDatasetDetailCache(detail).catch(() => undefined);
+      }
     } catch {
-      if (detailRequestRef.current === requestId) setCatalogError("Dataset detail could not be loaded from the registered catalog.");
+      liveDetailFailed = true;
+      reportMissingDetail();
     } finally {
       if (detailRequestRef.current === requestId) setDetailLoading(false);
     }
@@ -278,6 +308,7 @@ export function DatasetStudio() {
               <div className="min-w-0 overflow-x-auto">
                 <h3 className="text-xs font-semibold">Actual catalog sample</h3>
                 <p className="mt-1 text-[10px] text-muted-foreground">Five rows from the registered loader; no license status is inferred from sample values.</p>
+                {selectedDatasetIsCached && <p role="status" className="mt-1 text-[10px] text-muted-foreground">Showing the previously loaded five-row sample saved in this browser. It is cached sample data, not a fresh dataset download.</p>}
                 <table className="mt-2 w-full border-collapse text-left text-[10px]">
                   <thead><tr>{[...Array.from({ length: catalogSampleFeatureCount }, (_, index) => selectedDataset.metadata.feature_names[index] ?? `feature_${index + 1}`), selectedDataset.metadata.target_column ?? "label"].map((name) => <th key={name} className="border-b border-border px-1.5 py-1 font-medium">{name}</th>)}</tr></thead>
                   <tbody>{selectedDataset.sample.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className="border-b border-border/60 px-1.5 py-1 font-mono">{value}</td>)}</tr>)}</tbody>

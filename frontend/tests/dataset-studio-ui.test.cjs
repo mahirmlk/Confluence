@@ -18,14 +18,20 @@ test("registered dataset metadata is cached locally while sample rows retain the
   assert.match(source, /readDatasetCatalogCache\(\)/);
   assert.match(source, /writeDatasetCatalogCache\(response\)/);
   assert.match(source, /getDatasetDetailV2\(dataset\.name\)/);
-  assert.match(source, /Dataset samples still require a connection/);
+  assert.match(source, /readDatasetDetailCache\(dataset\.name\)/);
+  assert.match(source, /writeDatasetDetailCache\(detail\)/);
+  assert.match(source, /previously loaded five-row sample saved in this browser/);
   assert.match(selector, /readDatasetCatalogCache\(\)/);
   assert.match(selector, /writeDatasetCatalogCache\(res\)/);
   assert.match(cache, /indexedDB\.open\(DATABASE_NAME, 1\)/);
   assert.match(cache, /MAX_CACHE_AGE_MS/);
   assert.match(cache, /schema_version: CACHE_SCHEMA_VERSION/);
   assert.match(cache, /response\.datasets\.every\(isDatasetMeta\)/);
-  assert.doesNotMatch(cache, /sample\s*:/);
+  assert.match(cache, /MAX_DETAIL_CACHE_BYTES/);
+  assert.match(cache, /MAX_CACHED_DETAILS = 16/);
+  assert.match(cache, /const existingRequest = store\.getAll\(\)/);
+  assert.match(cache, /record\.response\.sample\.length > 5/);
+  assert.match(cache, /writeDatasetDetailCache/);
 });
 
 test("local CSV intake requires consent and profiles bytes in-browser without invoking upload APIs", () => {
