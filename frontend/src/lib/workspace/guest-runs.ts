@@ -609,6 +609,18 @@ export function estimateGuestWorkspaceBytes(
     + experiments.reduce((sum, experiment) => sum + estimateBytes(experiment), 0);
 }
 
+export function canAddGuestExperimentWithinBudget(
+  runs: GuestRunSnapshot[],
+  annotations: GuestRunAnnotation[],
+  lineage: GuestRunLineage[],
+  drafts: GuestRunDraft[],
+  experiments: GuestExperiment[],
+  experiment: GuestExperiment,
+): boolean {
+  return estimateGuestWorkspaceBytes(runs, annotations, lineage, drafts, experiments) + estimateBytes(experiment)
+    <= GUEST_WORKSPACE_BYTES_LIMIT;
+}
+
 function canonicalRecord(value: object): string {
   return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))));
 }
@@ -1720,17 +1732,29 @@ export async function saveGuestExperiment(projectId: string, title: string, pare
   const normalizedTitle = experiment.title;
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([EXPERIMENT_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
+    const tx = db.transaction([
+      EXPERIMENT_STORE_NAME, PROJECT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME,
+      LINEAGE_STORE_NAME, DRAFT_STORE_NAME,
+    ], "readwrite");
     const store = tx.objectStore(EXPERIMENT_STORE_NAME);
     const all = store.getAll();
     const project = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
     const parent = parentExperimentId ? store.get(parentExperimentId) : null;
+    const allRunsRequest = tx.objectStore(STORE_NAME).getAll();
+    const allAnnotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const allDraftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
     let existing: GuestExperiment[] | null = null;
+    let runs: GuestRunSnapshot[] | null = null;
+    let annotations: GuestRunAnnotation[] | null = null;
+    let lineage: GuestRunLineage[] | null = null;
+    let drafts: GuestRunDraft[] | null = null;
     let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
     let parentIsValid: boolean | null = parentExperimentId === null;
     let failure: Error | null = null;
     const commit = () => {
-      if (existing === null || projectExists === null || parentIsValid === null) return;
+      if (existing === null || runs === null || annotations === null || lineage === null || drafts === null
+        || projectExists === null || parentIsValid === null) return;
       if (!projectExists) { failure = new Error("The selected project no longer exists."); tx.abort(); return; }
       if (!parentIsValid) { failure = new Error("A branch experiment must have a parent in the same project."); tx.abort(); return; }
       const projectExperiments = existing.filter((item) => item.project_id === projectId);
@@ -1741,10 +1765,23 @@ export async function saveGuestExperiment(projectId: string, title: string, pare
       if (parentExperimentId && !existing.some((item) => item.id === parentExperimentId && item.project_id === projectId)) {
         failure = new Error("A branch experiment must have a parent in the same project."); tx.abort(); return;
       }
+      if (!canAddGuestExperimentWithinBudget(runs, annotations, lineage, drafts, existing, experiment)) {
+        failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local workspace data before creating an experiment.");
+        tx.abort();
+        return;
+      }
       store.add(experiment);
     };
     all.onsuccess = () => { existing = all.result as GuestExperiment[]; commit(); };
     all.onerror = () => { failure = all.error ?? new Error("Could not check existing experiments."); tx.abort(); };
+    allRunsRequest.onsuccess = () => { runs = allRunsRequest.result as GuestRunSnapshot[]; commit(); };
+    allRunsRequest.onerror = () => { failure = allRunsRequest.error ?? new Error("Could not inspect saved runs."); tx.abort(); };
+    allAnnotationsRequest.onsuccess = () => { annotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commit(); };
+    allAnnotationsRequest.onerror = () => { failure = allAnnotationsRequest.error ?? new Error("Could not inspect saved run metadata."); tx.abort(); };
+    allLineageRequest.onsuccess = () => { lineage = allLineageRequest.result as GuestRunLineage[]; commit(); };
+    allLineageRequest.onerror = () => { failure = allLineageRequest.error ?? new Error("Could not inspect run lineage."); tx.abort(); };
+    allDraftsRequest.onsuccess = () => { drafts = allDraftsRequest.result as GuestRunDraft[]; commit(); };
+    allDraftsRequest.onerror = () => { failure = allDraftsRequest.error ?? new Error("Could not inspect saved drafts."); tx.abort(); };
     if (project) { project.onsuccess = () => { projectExists = Boolean(project.result); commit(); }; project.onerror = () => { failure = project.error ?? new Error("Could not verify the project."); tx.abort(); }; }
     if (parent) { parent.onsuccess = () => { parentIsValid = Boolean(parent.result && (parent.result as GuestExperiment).project_id === projectId); commit(); }; parent.onerror = () => { failure = parent.error ?? new Error("Could not verify the parent experiment."); tx.abort(); }; }
     tx.oncomplete = () => { db.close(); resolve(experiment); };

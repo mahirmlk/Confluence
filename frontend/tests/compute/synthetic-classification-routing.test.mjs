@@ -17,4 +17,3 @@ test("local logistic previews use the selected seeded dataset through the shared
   assert.match(worker, /operation === "synthetic-classification"/u);
   assert.match(engine, /"synthetic-classification"/u);
 });
-

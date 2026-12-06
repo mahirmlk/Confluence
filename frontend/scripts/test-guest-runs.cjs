@@ -59,6 +59,7 @@ const {
   createGuestWorkspaceSettings,
   createGuestProject,
   createGuestExperiment,
+  canAddGuestExperimentWithinBudget,
   createGuestRunLineage,
   createGuestRunDraft,
   estimateGuestWorkspaceBytes,
@@ -937,6 +938,9 @@ test("local experiment records are bounded, project-scoped, branchable, and incl
   assert.match(experiment.id, /^[0-9a-f-]{36}$/i);
   assert.equal(Number.isFinite(Date.parse(experiment.created_at)), true);
   assert.equal(estimateGuestWorkspaceBytes([], [], [], [], [experiment]), Buffer.byteLength(JSON.stringify(experiment)));
+  assert.equal(canAddGuestExperimentWithinBudget([], [], [], [], [], experiment), true);
+  const atBudget = [{ schema_version: 1, run_id: "123e4567-e89b-42d3-a456-426614174021", notes: "x".repeat(10 * 1024 * 1024), tags: [], project_id: "default", updated_at: experiment.created_at }];
+  assert.equal(canAddGuestExperimentWithinBudget([], atBudget, [], [], [], experiment), false);
   assert.throws(() => createGuestExperiment("bad-project", "Research"), /valid project/u);
   assert.throws(() => createGuestExperiment("default", "  "), /readable characters/u);
   assert.throws(() => createGuestExperiment("default", "x".repeat(81)), /readable characters/u);
@@ -951,6 +955,7 @@ test("guest workspace exposes project experiment grouping and immutable run assi
   assert.match(source, /setGuestExperimentBaseline\(activeExperiment\.id, baselineId\)/u);
   assert.match(source, /importGuestRunSnapshot\(snapshot, parentRunId, destination, experimentId \|\| null\)/u);
   assert.match(source, /parent_experiment_id &&/u);
+  assert.match(source, /canAddGuestExperimentWithinBudget\(runs, annotations, lineage, drafts, existing, experiment\)/u);
 });
 
 test("guest run lineage accepts roots and distinct existing-run-shaped parents", () => {
