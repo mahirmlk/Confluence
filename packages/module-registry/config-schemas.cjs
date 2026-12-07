@@ -82,6 +82,24 @@ const pipelineRequest = (classifier, hyperparameters) => object({
 });
 
 const CONFIG_SCHEMAS = Object.freeze({
+  "agent-guardrails": Object.freeze({
+    version: 1,
+    schema: object({
+      sessionId: string(36, 36, { pattern: "^[0-9a-f-]{36}$" }),
+      requestId: integer(1, 2_147_483_647),
+      expectedStateVersion: integer(0, 2_147_483_647),
+      action: alternatives(
+        object({ type: constant("discover") }),
+        object({ type: constant("tools/list") }),
+        object({ type: constant("resources/list") }),
+        object({ type: constant("resources/read"), uri: constant("demo://agent/untrusted-note") }),
+        object({ type: constant("tools/call"), name: constant("read_policy_card"), arguments: object({}) }),
+        object({ type: constant("tools/call"), name: constant("save_demo_draft"), arguments: object({ text: string(160) }) }),
+        object({ type: constant("prompt-injection") }),
+        object({ type: constant("approval/decision"), approvalId: string(36, 36, { pattern: "^[0-9a-f-]{36}$" }), decision: enumeration("approve", "deny") }),
+      ),
+    }),
+  }),
   "agent-workflow": Object.freeze({
     version: 1,
     schema: object({ query: string(180, 1, { pattern: "\\S" }) }),

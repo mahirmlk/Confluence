@@ -20,21 +20,27 @@ export function bindDedicatedWorkerEvents(
   identity: DedicatedWorkerRunIdentity,
   onEvent: (event: ExperimentEvent) => void,
   onFailure: (failure: DedicatedWorkerFailure) => void,
+  options: { terminateOnTerminal?: boolean } = {},
 ): () => void {
   let closed = false;
   let sequence = 0;
   let previousType: ExperimentEvent["type"] | null = null;
-  const dispose = () => {
+  const detach = () => {
     if (closed) return;
     closed = true;
     worker.onmessage = null;
     worker.onerror = null;
     worker.onmessageerror = null;
-    worker.terminate();
+  };
+  const dispose = () => {
+    if (closed) return;
+    detach();
+    if (options.terminateOnTerminal !== false) worker.terminate();
   };
   const fail = (failure: DedicatedWorkerFailure) => {
     if (closed) return;
-    dispose();
+    detach();
+    worker.terminate();
     onFailure(failure);
   };
 

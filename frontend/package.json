@@ -40,6 +40,7 @@
     "test:guest-run-svg": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/guest-run-svg.test.mjs",
     "test:worker-contract": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/worker-contract.test.mjs",
     "test:agent-worker-contract": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/agent-worker-contract.test.mjs",
+    "test:guardrails-worker-session": "node --experimental-specifier-resolution=node --experimental-strip-types --test src/lib/agents/guardrails.test.mjs src/lib/agents/guardrails-worker-contract.test.mjs src/components/agents/guardrails-ui.test.mjs tests/compute/dedicated-worker-events.test.mjs",
     "test:dedicated-worker-events": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/dedicated-worker-events.test.mjs",
     "test:footer-local-first": "node --test tests/footer-local-first.test.cjs",
     "test:analytics-consent": "node --test tests/analytics-consent-contract.test.cjs",

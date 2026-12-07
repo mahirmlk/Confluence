@@ -45,6 +45,28 @@ test("accepts only a correlated, contiguous dedicated-worker lifecycle and dispo
   assert.equal(worker.onmessage, null);
 });
 
+test("can detach a completed command without terminating a page-lifetime session worker", () => {
+  const worker = new FakeWorker();
+  const seen = [];
+  const firstIdentity = { ...identity, requestId: 1 };
+  bindDedicatedWorkerEvents(worker, firstIdentity, (value) => seen.push(value.type), () => {}, { terminateOnTerminal: false });
+  worker.send({ ...event(1, "queued", { message: "accepted" }), request_id: 1 });
+  worker.send({ ...event(2, "started"), request_id: 1 });
+  worker.send({ ...event(3, "result", { result: { value: 1 }, provenance: { engine: "JavaScript Web Worker", algorithm: "test-fixture" } }), request_id: 1 });
+  assert.equal(worker.terminated, 0);
+  assert.equal(worker.onmessage, null);
+
+  const secondIdentity = { ...identity, requestId: 2 };
+  bindDedicatedWorkerEvents(worker, secondIdentity, (value) => seen.push(value.type), () => {}, { terminateOnTerminal: false });
+  worker.send({ ...event(1, "queued", { message: "accepted" }), request_id: 2 });
+  worker.send({ ...event(2, "started"), request_id: 2 });
+  worker.send({ ...event(3, "result", { result: { value: 2 }, provenance: { engine: "JavaScript Web Worker", algorithm: "test-fixture" } }), request_id: 2 });
+  assert.deepEqual(seen, ["queued", "started", "result", "queued", "started", "result"]);
+  assert.equal(worker.terminated, 0);
+  worker.terminate();
+  assert.equal(worker.terminated, 1);
+});
+
 test("rejects stale identities, sequence gaps, and impossible transitions", () => {
   for (const malformed of [
     { ...event(1, "queued", { message: "accepted" }), attempt_id: "old-attempt" },
