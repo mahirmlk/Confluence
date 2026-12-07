@@ -8,7 +8,7 @@ import test from "node:test";
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path) => readFile(resolve(here, path), "utf8");
 
-test("fixed Pyodide worker routes the shared mapped CSV fixture through existing core functions", async () => {
+test("mapped CSV fixture matches the fixed Pyodide worker source contract", async () => {
   const [fixtureText, sourceBytes, worker, engine, ui] = await Promise.all([
     read("fixtures/mapped-csv-classification-v1.json"),
     readFile(resolve(here, "fixtures/mapped-csv-classification-v1.csv")),
