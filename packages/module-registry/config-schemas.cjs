@@ -58,6 +58,15 @@ const comparisonOptions = object({
   seeds: array(integer(0, 2_147_483_647), 4, 4, { uniqueItems: true }),
   evaluationEpisodes: integer(1, 100),
 });
+
+const transformerMicroscopeConfig = alternatives(...[1, 2, 3, 4].map((rank) => object({
+  prompt: string(120, 1, { pattern: "\\S" }),
+  factors: object({
+    A: array(array(number(-4, 4), rank, rank), 4, 4),
+    B: array(array(number(-4, 4), 4, 4), rank, rank),
+    alpha: number(0, 8),
+  }),
+})));
 const pipelineRequest = (classifier, hyperparameters) => object({
   operation: constant("pipeline"),
   dataset_kind: enumeration("signal", "null"),
@@ -191,6 +200,10 @@ const CONFIG_SCHEMAS = Object.freeze({
       position: integer(0, 24),
       selectedTokenId: { type: ["integer", "null"], minimum: 0, maximum: 287 },
     }),
+  }),
+  "transformer-microscope": Object.freeze({
+    version: 1,
+    schema: transformerMicroscopeConfig,
   }),
   "computer-vision": Object.freeze({
     version: 1,

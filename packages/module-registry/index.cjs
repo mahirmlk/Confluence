@@ -324,7 +324,8 @@ const RAW_LAB_MODULES = [
     capabilities: {
       supportedModes: ["inspect fixed-weight causal forward pass", "select attention head/query", "compare low-rank weight update"],
       inputModalities: ["bounded prompt over fixed teaching vocabulary"],
-      resourceLimits: { promptChars: { max: 120 }, sequenceTokensIncludingBos: { max: 8 }, loraRank: { min: 1, max: 4 } },
+      schemaVersion: 1,
+      resourceLimits: { promptChars: { max: 120 }, sequenceTokensIncludingBos: { max: 8 }, modelDimension: 4, attentionHeads: 2, loraRank: { min: 1, max: 4 }, loraFactorAbsValue: { max: 4 }, loraAlpha: { min: 0, max: 8 } },
       presets: ["fixed tiny-transformer weights", "default low-rank factors"],
       visualArtifacts: ["Q/K/V and score tables", "causally masked attention heatmap", "residual/MLP/logit tensors"],
       evaluators: ["masked softmax row normalization", "same-prompt probability difference after weight update"],

@@ -97,6 +97,16 @@ function requestOperation(request: Record<string, unknown>): string | null {
   return typeof request.operation === "string" ? request.operation : null;
 }
 
+function transformerSequenceLength(prompt: string): number {
+  const words = prompt.trim().match(/\S+/gu) ?? [];
+  return 1 + words.reduce((count, word) => count + (word.length > 1 && word.endsWith(".") ? 2 : 1), 0);
+}
+
+function isDenseArray(value: unknown, length: number): value is unknown[] {
+  return Array.isArray(value) && value.length === length && Object.getPrototypeOf(value) === Array.prototype
+    && Object.keys(value).length === length && Object.keys(value).every((key, index) => key === String(index));
+}
+
 function isSafeIdentity(identity: LocalExperimentIdentity): boolean {
   return /^[A-Za-z0-9._:-]{1,96}$/.test(identity.runId)
     && /^[A-Za-z0-9._:-]{1,96}$/.test(identity.attemptId);
@@ -369,7 +379,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position";
+export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -389,6 +399,10 @@ export class JavaScriptEngine implements ComputeEngine {
       return this.unsupported("This JavaScript lab requires an explicit local-first or local-only preference.");
     }
     if (!this.validRequest(experiment.moduleId, experiment.request)) {
+      if (experiment.moduleId === "transformer-microscope" && typeof experiment.request.prompt === "string"
+        && transformerSequenceLength(experiment.request.prompt) > 8) {
+        return this.unsupported("The prompt is over the teaching model's limit of 7 text tokens plus BOS. Shorten the prompt and run again.");
+      }
       return this.unsupported("The request does not match the selected worker's bounded input schema.");
     }
     const readiness = resolveLabRouteReadiness("javascript", caps);
@@ -405,6 +419,8 @@ export class JavaScriptEngine implements ComputeEngine {
       status: "ready",
       reason: experiment.moduleId === "inference-efficiency"
         ? "The bounded inference-efficiency worker is available; it returns exact analytic size and operation estimates, not device benchmarks."
+        : experiment.moduleId === "transformer-microscope"
+          ? "The fixed transformer worker reuses the hand-authored causal forward pass and LoRA kernels, returning bounded base/adapted tensors; the fixture is not trained or pretrained."
         : experiment.moduleId === "tokenizer-position"
           ? "The bounded tokenizer-position worker reuses deterministic byte-level BPE and returns at most 32 merge steps (64 compact before/after states) for local playback; no model or network is used."
         : experiment.moduleId === "generative-diffusion"
@@ -439,6 +455,8 @@ export class JavaScriptEngine implements ComputeEngine {
       kind: labModule.capabilities.computeEstimate.kind,
       explanation: labModule.id === "inference-efficiency"
         ? "These are closed-form architecture estimates computed in a local worker. They do not measure model latency, throughput, or device memory."
+        : labModule.id === "transformer-microscope"
+          ? "This route is bounded to a 120-character prompt, at most 8 tokens including BOS, 4D/2-head tensors, and LoRA rank 1–4. Prompt or adapter edits start a local worker run; head/query selection is presentation-only. Device time and memory are not measured."
         : labModule.id === "tokenizer-position"
           ? "This is the tokenizer lesson's declared 2,048-byte corpus, 512-byte input, and 32-merge bound. The 64 before/after states use compact frames of at most four bounded chunks each. Corpus, input, merge-count, position, or selection edits start a bounded worker run; playback selects stored frames locally. Device time and memory remain unmeasured."
         : labModule.id === "generative-diffusion"
@@ -606,6 +624,23 @@ export class JavaScriptEngine implements ComputeEngine {
       && Number.isInteger(request.position) && (request.position as number) >= 0 && (request.position as number) <= 24
       && (request.selectedTokenId === null || (Number.isInteger(request.selectedTokenId)
         && (request.selectedTokenId as number) >= 0 && (request.selectedTokenId as number) <= 287));
+    if (moduleId === "transformer-microscope") {
+      if (Object.keys(request).length !== 2 || !Object.hasOwn(request, "prompt") || !Object.hasOwn(request, "factors")
+        || typeof request.prompt !== "string" || request.prompt.trim().length === 0 || request.prompt.length > 120
+        || transformerSequenceLength(request.prompt) > 8
+        || !request.factors || typeof request.factors !== "object" || Array.isArray(request.factors)) return false;
+      const factors = request.factors as Record<string, unknown>;
+      if (Object.getPrototypeOf(factors) !== Object.prototype || Object.keys(factors).length !== 3
+        || !["A", "B", "alpha"].every((key) => Object.hasOwn(factors, key))
+        || typeof factors.alpha !== "number" || !Number.isFinite(factors.alpha) || factors.alpha < 0 || factors.alpha > 8
+        || !Array.isArray(factors.B) || factors.B.length < 1 || factors.B.length > 4 || !isDenseArray(factors.B, factors.B.length)
+        || !isDenseArray(factors.A, 4)) return false;
+      const rank = factors.B.length;
+      return factors.A.every((row) => isDenseArray(row, rank)
+        && row.every((value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 4))
+        && factors.B.every((row) => isDenseArray(row, 4)
+          && row.every((value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 4));
+    }
     if (moduleId === "computer-vision") return Object.keys(request).length === 4
       && ["operation", "kernel", "stride", "threshold"].every((key) => Object.hasOwn(request, key))
       && Object.keys(request).every((key) => ["operation", "kernel", "stride", "threshold"].includes(key))
