@@ -595,8 +595,10 @@ export async function syncBatch(env: AuthEnvironment, ownerId: string, batch: Sy
         .bind(ownerId, run.id).first<DbRun>();
       if (existing?.status === "deleted") throw new WorkspaceError(410, "RUN_DELETED", "A deleted cloud run ID cannot be reused.");
       if (existing?.status === "deleting") throw new WorkspaceError(409, "RUN_DELETING", "This run is being removed from private storage; retry deletion before syncing it again.");
-      if (existing && existing.payloadSha256 !== payloadSha256) {
-        throw new WorkspaceError(409, "RUN_ID_CONFLICT", "This immutable run ID already exists with different content.");
+      if (existing && (existing.payloadSha256 !== payloadSha256
+        || existing.projectId !== batch.project.id
+        || existing.parentRunId !== parentRunId)) {
+        throw new WorkspaceError(409, "RUN_ID_CONFLICT", "This immutable run ID already exists with different content, project, or parent lineage.");
       }
       if (!existing) {
         const now = Date.now();
@@ -606,11 +608,12 @@ export async function syncBatch(env: AuthEnvironment, ownerId: string, batch: Sy
             VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 'pending', ?, ?)`)
             .bind(ownerId, run.id, batch.project.id, parentRunId, run.title, payloadSha256, payloadBytes, objectKey, Date.parse(run.created_at), now).run();
         } catch {
-          const raced = await env.DB.prepare("SELECT payloadSha256, status FROM workspace_runs WHERE ownerId = ? AND id = ?")
-            .bind(ownerId, run.id).first<{ payloadSha256: string; status: string }>();
+          const raced = await env.DB.prepare("SELECT payloadSha256, projectId, parentRunId, status FROM workspace_runs WHERE ownerId = ? AND id = ?")
+            .bind(ownerId, run.id).first<{ payloadSha256: string; projectId: string; parentRunId: string | null; status: string }>();
           if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
-          if (!raced || raced.payloadSha256 !== payloadSha256 || raced.status === "deleted" || raced.status === "deleting") {
-            throw new WorkspaceError(409, "SYNC_CONFLICT", "The account quota was reached or another device saved conflicting run content.");
+          if (!raced || raced.payloadSha256 !== payloadSha256 || raced.projectId !== batch.project.id
+            || raced.parentRunId !== parentRunId || raced.status === "deleted" || raced.status === "deleting") {
+            throw new WorkspaceError(409, "SYNC_CONFLICT", "The account quota was reached or another device saved conflicting run content, project, or parent lineage.");
           }
         }
         existing = await env.DB.prepare("SELECT * FROM workspace_runs WHERE ownerId = ? AND id = ?")

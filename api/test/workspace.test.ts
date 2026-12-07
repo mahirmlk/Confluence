@@ -5,6 +5,8 @@ import { deletePrivateAccount, deleteRun, getRun, parseSyncBatch, syncBatch, Wor
 
 const runId = "d73cb2f2-46bf-4af4-8f21-a26a3c778e01";
 const parentId = "8ef2444e-44cc-4d87-b934-0e58886ee100";
+const secondParentId = "95ff3e3a-3b18-41cc-9033-53da840288c6";
+const secondProjectId = "50c711f8-e3f7-4c6a-a4b0-d0a90f59b419";
 
 function makeRun(id = runId, title = "Local logistic regression") {
   return {
@@ -84,9 +86,12 @@ class MemoryD1 implements D1Binding {
           const row = this.runs.get(String(values[1]));
           return row && row.ownerId === values[0] ? { status: row.status } as T : null;
         }
-        if (sql.startsWith("SELECT payloadSha256, status FROM workspace_runs")) {
+        if (sql.startsWith("SELECT payloadSha256, projectId, parentRunId, status FROM workspace_runs")) {
           const row = this.runs.get(String(values[1]));
-          return row && row.ownerId === values[0] ? { payloadSha256: row.payloadSha256, status: row.status } as T : null;
+          return row && row.ownerId === values[0] ? {
+            payloadSha256: row.payloadSha256, projectId: row.projectId,
+            parentRunId: row.parentRunId, status: row.status,
+          } as T : null;
         }
         if (sql.startsWith("SELECT * FROM workspace_runs")) {
           const row = this.runs.get(String(values[1]));
@@ -190,8 +195,12 @@ function memoryEnv() {
   return { DB, WORKSPACE_RUNS, env: { DB, WORKSPACE_RUNS } as AuthEnvironment & { DB: MemoryD1; WORKSPACE_RUNS: MemoryR2 } };
 }
 
-function batch(run: unknown, parentRunId: string | null = null) {
-  return parseSyncBatch({ project: { id: "default", name: "My experiments" }, runs: [{ run, parentRunId }] });
+function batch(
+  run: unknown,
+  parentRunId: string | null = null,
+  project: { id: string; name: string } = { id: "default", name: "My experiments" },
+) {
+  return parseSyncBatch({ project, runs: [{ run, parentRunId }] });
 }
 
 function makeUploadedRun(algorithm: string = "logistic-regression", hyperparameters: Record<string, number> = { C: 1 }) {
@@ -539,6 +548,26 @@ test("sync retries are hash-idempotent and same-ID content edits conflict", asyn
   assert.equal(retry.results[0].status, "already-synced");
   await assert.rejects(syncBatch(env, "user-a", batch(makeRun(runId, "Edited content"))), (error: unknown) => error instanceof WorkspaceError && error.status === 409);
   assert.equal((await getRun(env, "user-a", runId)).title, "Local logistic regression");
+});
+
+test("same-content run retries conflict when project or parent lineage changes", async () => {
+  const { env } = memoryEnv();
+  await syncBatch(env, "user-a", batch(makeRun(parentId, "Parent one")));
+  await syncBatch(env, "user-a", batch(makeRun(secondParentId, "Parent two")));
+  const child = makeRun(runId, "Child run");
+  await syncBatch(env, "user-a", batch(child, parentId));
+
+  await assert.rejects(
+    syncBatch(env, "user-a", batch(child, null, {
+      id: secondProjectId, name: "Other project",
+    })),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "RUN_ID_CONFLICT",
+  );
+  await assert.rejects(
+    syncBatch(env, "user-a", batch(child, secondParentId)),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "RUN_ID_CONFLICT",
+  );
+  assert.equal((await getRun(env, "user-a", runId)).title, "Child run");
 });
 
 test("run reads are scoped to the session owner and verify private object hashes", async () => {
