@@ -990,9 +990,17 @@ export function createGuestRunAnnotation(runId: string, input: GuestRunAnnotatio
 }
 
 function validateSavedRunForExport(run: GuestRunSnapshot): void {
-  if (run.schema_version !== GUEST_RUN_SCHEMA_VERSION
+  const allowedFields = new Set(["schema_version", "id", "created_at", "title", "config", "result", "provenance", "source_data", "byte_length"]);
+  if (!run || typeof run !== "object" || Array.isArray(run) || Object.getPrototypeOf(run) !== Object.prototype
+    || Object.keys(run).some((key) => !allowedFields.has(key))
+    || run.schema_version !== GUEST_RUN_SCHEMA_VERSION
     || !/^[0-9a-f-]{36}$/i.test(run.id)
-    || !Number.isFinite(Date.parse(run.created_at))
+    || typeof run.created_at !== "string" || !Number.isFinite(Date.parse(run.created_at))
+    || new Date(run.created_at).toISOString() !== run.created_at
+    || typeof run.title !== "string" || !run.title.trim() || run.title !== run.title.trim() || run.title.length > 80
+    || /[\u0000-\u001f\u007f]/.test(run.title)
+    || !Number.isSafeInteger(run.byte_length) || run.byte_length < 0 || run.byte_length > GUEST_RUN_BYTES_LIMIT
+    || run.byte_length !== estimateBytes({ ...run, byte_length: 0 })
     || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(run.provenance?.pyodide_version ?? "")
     || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(run.provenance?.python_version ?? "")
     || !/^[0-9]+\.[0-9]+\.[0-9]+(?:[a-z0-9.+-]+)?$/i.test(run.provenance?.numpy_version ?? "")
@@ -2443,9 +2451,18 @@ export async function listGuestRuns(): Promise<GuestRunSnapshot[]> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readonly");
     const request = tx.objectStore(STORE_NAME).getAll();
-    request.onsuccess = () => resolve((request.result as GuestRunSnapshot[])
-      .filter((run) => run.schema_version === GUEST_RUN_SCHEMA_VERSION)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at)));
+    request.onsuccess = () => {
+      const valid: GuestRunSnapshot[] = [];
+      for (const candidate of request.result as unknown[]) {
+        try {
+          validateSavedRunForExport(candidate as GuestRunSnapshot);
+          valid.push(candidate as GuestRunSnapshot);
+        } catch {
+          // Treat malformed same-origin storage as untrusted input and keep it out of replay/export.
+        }
+      }
+      resolve(valid.sort((a, b) => b.created_at.localeCompare(a.created_at)));
+    };
     request.onerror = () => reject(request.error ?? new Error("Could not read guest run history."));
     tx.oncomplete = () => db.close();
     tx.onerror = () => reject(tx.error ?? new Error("Could not read guest run history."));

@@ -42,6 +42,16 @@ const gridConfig = object({
   discount: number(0, 1),
 });
 
+const validateGridworldLayout = (value) => {
+  const config = value?.config;
+  if (!config) return false;
+  const cellCount = config.width * config.height;
+  return Number.isInteger(cellCount) && cellCount <= 100
+    && config.start < cellCount && config.goal < cellCount
+    && config.start !== config.goal
+    && config.obstacles.every((cell) => cell < cellCount && cell !== config.start && cell !== config.goal);
+};
+
 const trainingOptions = object({
   interactionBudget: integer(0, 5000),
   alpha: number(0.01, 1),
@@ -165,6 +175,7 @@ const CONFIG_SCHEMAS = Object.freeze({
   }),
   "reinforcement-learning": Object.freeze({
     version: 1,
+    validate: validateGridworldLayout,
     schema: alternatives(
       object({
         operation: constant("train"),
@@ -299,6 +310,7 @@ function validateLabConfig(moduleId, version, value) {
   if (!entry) return { valid: false, reason: `No executable config schema is registered for ${moduleId}.` };
   if (version !== entry.version) return { valid: false, reason: `Config schema version ${version} is unsupported for ${moduleId}; expected ${entry.version}.` };
   if (!matchesSchema(entry.schema, value)) return { valid: false, reason: `The request does not match the version ${entry.version} config schema for ${moduleId}.` };
+  if (entry.validate && !entry.validate(value)) return { valid: false, reason: `The request does not satisfy the version ${entry.version} semantic constraints for ${moduleId}.` };
   return { valid: true, version: entry.version };
 }
 

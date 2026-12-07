@@ -5,6 +5,7 @@ const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/components/workspace/GuestRunWorkspace.tsx"), "utf8");
 const artifactContract = fs.readFileSync(path.join(__dirname, "../src/lib/compute/run-artifact-envelope.ts"), "utf8");
+const guestRuns = fs.readFileSync(path.join(__dirname, "../src/lib/workspace/guest-runs.ts"), "utf8");
 const importStart = source.indexOf("const importLocalRunFile = async (file: File) => {");
 const importEnd = source.indexOf("\n  const removeCloudRun", importStart);
 const importHandler = source.slice(importStart, importEnd);
@@ -28,4 +29,20 @@ test("local JSON import is byte-bounded, strict about fields and sanitized befor
 
 test("local JSON import does not use a network or execute imported content", () => {
   assert.doesNotMatch(importHandler, /fetch\(|sendBeacon|XMLHttpRequest|eval\(|new Function/u);
+});
+
+test("stored runs are revalidated before replay and cached byte counts cannot understate quota usage", () => {
+  const listStart = guestRuns.indexOf("export async function listGuestRuns(): Promise<GuestRunSnapshot[]> {");
+  const listEnd = guestRuns.indexOf("export async function saveGuestRun(", listStart);
+  const listRuns = guestRuns.slice(listStart, listEnd);
+  const validateStart = guestRuns.indexOf("function validateSavedRunForExport(run: GuestRunSnapshot): void {");
+  const validateEnd = guestRuns.indexOf("\nfunction safeCsvCell", validateStart);
+  const validator = guestRuns.slice(validateStart, validateEnd);
+
+  assert.ok(listStart >= 0 && listEnd > listStart, "guest run history loader is present");
+  assert.ok(validateStart >= 0 && validateEnd > validateStart, "saved-run validator is present");
+  assert.match(listRuns, /validateSavedRunForExport\(candidate as GuestRunSnapshot\)/u);
+  assert.match(validator, /Object\.keys\(run\)\.some\(\(key\) => !allowedFields\.has\(key\)\)/u);
+  assert.match(validator, /run\.byte_length !== estimateBytes\(\{ \.\.\.run, byte_length: 0 \}\)/u);
+  assert.match(validator, /new Date\(run\.created_at\)\.toISOString\(\) !== run\.created_at/u);
 });

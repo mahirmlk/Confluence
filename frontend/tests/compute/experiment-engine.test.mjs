@@ -57,6 +57,17 @@ test("catalogued dedicated-worker routes expose executable versioned config sche
   const logistic = { algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, noise: 0.5, n_samples: 240, resolution: 60 };
   assert.equal(validateLabConfig("logistic-regression", 1, logistic).valid, true);
   assert.equal(validateLabConfig("logistic-regression", 1, { ...logistic, resolution: 121 }).valid, false);
+  const gridworld = {
+    operation: "train", algorithm: "q-learning",
+    config: { width: 5, height: 5, start: 20, goal: 4, obstacles: [7, 12, 17], slipProbability: 0.1, stepReward: -0.04, goalReward: 1, discount: 0.95 },
+    options: { interactionBudget: 1000, alpha: 0.2, epsilon: 0.1, maxEpisodeSteps: 50, seed: 42 },
+  };
+  assert.equal(validateLabConfig("reinforcement-learning", 1, gridworld).valid, true);
+  assert.equal(validateLabConfig("reinforcement-learning", 1, { ...gridworld, config: { ...gridworld.config, goal: 25 } }).valid, false);
+  assert.equal(validateLabConfig("reinforcement-learning", 1, { ...gridworld, config: { ...gridworld.config, obstacles: [7, 12, 4] } }).valid, false);
+  assert.equal(validateLabConfig("reinforcement-learning", 1, { ...gridworld, config: { ...gridworld.config, goal: 20 } }).valid, false);
+  assert.equal(validateLabConfig("reinforcement-learning", 1, { ...gridworld, config: { ...gridworld.config, obstacles: [7, 12, 20] } }).valid, false);
+  assert.equal(validateLabConfig("reinforcement-learning", 1, { ...gridworld, config: { ...gridworld.config, obstacles: [7, 12, 12] } }).valid, false);
   assert.equal(validateLabConfig("vectors", 1, { vectorA: [3, 4], vectorB: [4, 0], executable: "run()" }).valid, false);
   assert.equal(validateLabConfig("vectors", 1, { vectorA: [3, Number.NaN], vectorB: [4, 0] }).valid, false);
   assert.equal(validateLabConfig("vectors", 2, { vectorA: [3, 4], vectorB: [4, 0] }).valid, false);
