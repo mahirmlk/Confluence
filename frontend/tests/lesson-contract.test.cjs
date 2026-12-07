@@ -121,6 +121,42 @@ test("explicit server-backed runs report request failures in the workspace", () 
   assert.match(page, /Send custom points to legacy server API[\s\S]*?if \(!res\.ok\)[\s\S]*?invalid dataset reference[\s\S]*?setServerError/u);
 });
 
+test("restoring a saved configuration cancels all prior-config evaluation handles", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const configEffect = page.slice(page.indexOf("useLayoutEffect(() => {\n    if (previousPreviewConfigKeyRef.current === previewConfigKey) return;"));
+  const replayGuard = configEffect.indexOf("if (replayAutoFetchKeyRef.current === previewConfigKey) return;");
+  assert.ok(replayGuard > 0, "config effect should retain the saved replay shortcut");
+  const beforeReplay = configEffect.slice(0, replayGuard);
+  for (const handle of [
+    "legacyMetricsControllerRef.current?.abort()",
+    "elbowAbortRef.current?.abort()",
+    "legacyAnalysisControllerRef.current?.abort()",
+    "cancelLocalRequest(analysisRequestRef.current)",
+    "cancelLocalRequest(localMetricsRequestRef.current)",
+    "cancelLocalRequest(localRequestRef.current)",
+    "cancelLocalRequest(explainRequestRef.current)",
+    "cancelLocalRequest(permutationRequestRef.current)",
+    "cancelLocalRequest(calibrationRequestRef.current)",
+    "cancelLocalRequest(fairnessRequestRef.current)",
+    "cancelLocalRequest(robustnessRequestRef.current)",
+  ]) {
+    assert.ok(beforeReplay.includes(handle), `${handle} must be invalidated before replay returns`);
+  }
+  for (const generation of ["analysisGenerationRef", "localMetricsGenerationRef", "explainGenerationRef", "permutationGenerationRef", "calibrationGenerationRef", "fairnessGenerationRef", "robustnessGenerationRef"]) {
+    assert.ok(beforeReplay.includes(`${generation}.current++`), `${generation} must ignore any late response`);
+  }
+
+  const restoreConfig = page.slice(page.indexOf("const restoreGuestConfig = (config: GuestRunConfig)"), page.indexOf("const guestRunConfig: GuestRunConfig", page.indexOf("const restoreGuestConfig = (config: GuestRunConfig)")));
+  for (const output of ["setClassMetrics(null)", "setRegMetrics(null)", "setClustMetrics(null)", "setCvResult(null)", "setLcResult(null)", "setCoefResult(null)", "setDpResult(null)", "setElbowResult(null)", "setLocalHeldoutMetrics(null)", "setExplainResult(null)", "setExplainProvenance(null)", "setPermutationImportance(null)", "setCalibrationResult(null)", "setFairnessResult(null)", "setRobustnessResult(null)", "setLocalComputeEstimate(null)"]) {
+    assert.ok(restoreConfig.includes(output), `${output} should be cleared when draft settings are restored`);
+  }
+
+  const pointChange = page.slice(page.indexOf("const handleCustomPointsChange = useCallback"), page.indexOf("const [localCsvInput", page.indexOf("const handleCustomPointsChange = useCallback"));
+  assert.match(pointChange, /localMetricsGenerationRef\.current\+\+/u);
+  assert.match(pointChange, /cancelLocalRequest\(localMetricsRequestRef\.current\)/u);
+  assert.match(pointChange, /setLocalMetricsLoading\(false\)/u);
+});
+
 test("regression learning curves and fold metrics use bounded local worker routes", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");

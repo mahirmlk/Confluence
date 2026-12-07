@@ -354,6 +354,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     localMetricsGenerationRef.current++;
     legacyMetricsControllerRef.current?.abort();
     legacyMetricsControllerRef.current = null;
+    if (localMetricsRequestRef.current !== null) {
+      cancelLocalRequest(localMetricsRequestRef.current);
+      localMetricsRequestRef.current = null;
+    }
     elbowAbortRef.current?.abort();
     elbowAbortRef.current = null;
     legacyAnalysisControllerRef.current?.abort();
@@ -373,6 +377,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setDpResult(null);
     setAnalysisLoading(false);
     setAnalysisError("");
+    setLocalMetricsLoading(false);
+    setLocalMetricsError("");
+    setLocalMetricsProgress("");
     setResultProvenance(null);
     setLocalProvenance(null);
     setLocalError("");
@@ -1181,6 +1188,51 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     legacyAnalysisControllerRef.current = null;
     legacyAnalysisPanelRef.current = null;
     analysisGenerationRef.current++;
+    if (analysisRequestRef.current !== null) {
+      cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+    }
+    if (localMetricsRequestRef.current !== null) {
+      cancelLocalRequest(localMetricsRequestRef.current);
+      localMetricsRequestRef.current = null;
+    }
+    if (localRequestRef.current !== null) {
+      cancelLocalRequest(localRequestRef.current);
+      localRequestRef.current = null;
+    }
+    explainGenerationRef.current++;
+    if (explainRequestRef.current !== null) {
+      cancelLocalRequest(explainRequestRef.current);
+      explainRequestRef.current = null;
+    }
+    permutationGenerationRef.current++;
+    if (permutationRequestRef.current !== null) {
+      cancelLocalRequest(permutationRequestRef.current);
+      permutationRequestRef.current = null;
+    }
+    calibrationGenerationRef.current++;
+    if (calibrationRequestRef.current !== null) {
+      cancelLocalRequest(calibrationRequestRef.current);
+      calibrationRequestRef.current = null;
+    }
+    fairnessGenerationRef.current++;
+    if (fairnessRequestRef.current !== null) {
+      cancelLocalRequest(fairnessRequestRef.current);
+      fairnessRequestRef.current = null;
+    }
+    robustnessGenerationRef.current++;
+    if (robustnessRequestRef.current !== null) {
+      cancelLocalRequest(robustnessRequestRef.current);
+      robustnessRequestRef.current = null;
+    }
+    setAnalysisLoading(false);
+    setLocalMetricsLoading(false);
+    setLocalLoading(false);
+    setExplainLoading(false);
+    setPermutationLoading(false);
+    setCalibrationLoading(false);
+    setFairnessLoading(false);
+    setRobustnessLoading(false);
     if (replayAutoFetchKeyRef.current === previewConfigKey) return;
     replayAutoFetchKeyRef.current = null;
     resultGenerationRef.current++;
@@ -1196,17 +1248,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setCoefLocal(false);
     setAnalysisError("");
     setAnalysisProgress("");
-    if (analysisRequestRef.current !== null) {
-      cancelLocalRequest(analysisRequestRef.current);
-      analysisRequestRef.current = null;
-      setAnalysisLoading(false);
-    }
-    explainGenerationRef.current++;
-    if (explainRequestRef.current !== null) {
-      cancelLocalRequest(explainRequestRef.current);
-      explainRequestRef.current = null;
-      setExplainLoading(false);
-    }
     setExplainResult(null);
     setExplainError("");
     setExplainProgress("");
@@ -1215,52 +1256,22 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLocalHeldoutMetrics(null);
     setLocalMetricsError("");
     setLocalMetricsProgress("");
-    localMetricsGenerationRef.current++;
-    if (localMetricsRequestRef.current !== null) {
-      cancelLocalRequest(localMetricsRequestRef.current);
-      localMetricsRequestRef.current = null;
-      setLocalMetricsLoading(false);
-    }
     setPermutationImportance(null);
     setPermutationProvenance(null);
     setPermutationError("");
     setPermutationProgress("");
-    permutationGenerationRef.current++;
-    if (permutationRequestRef.current !== null) {
-      cancelLocalRequest(permutationRequestRef.current);
-      permutationRequestRef.current = null;
-      setPermutationLoading(false);
-    }
     setCalibrationResult(null);
     setCalibrationProvenance(null);
     setCalibrationError("");
     setCalibrationProgress("");
-    calibrationGenerationRef.current++;
-    if (calibrationRequestRef.current !== null) {
-      cancelLocalRequest(calibrationRequestRef.current);
-      calibrationRequestRef.current = null;
-      setCalibrationLoading(false);
-    }
     setFairnessResult(null);
     setFairnessProvenance(null);
     setFairnessError("");
     setFairnessProgress("");
-    fairnessGenerationRef.current++;
-    if (fairnessRequestRef.current !== null) {
-      cancelLocalRequest(fairnessRequestRef.current);
-      fairnessRequestRef.current = null;
-      setFairnessLoading(false);
-    }
     setRobustnessResult(null);
     setRobustnessProvenance(null);
     setRobustnessError("");
     setRobustnessProgress("");
-    robustnessGenerationRef.current++;
-    if (robustnessRequestRef.current !== null) {
-      cancelLocalRequest(robustnessRequestRef.current);
-      robustnessRequestRef.current = null;
-      setRobustnessLoading(false);
-    }
     setLocalProvenance(null);
     setResultProvenance(null);
     setLocalError("");
@@ -2177,7 +2188,46 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     });
     setLoading(false);
     setResult(null);
+    setClassMetrics(null);
+    setClassMetricsLocal(false);
+    setRegMetrics(null);
+    setRegMetricsLocal(false);
+    setClustMetrics(null);
+    setCvResult(null);
+    setLcResult(null);
+    setCoefResult(null);
+    setCoefLocal(false);
+    setDpResult(null);
+    setElbowResult(null);
+    setLocalHeldoutMetrics(null);
+    setExplainResult(null);
+    setExplainProvenance(null);
+    setExplainPoint(null);
+    setPermutationImportance(null);
+    setPermutationProvenance(null);
+    setCalibrationResult(null);
+    setCalibrationProvenance(null);
+    setFairnessResult(null);
+    setFairnessProvenance(null);
+    setRobustnessResult(null);
+    setRobustnessProvenance(null);
+    setLocalComputeEstimate(null);
+    setAnalysisError("");
+    setAnalysisProgress("");
+    setLocalMetricsError("");
+    setLocalMetricsProgress("");
+    setExplainError("");
+    setExplainProgress("");
+    setPermutationError("");
+    setPermutationProgress("");
+    setCalibrationError("");
+    setCalibrationProgress("");
+    setFairnessError("");
+    setFairnessProgress("");
+    setRobustnessError("");
+    setRobustnessProgress("");
     setLocalError("");
+    setServerError("");
     setLocalProvenance(null);
     setResultProvenance(null);
     setLocalProgress(uploadedCsv && !hasMatchingUploadedCsv
