@@ -182,6 +182,16 @@ const CONFIG_SCHEMAS = Object.freeze({
       }),
     }),
   }),
+  "tokenizer-position": Object.freeze({
+    version: 1,
+    schema: object({
+      corpus: string(2048),
+      input: string(512),
+      mergeCount: integer(0, 32),
+      position: integer(0, 24),
+      selectedTokenId: { type: ["integer", "null"], minimum: 0, maximum: 287 },
+    }),
+  }),
   "computer-vision": Object.freeze({
     version: 1,
     schema: object({

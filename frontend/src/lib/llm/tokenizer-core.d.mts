@@ -39,7 +39,7 @@ export const TOKENIZER_CORPUS: string;
 export const MAX_INPUT_BYTES: number;
 export const MAX_MERGES: number;
 export function learnBpe(corpus: string, requestedMerges?: number): BpeModel;
-export function tokenize(text: string, model: BpeModel): TokenRecord[];
+export function tokenize(text: string, model: BpeModel, maxBytes?: number): TokenRecord[];
 export function buildContextVectors(tokens: Array<{ id: number }>, radius?: number): Map<number, Map<number, number>>;
 export function cosineSimilarity(left: Map<number, number>, right: Map<number, number>): number;
 export function compareContextVectors(left: Map<number, number>, right: Map<number, number>): {

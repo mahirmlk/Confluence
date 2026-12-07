@@ -369,7 +369,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency";
+export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -405,6 +405,8 @@ export class JavaScriptEngine implements ComputeEngine {
       status: "ready",
       reason: experiment.moduleId === "inference-efficiency"
         ? "The bounded inference-efficiency worker is available; it returns exact analytic size and operation estimates, not device benchmarks."
+        : experiment.moduleId === "tokenizer-position"
+          ? "The bounded tokenizer-position worker reuses deterministic byte-level BPE and returns at most 32 merge steps (64 compact before/after states) for local playback; no model or network is used."
         : experiment.moduleId === "generative-diffusion"
         ? "The bounded analytic diffusion worker is available; the run is a known-mixture simulation, not a trained model."
         : experiment.moduleId === "vectors"
@@ -437,6 +439,8 @@ export class JavaScriptEngine implements ComputeEngine {
       kind: labModule.capabilities.computeEstimate.kind,
       explanation: labModule.id === "inference-efficiency"
         ? "These are closed-form architecture estimates computed in a local worker. They do not measure model latency, throughput, or device memory."
+        : labModule.id === "tokenizer-position"
+          ? "This is the tokenizer lesson's declared 2,048-byte corpus, 512-byte input, and 32-merge bound. The 64 before/after states use compact frames of at most four bounded chunks each. Corpus, input, merge-count, position, or selection edits start a bounded worker run; playback selects stored frames locally. Device time and memory remain unmeasured."
         : labModule.id === "generative-diffusion"
         ? "This is the diffusion lab's declared sample, step, and seed bound; execution time and memory are not estimated for this device."
         : labModule.id === "vectors"
@@ -593,6 +597,15 @@ export class JavaScriptEngine implements ComputeEngine {
     if (moduleId === "forecasting") return this.validForecastRequest(request);
     if (moduleId === "text-generation") return this.validSamplingRequest(request);
     if (moduleId === "retrieval") return this.validRetrievalRequest(request);
+    if (moduleId === "tokenizer-position") return Object.keys(request).length === 5
+      && ["corpus", "input", "mergeCount", "position", "selectedTokenId"].every((key) => Object.hasOwn(request, key))
+      && Object.keys(request).every((key) => ["corpus", "input", "mergeCount", "position", "selectedTokenId"].includes(key))
+      && typeof request.corpus === "string" && new TextEncoder().encode(request.corpus).length <= 2_048
+      && typeof request.input === "string" && new TextEncoder().encode(request.input).length <= 512
+      && Number.isInteger(request.mergeCount) && (request.mergeCount as number) >= 0 && (request.mergeCount as number) <= 32
+      && Number.isInteger(request.position) && (request.position as number) >= 0 && (request.position as number) <= 24
+      && (request.selectedTokenId === null || (Number.isInteger(request.selectedTokenId)
+        && (request.selectedTokenId as number) >= 0 && (request.selectedTokenId as number) <= 287));
     if (moduleId === "computer-vision") return Object.keys(request).length === 4
       && ["operation", "kernel", "stride", "threshold"].every((key) => Object.hasOwn(request, key))
       && Object.keys(request).every((key) => ["operation", "kernel", "stride", "threshold"].includes(key))
