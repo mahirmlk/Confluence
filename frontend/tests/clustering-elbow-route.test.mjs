@@ -21,6 +21,9 @@ test("Elbow local mode routes the bounded result through the catalogued Pyodide 
   assert.match(fetchElbow, /catch \(err\)[\s\S]*?setAnalysisProgress\("Legacy FastAPI elbow analysis failed\."\)[\s\S]*?setAnalysisError/u);
   assert.match(fetchElbow, /const controller = new AbortController\(\)[\s\S]*?signal: controller\.signal/u);
   assert.match(page, /if \(activePanel !== "elbow"\) \{\s*elbowAbortRef\.current\?\.abort\(\)/u);
+  assert.match(page, /const runCataloguedLocal[\s\S]*?elbowAbortRef\.current\?\.abort\(\)/u);
+  assert.match(page, /previousPreviewConfigKeyRef\.current = previewConfigKey;[\s\S]*?elbowAbortRef\.current\?\.abort\(\)/u);
+  assert.match(page, /previousPreviewConfigKeyRef\.current = previewConfigKey;[\s\S]*?legacyMetricsControllerRef\.current\?\.abort\(\)[\s\S]*?elbowAbortRef\.current\?\.abort\(\)[\s\S]*?legacyAnalysisControllerRef\.current\?\.abort\(\)[\s\S]*?if \(replayAutoFetchKeyRef\.current === previewConfigKey\) return/u);
   assert.match(page, /silhouettes\.some\(\(value\) => !Number\.isFinite\(value\) \|\| value < -1 \|\| value > 1\)/u);
   assert.match(worker, /operation === "clustering-elbow"/u);
   assert.match(worker, /compute_clustering_elbow/u);

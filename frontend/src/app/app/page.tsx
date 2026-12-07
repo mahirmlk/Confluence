@@ -299,6 +299,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [localProgress, setLocalProgress] = useState("");
   const [localComputeEstimate, setLocalComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [localError, setLocalError] = useState("");
+  const [serverError, setServerError] = useState("");
   const [localProvenance, setLocalProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [resultProvenance, setResultProvenance] = useState<ResultProvenance | null>(null);
   const localWorkerRef = useRef<LocalMlWorkerClient | null>(null);
@@ -306,6 +307,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const localRequestRef = useRef<number | string | null>(null);
   const localMetricsRequestRef = useRef<number | string | null>(null);
   const localMetricsGenerationRef = useRef(0);
+  const legacyMetricsControllerRef = useRef<AbortController | null>(null);
   const permutationRequestRef = useRef<number | string | null>(null);
   const permutationGenerationRef = useRef(0);
   const calibrationRequestRef = useRef<number | string | null>(null);
@@ -316,6 +318,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const robustnessGenerationRef = useRef(0);
   const analysisRequestRef = useRef<number | string | null>(null);
   const analysisGenerationRef = useRef(0);
+  const legacyAnalysisControllerRef = useRef<AbortController | null>(null);
+  const legacyAnalysisPanelRef = useRef<AnalysisPanel | null>(null);
   const elbowAbortRef = useRef<AbortController | null>(null);
   const resultGenerationRef = useRef(0);
   const getLocalRunCoordinator = useCallback(() => {
@@ -323,6 +327,16 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     return localRunCoordinatorRef.current ?? (localRunCoordinatorRef.current = new PyodideRunCoordinator(worker));
   }, []);
   const runCataloguedLocal = useCallback(<T,>(request: Record<string, unknown>, onProgress: (message: string) => void = setLocalProgress) => {
+    elbowAbortRef.current?.abort();
+    elbowAbortRef.current = null;
+    legacyMetricsControllerRef.current?.abort();
+    legacyMetricsControllerRef.current = null;
+    if (legacyAnalysisControllerRef.current) {
+      legacyAnalysisControllerRef.current.abort();
+      legacyAnalysisControllerRef.current = null;
+      legacyAnalysisPanelRef.current = null;
+    }
+    setServerError("");
     setLocalComputeEstimate(null);
     return getLocalRunCoordinator().start<T>(request, onProgress, "classical-ml-workspace", setLocalComputeEstimate);
   }, [getLocalRunCoordinator]);
@@ -337,6 +351,14 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const handleCustomPointsChange = useCallback((points: CustomPoint[]) => {
     resultGenerationRef.current++;
     analysisGenerationRef.current++;
+    localMetricsGenerationRef.current++;
+    legacyMetricsControllerRef.current?.abort();
+    legacyMetricsControllerRef.current = null;
+    elbowAbortRef.current?.abort();
+    elbowAbortRef.current = null;
+    legacyAnalysisControllerRef.current?.abort();
+    legacyAnalysisControllerRef.current = null;
+    legacyAnalysisPanelRef.current = null;
     if (localRequestRef.current !== null) {
       cancelLocalRequest(localRequestRef.current);
       localRequestRef.current = null;
@@ -419,6 +441,25 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const localCustomPointsRunEligible = dataSource === "custom" && family === "classification" && localCustomPointsRunReason === null;
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
   useEffect(() => {
+    if (activePanel !== "metrics" && legacyMetricsControllerRef.current) {
+      legacyMetricsControllerRef.current.abort();
+      legacyMetricsControllerRef.current = null;
+      localMetricsGenerationRef.current++;
+      setLocalMetricsLoading(false);
+      setLocalMetricsProgress("Legacy FastAPI metrics request canceled.");
+    }
+  }, [activePanel]);
+  useEffect(() => {
+    if (legacyAnalysisControllerRef.current && legacyAnalysisPanelRef.current !== activePanel) {
+      legacyAnalysisControllerRef.current.abort();
+      legacyAnalysisControllerRef.current = null;
+      legacyAnalysisPanelRef.current = null;
+      analysisGenerationRef.current++;
+      setAnalysisLoading(false);
+      setAnalysisProgress("Legacy FastAPI analysis canceled.");
+    }
+  }, [activePanel]);
+  useEffect(() => {
     if (activePanel !== "elbow") {
       elbowAbortRef.current?.abort();
       elbowAbortRef.current = null;
@@ -426,6 +467,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   }, [activePanel]);
   useEffect(() => () => {
     analysisGenerationRef.current++;
+    legacyMetricsControllerRef.current?.abort();
+    legacyMetricsControllerRef.current = null;
+    legacyAnalysisControllerRef.current?.abort();
     elbowAbortRef.current?.abort();
   }, []);
   const [showPointEditor, setShowPointEditor] = useState(false);
@@ -484,6 +528,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     }
     const generation = ++resultGenerationRef.current;
     setLoading(true);
+    setServerError("");
     setResultProvenance(null);
     try {
       const base: Record<string, unknown> = { algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples };
@@ -536,8 +581,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         }
       }
     } catch (err) {
-      console.error(err);
-      if (dataSource === "upload" && localCsvInput) setLocalError(err instanceof Error ? err.message : "The local CSV run failed.");
+      if (generation === resultGenerationRef.current) {
+        if (dataSource === "upload" && localCsvInput) setLocalError(err instanceof Error ? err.message : "The local CSV run failed.");
+        else setServerError(err instanceof Error ? err.message : "The legacy server run could not be completed.");
+      }
     }
     finally {
       if (generation === resultGenerationRef.current) setLoading(false);
@@ -1123,6 +1170,17 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   useLayoutEffect(() => {
     if (previousPreviewConfigKeyRef.current === previewConfigKey) return;
     previousPreviewConfigKeyRef.current = previewConfigKey;
+    // A restored guest configuration bypasses the normal result-clearing path,
+    // but it must still invalidate requests started for the previous config.
+    legacyMetricsControllerRef.current?.abort();
+    legacyMetricsControllerRef.current = null;
+    localMetricsGenerationRef.current++;
+    elbowAbortRef.current?.abort();
+    elbowAbortRef.current = null;
+    legacyAnalysisControllerRef.current?.abort();
+    legacyAnalysisControllerRef.current = null;
+    legacyAnalysisPanelRef.current = null;
+    analysisGenerationRef.current++;
     if (replayAutoFetchKeyRef.current === previewConfigKey) return;
     replayAutoFetchKeyRef.current = null;
     resultGenerationRef.current++;
@@ -1138,7 +1196,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setCoefLocal(false);
     setAnalysisError("");
     setAnalysisProgress("");
-    analysisGenerationRef.current++;
     if (analysisRequestRef.current !== null) {
       cancelLocalRequest(analysisRequestRef.current);
       analysisRequestRef.current = null;
@@ -1223,6 +1280,45 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     localWorkerRef.current?.dispose();
   }, []);
 
+  const runLegacyAnalysis = useCallback(async <T,>(
+    panel: AnalysisPanel,
+    label: string,
+    request: (signal: AbortSignal) => Promise<T>,
+    onSuccess: (value: T) => void,
+  ) => {
+    legacyAnalysisControllerRef.current?.abort();
+    const generation = ++analysisGenerationRef.current;
+    if (analysisRequestRef.current !== null) {
+      cancelLocalRequest(analysisRequestRef.current);
+      analysisRequestRef.current = null;
+    }
+    setAnalysisError("");
+    setAnalysisProgress(`Running the explicitly selected legacy FastAPI ${label}…`);
+    setAnalysisLoading(true);
+    const controller = new AbortController();
+    legacyAnalysisControllerRef.current = controller;
+    legacyAnalysisPanelRef.current = panel;
+    setActivePanel(panel);
+    try {
+      const value = await request(controller.signal);
+      if (generation === analysisGenerationRef.current) {
+        onSuccess(value);
+        setAnalysisProgress(`Legacy FastAPI ${label} completed.`);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted && generation === analysisGenerationRef.current) {
+        setAnalysisProgress(`Legacy FastAPI ${label} failed.`);
+        setAnalysisError(error instanceof Error ? error.message : `The legacy ${label} request could not be completed.`);
+      }
+    } finally {
+      if (legacyAnalysisControllerRef.current === controller) {
+        legacyAnalysisControllerRef.current = null;
+        legacyAnalysisPanelRef.current = null;
+      }
+      if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
+    }
+  }, [cancelLocalRequest]);
+
   const fetchClassMetrics = useCallback(async () => {
     const localMetricClassifiers = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"];
     const localMetricDatasets = ["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"];
@@ -1234,6 +1330,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       return;
     }
     if (localFirstMode && localFirstEligible && localMetricClassifiers.includes(algorithm) && localMetricDatasets.includes(datasetName)) {
+      legacyMetricsControllerRef.current?.abort();
+      legacyMetricsControllerRef.current = null;
       const generation = ++localMetricsGenerationRef.current;
       let requestId: number | string | null = null;
       const localHyperparameters = localClassificationParameters(algorithm, hyperparameters);
@@ -1275,18 +1373,35 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
+    legacyMetricsControllerRef.current?.abort();
+    legacyMetricsControllerRef.current = null;
     const generation = ++localMetricsGenerationRef.current;
+    if (localMetricsRequestRef.current !== null) cancelLocalRequest(localMetricsRequestRef.current);
+    localMetricsRequestRef.current = null;
+    setClassMetrics(null);
+    setClassMetricsLocal(false);
+    setLocalMetricsError("");
+    setLocalMetricsProgress("Running classification metrics through the explicitly selected legacy FastAPI path…");
+    setLocalMetricsLoading(true);
+    setActivePanel("metrics");
+    const controller = new AbortController();
+    legacyMetricsControllerRef.current = controller;
     try {
-      setClassMetrics(null);
-      setClassMetricsLocal(false);
-      setLocalMetricsError("");
-      setLocalMetricsProgress("");
-      const data = await getClassificationMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
+      const data = await getClassificationMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, controller.signal);
       if (generation === localMetricsGenerationRef.current) {
         setClassMetrics(data);
+        setLocalMetricsProgress("Legacy FastAPI classification metrics completed.");
         setActivePanel("metrics");
       }
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      if (!controller.signal.aborted && generation === localMetricsGenerationRef.current) {
+        setLocalMetricsProgress("Legacy FastAPI classification metrics failed.");
+        setLocalMetricsError(err instanceof Error ? err.message : "The legacy classification metrics request could not be completed.");
+      }
+    } finally {
+      if (legacyMetricsControllerRef.current === controller) legacyMetricsControllerRef.current = null;
+      if (generation === localMetricsGenerationRef.current) setLocalMetricsLoading(false);
+    }
   }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstEligible, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchRegMetrics = useCallback(async () => {
@@ -1298,6 +1413,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       return;
     }
     if (localFirstMode && localFirstEligible && ["sine", "diabetes", "diabetes-full"].includes(datasetName)) {
+      legacyMetricsControllerRef.current?.abort();
+      legacyMetricsControllerRef.current = null;
       const generation = ++localMetricsGenerationRef.current;
       let requestId: number | string | null = null;
       setRegMetrics(null);
@@ -1348,18 +1465,35 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
+    legacyMetricsControllerRef.current?.abort();
+    legacyMetricsControllerRef.current = null;
     const generation = ++localMetricsGenerationRef.current;
+    if (localMetricsRequestRef.current !== null) cancelLocalRequest(localMetricsRequestRef.current);
+    localMetricsRequestRef.current = null;
+    setRegMetrics(null);
+    setRegMetricsLocal(false);
+    setLocalMetricsError("");
+    setLocalMetricsProgress("Running regression metrics through the explicitly selected legacy FastAPI path…");
+    setLocalMetricsLoading(true);
+    setActivePanel("metrics");
+    const controller = new AbortController();
+    legacyMetricsControllerRef.current = controller;
     try {
-      setRegMetrics(null);
-      setRegMetricsLocal(false);
-      setLocalMetricsError("");
-      setLocalMetricsProgress("");
-      const data = await getRegressionMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
+      const data = await getRegressionMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, controller.signal);
       if (generation === localMetricsGenerationRef.current) {
         setRegMetrics(data);
+        setLocalMetricsProgress("Legacy FastAPI regression metrics completed.");
         setActivePanel("metrics");
       }
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      if (!controller.signal.aborted && generation === localMetricsGenerationRef.current) {
+        setLocalMetricsProgress("Legacy FastAPI regression metrics failed.");
+        setLocalMetricsError(err instanceof Error ? err.message : "The legacy regression metrics request could not be completed.");
+      }
+    } finally {
+      if (legacyMetricsControllerRef.current === controller) legacyMetricsControllerRef.current = null;
+      if (generation === localMetricsGenerationRef.current) setLocalMetricsLoading(false);
+    }
   }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstEligible, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchClustMetrics = useCallback(async () => {
@@ -1418,7 +1552,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         }
       } catch (error) {
         if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
-          setAnalysisProgress("Local elbow analysis failed.");
+          setAnalysisProgress("Local classification cross-validation failed.");
           setAnalysisError(error instanceof Error ? error.message : String(error));
         }
       } finally {
@@ -1427,23 +1561,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
-    try {
-      const generation = ++analysisGenerationRef.current;
-      if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
-      analysisRequestRef.current = null;
-      setCvResult(null);
-      setAnalysisError("");
-      setAnalysisProgress("");
-      setAnalysisLoading(false);
-      setCvTask("classification");
-      setCvLocal(false);
-      const data = await getCrossValidation({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      if (generation === analysisGenerationRef.current) {
-        setCvResult(data);
-        setActivePanel("cv");
-      }
-    } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
+    setCvResult(null);
+    setCvTask("classification");
+    setCvLocal(false);
+    await runLegacyAnalysis("cv", "classification cross-validation", (signal) =>
+      getCrossValidation({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), setCvResult);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
 
   const fetchCoef = useCallback(async () => {
     if (localFirstMode) {
@@ -1491,6 +1614,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         }
       } catch (error) {
         if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisProgress("Local classifier coefficient analysis failed.");
           setAnalysisError(error instanceof Error ? error.message : String(error));
         }
       } finally {
@@ -1499,21 +1623,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
-    const generation = ++analysisGenerationRef.current;
-    if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
-    analysisRequestRef.current = null;
-    setAnalysisLoading(false);
-    setAnalysisError("");
-    setAnalysisProgress("");
+    setCoefResult(null);
     setCoefLocal(false);
-    try {
-      const data = await getCoefficients({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      if (generation === analysisGenerationRef.current) {
-        setCoefResult(data);
-        setActivePanel("coefficients");
-      }
-    } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
+    await runLegacyAnalysis("coefficients", "classification coefficient analysis", (signal) =>
+      getCoefficients({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), setCoefResult);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
 
   const fetchLC = useCallback(async () => {
     if (localFirstMode) {
@@ -1567,20 +1681,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
-    const generation = ++analysisGenerationRef.current;
-    if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
-    analysisRequestRef.current = null;
-    setAnalysisLoading(false);
-    setAnalysisError("");
-    setAnalysisProgress("");
-    try {
-      const data = await getLearningCurve({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      if (generation === analysisGenerationRef.current) {
-        setLcResult(data);
-        setActivePanel("learning");
-      }
-    } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
+    setLcResult(null);
+    await runLegacyAnalysis("learning", "classification learning curve", (signal) =>
+      getLearningCurve({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), setLcResult);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
 
   const fetchRegLC = useCallback(async () => {
     if (localFirstMode) {
@@ -1634,20 +1738,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
-    const generation = ++analysisGenerationRef.current;
-    if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
-    analysisRequestRef.current = null;
-    setAnalysisLoading(false);
-    setAnalysisError("");
-    setAnalysisProgress("");
-    try {
-      const data = await getRegressionLearningCurve({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      if (generation === analysisGenerationRef.current) {
-        setLcResult(data);
-        setActivePanel("learning");
-      }
-    } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
+    setLcResult(null);
+    await runLegacyAnalysis("learning", "regression learning curve", (signal) =>
+      getRegressionLearningCurve({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), setLcResult);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
 
   const fetchRegCV = useCallback(async () => {
     if (localFirstMode) {
@@ -1704,22 +1798,16 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
-    const generation = ++analysisGenerationRef.current;
-    if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
-    analysisRequestRef.current = null;
-    setAnalysisLoading(false);
-    setAnalysisError("");
-    setAnalysisProgress("");
-    try {
-      const data = await getRegressionCrossValidation({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples });
-      if (generation === analysisGenerationRef.current) {
+    setCvResult(null);
+    setCvTask("regression");
+    setCvLocal(false);
+    await runLegacyAnalysis("cv", "regression cross-validation", (signal) =>
+      getRegressionCrossValidation({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), (data) => {
         setCvResult(data);
         setCvTask("regression");
         setCvLocal(false);
-        setActivePanel("cv");
-      }
-    } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
+      });
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
 
   const fetchElbow = useCallback(async () => {
     elbowAbortRef.current?.abort();
@@ -1754,6 +1842,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         }
       } catch (error) {
         if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisProgress("Local K-Means elbow analysis failed.");
           setAnalysisError(error instanceof Error ? error.message : String(error));
         }
       } finally {
@@ -1844,12 +1933,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
-    try {
-      const data = await getDecisionPath({ algorithm, dataset_name: datasetName, hyperparameters, point, noise, n_samples: nSamples });
-      setDpResult(data);
-      setActivePanel("decision");
-    } catch (err) { console.error(err); }
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId, localFirstMode, runCataloguedLocal, cancelLocalRequest]);
+    setDpResult(null);
+    await runLegacyAnalysis("decision", "decision path", (signal) =>
+      getDecisionPath({ algorithm, dataset_name: datasetName, hyperparameters, point, noise, n_samples: nSamples }, signal), setDpResult);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId, localFirstMode, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
 
   useEffect(() => {
     if (replayAutoFetchKeyRef.current) {
@@ -3127,12 +3214,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         </div>
       </div>
 
-      {(localLoading || localProgress || localError || localProvenance) && (
+      {(localLoading || localProgress || localError || localProvenance || serverError) && (
         <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite" aria-busy={localLoading}>
           {localLoading && <p>{localProgress}</p>}
           {localError && <><p className="text-destructive">Local preview failed: {localError} {localCsvInput ? "The mapped CSV values were not sent to the server." : "Retry the local run or choose Use server for this configuration."}</p><button onClick={localCsvInput ? runLocalCsvPreview : runLocalForCurrentConfig} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
           {localProvenance && <p>Local computation completed. See result provenance below.</p>}
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
+          {serverError && <p className="text-destructive" role="alert">The explicitly selected legacy server run failed: {serverError}</p>}
         </div>
       )}
       {localComputeEstimate && <div className="px-3 pb-2"><ComputeEstimateNote estimate={localComputeEstimate} /></div>}
@@ -3242,15 +3330,22 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                   onClick={async () => {
                     const points = customPoints.map(p => [p.x, p.y]);
                     const labels = customPoints.map(p => p.label);
+                    setServerError("");
                     try {
                       const res = await fetch(`${API_URL}/api/datasets/custom`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ points, labels, dataset_name: "custom" }),
                       });
-                      const data = await res.json();
+                      if (!res.ok) throw new Error(`The legacy dataset upload failed (HTTP ${res.status}).`);
+                      const data: unknown = await res.json();
+                      if (!data || typeof data !== "object" || !("dataset_id" in data) || typeof data.dataset_id !== "string" || data.dataset_id.length === 0) {
+                        throw new Error("The legacy dataset route returned an invalid dataset reference.");
+                      }
                       handleCustomDatasetReady(data.dataset_id, "custom");
-                    } catch (err) { console.error(err); }
+                    } catch (err) {
+                      setServerError(err instanceof Error ? err.message : "The legacy dataset upload could not be completed.");
+                    }
                   }}
                   className="w-full mt-3 px-3 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
                 >
@@ -3407,8 +3502,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                 <button onClick={() => setActivePanel(null)} className="text-xs text-muted-foreground hover:text-foreground max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center">x</button>
               </div>
               {activePanel === "metrics" && classMetrics && <MetricsDashboard metrics={classMetrics} local={classMetricsLocal} datasetName={datasetName} />}
-              {activePanel === "metrics" && family === "classification" && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Computing classification metrics locally…"}</p>}
-              {activePanel === "metrics" && family === "classification" && localMetricsError && <p className="text-xs text-destructive" role="alert">Local evaluation unavailable: {localMetricsError}</p>}
+              {activePanel === "metrics" && family === "classification" && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Running classification evaluation…"}</p>}
+              {activePanel === "metrics" && family === "classification" && localMetricsError && !guestRunRequestMatchesDisplayedResult && !hasMappedLocalCsv && <p className="text-xs text-destructive" role="alert">Classification evaluation unavailable: {localMetricsError}</p>}
               {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Computing held-out metrics locally…"}</p>}
               {activePanel === "metrics" && guestRunRequestMatchesDisplayedResult && localMetricsError && <p className="text-xs text-destructive" role="alert">Local held-out evaluation unavailable: {localMetricsError}</p>}
               {activePanel === "metrics" && hasMappedLocalCsv && !guestRunRequestMatchesDisplayedResult && localMetricsError && <p className="text-xs text-destructive" role="alert">Local held-out evaluation unavailable: {localMetricsError}</p>}
@@ -3424,10 +3519,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "robustness" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) || (guestRunConfig.dataset_name === "uploaded-csv" && localCsvInput !== null)) && <LocalRobustnessPanel inputDescription={guestRunConfig.dataset_name === "uploaded-csv" ? `mapped CSV ${guestRunConfig.source_sha256.slice(0, 12)}…, ${guestRunConfig.n_samples} rows · binary target “${guestRunConfig.target_name}” · positive class “${guestRunConfig.class_names[1]}”` : `seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} featureNames={guestRunConfig.dataset_name === "uploaded-csv" ? guestRunConfig.feature_names : ["Feature 1", "Feature 2"]} standardizedFeatureShift={guestRunConfig.dataset_name === "uploaded-csv"} result={robustnessResult} provenance={robustnessProvenance} shiftKind={robustnessShiftKind} feature={robustnessFeature} shiftValue={robustnessShiftValue} positivePrevalence={robustnessPositivePrevalence} loading={robustnessLoading} error={robustnessError} progress={robustnessProgress} onShiftKindChange={setRobustnessShiftKind} onFeatureChange={setRobustnessFeature} onShiftValueChange={setRobustnessShiftValue} onPositivePrevalenceChange={setRobustnessPositivePrevalence} onRun={fetchLocalRobustness} onCancel={cancelLocalRobustness} />}
               {activePanel === "robustness" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && !(guestRunConfig.dataset_name === "uploaded-csv" && localCsvInput !== null) && <p className="text-xs text-muted-foreground" role="status">Local shift diagnostics currently support mapped binary CSV and the seven seeded binary synthetic fixtures. Multiclass and other data sources are not eligible.</p>}
               {activePanel === "robustness" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before measuring a shift.</p>}
-              {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && analysisLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{analysisProgress || "Computing the evaluation locally…"}</p><button type="button" className="text-xs text-muted-foreground underline" onClick={() => { analysisGenerationRef.current++; if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current); analysisRequestRef.current = null; setAnalysisLoading(false); setAnalysisProgress("Local evaluation canceled."); }}>Cancel</button></div>}
+              {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && analysisLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{analysisProgress || "Computing the evaluation locally…"}</p><button type="button" className="text-xs text-muted-foreground underline" onClick={() => { analysisGenerationRef.current++; if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current); analysisRequestRef.current = null; legacyAnalysisControllerRef.current?.abort(); legacyAnalysisControllerRef.current = null; legacyAnalysisPanelRef.current = null; setAnalysisLoading(false); setAnalysisProgress("Evaluation request canceled."); }}>Cancel</button></div>}
               {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && analysisError && <p className="text-xs text-destructive" role="alert">{analysisError}</p>}
               {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && !analysisLoading && !analysisError && analysisProgress && <p className="text-xs text-muted-foreground" role="status">{analysisProgress}</p>}
-              {activePanel === "metrics" && family === "regression" && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status">{localMetricsProgress || "Computing regression metrics locally…"}</p>}
+              {activePanel === "metrics" && family === "regression" && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Running regression evaluation…"}</p>}
               {activePanel === "metrics" && family === "regression" && localMetricsError && <p className="text-xs text-destructive" role="alert">{localMetricsError}</p>}
               {activePanel === "metrics" && regMetrics && <RegressionMetricsDashboard metrics={regMetrics} local={regMetricsLocal} datasetName={datasetName} />}
               {activePanel === "metrics" && clustMetrics && <ClusteringMetricsDashboard metrics={clustMetrics} />}
@@ -3435,7 +3530,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "cv" && cvResult && cvTask === "classification" && "mean_accuracy" in cvResult && <CrossValidationView folds={(cvResult as ClassificationCrossValidationResponse).folds} meanAccuracy={(cvResult as ClassificationCrossValidationResponse).mean_accuracy} stdAccuracy={(cvResult as ClassificationCrossValidationResponse).std_accuracy} local={cvLocal} />}
               {activePanel === "decision" && hasMappedLocalCsv && <p className="text-xs text-muted-foreground" role="status">Decision paths for arbitrary plot coordinates are unavailable for this mapped CSV view. The axes are standardized features or PCA components; Model Autopsy reports paths only for actual held-out rows.</p>}
               {activePanel === "decision" && dataSource === "custom" && <p className="text-xs text-muted-foreground" role="status">Decision paths for arbitrary plot coordinates are unavailable for hand-drawn points because the local worker does not retain a fitted estimator. No point query was sent to the server.</p>}
-              {activePanel === "decision" && analysisLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{analysisProgress || "Fitting a local classifier…"}</p><button type="button" className="text-xs text-muted-foreground underline" onClick={() => { analysisGenerationRef.current++; if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current); analysisRequestRef.current = null; setAnalysisLoading(false); setAnalysisProgress("Local decision path canceled."); }}>Cancel</button></div>}
+              {activePanel === "decision" && analysisLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{analysisProgress || "Computing the decision path…"}</p><button type="button" className="text-xs text-muted-foreground underline" onClick={() => { analysisGenerationRef.current++; if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current); analysisRequestRef.current = null; legacyAnalysisControllerRef.current?.abort(); legacyAnalysisControllerRef.current = null; legacyAnalysisPanelRef.current = null; setAnalysisLoading(false); setAnalysisProgress("Decision path request canceled."); }}>Cancel</button></div>}
               {activePanel === "decision" && analysisError && <p className="text-xs text-destructive" role="alert">{analysisError}</p>}
               {activePanel === "decision" && !analysisLoading && !analysisError && analysisProgress && <p className="text-xs text-muted-foreground" role="status">{analysisProgress}</p>}
               {activePanel === "coefficients" && coefResult && <CoefficientInspector coefficients={coefResult.coefficients} intercept={coefResult.intercept} featureNames={coefResult.feature_names} modelType={coefResult.model_type} local={coefLocal} />}

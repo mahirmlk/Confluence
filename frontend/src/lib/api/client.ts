@@ -237,9 +237,10 @@ export async function predictClassification(request: PredictionRequest): Promise
 }
 
 export async function getClassificationMetrics(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<ClassificationMetrics> {
-  const { data } = await api.post<ClassificationMetrics>("/api/classification/metrics", request);
+  const { data } = await api.post<ClassificationMetrics>("/api/classification/metrics", request, { signal });
   return data;
 }
 
@@ -249,23 +250,26 @@ export async function predictRegression(request: PredictionRequest): Promise<Reg
 }
 
 export async function getRegressionMetrics(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<RegressionMetricsResponse> {
-  const { data } = await api.post<RegressionMetricsResponse>("/api/regression/metrics", request);
+  const { data } = await api.post<RegressionMetricsResponse>("/api/regression/metrics", request, { signal });
   return data;
 }
 
 export async function getRegressionLearningCurve(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<LearningCurveResponse> {
-  const { data } = await api.post<LearningCurveResponse>("/api/regression/learning-curve", request);
+  const { data } = await api.post<LearningCurveResponse>("/api/regression/learning-curve", request, { signal });
   return data;
 }
 
 export async function getRegressionCrossValidation(
-  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number }
+  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number },
+  signal?: AbortSignal,
 ): Promise<RegressionCrossValidationResponse> {
-  const { data } = await api.post<RegressionCrossValidationResponse>("/api/regression/cross-validation", request);
+  const { data } = await api.post<RegressionCrossValidationResponse>("/api/regression/cross-validation", request, { signal });
   return data;
 }
 
@@ -289,23 +293,26 @@ export async function reduceDimensions(
 }
 
 export async function getCrossValidation(
-  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number }
+  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number },
+  signal?: AbortSignal,
 ): Promise<ClassificationCrossValidationResponse> {
-  const { data } = await api.post<ClassificationCrossValidationResponse>("/api/classification/cross-validation", request);
+  const { data } = await api.post<ClassificationCrossValidationResponse>("/api/classification/cross-validation", request, { signal });
   return data;
 }
 
 export async function getCoefficients(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<CoefficientResponse> {
-  const { data } = await api.post<CoefficientResponse>("/api/classification/coefficients", request);
+  const { data } = await api.post<CoefficientResponse>("/api/classification/coefficients", request, { signal });
   return data;
 }
 
 export async function getLearningCurve(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<LearningCurveResponse> {
-  const { data } = await api.post<LearningCurveResponse>("/api/classification/learning-curve", request);
+  const { data } = await api.post<LearningCurveResponse>("/api/classification/learning-curve", request, { signal });
   return data;
 }
 
@@ -320,9 +327,10 @@ export async function getSensitivity(
 }
 
 export async function getDecisionPath(
-  request: Omit<PredictionRequest, "resolution"> & { point: number[] }
+  request: Omit<PredictionRequest, "resolution"> & { point: number[] },
+  signal?: AbortSignal,
 ): Promise<DecisionPathResponse> {
-  const { data } = await api.post<DecisionPathResponse>("/api/classification/decision-path", request);
+  const { data } = await api.post<DecisionPathResponse>("/api/classification/decision-path", request, { signal });
   return data;
 }
 

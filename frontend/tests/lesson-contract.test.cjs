@@ -51,6 +51,76 @@ test("classification metrics explain cross-validation and keep unsupported local
   assert.match(page, /Local classification metrics support the nine seeded synthetic datasets and 13 bounded classifiers\. Select Run with server explicitly/u);
 });
 
+test("explicit FastAPI metrics paths clear stale output and expose generation-guarded status", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const classHandler = page.slice(page.indexOf("const fetchClassMetrics = useCallback"), page.indexOf("const fetchRegMetrics = useCallback"));
+  const classServer = classHandler.slice(classHandler.lastIndexOf("    const generation = ++localMetricsGenerationRef.current;"));
+  const regressionHandler = page.slice(page.indexOf("const fetchRegMetrics = useCallback"), page.indexOf("const fetchClustMetrics = useCallback"));
+  const regressionServer = regressionHandler.slice(regressionHandler.lastIndexOf("    const generation = ++localMetricsGenerationRef.current;"));
+
+  for (const [branch, route, setter] of [
+    [classServer, "getClassificationMetrics", "setClassMetrics"],
+    [regressionServer, "getRegressionMetrics", "setRegMetrics"],
+  ]) {
+    assert.match(branch, new RegExp(`await ${route}\\(`, "u"));
+    assert.match(branch, new RegExp(`${setter}\\(null\\)`, "u"));
+    assert.match(branch, /setLocalMetricsLoading\(true\)/u);
+    assert.match(branch, /setActivePanel\("metrics"\)/u);
+    assert.ok(branch.indexOf(`${setter}(null)`) < branch.indexOf(`await ${route}(`));
+    assert.ok(branch.indexOf("setLocalMetricsLoading(true)") < branch.indexOf(`await ${route}(`));
+    assert.ok(branch.indexOf('setActivePanel("metrics")') < branch.indexOf(`await ${route}(`));
+    assert.match(branch, /if \(generation === localMetricsGenerationRef\.current\)\s*\{\s*\w+\(data\)/u);
+    assert.match(branch, /catch \(err\)[\s\S]*?if \(generation === localMetricsGenerationRef\.current\)[\s\S]*?setLocalMetricsError/u);
+    assert.match(branch, /finally[\s\S]*?if \(generation === localMetricsGenerationRef\.current\) setLocalMetricsLoading\(false\)/u);
+    assert.doesNotMatch(branch, /console\.error/u);
+  }
+  assert.match(classServer, /getClassificationMetrics\([\s\S]*?controller\.signal/u);
+  assert.match(regressionServer, /getRegressionMetrics\([\s\S]*?controller\.signal/u);
+  assert.match(classServer, /catch \(err\)[\s\S]*?!controller\.signal\.aborted/u);
+  assert.match(regressionServer, /catch \(err\)[\s\S]*?!controller\.signal\.aborted/u);
+  assert.match(page, /Classification evaluation unavailable: \{localMetricsError\}/u);
+  assert.match(page, /Legacy FastAPI classification metrics (?:completed|failed)/u);
+  assert.match(page, /Legacy FastAPI regression metrics (?:completed|failed)/u);
+});
+
+test("remaining explicit FastAPI analysis paths surface failures instead of logging only", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const api = fs.readFileSync(path.join(__dirname, "../src/lib/api/client.ts"), "utf8");
+  const spans = [
+    ["fetchCV", "fetchCoef"],
+    ["fetchCoef", "fetchLC"],
+    ["fetchLC", "fetchRegLC"],
+    ["fetchRegLC", "fetchRegCV"],
+    ["fetchRegCV", "fetchElbow"],
+    ["fetchDecisionPath", null],
+  ];
+
+  assert.match(page, /const runLegacyAnalysis = useCallback[\s\S]*?setAnalysisProgress\(`Running the explicitly selected legacy FastAPI[\s\S]*?catch \(error\)[\s\S]*?setAnalysisError[\s\S]*?finally[\s\S]*?setAnalysisLoading\(false\)/u);
+  assert.match(page, /request: \(signal: AbortSignal\) => Promise<T>/u);
+  assert.match(page, /const value = await request\(controller\.signal\)/u);
+  assert.match(page, /legacyAnalysisControllerRef\.current\?\.abort\(\)/u);
+  for (const route of ["/api/classification/cross-validation", "/api/classification/coefficients", "/api/classification/learning-curve", "/api/regression/cross-validation", "/api/regression/learning-curve", "/api/classification/decision-path"]) {
+    assert.ok(api.includes(`"${route}", request, { signal }`), `${route} should accept cancellation`);
+  }
+  for (const [start, end] of spans) {
+    const startAt = page.indexOf(`const ${start} = useCallback`);
+    const endAt = end ? page.indexOf(`const ${end} = useCallback`, startAt) : page.indexOf("  useEffect(() => {", startAt);
+    const handler = page.slice(startAt, endAt);
+    assert.match(handler, /runLegacyAnalysis\(/u, `${start} should use the visible legacy analysis contract`);
+    assert.doesNotMatch(handler, /console\.error\(err\)/u, `${start} should not hide errors in the console`);
+  }
+});
+
+test("explicit server-backed runs report request failures in the workspace", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const runHandler = page.slice(page.indexOf("const fetchPrediction = useCallback"), page.indexOf("const runLocalCsvPreview = useCallback"));
+  assert.match(runHandler, /setServerError\(""\)/u);
+  assert.match(runHandler, /else setServerError\(err instanceof Error/u);
+  assert.doesNotMatch(runHandler, /console\.error\(err\)/u);
+  assert.match(page, /The explicitly selected legacy server run failed: \{serverError\}/u);
+  assert.match(page, /Send custom points to legacy server API[\s\S]*?if \(!res\.ok\)[\s\S]*?invalid dataset reference[\s\S]*?setServerError/u);
+});
+
 test("regression learning curves and fold metrics use bounded local worker routes", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
