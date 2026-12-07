@@ -132,6 +132,18 @@ function localClassificationParameters(algorithm: string, values: Record<string,
   };
   return parameters[algorithm] ?? {};
 }
+
+function isValidElbowSeries(value: unknown): value is { k_values: number[]; inertias: number[]; silhouettes: number[] } {
+  if (!value || typeof value !== "object") return false;
+  const series = value as Partial<{ k_values: number[]; inertias: number[]; silhouettes: number[] }>;
+  const expectedK = Array.from({ length: 9 }, (_, index) => index + 2);
+  return Array.isArray(series.k_values) && series.k_values.length === expectedK.length
+    && series.k_values.every((item, index) => item === expectedK[index])
+    && Array.isArray(series.inertias) && series.inertias.length === expectedK.length
+    && series.inertias.every((item) => Number.isFinite(item) && item >= 0)
+    && Array.isArray(series.silhouettes) && series.silhouettes.length === expectedK.length
+    && series.silhouettes.every((item) => Number.isFinite(item) && item >= -1 && item <= 1);
+}
 const AUDIENCE_MODE_OPTIONS: { value: AudienceMode; label: string }[] = [
   { value: "learn", label: "Learn" },
   { value: "explore", label: "Explore" },
@@ -304,6 +316,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const robustnessGenerationRef = useRef(0);
   const analysisRequestRef = useRef<number | string | null>(null);
   const analysisGenerationRef = useRef(0);
+  const elbowAbortRef = useRef<AbortController | null>(null);
   const resultGenerationRef = useRef(0);
   const getLocalRunCoordinator = useCallback(() => {
     const worker = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
@@ -405,6 +418,16 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     : "Local custom-point classification supports classification experiments only.";
   const localCustomPointsRunEligible = dataSource === "custom" && family === "classification" && localCustomPointsRunReason === null;
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
+  useEffect(() => {
+    if (activePanel !== "elbow") {
+      elbowAbortRef.current?.abort();
+      elbowAbortRef.current = null;
+    }
+  }, [activePanel]);
+  useEffect(() => () => {
+    analysisGenerationRef.current++;
+    elbowAbortRef.current?.abort();
+  }, []);
   const [showPointEditor, setShowPointEditor] = useState(false);
   const [explainResult, setExplainResult] = useState<ExplainPredictionResponse | null>(null);
   const [explainLoading, setExplainLoading] = useState(false);
@@ -1395,6 +1418,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         }
       } catch (error) {
         if (!(error instanceof DOMException && error.name === "AbortError") && generation === analysisGenerationRef.current) {
+          setAnalysisProgress("Local elbow analysis failed.");
           setAnalysisError(error instanceof Error ? error.message : String(error));
         }
       } finally {
@@ -1698,6 +1722,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchElbow = useCallback(async () => {
+    elbowAbortRef.current?.abort();
+    elbowAbortRef.current = null;
     if (localFirstMode) {
       const generation = ++analysisGenerationRef.current;
       if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
@@ -1719,13 +1745,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         analysisRequestRef.current = requestId;
         const output = await run.promise;
         const values = output.result;
-        const expectedK = Array.from({ length: 9 }, (_, index) => index + 2);
-        if (!Array.isArray(values.k_values) || values.k_values.length !== expectedK.length
-          || values.k_values.some((value, index) => value !== expectedK[index])
-          || !Array.isArray(values.inertias) || values.inertias.length !== expectedK.length
-          || values.inertias.some((value) => !Number.isFinite(value) || value < 0)
-          || !Array.isArray(values.silhouettes) || values.silhouettes.length !== expectedK.length
-          || values.silhouettes.some((value) => !Number.isFinite(value) || value < -1 || value > 1)) {
+        if (!isValidElbowSeries(values)) {
           throw new Error("The local worker returned an invalid elbow or silhouette series.");
         }
         if (generation === analysisGenerationRef.current) {
@@ -1742,16 +1762,40 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
+    const generation = ++analysisGenerationRef.current;
+    if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current);
+    analysisRequestRef.current = null;
+    setElbowResult(null);
+    setAnalysisError("");
+    setAnalysisProgress("Running the explicitly selected legacy FastAPI elbow analysis…");
+    setAnalysisLoading(true);
+    setActivePanel("elbow");
+    const controller = new AbortController();
+    elbowAbortRef.current = controller;
     try {
       const res = await fetch(`${API_URL}/api/clustering/elbow`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ algorithm: "kmeans", dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }),
+        signal: controller.signal,
       });
-      const data = await res.json();
-      setElbowResult(data);
-      setActivePanel("elbow");
-    } catch (err) { console.error(err); }
+      if (!res.ok) throw new Error(`Legacy elbow analysis failed (HTTP ${res.status}).`);
+      const data: unknown = await res.json();
+      if (!isValidElbowSeries(data)) throw new Error("The legacy API returned an invalid elbow or silhouette series.");
+      if (generation === analysisGenerationRef.current) {
+        setElbowResult(data);
+        setAnalysisProgress("Legacy FastAPI elbow analysis completed.");
+        setActivePanel("elbow");
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError") && generation === analysisGenerationRef.current) {
+        setAnalysisProgress("Legacy FastAPI elbow analysis failed.");
+        setAnalysisError(err instanceof Error ? err.message : "The legacy elbow analysis could not be completed.");
+      }
+    } finally {
+      if (elbowAbortRef.current === controller) elbowAbortRef.current = null;
+      if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
+    }
   }, [datasetName, hyperparameters, noise, nSamples, localFirstMode, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchDecisionPath = useCallback(async (point: number[]) => {

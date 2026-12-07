@@ -16,6 +16,11 @@ test("Elbow local mode routes the bounded result through the catalogued Pyodide 
   assert.match(page, /localFirstMode/u);
   assert.match(fetchElbow, /if \(localFirstMode\) \{[\s\S]*?return;[\s\S]*?const res = await fetch\(`\$\{API_URL\}\/api\/clustering\/elbow`/u);
   assert.match(page, /Use server/u);
+  assert.match(page, /function isValidElbowSeries[\s\S]*?item === expectedK\[index\][\s\S]*?Number\.isFinite\(item\) && item >= 0[\s\S]*?Number\.isFinite\(item\) && item >= -1 && item <= 1/u);
+  assert.match(fetchElbow, /if \(!res\.ok\)[\s\S]*?if \(!isValidElbowSeries\(data\)\)[\s\S]*?if \(generation === analysisGenerationRef\.current\)\s*\{\s*setElbowResult\(data\)/u);
+  assert.match(fetchElbow, /catch \(err\)[\s\S]*?setAnalysisProgress\("Legacy FastAPI elbow analysis failed\."\)[\s\S]*?setAnalysisError/u);
+  assert.match(fetchElbow, /const controller = new AbortController\(\)[\s\S]*?signal: controller\.signal/u);
+  assert.match(page, /if \(activePanel !== "elbow"\) \{\s*elbowAbortRef\.current\?\.abort\(\)/u);
   assert.match(page, /silhouettes\.some\(\(value\) => !Number\.isFinite\(value\) \|\| value < -1 \|\| value > 1\)/u);
   assert.match(worker, /operation === "clustering-elbow"/u);
   assert.match(worker, /compute_clustering_elbow/u);
