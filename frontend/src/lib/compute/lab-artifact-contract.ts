@@ -19,6 +19,8 @@ const keysAre = (value: Record<string, unknown>, allowed: string[], required: st
   Object.keys(value).every((key) => allowed.includes(key)) && required.every((key) => Object.hasOwn(value, key));
 const boundedText = (value: unknown, max: number) => typeof value === "string" && value.length <= max;
 const finiteArray = (value: unknown, min: number, max: number): value is number[] => Array.isArray(value) && value.length >= min && value.length <= max && value.every(isFiniteNumber);
+const unavailable = (unsupported_reason: string): MetricValue => ({ value: null, unsupported_reason });
+const metric = (value: number): MetricValue => ({ value, unsupported_reason: null });
 function validateTraceSpan(span: unknown, index: number): boolean {
   if (!isRecord(span) || !keysAre(span, ["schemaVersion", "spanId", "parentSpanId", "name", "spanKind", "status", "startedAtMs", "durationMs", "input", "output", "error", "attributes"], ["schemaVersion", "spanId", "parentSpanId", "name", "spanKind", "status", "startedAtMs", "durationMs", "input", "attributes"])
     || span.schemaVersion !== 1 || !boundedText(span.spanId, 64) || (span.parentSpanId !== null && !boundedText(span.parentSpanId, 64))

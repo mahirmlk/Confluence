@@ -6,6 +6,12 @@ const path = require("node:path");
 const read = (file) => fs.readFileSync(path.join(__dirname, "../../src", file), "utf8");
 const workspace = read("lib/workspace/guest-runs.ts");
 const contract = read("lib/compute/lab-artifact-contract.ts");
+const syncOutboxStart = workspace.indexOf("export interface GuestSyncOutboxEntry");
+const syncOutboxEnd = workspace.indexOf("export function createGuestSyncOutboxEntry", syncOutboxStart);
+const syncOutboxContract = workspace.slice(syncOutboxStart, syncOutboxEnd);
+const queueSyncStart = workspace.indexOf("export async function queueGuestSync");
+const queueSyncEnd = workspace.indexOf("export async function removeGuestSyncOutbox", queueSyncStart);
+const queueSync = workspace.slice(queueSyncStart, queueSyncEnd);
 const library = read("components/workspace/GuestLabArtifactLibrary.tsx");
 const saveButton = read("components/workspace/SaveGuestLabArtifactButton.tsx");
 const pipelineNotebook = read("lib/compute/pipeline-notebook-export.ts");
@@ -19,8 +25,12 @@ test("local lab artifacts stay bounded, project-scoped, immutable, and outside c
   assert.match(workspace, /record\.byte_length > GUEST_LAB_ARTIFACT_BYTES_LIMIT/u);
   assert.match(workspace, /used \+ record\.byte_length > GUEST_WORKSPACE_BYTES_LIMIT/u);
   assert.match(workspace, /for \(const artifact of artifacts\)[\s\S]*?artifact\.project_id === projectId[\s\S]*?delete\(artifact\.id\)/u);
-  assert.match(workspace, /export async function clearGuestRuns[\s\S]*?LAB_ARTIFACT_STORE_NAME\)\.clear\(\)/u);
-  assert.doesNotMatch(workspace, /SYNC_OUTBOX_STORE_NAME[^;]*LAB_ARTIFACT_STORE_NAME/u);
+  assert.match(workspace, /export async function clearGuestRuns[\s\S]*?tx\.objectStore\(LAB_ARTIFACT_STORE_NAME\)\.clear\(\)/u);
+  assert.match(syncOutboxContract, /run_ids: string\[\]/u);
+  assert.doesNotMatch(syncOutboxContract, /artifact|envelope/u,
+    "the explicitly uploaded outbox records run IDs and excludes local lab-artifact payloads");
+  assert.match(queueSync, /outboxStore\.put\(entry\)/u);
+  assert.doesNotMatch(queueSync, /LAB_ARTIFACT_STORE_NAME/u);
 });
 
 test("import validates digest and module semantics before read-only replay", () => {
@@ -31,7 +41,7 @@ test("import validates digest and module semantics before read-only replay", () 
   assert.match(library, /file\.size > IMPORT_BYTES_LIMIT/u);
   assert.match(library, /IMPORT_BYTES_LIMIT = GUEST_LAB_ARTIFACT_BYTES_LIMIT/u);
   assert.match(library, /replay as recorded results without recomputation/u);
-  assert.match(library, /it is never executed/u);
+  assert.match(library, /it is never executed/iu);
   assert.match(library, /compareGuestLabRunArtifacts\(baseline\.envelope, candidate\.envelope\)/u);
   assert.match(library, /Comparison unavailable: /u);
   assert.match(contract, /pipelineEvaluationCompatibilityKey(beforeEvaluation) !== pipelineEvaluationCompatibilityKey(afterEvaluation)/u);

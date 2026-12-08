@@ -47,7 +47,8 @@ test("binary metrics derive from actual evaluated cases with explicit orientatio
   assert.equal(result.accuracy.value, 0.5);
   assert.equal(result.balanced_accuracy.value, 0.5);
   assert.equal(result.roc_auc.value, 0.75);
-  assert.equal(result.average_precision.value, 5 / 6);
+  assert.ok(Math.abs(result.average_precision.value - 5 / 6) < 1e-15,
+    `Average precision should be 5/6 within floating-point rounding; got ${result.average_precision.value}`);
   assert.equal(result.per_class[0].f1.value, 0.5);
   const tied = evaluation();
   const tiedPatterns = [

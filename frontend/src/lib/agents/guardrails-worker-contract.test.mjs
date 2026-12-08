@@ -39,7 +39,7 @@ test("page-session worker correlates commands, replays idempotently, bounds stat
   assert.match(contract, /result\.contents\[0\]\.text === MCP_DEMO_UNTRUSTED_NOTE/u);
   assert.match(contract, /params\.name === "read_policy_card"\) return value\.isError === false && text === MCP_DEMO_POLICY_CARD_TEXT/u);
   assert.match(contract, /params\.name === "save_demo_draft"\)[\s\S]*?value\.isError === true/u);
-  assert.match(contract, /this\.result = null;[\s\S]*?switch \(action\.type\)/u);
+  assert.match(core, /this\.result = null;[\s\S]*?switch \(action\.type\)/u);
   assert.doesNotMatch(worker, /fetch\(|WebSocket\(|XMLHttpRequest|process\.env/u);
   assert.match(core, /maxDrafts: 8/u);
   assert.match(core, /maxDraftBytes: 1280/u);

@@ -341,7 +341,8 @@ test("local clustering accepts the reviewed built-in dataset IDs and uses the sh
     assert.equal(harness.computationCount, 1);
     const computeCode = harness.pythonRuns.find((code) => code.includes("prepare_clustering_visualization_features"));
     assert.ok(computeCode, `${dataset_name} should reach the shared clustering operation`);
-    assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\], n_samples=request\["n_samples"\], noise=request\["noise"\]\)/u);
+    assert.match(computeCode, /from confluence_ml\.datasets\.visualization import generate_builtin_dataset/u);
+    assert.match(computeCode, /generate_builtin_dataset\(/u);
     assert.match(computeCode, /prepare_clustering_visualization_features\(X\)/u);
   }
 

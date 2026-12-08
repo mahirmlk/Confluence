@@ -54,25 +54,29 @@ test("classification metrics explain cross-validation and keep unsupported local
 test("explicit FastAPI metrics paths clear stale output and expose generation-guarded status", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
   const classHandler = page.slice(page.indexOf("const fetchClassMetrics = useCallback"), page.indexOf("const fetchRegMetrics = useCallback"));
+  const classLocal = classHandler.slice(classHandler.indexOf("if (localFirstMode && localFirstEligible"), classHandler.lastIndexOf("legacyMetricsControllerRef.current?.abort()"));
   const classServer = classHandler.slice(classHandler.lastIndexOf("    const generation = ++localMetricsGenerationRef.current;"));
   const regressionHandler = page.slice(page.indexOf("const fetchRegMetrics = useCallback"), page.indexOf("const fetchClustMetrics = useCallback"));
+  const regressionLocal = regressionHandler.slice(regressionHandler.indexOf("if (localFirstMode && localFirstEligible"), regressionHandler.lastIndexOf("legacyMetricsControllerRef.current?.abort()"));
   const regressionServer = regressionHandler.slice(regressionHandler.lastIndexOf("    const generation = ++localMetricsGenerationRef.current;"));
 
-  for (const [branch, route, setter] of [
-    [classServer, "getClassificationMetrics", "setClassMetrics"],
-    [regressionServer, "getRegressionMetrics", "setRegMetrics"],
+  for (const [localBranch, serverBranch, route, setter] of [
+    [classLocal, classServer, "getClassificationMetrics", "setClassMetrics"],
+    [regressionLocal, regressionServer, "getRegressionMetrics", "setRegMetrics"],
   ]) {
-    assert.match(branch, new RegExp(`await ${route}\\(`, "u"));
-    assert.match(branch, new RegExp(`${setter}\\(null\\)`, "u"));
-    assert.match(branch, /setLocalMetricsLoading\(true\)/u);
-    assert.match(branch, /setActivePanel\("metrics"\)/u);
-    assert.ok(branch.indexOf(`${setter}(null)`) < branch.indexOf(`await ${route}(`));
-    assert.ok(branch.indexOf("setLocalMetricsLoading(true)") < branch.indexOf(`await ${route}(`));
-    assert.ok(branch.indexOf('setActivePanel("metrics")') < branch.indexOf(`await ${route}(`));
-    assert.match(branch, /if \(generation === localMetricsGenerationRef\.current\)\s*\{\s*\w+\(data\)/u);
-    assert.match(branch, /catch \(err\)[\s\S]*?if \(generation === localMetricsGenerationRef\.current\)[\s\S]*?setLocalMetricsError/u);
-    assert.match(branch, /finally[\s\S]*?if \(generation === localMetricsGenerationRef\.current\) setLocalMetricsLoading\(false\)/u);
-    assert.doesNotMatch(branch, /console\.error/u);
+    assert.match(localBranch, /catch \(error\)[\s\S]*?generation === localMetricsGenerationRef\.current[\s\S]*?setLocalMetricsError/u);
+    assert.match(localBranch, /finally[\s\S]*?if \(generation === localMetricsGenerationRef\.current\) setLocalMetricsLoading\(false\)/u);
+    assert.doesNotMatch(localBranch, /console\.error/u);
+    assert.match(serverBranch, new RegExp(`await ${route}\\(`, "u"));
+    assert.match(serverBranch, new RegExp(`${setter}\\(null\\)`, "u"));
+    assert.match(serverBranch, /setLocalMetricsLoading\(true\)/u);
+    assert.match(serverBranch, /setActivePanel\("metrics"\)/u);
+    assert.ok(serverBranch.indexOf(`${setter}(null)`) < serverBranch.indexOf(`await ${route}(`));
+    assert.ok(serverBranch.indexOf("setLocalMetricsLoading(true)") < serverBranch.indexOf(`await ${route}(`));
+    assert.ok(serverBranch.indexOf('setActivePanel("metrics")') < serverBranch.indexOf(`await ${route}(`));
+    assert.match(serverBranch, /if \(generation === localMetricsGenerationRef\.current\)\s*\{\s*\w+\(data\)/u);
+    assert.match(serverBranch, /finally[\s\S]*?if \(generation === localMetricsGenerationRef\.current\) setLocalMetricsLoading\(false\)/u);
+    assert.doesNotMatch(serverBranch, /console\.error/u);
   }
   assert.match(classServer, /getClassificationMetrics\([\s\S]*?controller\.signal/u);
   assert.match(regressionServer, /getRegressionMetrics\([\s\S]*?controller\.signal/u);
@@ -124,7 +128,9 @@ test("explicit server-backed runs report request failures in the workspace", () 
 
 test("restoring a saved configuration cancels all prior-config evaluation handles", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
-  const configEffect = page.slice(page.indexOf("useLayoutEffect(() => {\n    if (previousPreviewConfigKeyRef.current === previewConfigKey) return;"));
+  const configEffectStart = page.search(/useLayoutEffect\(\(\) => \{\r?\n\s*if \(previousPreviewConfigKeyRef\.current === previewConfigKey\) return;/u);
+  assert.notEqual(configEffectStart, -1, "config-change invalidation effect should be present");
+  const configEffect = page.slice(configEffectStart);
   const replayGuard = configEffect.indexOf("if (replayAutoFetchKeyRef.current === previewConfigKey) return;");
   assert.ok(replayGuard > 0, "config effect should retain the saved replay shortcut");
   const beforeReplay = configEffect.slice(0, replayGuard);

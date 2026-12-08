@@ -203,6 +203,10 @@ function makeClusteringRun({ clusterCount = 3, labels = Array.from({ length: 12 
   };
   const classCount = config.dataset_name === "blobs-3class" || ["iris", "wine"].includes(config.dataset_name) ? 3
     : config.dataset_name === "blobs-4class" ? 4 : 2;
+  const sourceClassNames = config.dataset_name === "iris" ? ["setosa", "versicolor", "virginica"]
+    : config.dataset_name === "wine" ? ["class_0", "class_1", "class_2"]
+      : config.dataset_name === "breast-cancer" ? ["malignant", "benign"]
+        : Array.from({ length: classCount }, (_, index) => `Class ${index}`);
   const points = Array.from({ length: 12 }, (_, index) => [index / 5, Math.cos(index / 4)]);
   const grid = Array.from({ length: 10 }, (_, row) => Array.from({ length: 10 }, (_, col) => (row + col) % clusterCount));
   return createGuestRunSnapshot({
@@ -214,8 +218,7 @@ function makeClusteringRun({ clusterCount = 3, labels = Array.from({ length: 12 
       points: { X: points, y: sourceLabels ?? Array.from({ length: 12 }, (_, index) => index % classCount) },
       metrics: { grid_assignment: "estimator predict()", sample_cluster_labels: labels, silhouette: 0.42, davies_bouldin: 0.8, calinski_harabasz: 12, inertia: 4 },
       grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
-      viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null,
-        ...(classCount === 2 ? { class_names: ["Class 0", "Class 1"] } : {}) },
+      viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: sourceClassNames },
     },
     provenance: {
       engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7",
@@ -237,10 +240,11 @@ function makeUploadedRun({ classNames = ["negative", "positive"], algorithm = "l
     "gp-classifier": { length_scale: 1 }, perceptron: { alpha: 0.0001 }, mlp: { hidden_layer_sizes: 100 },
   };
   const hyperparameters = suppliedHyperparameters ?? defaults[algorithm];
+  const rowCount = algorithm === "gp-classifier" ? 30 : algorithm === "mlp" ? 250 : 10;
   const sourceData = {
-    X: Array.from({ length: 10 }, (_, index) => featureNames.map((_, featureIndex) => (index - 3) * (featureIndex + 1) + (index % 4))),
-    y: Array.from({ length: 10 }, (_, index) => index % classNames.length),
-    row_ids: Array.from({ length: 10 }, (_, index) => `${sourceSha}:${index}`),
+    X: Array.from({ length: rowCount }, (_, index) => featureNames.map((_, featureIndex) => (index - 3) * (featureIndex + 1) + (index % 4))),
+    y: Array.from({ length: rowCount }, (_, index) => index % classNames.length),
+    row_ids: Array.from({ length: rowCount }, (_, index) => `${sourceSha}:${index}`),
   };
   const config = {
     family: "classification",
@@ -248,11 +252,11 @@ function makeUploadedRun({ classNames = ["negative", "positive"], algorithm = "l
     dataset_name: "uploaded-csv",
     hyperparameters,
     noise: 0,
-    n_samples: 10,
+    n_samples: rowCount,
     resolution: 20,
     seed: 42,
     source_sha256: sourceSha,
-    source_row_count: 10,
+    source_row_count: rowCount,
     excluded_row_count: 0,
     feature_names: featureNames,
     target_name: "class",
@@ -755,7 +759,7 @@ test("guest run snapshots preserve bounded DBSCAN noise and surrogate-grid seman
       ...base.result, algorithm: "dbscan",
       label_grid: Array.from({ length: 10 }, () => Array.from({ length: 10 }, () => -1)),
       metrics: { grid_assignment: "5-nearest-neighbor surrogate; DBSCAN noise is treated as a label", sample_cluster_labels: Array.from({ length: 12 }, (_, index) => index % 2 ? -1 : 0) },
-      viz_metadata: { ...base.result.viz_metadata, scaled: false, class_names: undefined },
+      viz_metadata: { ...base.result.viz_metadata, scaled: false },
     } },
   });
   assert.equal(dbscan.config.algorithm, "dbscan");
@@ -1063,7 +1067,7 @@ test("guest workspace exposes project experiment grouping and immutable run assi
   assert.match(source, /setGuestExperimentBaseline\(activeExperiment\.id, baselineId\)/u);
   assert.match(source, /importGuestRunSnapshot\(snapshot, parentRunId, destination, experimentId \|\| null\)/u);
   assert.match(source, /parent_experiment_id &&/u);
-  assert.match(storageSource, /canAddGuestExperimentWithinBudget\(runs, annotations, lineage, drafts, existing, experiment\)/u);
+  assert.match(storageSource, /canAddGuestExperimentWithinBudget\(runs, annotations, lineage, drafts, existing, experiment, labArtifacts\)/u);
 });
 
 test("guest run lineage accepts roots and distinct existing-run-shaped parents", () => {
@@ -1106,8 +1110,9 @@ test("guest workspace quota includes saved draft metadata", () => {
 
 test("full guest workspace reset clears every local store in one transaction", () => {
   const resetImplementation = source.slice(source.indexOf("export async function clearGuestWorkspace"), source.indexOf("export function compareGuestRuns", source.indexOf("export async function clearGuestWorkspace")));
-  assert.match(resetImplementation, /db\.transaction\(\[[\s\S]*?PROJECT_STORE_NAME[\s\S]*?SYNC_OUTBOX_STORE_NAME[\s\S]*?\], "readwrite"\)/u);
-  for (const storeName of ["STORE_NAME", "ANNOTATION_STORE_NAME", "WORKSPACE_STORE_NAME", "PROJECT_STORE_NAME", "LINEAGE_STORE_NAME", "DRAFT_STORE_NAME", "SYNC_OUTBOX_STORE_NAME", "EXPERIMENT_STORE_NAME"]) {
-    assert.match(resetImplementation, new RegExp(`tx\\.objectStore\\(${storeName}\\)\\.clear\\(\\)`, "u"));
+  assert.match(resetImplementation, /db\.transaction\(\[[\s\S]*?PROJECT_STORE_NAME[\s\S]*?SYNC_OUTBOX_STORE_NAME[\s\S]*?LAB_ARTIFACT_STORE_NAME[\s\S]*?\], "readwrite"\)/u);
+  assert.match(resetImplementation, /for \(const storeName of \[[\s\S]*?LAB_ARTIFACT_STORE_NAME[\s\S]*?\]\)\s*\{\s*tx\.objectStore\(storeName\)\.clear\(\);/u);
+  for (const storeName of ["STORE_NAME", "ANNOTATION_STORE_NAME", "WORKSPACE_STORE_NAME", "PROJECT_STORE_NAME", "LINEAGE_STORE_NAME", "DRAFT_STORE_NAME", "SYNC_OUTBOX_STORE_NAME", "EXPERIMENT_STORE_NAME", "LAB_ARTIFACT_STORE_NAME"]) {
+    assert.match(resetImplementation, new RegExp(`\\b${storeName}\\b`, "u"));
   }
 });
