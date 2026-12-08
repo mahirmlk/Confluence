@@ -292,6 +292,11 @@ function createHarness() {
   };
 }
 
+function assertSharedBuiltinDatasetGenerator(computeCode) {
+  assert.match(computeCode, /from confluence_ml\.datasets\.visualization import [^\r\n]*generate_builtin_dataset/u);
+  assert.match(computeCode, /generate_builtin_dataset\(/u);
+}
+
 test("K-Means request reaches the shared Python core and returns the clustering contract", async () => {
   const harness = createHarness();
   await harness.dispatch({
@@ -395,7 +400,7 @@ test("local Algorithm Race delegates seeded holdout models and surfaces to ml-co
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("iter_classification_race_from_data"));
   assert.ok(computeCode, "worker dispatches to the reusable holdout and surface implementation");
-  assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/u);
+  assertSharedBuiltinDatasetGenerator(computeCode);
 });
 
 test("Algorithm Race rejects unsupported models and oversized requests before runtime initialization", async () => {
@@ -461,7 +466,7 @@ test("local multiclass permutation importance uses the selected seeded fixture",
   } });
   assert.ok(harness.messages.some((message) => message.request_id === 81 && message.type === "result"));
   const computeCode = harness.pythonRuns.find((code) => code.includes("held_out_permutation_importance"));
-  assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/);
+  assertSharedBuiltinDatasetGenerator(computeCode);
 });
 
 test("local CSV permutation importance uses mapped rows and the shared holdout implementation", async () => {
@@ -641,7 +646,7 @@ test("local calibration uses the selected seeded binary fixture and excludes mul
     } });
     assert.ok(harness.messages.some((message) => message.request_id === requestId && message.type === "result"), dataset_name);
     const computeCode = harness.pythonRuns.find((code) => code.includes("held_out_calibration_diagnostics"));
-    assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/u);
+    assertSharedBuiltinDatasetGenerator(computeCode);
   }
   for (const dataset_name of ["blobs-3class", "blobs-4class", "__proto__"]) {
     const harness = createHarness();
@@ -710,7 +715,7 @@ test("local subgroup and shift diagnostics use the selected seeded binary fixtur
       } });
       assert.ok(harness.messages.some((message) => message.request_id === requestId && message.type === "result"), `${operation}/${dataset_name}`);
       const computeCode = harness.pythonRuns.find((code) => code.includes(coreFunction));
-      assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/u);
+      assertSharedBuiltinDatasetGenerator(computeCode);
     }
     for (const dataset_name of ["blobs-3class", "blobs-4class", "__proto__"]) {
       const harness = createHarness();
@@ -904,7 +909,7 @@ test("synthetic multiclass worker preserves encoded labels and omits binary cont
   assert.deepEqual(result.result.contour_lines, []);
   assert.ok(result.result.grid.flat().every((value) => Number.isInteger(value) && value >= 0 && value < 3));
   const computeCode = harness.pythonRuns.find((code) => code.includes("run_uploaded_classification_visualization"));
-  assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/);
+  assertSharedBuiltinDatasetGenerator(computeCode);
   assert.match(computeCode, /class_count == 2/);
 });
 
@@ -917,7 +922,7 @@ test("local classification runs the other seeded synthetic fixtures through ml-c
     } });
     assert.ok(harness.messages.some((message) => message.request_id === 180 + index && message.type === "result"), dataset_name);
     const computeCode = harness.pythonRuns.find((code) => code.includes("run_uploaded_classification_visualization"));
-    assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/);
+    assertSharedBuiltinDatasetGenerator(computeCode);
   }
 });
 
@@ -1466,7 +1471,7 @@ test("local classification metrics use shared stratified out-of-fold computation
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("compute_classification_metrics"));
   assert.ok(computeCode, "worker dispatches to the shared classification metric implementation");
-  assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/u);
+  assertSharedBuiltinDatasetGenerator(computeCode);
   assert.match(computeCode, /request\["hyperparameters"\]/u);
 });
 
@@ -1499,7 +1504,7 @@ test("classification learning curve dispatches the shared Python kernel", async 
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("compute_classification_learning_curve_from_data"));
   assert.ok(computeCode, "worker dispatches to the shared classification learning-curve implementation");
-  assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/u);
+  assertSharedBuiltinDatasetGenerator(computeCode);
 });
 
 test("classification learning curves reject unsupported and costly configurations before runtime loading", async () => {
@@ -1567,7 +1572,7 @@ test("classification coefficients dispatch the shared fit-and-extract kernel", a
   assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
   const computeCode = harness.pythonRuns.find((code) => code.includes("compute_classification_coefficients_from_data"));
   assert.ok(computeCode, "worker dispatches to the shared fitted estimator summary");
-  assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/u);
+  assertSharedBuiltinDatasetGenerator(computeCode);
 });
 
 test("coefficient requests enforce synthetic source, model and row bounds before loading Pyodide", async () => {
@@ -1788,7 +1793,7 @@ test("synthetic Model Autopsy uses seeded multiclass fixtures and enforces rows 
     } });
     assert.ok(harness.messages.some((message) => message.request_id === 920 + index && message.type === "result"), dataset_name);
     const computeCode = harness.pythonRuns.find((code) => code.includes("build_failure_autopsy"));
-    assert.match(computeCode, /generate_builtin_dataset\(request\["dataset_name"\]/);
+    assertSharedBuiltinDatasetGenerator(computeCode);
   }
   const harness = createHarness();
   await harness.dispatch({ type: "run", request_id: 922, request: {

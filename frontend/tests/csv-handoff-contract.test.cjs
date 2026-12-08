@@ -87,7 +87,7 @@ test("Dataset Studio offers a bounded pipeline handoff that reuses the one-time 
   assert.match(pipelineLab, /row_ids: mappedCsv\.row_ids/u);
   assert.match(pipelineLab, /Rows with a blank target or incomplete\/non-numeric mapped feature were excluded/u);
   assert.match(pipelineNotebook, /Path\(input\("Path to the original CSV: "\)\.strip\(\)\)\.expanduser\(\)/u);
-  assert.match(pipelineNotebook, /actual_sha256 !== E\["source_sha256"\]/u);
+  assert.match(pipelineNotebook, /actual_sha256 != E\["source_sha256"\]:/u);
   assert.match(pipelineNotebook, /needed = \[\*E\["feature_names"\], E\["target_name"\]\]/u);
   assert.match(pipelineNotebook, /len\(X_rows\) !== E\["included_row_count"\]/u);
   assert.match(pipelineNotebook, /actual_holdout_ids != expected_holdout_ids/u);

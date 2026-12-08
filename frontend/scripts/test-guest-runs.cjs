@@ -3,62 +3,18 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
-const vm = require("node:vm");
 const ts = require("typescript");
 
 const sourcePath = path.join(__dirname, "../src/lib/workspace/guest-runs.ts");
 const source = fs.readFileSync(sourcePath, "utf8");
-const loadedSources = new Map();
-const guestContext = vm.createContext({
-  crypto: require("node:crypto").webcrypto,
-  Blob,
-  Buffer,
-  TextEncoder,
-  TextDecoder,
-  indexedDB: undefined,
-});
-function runGuestModule(sourceText, filename, loadedModule, localRequire) {
-  const wrapper = vm.runInContext(`(function (module, exports, require) { ${sourceText}\n})`, guestContext, { filename });
-  wrapper(loadedModule, loadedModule.exports, localRequire);
-  return loadedModule.exports;
-}
-function resolveRelativeModule(parentPath, specifier) {
-  const target = path.resolve(path.dirname(parentPath), specifier);
-  const candidates = path.extname(target)
-    ? [target]
-    : [".ts", ".tsx", ".js", ".cjs", ".mjs"].map((extension) => `${target}${extension}`);
-  return candidates.find((candidate) => fs.existsSync(candidate));
-}
-function loadTypeScriptModule(modulePath) {
-  if (loadedSources.has(modulePath)) return loadedSources.get(modulePath).exports;
-  const loadedModule = { exports: {} };
-  loadedSources.set(modulePath, loadedModule);
-  const moduleSource = fs.readFileSync(modulePath, "utf8");
-  const { outputText: moduleOutput } = ts.transpileModule(moduleSource, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  });
-  const localRequire = (specifier) => {
-    if (specifier.startsWith(".")) {
-      const resolved = resolveRelativeModule(modulePath, specifier);
-      if (resolved) return resolved.endsWith(".ts") || resolved.endsWith(".tsx")
-        ? loadTypeScriptModule(resolved)
-        : require(resolved);
-    }
-    return require(specifier);
-  };
-  return runGuestModule(moduleOutput, modulePath, loadedModule, localRequire);
-}
-const sourceRequire = (specifier) => {
-  const resolved = specifier.startsWith(".") ? resolveRelativeModule(sourcePath, specifier) : undefined;
-  return resolved ? resolved.endsWith(".ts") || resolved.endsWith(".tsx")
-    ? loadTypeScriptModule(resolved)
-    : require(resolved) : require(specifier);
-};
-const { outputText } = ts.transpileModule(source, {
+require.extensions[".ts"] = (loadedModule, filename) => {
+  const moduleSource = fs.readFileSync(filename, "utf8");
+  const { outputText } = ts.transpileModule(moduleSource, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 });
-const loadedModule = { exports: {} };
-runGuestModule(outputText, sourcePath, loadedModule, sourceRequire);
+  loadedModule._compile(outputText, filename);
+};
+const loadedModule = require(sourcePath);
 const {
   createGuestRunSnapshot,
   compareGuestRuns,
@@ -81,7 +37,7 @@ const {
   estimateGuestWorkspaceBytes,
   createGuestSyncOutboxEntry,
   GUEST_RUN_SCHEMA_VERSION,
-} = loadedModule.exports;
+} = loadedModule;
 
 function plainJson(value) {
   return JSON.parse(JSON.stringify(value));

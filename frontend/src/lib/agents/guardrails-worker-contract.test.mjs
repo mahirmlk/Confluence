@@ -44,6 +44,9 @@ test("page-session worker correlates commands, replays idempotently, bounds stat
   assert.match(core, /maxDrafts: 8/u);
   assert.match(core, /maxDraftBytes: 1280/u);
   assert.match(core, /maxAuditEvents: 24/u);
-  assert.match(core, /The response exceeded the output limit; no tool side effect was kept\./u);
+  assert.match(core, /hasBoundedJson\(result, MCP_DEMO_LIMITS\.maxResponseBytes\)[\s\S]*?\{ resultType: "complete", isError: true, error: "Output exceeded the lesson payload limit\." \}/u);
+  assert.match(core, /this\.drafts = previous\.drafts;[\s\S]*?this\.result = previous\.result;[\s\S]*?this\.stateVersion = previous\.stateVersion/u,
+    "an oversized response restores drafts, prior result, and session version");
+  assert.match(core, /The response exceeded the output limit; the command was rolled back\./u);
 });
 

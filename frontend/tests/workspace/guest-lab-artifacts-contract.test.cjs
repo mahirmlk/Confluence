@@ -44,7 +44,7 @@ test("import validates digest and module semantics before read-only replay", () 
   assert.match(library, /it is never executed/iu);
   assert.match(library, /compareGuestLabRunArtifacts\(baseline\.envelope, candidate\.envelope\)/u);
   assert.match(library, /Comparison unavailable: /u);
-  assert.match(contract, /pipelineEvaluationCompatibilityKey(beforeEvaluation) !== pipelineEvaluationCompatibilityKey(afterEvaluation)/u);
+  assert.match(contract, /pipelineEvaluationCompatibilityKey\(beforeEvaluation\) !== pipelineEvaluationCompatibilityKey\(afterEvaluation\)/u);
   assert.match(contract, /[Mm]odel configuration is allowed to differ/u);
 });
 
