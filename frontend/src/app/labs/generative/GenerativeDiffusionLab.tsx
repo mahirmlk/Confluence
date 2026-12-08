@@ -6,6 +6,7 @@ import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabA
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import { LabModeSwitcher, type LabViewMode } from "@/components/labs/LabModeSwitcher";
 import type { JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
 import {
   DEFAULT_MIXTURE,
@@ -151,7 +152,55 @@ function format(value: number) {
   return value.toFixed(3);
 }
 
+function DiffusionModeContext({
+  mode, controls, result, timestep, selectedNoisySummary, selectedTheory, runtimeProvenance,
+  runId, completedAt, isStale,
+}: {
+  mode: LabViewMode;
+  controls: { steps: number; betaEnd: number; sampleCount: number; seed: number };
+  result: DiffusionResult | null;
+  timestep: number;
+  selectedNoisySummary: ReturnType<typeof summarize> | null;
+  selectedTheory: ReturnType<typeof theoreticalMarginal> | null;
+  runtimeProvenance: JavaScriptRuntimeProvenance | null;
+  runId: string | null;
+  completedAt: string | null;
+  isStale: boolean;
+}) {
+  const show = (value: number) => value.toFixed(4);
+  const schedule = result?.schedule;
+  return <section className="mb-5 rounded-lg border border-border bg-card p-5" aria-labelledby="diffusion-mode-context-title">
+    {mode === "learn" ? <>
+      <h2 id="diffusion-mode-context-title" className="text-lg font-semibold">Learn · how noise changes a known distribution</h2>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">This lesson starts with samples from three weighted bell-shaped distributions (a Gaussian mixture) centered at −3, 0, and +3. Each forward step scales the previous value by √αₜ and adds Gaussian noise with size √βₜ. αₜ = 1−βₜ; the cumulative product ᾱₜ tracks how much of the original signal variance remains.</p>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">The reverse step uses the known mixture to calculate which component could have produced the noisy value, then samples its exact Gaussian conditional. Because this target distribution is known, the reverse process does not need a trained noise-prediction network.</p>
+      <p className="mt-2 text-xs text-muted-foreground">In the distribution histogram, blue is the target mixture, orange is the forward-noised sample, and green is the exact-posterior reverse sample. In the trajectory plot, the blue line is one forward path, the green line is its reverse path, and the orange marker shows the selected forward step.</p>
+      {result && selectedNoisySummary && selectedTheory ? <div className="mt-3 rounded border border-primary/30 bg-primary/5 p-3" aria-live="polite">
+        {isStale && <p role="status" className="mb-2 text-xs">Controls changed; these observations describe the previous completed run (seed {result.seed}, {result.schedule.steps} steps).</p>}
+        <h3 className="text-sm font-semibold">Observed at t={timestep}{isStale ? " · previous run" : " · current run"}</h3>
+        <p className="mt-1 text-sm leading-6">The schedule retains {(result.schedule.alphaBar[timestep] * 100).toFixed(1)}% of the original signal variance. In this seeded sample, the mean is {show(selectedNoisySummary.mean)} versus analytic mean {show(selectedTheory.mean)} (difference {show(selectedNoisySummary.mean - selectedTheory.mean)}); sample variance is {show(selectedNoisySummary.variance)} versus analytic variance {show(selectedTheory.variance)}.</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">These are measured finite-sample differences from the analytic marginal. They are descriptive Monte Carlo variation, not a model-quality score.</p>
+      </div> : <p className="mt-3 rounded border border-dashed border-border p-3 text-sm text-muted-foreground">Run the experiment to see actual seeded sample paths and compare their measured moments with the analytic distribution. No output is pre-rendered.</p>}
+    </> : <>
+      <h2 id="diffusion-mode-context-title" className="text-lg font-semibold">Research · exact run and schedule</h2>
+      <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Seed / sample count</dt><dd className="font-mono">{result?.seed ?? controls.seed} · {result?.sampleCount ?? controls.sampleCount}</dd></div>
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Steps / β bounds</dt><dd className="font-mono">{schedule?.steps ?? controls.steps} · β₁={show(schedule ? schedule.beta[1] : 0.02)} · βT={show(schedule ? schedule.beta[schedule.steps] : controls.betaEnd)}</dd></div>
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Selected timestep</dt><dd className="font-mono">t={timestep}{schedule ? ` · βₜ=${show(schedule.beta[timestep])} · αₜ=${show(schedule.alpha[timestep])} · ᾱₜ=${show(schedule.alphaBar[timestep])}` : " · no computed frame"}</dd></div>
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Run / worker provenance</dt><dd className="break-all font-mono">{runId ?? "no completed run"}{completedAt ? ` · ${completedAt}` : ""}{runtimeProvenance ? ` · ${runtimeProvenance.engine} · ${runtimeProvenance.algorithm} · ${runtimeProvenance.worker_elapsed_ms ?? "time unavailable"} ms` : ""}</dd></div>
+      </dl>
+      {isStale && result && <p role="status" className="mt-3 rounded border border-amber-500/50 bg-amber-500/5 p-2 text-xs">The completed run above is unchanged; current controls differ. Run again to replace its measured evidence.</p>}
+      {schedule && <details className="mt-3 rounded border border-border p-3 text-xs">
+        <summary className="cursor-pointer font-medium">Inspect exact β, α and ᾱ schedule values</summary>
+        <div className="mt-2 max-h-64 overflow-auto"><table className="w-full border-collapse text-left font-mono text-[11px]"><caption className="sr-only">Every computed diffusion timestep and its beta, alpha, and cumulative alpha-bar values</caption><thead><tr className="border-b border-border text-muted-foreground"><th scope="col" className="p-1">t</th><th scope="col" className="p-1">βₜ</th><th scope="col" className="p-1">αₜ</th><th scope="col" className="p-1">ᾱₜ</th></tr></thead><tbody>{schedule.beta.map((beta, index) => <tr key={index} className="border-b border-border/60"><th scope="row" className="p-1 font-normal">{index}</th><td className="p-1">{show(beta)}</td><td className="p-1">{show(schedule.alpha[index])}</td><td className="p-1">{show(schedule.alphaBar[index])}</td></tr>)}</tbody></table></div>
+      </details>}
+    </>}
+    <p role="note" aria-label="Diffusion lesson limitations" className="mt-3 rounded border border-amber-400/60 bg-amber-50/60 p-3 text-xs leading-5 text-muted-foreground dark:bg-amber-950/20">Limitations in both modes: this is a one-dimensional analytic toy with a known three-component target. Reverse sampling starts from the exact final mixture distribution; real diffusion systems commonly learn to reverse noise from a simple prior. This lab does not train a neural network, load a model, or generate images. Finite-sample differences are not a quality score, and plotted reverse paths are computed samples rather than learned denoising trajectories.</p>
+  </section>;
+}
+
 export default function GenerativeDiffusionLab() {
+  const [viewMode, setViewMode] = useState<LabViewMode>("learn");
   const [steps, setSteps] = useState(DEFAULT_DIFFUSION_PRESET.steps);
   const [betaEnd, setBetaEnd] = useState(DEFAULT_DIFFUSION_PRESET.betaEnd);
   const [sampleCount, setSampleCount] = useState(DEFAULT_DIFFUSION_PRESET.sampleCount);
@@ -359,7 +408,10 @@ export default function GenerativeDiffusionLab() {
           <p className="mt-3 max-w-4xl text-sm leading-6">
             <strong>This is not a trained neural diffusion model.</strong> Because the target distribution is known analytically, the reverse process can use exact Bayesian conditionals. It demonstrates the sampling math while leaving out score-network training and production image generation.
           </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3"><LabModeSwitcher mode={viewMode} onModeChange={setViewMode} /><p className="text-xs text-muted-foreground">Changing views preserves controls, the completed run, and the selected timestep; it does not rerun or reseed the experiment.</p></div>
         </header>
+
+        <DiffusionModeContext mode={viewMode} controls={{ steps, betaEnd, sampleCount, seed }} result={result} timestep={timestep} selectedNoisySummary={selectedNoisySummary} selectedTheory={selectedTheory} runtimeProvenance={runtimeProvenance} runId={runId} completedAt={completedAt} isStale={isStale} />
 
         <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
           <aside className="space-y-5">
