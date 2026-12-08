@@ -66,7 +66,7 @@ test("OpenAPI paths match all advertised routes and reference Zod schemas", asyn
     paths: Record<string, unknown>;
     components: { schemas: Record<string, { type?: string }> };
   };
-  assert.deepEqual(Object.keys(spec.paths).sort(), ["/account", "/auth/sign-in/social", "/auth/sign-out", "/capabilities", "/health", "/modules", "/openapi.json", "/session", "/workspace/projects", "/workspace/runs", "/workspace/runs/{runId}", "/workspace/sync"]);
+  assert.deepEqual(Object.keys(spec.paths).sort(), ["/account", "/auth/sign-in/social", "/auth/sign-out", "/capabilities", "/health", "/modules", "/openapi.json", "/session", "/workspace/projects", "/workspace/projects/{projectId}", "/workspace/runs", "/workspace/runs/{runId}", "/workspace/sync"]);
   assert.equal(spec.components.schemas.Capabilities.type, "object");
   assert.equal(spec.components.schemas.Health.type, "object");
   assert.equal(spec.components.schemas.ApiError.type, "object");
@@ -156,11 +156,54 @@ test("allows only the account DELETE browser preflight", async () => {
   assert.equal(denied.status, 403);
 });
 
+test("project-delete revision query passes the narrow request query allowlist", async () => {
+  const response = await request("/v1/workspace/projects/6c8c6f25-1ab1-4b99-afc6-1fba811e17ce?expectedRevision=2", {
+    method: "DELETE",
+    headers: { origin: "https://confluence.example" },
+  });
+  assert.equal(response.status, 503);
+  assert.equal(((await response.json()) as { error: { code: string } }).error.code, "IDENTITY_NOT_CONFIGURED");
+});
+
+test("project CRUD preflights expose only route-specific write methods", async () => {
+  const projectPath = "/v1/workspace/projects/6c8c6f25-1ab1-4b99-afc6-1fba811e17ce";
+  const cases = [
+    ["/v1/workspace/projects", "POST", "GET, POST, OPTIONS"],
+    [projectPath, "PATCH", "PATCH, DELETE, OPTIONS"],
+    [projectPath, "DELETE", "PATCH, DELETE, OPTIONS"],
+  ] as const;
+  for (const [path, method, expectedMethods] of cases) {
+    const response = await request(path, {
+      method: "OPTIONS",
+      headers: { origin: "https://confluence.example", "access-control-request-method": method, "access-control-request-headers": "content-type" },
+    });
+    assert.equal(response.status, 204, `${method} preflight for ${path}`);
+    assert.equal(response.headers.get("access-control-allow-methods"), expectedMethods);
+  }
+  const missingOrigin = await request(projectPath, { method: "PATCH" });
+  assert.equal(missingOrigin.status, 403);
+  assert.equal(((await missingOrigin.json()) as { error: { code: string } }).error.code, "ORIGIN_REQUIRED");
+});
+
 test("rejects declared or streamed request bodies before route handling", async () => {
   const declared = await request("/v1/health", { headers: { "content-length": "1" } });
   assert.equal(declared.status, 400);
   const transferEncoded = await request("/v1/health", { headers: { "transfer-encoding": "chunked" } });
   assert.equal(transferEncoded.status, 400);
+});
+
+test("bounds streamed project JSON before route parsing", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(new Uint8Array(4_097)); controller.close(); },
+  });
+  const response = await request("/v1/workspace/projects", {
+    method: "POST",
+    headers: { origin: "https://confluence.example", "content-type": "application/json" },
+    body,
+    duplex: "half",
+  } as RequestInit);
+  assert.equal(response.status, 413);
+  assert.equal(((await response.json()) as { error: { code: string } }).error.code, "REQUEST_TOO_LARGE");
 });
 
 test("uses a safe error envelope for unknown routes", async () => {

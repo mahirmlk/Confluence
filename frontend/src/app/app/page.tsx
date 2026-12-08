@@ -326,7 +326,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     const worker = localWorkerRef.current ?? (localWorkerRef.current = new LocalMlWorkerClient());
     return localRunCoordinatorRef.current ?? (localRunCoordinatorRef.current = new PyodideRunCoordinator(worker));
   }, []);
-  const runCataloguedLocal = useCallback(<T,>(request: Record<string, unknown>, onProgress: (message: string) => void = setLocalProgress) => {
+  const runCataloguedLocal = useCallback(<T,>(request: Record<string, unknown>, onProgress: (message: string) => void = setLocalProgress, moduleId = "classical-ml-workspace", onEstimate: (estimate: ComputeEstimate) => void = setLocalComputeEstimate) => {
     elbowAbortRef.current?.abort();
     elbowAbortRef.current = null;
     legacyMetricsControllerRef.current?.abort();
@@ -338,7 +338,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     }
     setServerError("");
     setLocalComputeEstimate(null);
-    return getLocalRunCoordinator().start<T>(request, onProgress, "classical-ml-workspace", setLocalComputeEstimate);
+    return getLocalRunCoordinator().start<T>(request, onProgress, moduleId, onEstimate);
   }, [getLocalRunCoordinator]);
   const cancelLocalRequest = useCallback((runHandle: number | string | null) => {
     if (runHandle === null) return;
@@ -3606,6 +3606,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
                   noise={noise}
                   nSamples={nSamples}
                   localFirstMode={localFirstMode}
+                  runLocal={runCataloguedLocal}
+                  cancelLocal={cancelLocalRequest}
                 />
               )}
               {activePanel === "recommend" && <RecommendPanel onAlgorithmSelect={(name) => { setAlgorithm(name); setActivePanel(null); }} />}

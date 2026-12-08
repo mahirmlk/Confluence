@@ -1810,6 +1810,71 @@ export async function saveGuestProject(name: string): Promise<GuestProject> {
   });
 }
 
+/** Rename a named local project without touching run snapshots; null means the browser has no matching local project. */
+export async function renameGuestProject(projectId: string, name: string): Promise<GuestProject | null> {
+  const normalizedName = typeof name === "string" ? name.trim() : "";
+  if (projectId === DEFAULT_GUEST_PROJECT_ID || !/^[0-9a-f-]{36}$/i.test(projectId)) {
+    throw new Error("The default project cannot be renamed.");
+  }
+  if (!normalizedName || normalizedName.length > 60 || /[\u0000-\u001f\u007f]/.test(normalizedName)) {
+    throw new Error("Project names must contain 1–60 readable characters.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([PROJECT_STORE_NAME, SYNC_OUTBOX_STORE_NAME], "readwrite");
+    const projectStore = tx.objectStore(PROJECT_STORE_NAME);
+    const projectRequest = projectStore.get(projectId);
+    const projectsRequest = projectStore.getAll();
+    const outboxStore = tx.objectStore(SYNC_OUTBOX_STORE_NAME);
+    const outboxRequest = outboxStore.getAll();
+    let project: GuestProject | null = null;
+    let projectReady = false;
+    let projects: GuestProject[] | null = null;
+    let outbox: GuestSyncOutboxEntry[] | null = null;
+    let failure: Error | null = null;
+    let updated: GuestProject | null = null;
+    let committed = false;
+    const commit = () => {
+      if (committed || !projectReady || projects === null || outbox === null) return;
+      committed = true;
+      if (!project) return;
+      if (project.schema_version !== 1 || project.id !== projectId || typeof project.name !== "string"
+        || project.name.length < 1 || project.name.length > 60 || !Number.isFinite(Date.parse(project.created_at))) {
+        failure = new Error("The local project record is invalid. Refresh the workspace before renaming it.");
+        tx.abort();
+        return;
+      }
+      const normalizedKey = normalizedName.toLocaleLowerCase();
+      if (normalizedKey === "my experiments" || projects.some((item) => typeof item?.id === "string" && item.id !== projectId
+        && typeof item.name === "string" && item.name.toLocaleLowerCase() === normalizedKey)) {
+        failure = new Error("A project with that name already exists.");
+        tx.abort();
+        return;
+      }
+      const updatedOutbox = outbox.map((entry) => entry.project_id === projectId ? { ...entry, project_name: normalizedName } : entry);
+      if (updatedOutbox.length > 11 || updatedOutbox.reduce((sum, entry) => sum + estimateBytes(entry), 0) > GUEST_SYNC_OUTBOX_BYTES_LIMIT) {
+        failure = new Error("The pending sync outbox has no room for this project name. Complete or clear pending syncs, then retry the rename.");
+        tx.abort();
+        return;
+      }
+      updated = { ...project, name: normalizedName };
+      projectStore.put(updated);
+      for (let index = 0; index < outbox.length; index++) {
+        if (updatedOutbox[index] !== outbox[index]) outboxStore.put(updatedOutbox[index]);
+      }
+    };
+    projectRequest.onsuccess = () => { project = projectRequest.result as GuestProject | undefined ?? null; projectReady = true; commit(); };
+    projectRequest.onerror = () => { failure = projectRequest.error ?? new Error("Could not read the local project."); tx.abort(); };
+    projectsRequest.onsuccess = () => { projects = projectsRequest.result as GuestProject[]; commit(); };
+    projectsRequest.onerror = () => { failure = projectsRequest.error ?? new Error("Could not inspect local project names."); tx.abort(); };
+    outboxRequest.onsuccess = () => { outbox = outboxRequest.result as GuestSyncOutboxEntry[]; commit(); };
+    outboxRequest.onerror = () => { failure = outboxRequest.error ?? new Error("Could not inspect pending cloud sync intents."); tx.abort(); };
+    tx.oncomplete = () => { db.close(); resolve(updated); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not rename the local project.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not rename the local project.")); };
+  });
+}
+
 export async function listGuestExperiments(): Promise<GuestExperiment[]> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {

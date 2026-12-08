@@ -138,6 +138,13 @@ export const SyncBatchSchema = z.strictObject({
   project: z.strictObject({ id: z.union([z.literal("default"), Uuid]), name: z.string().trim().min(1).max(60).refine((name) => !/[\u0000-\u001f\u007f]/.test(name)) }),
   runs: z.array(z.strictObject({ run: Snapshot, parentRunId: Uuid.nullable() })).min(1).max(MAX_SYNC_BATCH_RUNS),
 });
+export const WorkspaceProjectCreateSchema = z.strictObject({
+  id: Uuid, name: z.string().trim().min(1).max(60).refine((name) => !/[\u0000-\u001f\u007f]/.test(name)),
+});
+export const WorkspaceProjectRenameSchema = z.strictObject({
+  expectedRevision: z.number().int().positive(), name: z.string().trim().min(1).max(60).refine((name) => !/[\u0000-\u001f\u007f]/.test(name)),
+});
+export const WorkspaceProjectDeleteSchema = z.strictObject({ expectedRevision: z.number().int().positive() });
 
 export const RunManifestSchema = z.strictObject({
   id: Uuid, projectId: z.union([z.literal("default"), Uuid]), parentRunId: Uuid.nullable(), title: z.string().min(1).max(80),
@@ -150,7 +157,7 @@ export const SyncBatchResultSchema = z.strictObject({
 });
 export const WorkspaceProjectListSchema = z.strictObject({
   projects: z.array(z.strictObject({
-    id: z.union([z.literal("default"), Uuid]), name: z.string().min(1).max(60), createdAt: z.iso.datetime(),
+    id: z.union([z.literal("default"), Uuid]), name: z.string().min(1).max(60), revision: z.number().int().positive(), createdAt: z.iso.datetime(),
     runCount: z.number().int().nonnegative(),
   })).max(11),
 });
@@ -524,7 +531,9 @@ async function ensureProject(env: AuthEnvironment & { DB: D1Binding }, ownerId: 
   const now = Date.now();
   try {
     await env.DB.prepare(`INSERT INTO workspace_projects (ownerId, id, name, revision, createdAt, updatedAt)
-      VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(ownerId, id) DO NOTHING`).bind(ownerId, project.id, project.name, now, now).run();
+      SELECT ?, ?, ?, 1, ?, ? WHERE EXISTS (
+        SELECT 1 FROM workspace_account_state WHERE ownerId = ? AND status = 'active'
+      ) ON CONFLICT(ownerId, id) DO NOTHING`).bind(ownerId, project.id, project.name, now, now, ownerId).run();
   } catch (error) {
     if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
     if (error instanceof Error && error.message.includes("workspace project quota exceeded")) {
@@ -532,8 +541,35 @@ async function ensureProject(env: AuthEnvironment & { DB: D1Binding }, ownerId: 
     }
     throw error;
   }
-  const saved = await env.DB.prepare("SELECT name, deletedAt FROM workspace_projects WHERE ownerId = ? AND id = ?")
-    .bind(ownerId, project.id).first<{ name: string; deletedAt: number | null }>();
+  if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+  let saved = await env.DB.prepare("SELECT name, deletedAt, revision FROM workspace_projects WHERE ownerId = ? AND id = ?")
+    .bind(ownerId, project.id).first<{ name: string; deletedAt: number | null; revision: number }>();
+  if (saved?.deletedAt !== null && saved?.name === project.name) {
+    const expectedRevision = saved.revision;
+    const revived = await env.DB.prepare(`UPDATE workspace_projects SET deletedAt = NULL, revision = revision + 1, updatedAt = ?
+      WHERE ownerId = ? AND id = ? AND name = ? AND deletedAt IS NOT NULL AND revision = ?
+        AND NOT EXISTS (SELECT 1 FROM workspace_runs WHERE ownerId = ? AND projectId = ? AND status != 'deleted')
+        AND (SELECT count(*) FROM workspace_projects WHERE ownerId = ? AND deletedAt IS NULL) < 11
+        AND EXISTS (SELECT 1 FROM workspace_account_state WHERE ownerId = ? AND status = 'active')`)
+      .bind(Date.now(), ownerId, project.id, project.name, saved.revision, ownerId, project.id, ownerId, ownerId).run();
+    if (revived.meta.changes !== 1) {
+      if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+      // Concurrent syncs with identical project metadata converge on the same live project.
+      saved = await env.DB.prepare("SELECT name, deletedAt, revision FROM workspace_projects WHERE ownerId = ? AND id = ?")
+        .bind(ownerId, project.id).first<{ name: string; deletedAt: number | null; revision: number }>();
+      if (saved && saved.deletedAt !== null && saved.name === project.name && saved.revision === expectedRevision) {
+        const liveRuns = await env.DB.prepare("SELECT count(*) AS count FROM workspace_runs WHERE ownerId = ? AND projectId = ? AND status != 'deleted'")
+          .bind(ownerId, project.id).first<{ count: number }>();
+        const activeCount = await env.DB.prepare("SELECT count(*) AS count FROM workspace_projects WHERE ownerId = ? AND deletedAt IS NULL")
+          .bind(ownerId).first<{ count: number }>();
+        if (Number(liveRuns?.count ?? 0) === 0 && Number(activeCount?.count ?? 0) >= 11) {
+          throw new WorkspaceError(409, "PROJECT_LIMIT_REACHED", "The account project limit has been reached.");
+        }
+      }
+    } else {
+      return;
+    }
+  }
   if (!saved || saved.deletedAt !== null || saved.name !== project.name) {
     throw new WorkspaceError(409, "PROJECT_CONFLICT", "The cloud project ID already belongs to different project metadata.");
   }
@@ -616,11 +652,15 @@ export async function syncBatch(env: AuthEnvironment, ownerId: string, batch: Sy
       if (!existing) {
         const now = Date.now();
         try {
-          await env.DB.prepare(`INSERT INTO workspace_runs
+          const inserted = await env.DB.prepare(`INSERT INTO workspace_runs
             (ownerId, id, projectId, parentRunId, title, schemaVersion, payloadSha256, payloadBytes, objectKey, status, createdAt, syncedAt)
-            VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 'pending', ?, ?)`)
-            .bind(ownerId, run.id, batch.project.id, parentRunId, run.title, payloadSha256, payloadBytes, objectKey, Date.parse(run.created_at), now).run();
-        } catch {
+            SELECT ?, ?, ?, ?, ?, 1, ?, ?, ?, 'pending', ?, ? WHERE EXISTS (
+              SELECT 1 FROM workspace_projects WHERE ownerId = ? AND id = ? AND deletedAt IS NULL
+            )`)
+            .bind(ownerId, run.id, batch.project.id, parentRunId, run.title, payloadSha256, payloadBytes, objectKey, Date.parse(run.created_at), now, ownerId, batch.project.id).run();
+          if (inserted.meta.changes !== 1) throw new WorkspaceError(409, "PROJECT_NOT_FOUND", "The cloud project was removed or changed before this run could sync.");
+        } catch (error) {
+          if (error instanceof WorkspaceError) throw error;
           const raced = await env.DB.prepare("SELECT payloadSha256, projectId, parentRunId, status FROM workspace_runs WHERE ownerId = ? AND id = ?")
             .bind(ownerId, run.id).first<{ payloadSha256: string; projectId: string; parentRunId: string | null; status: string }>();
           if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
@@ -718,6 +758,7 @@ export async function listProjects(env: AuthEnvironment, ownerId: string): Promi
   const rows = await workspaceDb(env.DB).select({
     id: workspaceProjects.id,
     name: workspaceProjects.name,
+    revision: workspaceProjects.revision,
     createdAt: workspaceProjects.createdAt,
     runCount: count(sql`CASE WHEN ${workspaceRuns.status} != 'deleted' THEN 1 END`).mapWith(Number),
   }).from(workspaceProjects).leftJoin(workspaceRuns, and(
@@ -729,8 +770,97 @@ export async function listProjects(env: AuthEnvironment, ownerId: string): Promi
   )).groupBy(workspaceProjects.ownerId, workspaceProjects.id, workspaceProjects.name, workspaceProjects.createdAt)
     .orderBy(workspaceProjects.createdAt, workspaceProjects.id).limit(11);
   return WorkspaceProjectListSchema.parse({ projects: rows.map((row) => ({
-    id: row.id, name: row.name, createdAt: new Date(row.createdAt).toISOString(), runCount: row.runCount,
+    id: row.id, name: row.name, revision: row.revision, createdAt: new Date(row.createdAt).toISOString(), runCount: row.runCount,
   })) });
+}
+
+type WorkspaceProjectRecord = { id: string; name: string; revision: number; createdAt: number; updatedAt: number; deletedAt: number | null };
+
+function projectConflict(): WorkspaceError {
+  return new WorkspaceError(409, "PROJECT_REVISION_CONFLICT", "The project changed on another device. Refresh the project list and retry with its latest revision.");
+}
+
+function projectLimitError(error: unknown): WorkspaceError | null {
+  return error instanceof Error && error.message.includes("workspace project quota exceeded")
+    ? new WorkspaceError(409, "PROJECT_LIMIT_REACHED", "The account project limit has been reached.")
+    : null;
+}
+
+export async function createProject(env: AuthEnvironment, ownerId: string, input: unknown): Promise<{ project: { id: string; name: string; revision: number; createdAt: string }; created: boolean }> {
+  assertStorage(env);
+  const parsed = WorkspaceProjectCreateSchema.safeParse(input);
+  if (!parsed.success) throw new WorkspaceError(422, "INVALID_PROJECT", "Project ID or name is invalid.");
+  await ensureAccountActive(env, ownerId);
+  const now = Date.now();
+  let created = false;
+  try {
+    const inserted = await env.DB.prepare(`INSERT INTO workspace_projects (ownerId, id, name, revision, createdAt, updatedAt)
+      SELECT ?, ?, ?, 1, ?, ? WHERE EXISTS (
+        SELECT 1 FROM workspace_account_state WHERE ownerId = ? AND status = 'active'
+      ) ON CONFLICT(ownerId, id) DO NOTHING`).bind(ownerId, parsed.data.id, parsed.data.name, now, now, ownerId).run();
+    created = inserted.meta.changes === 1;
+  } catch (error) {
+    if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+    const limitError = projectLimitError(error);
+    if (limitError) throw limitError;
+    throw error;
+  }
+  if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+  const row = await env.DB.prepare("SELECT id, name, revision, createdAt, updatedAt, deletedAt FROM workspace_projects WHERE ownerId = ? AND id = ?")
+    .bind(ownerId, parsed.data.id).first<WorkspaceProjectRecord>();
+  if (!row || row.deletedAt !== null || row.name !== parsed.data.name) {
+    throw new WorkspaceError(409, "PROJECT_ID_CONFLICT", "The project ID already exists with different or deleted metadata.");
+  }
+  return { project: { id: row.id, name: row.name, revision: row.revision, createdAt: new Date(row.createdAt).toISOString() }, created };
+}
+
+export async function renameProject(env: AuthEnvironment, ownerId: string, projectId: string, input: unknown): Promise<{ project: { id: string; name: string; revision: number; createdAt: string } }> {
+  assertStorage(env);
+  const parsed = WorkspaceProjectRenameSchema.safeParse(input);
+  if (!parsed.success) throw new WorkspaceError(422, "INVALID_PROJECT", "Project name or expected revision is invalid.");
+  if (projectId === "default") throw new WorkspaceError(409, "DEFAULT_PROJECT_IMMUTABLE", "The default project cannot be renamed or deleted.");
+  if (!Uuid.safeParse(projectId).success) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
+  const now = Date.now();
+  await ensureAccountActive(env, ownerId);
+  const changed = await env.DB.prepare(`UPDATE workspace_projects SET name = ?, revision = revision + 1, updatedAt = ?
+    WHERE ownerId = ? AND id = ? AND deletedAt IS NULL AND revision = ?
+      AND EXISTS (SELECT 1 FROM workspace_account_state WHERE ownerId = ? AND status = 'active')`)
+    .bind(parsed.data.name, now, ownerId, projectId, parsed.data.expectedRevision, ownerId).run();
+  if (changed.meta.changes !== 1) {
+    if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+    const current = await env.DB.prepare("SELECT id, name, revision, createdAt, updatedAt, deletedAt FROM workspace_projects WHERE ownerId = ? AND id = ?")
+      .bind(ownerId, projectId).first<WorkspaceProjectRecord>();
+    if (!current || current.deletedAt !== null) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
+    throw projectConflict();
+  }
+  const row = await env.DB.prepare("SELECT id, name, revision, createdAt, updatedAt, deletedAt FROM workspace_projects WHERE ownerId = ? AND id = ?")
+    .bind(ownerId, projectId).first<WorkspaceProjectRecord>();
+  if (!row || row.deletedAt !== null) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
+  return { project: { id: row.id, name: row.name, revision: row.revision, createdAt: new Date(row.createdAt).toISOString() } };
+}
+
+export async function deleteProject(env: AuthEnvironment, ownerId: string, projectId: string, input: unknown): Promise<{ deleted: true; revision: number }> {
+  assertStorage(env);
+  const parsed = WorkspaceProjectDeleteSchema.safeParse(input);
+  if (!parsed.success) throw new WorkspaceError(422, "INVALID_PROJECT_REVISION", "A positive expected revision is required.");
+  if (projectId === "default") throw new WorkspaceError(409, "DEFAULT_PROJECT_IMMUTABLE", "The default project cannot be renamed or deleted.");
+  if (!Uuid.safeParse(projectId).success) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
+  const now = Date.now();
+  await ensureAccountActive(env, ownerId);
+  const changed = await env.DB.prepare(`UPDATE workspace_projects SET deletedAt = ?, revision = revision + 1, updatedAt = ?
+    WHERE ownerId = ? AND id = ? AND deletedAt IS NULL AND revision = ?
+      AND EXISTS (SELECT 1 FROM workspace_account_state WHERE ownerId = ? AND status = 'active')
+      AND NOT EXISTS (SELECT 1 FROM workspace_runs WHERE ownerId = ? AND projectId = ? AND status != 'deleted')`)
+    .bind(now, now, ownerId, projectId, parsed.data.expectedRevision, ownerId, ownerId, projectId).run();
+  if (changed.meta.changes !== 1) {
+    if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+    const current = await env.DB.prepare("SELECT id, name, revision, createdAt, updatedAt, deletedAt FROM workspace_projects WHERE ownerId = ? AND id = ?")
+      .bind(ownerId, projectId).first<WorkspaceProjectRecord>();
+    if (!current || current.deletedAt !== null) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
+    if (current.revision !== parsed.data.expectedRevision) throw projectConflict();
+    throw new WorkspaceError(409, "PROJECT_NOT_EMPTY", "Move or delete the project's cloud runs before deleting it.");
+  }
+  return { deleted: true, revision: parsed.data.expectedRevision + 1 };
 }
 
 async function findRun(env: AuthEnvironment & { DB: D1Binding }, ownerId: string, runId: string): Promise<DbRun> {

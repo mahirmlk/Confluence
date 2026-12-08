@@ -20,6 +20,7 @@ export interface CloudRunManifest {
 export interface CloudProjectManifest {
   id: string;
   name: string;
+  revision: number;
   createdAt: string;
   runCount: number;
 }
@@ -28,6 +29,13 @@ export interface CloudCapabilities {
   identity: "configured" | "not-configured";
   persistence: "configured-private-runs" | "not-configured";
   signInProviders: Array<"github">;
+}
+
+export class CloudRequestError extends Error {
+  constructor(readonly status: number, readonly code: string | null, message: string) {
+    super(message);
+    this.name = "CloudRequestError";
+  }
 }
 
 function baseUrl(): string | null {
@@ -54,11 +62,13 @@ async function cloudRequest<T>(path: string, init: RequestInit = {}): Promise<T>
   });
   if (!response.ok) {
     let message = `Cloud request failed (${response.status}).`;
+    let code: string | null = null;
     try {
-      const body = await response.json() as { error?: { message?: string } };
+      const body = await response.json() as { error?: { code?: string; message?: string } };
       if (body.error?.message) message = body.error.message;
+      if (body.error?.code) code = body.error.code;
     } catch { /* Keep the safe status message. */ }
-    throw new Error(message);
+    throw new CloudRequestError(response.status, code, message);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -96,6 +106,26 @@ export async function listCloudRuns(projectId: string): Promise<CloudRunManifest
 export async function listCloudProjects(): Promise<CloudProjectManifest[]> {
   const result = await cloudRequest<{ projects: CloudProjectManifest[] }>("/workspace/projects");
   return result.projects;
+}
+
+export async function createCloudProjectMetadata(project: Pick<GuestProject, "id" | "name">): Promise<CloudProjectManifest> {
+  const result = await cloudRequest<{ project: Omit<CloudProjectManifest, "runCount">; created: boolean }>("/workspace/projects", {
+    method: "POST",
+    body: JSON.stringify(project),
+  });
+  return { ...result.project, runCount: 0 };
+}
+
+export async function renameCloudProjectMetadata(projectId: string, expectedRevision: number, name: string): Promise<void> {
+  await cloudRequest(`/workspace/projects/${encodeURIComponent(projectId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ expectedRevision, name }),
+  });
+}
+
+export async function deleteCloudProjectMetadata(projectId: string, expectedRevision: number): Promise<void> {
+  const query = new URLSearchParams({ expectedRevision: String(expectedRevision) });
+  await cloudRequest(`/workspace/projects/${encodeURIComponent(projectId)}?${query}`, { method: "DELETE" });
 }
 
 export async function syncCloudRuns(project: GuestProject, items: Array<{ run: GuestRunSnapshot; parentRunId: string | null }>): Promise<void> {

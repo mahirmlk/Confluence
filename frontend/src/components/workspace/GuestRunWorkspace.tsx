@@ -6,7 +6,7 @@ import { createRunArtifactEnvelope, unwrapRunArtifactEnvelope } from "@/lib/comp
 import { guestRunSvg } from "@/lib/workspace/guest-run-svg";
 import { LocalStorageStatus } from "./LocalStorageStatus";
 import { GuestLabArtifactLibrary } from "./GuestLabArtifactLibrary";
-import { beginGitHubSignIn, deleteCloudAccount, deleteCloudRun, downloadCloudRun, getCloudCapabilities, getCloudSession, isCloudSyncAvailable, listCloudProjects, listCloudRuns, signOutCloud, syncCloudRuns, type CloudProjectManifest, type CloudRunManifest, type CloudSession } from "@/lib/workspace/cloud-sync";
+import { beginGitHubSignIn, CloudRequestError, createCloudProjectMetadata, deleteCloudAccount, deleteCloudProjectMetadata, deleteCloudRun, downloadCloudRun, getCloudCapabilities, getCloudSession, isCloudSyncAvailable, listCloudProjects, listCloudRuns, renameCloudProjectMetadata, signOutCloud, syncCloudRuns, type CloudProjectManifest, type CloudRunManifest, type CloudSession } from "@/lib/workspace/cloud-sync";
 import {
   clearGuestWorkspace,
   clearGuestRuns,
@@ -33,6 +33,7 @@ import {
   listGuestRuns,
   listGuestRunAnnotations,
   listGuestSyncOutbox,
+  renameGuestProject,
   queueGuestSync,
   removeGuestSyncOutbox,
   saveGuestRun,
@@ -187,8 +188,11 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
   const [cloudRuns, setCloudRuns] = useState<CloudRunManifest[]>([]);
   const [cloudProjects, setCloudProjects] = useState<CloudProjectManifest[]>([]);
   const [cloudProjectId, setCloudProjectId] = useState("");
+  const [cloudProjectNameDraft, setCloudProjectNameDraft] = useState("");
   const [syncOutbox, setSyncOutbox] = useState<GuestSyncOutboxEntry[]>([]);
   const [cloudError, setCloudError] = useState("");
+  const [cloudNotice, setCloudNotice] = useState("");
+  const [cloudRefreshNeeded, setCloudRefreshNeeded] = useState(false);
   const cloudConfigured = isCloudSyncAvailable();
 
   const refresh = useCallback(async () => {
@@ -225,7 +229,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const refreshCloud = useCallback(async (preferredProjectId?: string) => {
+  const refreshCloud = useCallback(async (preferredProjectId?: string): Promise<boolean> => {
     if (!cloudConfigured) {
       setCloudSession({ status: "not-configured", session: null });
       setCloudIdentityEnabled(false);
@@ -234,7 +238,9 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
       setCloudProjects([]);
       setCloudProjectId("");
       setCloudError("");
-      return;
+      setCloudNotice("");
+      setCloudRefreshNeeded(false);
+      return false;
     }
     try {
       const capabilities = await getCloudCapabilities();
@@ -259,8 +265,13 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
         setCloudProjectId("");
       }
       setCloudError("");
+      setCloudNotice("");
+      setCloudRefreshNeeded(false);
+      return true;
     } catch (cloudLoadError) {
       setCloudError(cloudLoadError instanceof Error ? cloudLoadError.message : String(cloudLoadError));
+      setCloudRefreshNeeded(true);
+      return false;
     }
   }, [cloudConfigured, projectId, cloudProjectId]);
 
@@ -273,6 +284,11 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
   }, [cloudConfigured, cloudPersistenceEnabled, cloudProjectId, cloudSession.status]);
 
   useEffect(() => { void refreshCloud(); }, [refreshCloud]);
+
+  useEffect(() => {
+    const selected = cloudProjects.find((project) => project.id === cloudProjectId);
+    if (selected) setCloudProjectNameDraft(selected.name);
+  }, [cloudProjectId, cloudProjects]);
 
   const projectRuns = useMemo(() => runs.filter((run) => (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) === projectId), [runs, annotations, projectId]);
   const projectExperiments = useMemo(() => experiments.filter((item) => item.project_id === projectId), [experiments, projectId]);
@@ -356,6 +372,107 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
     finally { setBusy(false); }
   };
 
+  const createCloudProjectFromLocal = async () => {
+    const localProject = projects.find((project) => project.id === projectId);
+    if (!localProject || localProject.id === DEFAULT_GUEST_PROJECT_ID) {
+      setCloudError("Create or select a named local project before creating its cloud project. The default project is created by an explicit run sync.");
+      return;
+    }
+    if (cloudProjects.some((project) => project.id === localProject.id)) {
+      setCloudProjectId(localProject.id);
+      setCloudError("This local project already has a cloud project. Select it below to manage its cloud name and runs.");
+      return;
+    }
+    setBusy(true);
+    setCloudError("");
+    setCloudNotice("");
+    try {
+      const created = await createCloudProjectMetadata(localProject);
+      await refreshCloud(created.id);
+      setCloudProjectNameDraft(created.name);
+      setCloudNotice("Cloud project is available for this local project. No local runs were uploaded.");
+    } catch (createError) {
+      try { await refreshCloud(localProject.id); } catch { /* Keep the create error visible if refresh fails. */ }
+      setCloudError(createError instanceof Error ? createError.message : String(createError));
+    } finally { setBusy(false); }
+  };
+
+  const renameSelectedCloudProject = async () => {
+    const selected = cloudProjects.find((project) => project.id === cloudProjectId);
+    const name = cloudProjectNameDraft.trim();
+    if (!selected || selected.id === DEFAULT_GUEST_PROJECT_ID || !name) return;
+    const localProject = projects.find((project) => project.id === selected.id);
+    if (localProject && projects.some((project) => project.id !== selected.id && project.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      setCloudError("A different local project already uses this name. Rename that local project before renaming its cloud project.");
+      return;
+    }
+    setBusy(true);
+    setCloudError("");
+    setCloudNotice("");
+    let remoteNameSaved = selected.name === name;
+    try {
+      if (!remoteNameSaved) {
+        await renameCloudProjectMetadata(selected.id, selected.revision, name);
+        remoteNameSaved = true;
+      }
+      const renamedLocal = await renameGuestProject(selected.id, name);
+      if (renamedLocal) {
+        setProjects(await listGuestProjects());
+        setSyncOutbox(await listGuestSyncOutbox());
+      }
+      await refreshCloud(selected.id);
+      setCloudNotice(renamedLocal
+        ? "Cloud and matching local project names saved. Local run snapshots remain unchanged."
+        : "Cloud project name saved. No matching local project exists in this browser.");
+    } catch (renameError) {
+      if (renameError instanceof CloudRequestError && renameError.code === "PROJECT_REVISION_CONFLICT") {
+        try { await refreshCloud(selected.id); } catch { /* Keep the revision conflict visible. */ }
+        setCloudError("This cloud project changed on another device. Its latest revision has been refreshed; review the current name and retry your rename.");
+      } else if (remoteNameSaved) {
+        const refreshed = await refreshCloud(selected.id);
+        const detail = renameError instanceof Error ? ` (${renameError.message})` : "";
+        setCloudError(refreshed
+          ? `The cloud name is saved, but this browser could not align the local project or pending sync metadata${detail}. Retry Rename cloud project to finish local alignment; the matching cloud name means this retry will not send another remote rename.`
+          : `The cloud name is saved, but this browser could not align local metadata${detail}. Refresh cloud projects and runs, then retry Rename cloud project to finish alignment.`);
+      } else setCloudError(renameError instanceof Error ? renameError.message : String(renameError));
+    } finally { setBusy(false); }
+  };
+
+  const deleteSelectedCloudProject = async () => {
+    const selected = cloudProjects.find((project) => project.id === cloudProjectId);
+    if (!selected || selected.id === DEFAULT_GUEST_PROJECT_ID || selected.runCount !== 0) return;
+    const localProject = projects.find((project) => project.id === selected.id);
+    if (localProject && localProject.name !== selected.name) {
+      setCloudError("Align the matching local project name with the cloud project before deleting its cloud copy.");
+      return;
+    }
+    const localSavedRunCount = runs.filter((run) => (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) === selected.id).length;
+    const recreationNote = localSavedRunCount > 0
+      ? ` This browser has ${localSavedRunCount} saved run${localSavedRunCount === 1 ? "" : "s"}; a later explicit sync can recreate the cloud project with this same ID and name.`
+      : " This browser has no saved runs for this project; an empty project cannot be recreated through run sync. Save a run there first, then choose Sync.";
+    if (!window.confirm(`Delete the empty cloud project “${selected.name}”? Local project metadata, runs, and exports in this browser remain.${recreationNote}`)) return;
+    setBusy(true);
+    setCloudError("");
+    setCloudNotice("");
+    try {
+      await deleteCloudProjectMetadata(selected.id, selected.revision);
+      await refreshCloud();
+      setCloudNotice("Empty cloud project deleted. Local data remains and is not uploaded unless you explicitly sync again.");
+    } catch (deleteError) {
+      if (deleteError instanceof CloudRequestError && deleteError.code === "PROJECT_REVISION_CONFLICT") {
+        const refreshed = await refreshCloud(selected.id);
+        setCloudError(refreshed
+          ? "This cloud project changed on another device. Its latest revision and run count have been refreshed; review them before retrying."
+          : "This cloud project changed on another device, but its latest revision and run count could not be refreshed. Retry Refresh cloud projects and runs before deleting it.");
+      } else if (deleteError instanceof CloudRequestError && deleteError.code === "PROJECT_NOT_EMPTY") {
+        const refreshed = await refreshCloud(selected.id);
+        setCloudError(refreshed
+          ? "Another device added cloud runs after this list loaded. The project and its run list have been refreshed; delete or move those cloud runs before retrying."
+          : "Another device added cloud runs after this list loaded, but the project and run list could not be refreshed. Retry Refresh cloud projects and runs before deleting it.");
+      } else setCloudError(deleteError instanceof Error ? deleteError.message : String(deleteError));
+    } finally { setBusy(false); }
+  };
+
   const syncProject = async () => {
     const project = projects.find((item) => item.id === projectId);
     if (!project || projectRuns.length === 0) return;
@@ -363,7 +480,8 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
     setCloudError("");
     try {
       const ordered = orderRunsParentFirst(projectRuns, lineage);
-      const queued = await queueGuestSync(project, ordered.map((run) => run.id));
+      const cloudProject = cloudProjects.find((item) => item.id === project.id);
+      const queued = await queueGuestSync(cloudProject ? { ...project, name: cloudProject.name } : project, ordered.map((run) => run.id));
       setSyncOutbox(await listGuestSyncOutbox());
       await sendQueuedSync(queued);
       await removeGuestSyncOutbox(project.id);
@@ -381,8 +499,9 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
     const queuedRuns = entry.run_ids.map((id) => selected.get(id));
     if (queuedRuns.some((run) => !run)) throw new Error("A queued run is no longer present in this browser. Its sync intent is retained for review.");
     const ordered = orderRunsParentFirst(queuedRuns as GuestRunSnapshot[], lineage);
+    const currentCloudProject = cloudProjects.find((project) => project.id === entry.project_id);
     await syncCloudRuns(
-      { schema_version: 1, id: entry.project_id, name: entry.project_name, created_at: "1970-01-01T00:00:00.000Z" },
+      { schema_version: 1, id: entry.project_id, name: currentCloudProject?.name ?? entry.project_name, created_at: "1970-01-01T00:00:00.000Z" },
       ordered.map((run) => ({ run, parentRunId: lineage[run.id]?.parent_run_id ?? null })),
     );
   };
@@ -769,6 +888,21 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
     }
   };
 
+  const selectedCloudProject = cloudProjects.find((project) => project.id === cloudProjectId) ?? null;
+  const selectedLocalProject = projects.find((project) => project.id === projectId) ?? null;
+  const canCreateCloudProject = Boolean(selectedLocalProject && selectedLocalProject.id !== DEFAULT_GUEST_PROJECT_ID
+    && !cloudProjects.some((project) => project.id === selectedLocalProject.id));
+  const matchingCloudLocalProject = selectedCloudProject ? projects.find((project) => project.id === selectedCloudProject.id) : null;
+  const selectedCloudLocalAlignmentNeeded = Boolean(selectedCloudProject && (
+    matchingCloudLocalProject && matchingCloudLocalProject.name !== cloudProjectNameDraft.trim()
+    || syncOutbox.some((entry) => entry.project_id === selectedCloudProject.id && entry.project_name !== cloudProjectNameDraft.trim())
+  ));
+  const selectedCloudLocalRunCount = selectedCloudProject
+    ? runs.filter((run) => (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) === selectedCloudProject.id).length
+    : 0;
+  const canDeleteCloudProject = Boolean(selectedCloudProject && selectedCloudProject.id !== DEFAULT_GUEST_PROJECT_ID
+    && selectedCloudProject.runCount === 0 && (!matchingCloudLocalProject || matchingCloudLocalProject.name === selectedCloudProject.name));
+
   return (
     <section className="border-b border-border bg-card/40 px-3 py-2" aria-label="Guest run workspace">
       <div className="flex flex-wrap items-center gap-2">
@@ -831,11 +965,23 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
         </div>
         {cloudConfigured && cloudIdentityEnabled && cloudPersistenceEnabled && cloudSession.status === "signed-in" && cloudSession.session.user.emailVerified && <>
           <p className="mt-1 text-[10px] text-muted-foreground">Cloud copies contain immutable run snapshots and parent IDs. Local experiment groups, names, baselines, notes, tags, drafts, datasets and credentials are excluded. Uploaded outputs are client-reported and are not independently recomputed by the Worker.</p>
-          {cloudProjects.length > 0 && <label className="mt-2 flex items-center gap-2 text-[10px] font-medium" htmlFor="cloud-project-select">Cloud project
-            <select id="cloud-project-select" value={cloudProjectId} onChange={(event) => setCloudProjectId(event.target.value)} className="max-w-xs rounded border border-border bg-background px-2 py-1 text-xs font-normal">
-              {cloudProjects.map((project) => <option key={project.id} value={project.id}>{project.name} · {project.runCount} runs</option>)}
-            </select>
-          </label>}
+          <div className="mt-2 flex flex-wrap items-end gap-2" role="group" aria-label="Private cloud project management">
+            {cloudProjects.length > 0 && <label className="flex items-center gap-2 text-[10px] font-medium" htmlFor="cloud-project-select">Cloud project
+              <select id="cloud-project-select" value={cloudProjectId} onChange={(event) => setCloudProjectId(event.target.value)} className="max-w-xs rounded border border-border bg-background px-2 py-1 text-xs font-normal">
+                {cloudProjects.map((project) => <option key={project.id} value={project.id}>{project.name} · {project.runCount} runs</option>)}
+              </select>
+            </label>}
+            {cloudRefreshNeeded && <button type="button" onClick={() => void refreshCloud(cloudProjectId || undefined)} disabled={busy} className="rounded border border-border px-2 py-1 text-[10px] hover:bg-accent disabled:opacity-50">Refresh cloud projects and runs</button>}
+            <button type="button" onClick={() => void createCloudProjectFromLocal()} disabled={busy || !canCreateCloudProject} className="rounded border border-border px-2 py-1 text-[10px] hover:bg-accent disabled:opacity-50">Create cloud project from selected local project</button>
+            {selectedCloudProject && <>
+              <label htmlFor="cloud-project-name" className="text-[10px] font-medium">Cloud project name
+                <input id="cloud-project-name" value={cloudProjectNameDraft} maxLength={60} onChange={(event) => setCloudProjectNameDraft(event.target.value)} className="ml-2 w-40 rounded border border-border bg-background px-2 py-1 text-xs font-normal" />
+              </label>
+              <button type="button" onClick={() => void renameSelectedCloudProject()} disabled={busy || selectedCloudProject.id === DEFAULT_GUEST_PROJECT_ID || !cloudProjectNameDraft.trim() || cloudProjectNameDraft.trim() === selectedCloudProject.name && !selectedCloudLocalAlignmentNeeded} className="rounded border border-border px-2 py-1 text-[10px] hover:bg-accent disabled:opacity-50">Rename cloud project</button>
+              <button type="button" onClick={() => void deleteSelectedCloudProject()} disabled={busy || !canDeleteCloudProject} title={matchingCloudLocalProject && matchingCloudLocalProject.name !== selectedCloudProject.name ? "Align the local project name before deleting its cloud copy." : undefined} className="rounded border border-destructive/50 px-2 py-1 text-[10px] text-destructive hover:bg-accent disabled:opacity-50">Delete empty cloud project</button>
+            </>}
+          </div>
+          <p className="mt-1 text-[10px] text-muted-foreground">Cloud project names and revisions belong to your account. Renaming also aligns a matching local project name without changing run snapshots. Deleting an empty cloud project keeps local data. {selectedCloudLocalRunCount > 0 ? `This browser has ${selectedCloudLocalRunCount} saved run${selectedCloudLocalRunCount === 1 ? "" : "s"}; explicitly syncing those runs can recreate the cloud project with the same ID and name.` : "This browser has no saved runs for the selected project; empty project metadata is not uploaded, so save a run before syncing to recreate it."}</p>
           <p className="mt-2 text-[10px] font-medium">Private cloud runs · {cloudRuns.length}</p>
           {syncOutbox.filter((entry) => entry.project_id === projectId).map((entry) => <p key={entry.project_id} className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-amber-800 dark:text-amber-200">
             {entry.run_ids.length} run upload{entry.run_ids.length === 1 ? "" : "s"} queued locally since {new Date(entry.queued_at).toLocaleString()}.
@@ -848,6 +994,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
           <p className="mt-1 text-[10px] text-muted-foreground">Cloud run quota: 25 snapshots / 10 MiB per account; one snapshot is limited to 2 MiB.</p>
         </>}
         {cloudError && <p role="alert" className="mt-2 text-xs text-destructive">Cloud sync: {cloudError}</p>}
+        {cloudNotice && <p role="status" className="mt-2 text-xs text-muted-foreground">{cloudNotice}</p>}
       </div>
 
       <GuestLabArtifactLibrary projectId={projectId} projectName={projects.find((project) => project.id === projectId)?.name ?? "My experiments"} />

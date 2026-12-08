@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RunListSchema, RunManifestSchema, SyncBatchResultSchema, SyncBatchSchema, WorkspaceProjectListSchema } from "./workspace.js";
+import { RunListSchema, RunManifestSchema, SyncBatchResultSchema, SyncBatchSchema, WorkspaceProjectCreateSchema, WorkspaceProjectDeleteSchema, WorkspaceProjectListSchema, WorkspaceProjectRenameSchema } from "./workspace.js";
 import { LAB_MODULES } from "../../packages/module-registry/index.cjs";
 
 export const RequestIdSchema = z.uuid();
@@ -111,6 +111,9 @@ export const OPENAPI_DOCUMENT = {
       RunManifest: z.toJSONSchema(RunManifestSchema),
       RunList: z.toJSONSchema(RunListSchema),
       WorkspaceProjects: z.toJSONSchema(WorkspaceProjectListSchema),
+      WorkspaceProjectCreate: z.toJSONSchema(WorkspaceProjectCreateSchema),
+      WorkspaceProjectRename: z.toJSONSchema(WorkspaceProjectRenameSchema),
+      WorkspaceProjectDelete: z.toJSONSchema(WorkspaceProjectDeleteSchema),
     },
   },
   paths: {
@@ -195,6 +198,24 @@ export const OPENAPI_DOCUMENT = {
     },
     "/workspace/projects": {
       get: { operationId: "listPrivateProjects", responses: { "200": { description: "Authenticated user's private workspace project list.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjects" } } } } } },
+      post: {
+        operationId: "createPrivateProject",
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectCreate" } } } },
+        responses: { "201": { description: "Private project created." }, "200": { description: "An identical retried create request was accepted." }, "409": { description: "Project quota or project ID conflict." } },
+      },
+    },
+    "/workspace/projects/{projectId}": {
+      parameters: [{ name: "projectId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+      patch: {
+        operationId: "renamePrivateProject",
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectRename" } } } },
+        responses: { "200": { description: "Project renamed and revision incremented." }, "409": { description: "The expected project revision is stale or the project contains runs." } },
+      },
+      delete: {
+        operationId: "deletePrivateProject",
+        parameters: [{ name: "expectedRevision", in: "query", required: true, schema: { type: "integer", minimum: 1 } }],
+        responses: { "200": { description: "Empty project soft-deleted and revision incremented." }, "409": { description: "The expected project revision is stale or the project contains runs." } },
+      },
     },
     "/workspace/runs": {
       get: {

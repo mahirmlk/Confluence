@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AuthEnvironment, D1Binding, D1PreparedStatement } from "../src/auth.js";
-import { deletePrivateAccount, deleteRun, getRun, parseSyncBatch, syncBatch, WorkspaceError } from "../src/workspace.js";
+import { createProject, deletePrivateAccount, deleteProject, deleteRun, getRun, parseSyncBatch, renameProject, syncBatch, WorkspaceError } from "../src/workspace.js";
 
 const runId = "d73cb2f2-46bf-4af4-8f21-a26a3c778e01";
 const parentId = "8ef2444e-44cc-4d87-b934-0e58886ee100";
@@ -64,7 +64,7 @@ function makeClusteringRun() {
 }
 
 class MemoryD1 implements D1Binding {
-  readonly projects = new Map<string, { name: string; deletedAt: number | null }>();
+  readonly projects = new Map<string, { ownerId: string; id: string; name: string; revision: number; createdAt: number; updatedAt: number; deletedAt: number | null }>();
   readonly runs = new Map<string, Record<string, unknown>>();
   readonly accountStates = new Map<string, string>();
   readonly leases = new Map<string, { ownerId: string; expiresAt: number }>();
@@ -76,7 +76,11 @@ class MemoryD1 implements D1Binding {
     const statement = {
       bind: (...bound: unknown[]) => { values = bound; return statement as unknown as D1PreparedStatement; },
       first: async <T>() => {
-        if (sql.startsWith("SELECT name, deletedAt FROM workspace_projects")) return (this.projects.get(String(values[1])) ?? null) as T | null;
+        if (sql.startsWith("SELECT name, deletedAt, revision FROM workspace_projects")) return (this.projects.get(`${String(values[0])}:${String(values[1])}`) ?? null) as T | null;
+        if (sql.startsWith("SELECT name, deletedAt FROM workspace_projects")) return (this.projects.get(`${String(values[0])}:${String(values[1])}`) ?? null) as T | null;
+        if (sql.startsWith("SELECT count(*) AS count FROM workspace_projects")) return { count: [...this.projects.values()].filter((project) => project.ownerId === values[0] && project.deletedAt === null).length } as T;
+        if (sql.startsWith("SELECT count(*) AS count FROM workspace_runs")) return { count: [...this.runs.values()].filter((row) => row.ownerId === values[0] && row.projectId === values[1] && row.status !== "deleted").length } as T;
+        if (sql.startsWith("SELECT id, name, revision, createdAt, updatedAt, deletedAt FROM workspace_projects")) return (this.projects.get(`${String(values[0])}:${String(values[1])}`) ?? null) as T | null;
         if (sql.startsWith("SELECT status FROM workspace_account_state")) return (this.accountStates.has(String(values[0])) ? { status: this.accountStates.get(String(values[0])) } : null) as T | null;
         if (sql.startsWith("SELECT projectId, status FROM workspace_runs")) {
           const row = this.runs.get(String(values[1]));
@@ -114,8 +118,37 @@ class MemoryD1 implements D1Binding {
       run: async <T>() => {
         let changes = 0;
         if (sql.startsWith("INSERT INTO workspace_projects")) {
+          const ownerId = String(values[0]);
           const id = String(values[1]);
-          if (!this.projects.has(id)) { this.projects.set(id, { name: String(values[2]), deletedAt: null }); changes = 1; }
+          const key = `${ownerId}:${id}`;
+          if (this.accountStates.get(ownerId) !== "deleting" && !this.projects.has(key)) {
+            const now = Number(values[3]);
+            this.projects.set(key, { ownerId, id, name: String(values[2]), revision: 1, createdAt: now, updatedAt: now, deletedAt: null });
+            changes = 1;
+          }
+        } else if (sql.startsWith("UPDATE workspace_projects SET deletedAt = NULL")) {
+          const ownerId = String(values[1]);
+          const projectId = String(values[2]);
+          const project = this.projects.get(`${ownerId}:${projectId}`);
+          const hasRuns = [...this.runs.values()].some((row) => row.ownerId === ownerId && row.projectId === projectId && row.status !== "deleted");
+          const activeProjects = [...this.projects.values()].filter((item) => item.ownerId === ownerId && item.deletedAt === null).length;
+          if (this.accountStates.get(ownerId) === "active" && project && project.name === values[3] && project.deletedAt !== null
+            && project.revision === Number(values[4]) && !hasRuns && activeProjects < 11) {
+            project.deletedAt = null; project.revision++; project.updatedAt = Number(values[0]); changes = 1;
+          }
+        } else if (sql.startsWith("UPDATE workspace_projects SET name =")) {
+          const project = this.projects.get(`${String(values[2])}:${String(values[3])}`);
+          if (this.accountStates.get(String(values[2])) === "active" && project && project.deletedAt === null && project.revision === Number(values[4])) {
+            project.name = String(values[0]); project.revision++; project.updatedAt = Number(values[1]); changes = 1;
+          }
+        } else if (sql.startsWith("UPDATE workspace_projects SET deletedAt =")) {
+          const ownerId = String(values[2]);
+          const projectId = String(values[3]);
+          const project = this.projects.get(`${ownerId}:${projectId}`);
+          const hasRuns = [...this.runs.values()].some((row) => row.ownerId === ownerId && row.projectId === projectId && row.status !== "deleted");
+          if (this.accountStates.get(ownerId) === "active" && project && project.deletedAt === null && project.revision === Number(values[4]) && !hasRuns) {
+            project.deletedAt = Number(values[0]); project.revision++; project.updatedAt = Number(values[1]); changes = 1;
+          }
         } else if (sql.startsWith("INSERT INTO workspace_runs")) {
           const id = String(values[1]);
           if (this.runs.has(id)) throw new Error("unique constraint failed");
@@ -645,4 +678,123 @@ test("account cleanup waits for a live sync lease before deleting R2 objects", a
   assert.equal(WORKSPACE_RUNS.objects.size, 1);
   DB.leases.delete("user-a:in-flight");
   assert.deepEqual(await deletePrivateAccount(env, "user-a"), { accountDeleted: true, cleanupPending: 0, syncsInFlight: 0 });
+});
+
+test("private project create retries are idempotent and IDs stay owner-scoped", async () => {
+  const { env } = memoryEnv();
+  const input = { id: secondProjectId, name: "Research" };
+  const created = await createProject(env, "user-a", input);
+  const retried = await createProject(env, "user-a", input);
+  assert.equal(created.created, true);
+  assert.equal(created.project.revision, 1);
+  assert.equal(retried.created, false);
+  assert.deepEqual(retried.project, created.project);
+  await assert.rejects(createProject(env, "user-a", { ...input, name: "Other" }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_ID_CONFLICT");
+  assert.equal((await createProject(env, "user-b", input)).created, true);
+});
+
+test("project rename uses optimistic revisions and protects the default project", async () => {
+  const { env } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research" });
+  const renamed = await renameProject(env, "user-a", secondProjectId, { name: "Paper experiments", expectedRevision: 1 });
+  assert.equal(renamed.project.name, "Paper experiments");
+  assert.equal(renamed.project.revision, 2);
+  await assert.rejects(renameProject(env, "user-a", secondProjectId, { name: "Stale edit", expectedRevision: 1 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_REVISION_CONFLICT");
+  await assert.rejects(renameProject(env, "user-a", "default", { name: "Renamed default", expectedRevision: 1 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "DEFAULT_PROJECT_IMMUTABLE");
+  await assert.rejects(renameProject(env, "user-b", secondProjectId, { name: "Private", expectedRevision: 2 }),
+    (error: unknown) => error instanceof WorkspaceError && error.status === 404);
+});
+
+test("project deletion requires the current revision and an empty non-default project", async () => {
+  const { env } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research" });
+  await assert.rejects(deleteProject(env, "user-a", secondProjectId, { expectedRevision: 2 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_REVISION_CONFLICT");
+  await syncBatch(env, "user-a", batch(makeRun(), null, { id: secondProjectId, name: "Research" }));
+  await assert.rejects(deleteProject(env, "user-a", secondProjectId, { expectedRevision: 1 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_NOT_EMPTY");
+  await assert.rejects(deleteProject(env, "user-a", "default", { expectedRevision: 1 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "DEFAULT_PROJECT_IMMUTABLE");
+  const empty = "6c8c6f25-1ab1-4b99-afc6-1fba811e17ce";
+  await createProject(env, "user-a", { id: empty, name: "Empty" });
+  assert.deepEqual(await deleteProject(env, "user-a", empty, { expectedRevision: 1 }), { deleted: true, revision: 2 });
+  await assert.rejects(renameProject(env, "user-a", empty, { name: "Revived", expectedRevision: 1 }),
+    (error: unknown) => error instanceof WorkspaceError && error.status === 404);
+});
+
+test("explicit sync revives a matching empty project tombstone and increments its revision", async () => {
+  const { env, DB } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research" });
+  assert.deepEqual(await deleteProject(env, "user-a", secondProjectId, { expectedRevision: 1 }), { deleted: true, revision: 2 });
+  await assert.rejects(createProject(env, "user-a", { id: secondProjectId, name: "Research" }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_ID_CONFLICT");
+  await syncBatch(env, "user-a", batch(makeRun(), null, { id: secondProjectId, name: "Research" }));
+  const project = DB.projects.get(`user-a:${secondProjectId}`)!;
+  assert.equal(project.deletedAt, null);
+  assert.equal(project.revision, 3);
+});
+
+test("sync does not revive a tombstone with a different name or live runs", async () => {
+  const { env, DB } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research" });
+  await deleteProject(env, "user-a", secondProjectId, { expectedRevision: 1 });
+  await assert.rejects(syncBatch(env, "user-a", batch(makeRun(), null, { id: secondProjectId, name: "Renamed elsewhere" })),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_CONFLICT");
+  assert.notEqual(DB.projects.get(`user-a:${secondProjectId}`)?.deletedAt, null);
+
+  const occupiedProjectId = "6c8c6f25-1ab1-4b99-afc6-1fba811e17ce";
+  await createProject(env, "user-a", { id: occupiedProjectId, name: "Occupied" });
+  await syncBatch(env, "user-a", batch(makeRun(runId, "Existing run"), null, { id: occupiedProjectId, name: "Occupied" }));
+  const occupied = DB.projects.get(`user-a:${occupiedProjectId}`)!;
+  occupied.deletedAt = Date.now(); // Simulate a stale legacy tombstone with a live run.
+  await assert.rejects(syncBatch(env, "user-a", batch(makeRun("a12f3b43-f765-44e0-a251-796e287a2f61", "New run"), null, { id: occupiedProjectId, name: "Occupied" })),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_CONFLICT");
+  assert.notEqual(occupied.deletedAt, null);
+});
+
+test("concurrent explicit sync retries converge on one revived project", async () => {
+  const { env, DB } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research" });
+  await deleteProject(env, "user-a", secondProjectId, { expectedRevision: 1 });
+  const firstId = "a12f3b43-f765-44e0-a251-796e287a2f61";
+  const secondId = "f5bdf4d4-11b3-4f2d-b1a2-5315b5d27dd5";
+  const [first, second] = await Promise.all([
+    syncBatch(env, "user-a", batch(makeRun(firstId), null, { id: secondProjectId, name: "Research" })),
+    syncBatch(env, "user-a", batch(makeRun(secondId), null, { id: secondProjectId, name: "Research" })),
+  ]);
+  assert.equal(first.results[0].id, firstId);
+  assert.equal(second.results[0].id, secondId);
+  const project = DB.projects.get(`user-a:${secondProjectId}`)!;
+  assert.equal(project.deletedAt, null);
+  assert.equal(project.revision, 3);
+});
+
+test("sync tombstone revival respects the active project quota", async () => {
+  const { env, DB } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research" });
+  await deleteProject(env, "user-a", secondProjectId, { expectedRevision: 1 });
+  for (let index = 0; index < 11; index++) {
+    const id = `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
+    await createProject(env, "user-a", { id, name: `Active ${index + 1}` });
+  }
+  await assert.rejects(syncBatch(env, "user-a", batch(makeRun(), null, { id: secondProjectId, name: "Research" })),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_LIMIT_REACHED");
+  const project = DB.projects.get(`user-a:${secondProjectId}`)!;
+  assert.notEqual(project.deletedAt, null);
+  assert.equal(project.revision, 2);
+});
+
+test("project mutations are rejected while account deletion is active", async () => {
+  const { env, DB } = memoryEnv();
+  const project = await createProject(env, "user-a", { id: secondProjectId, name: "Research" });
+  DB.accountStates.set("user-a", "deleting");
+  await assert.rejects(createProject(env, "user-a", { id: "d495e36e-0939-4b18-a708-e0b145522be5", name: "New" }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "ACCOUNT_DELETION_IN_PROGRESS");
+  await assert.rejects(renameProject(env, "user-a", secondProjectId, { name: "Updated", expectedRevision: project.project.revision }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "ACCOUNT_DELETION_IN_PROGRESS");
+  await assert.rejects(deleteProject(env, "user-a", secondProjectId, { expectedRevision: project.project.revision }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "ACCOUNT_DELETION_IN_PROGRESS");
 });

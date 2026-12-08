@@ -16,7 +16,9 @@ test("tree builder reuses fitted shared frames in local Pyodide and keeps explic
   assert.match(core, /"tree": extract_tree_structure\(model, feature_names\)/u);
   assert.match(backend, /iter_training_playground_frames\(\s*"decision-tree"/u);
   assert.match(component, /operation: "training-playground", algorithm: "decision-tree"/u);
+  assert.match(component, /runLocal<LocalTrainingPlaygroundResult>/u);
+  assert.doesNotMatch(component, /new LocalMlWorkerClient|new PyodideRunCoordinator/u);
   assert.match(component, /Use server fallback/u);
   assert.match(component, /Training accuracy \(resubstitution\)/u);
-  assert.match(app, /<TreeBuilder[\s\S]*localFirstMode=\{localFirstMode\}/u);
+  assert.match(app, /<TreeBuilder[\s\S]*localFirstMode=\{localFirstMode\}[\s\S]*runLocal=\{runCataloguedLocal\}[\s\S]*cancelLocal=\{cancelLocalRequest\}/u);
 });

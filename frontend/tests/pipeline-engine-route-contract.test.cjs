@@ -9,22 +9,39 @@ const studio = fs.readFileSync(path.join(__dirname, "../src/app/datasets/studio.
 const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
 const validator = fs.readFileSync(path.join(__dirname, "../public/workers/classical-ml-workspace-validator.js"), "utf8");
 const modeSwitcher = fs.readFileSync(path.join(__dirname, "../src/components/labs/LabModeSwitcher.tsx"), "utf8");
+const { validateLabConfig } = require("../../packages/module-registry/index.cjs");
 
-test("Pipeline Engineering routes through the catalog-backed local engine contract", () => {
-  assert.match(source, /new ComputeEngineRegistry\(\)/u);
-  assert.match(source, /new PyodideEngine\(client\)/u);
-  assert.match(source, /moduleId:\s*"pipeline-engineering"/u);
-  assert.match(source, /preference:\s*"local-only"/u);
-  assert.match(source, /registry\.route\(experiment,/u);
-  assert.match(source, /route\.engine\.estimate\(experiment\)/u);
-  assert.match(source, /route\.engine\.execute\(experiment, controller\.signal\)/u);
+test("Pipeline Engineering routes schema-v1 pipeline requests through the shared coordinator", () => {
+  assert.match(source, /new PyodideRunCoordinator\(client\)/u);
+  assert.match(source, /coordinator\.start<LocalPipelineResult>/u);
+  assert.match(source, /"pipeline-engineering"/u);
+  assert.match(source, /\(estimate\) => \{ if \(generation === generationRef\.current\) setComputeEstimate\(estimate\); \}/u);
+  const synthetic = {
+    operation: "pipeline", dataset_kind: "signal", n_samples: 320, n_features: 24,
+    scaler: "standard", select_features: 8, pca_components: 0, classifier: "logistic-regression",
+    hyperparameters: { C: 1 }, leakage: false, random_state: 42,
+  };
+  assert.equal(validateLabConfig("pipeline-engineering", 1, synthetic).valid, true,
+    "the registered v1 schema must accept the existing synthetic pipeline request");
+  const sourceHash = "a".repeat(64);
+  const uploaded = {
+    operation: "uploaded-pipeline", source_format: "tsv",
+    X: Array.from({ length: 120 }, (_, index) => [index / 10, index % 7]),
+    y: Array.from({ length: 120 }, (_, index) => index % 2),
+    feature_names: ["measure_a", "measure_b"], target_name: "outcome", class_names: ["negative", "positive"],
+    source_sha256: sourceHash, row_ids: Array.from({ length: 120 }, (_, index) => `${sourceHash}:${index}`),
+    source_row_count: 120, excluded_row_count: 0, scaler: "standard", select_features: 2,
+    pca_components: 1, classifier: "logistic-regression", hyperparameters: { C: 1 }, random_state: 42,
+  };
+  assert.equal(validateLabConfig("pipeline-engineering", 1, uploaded).valid, true,
+    "the registered v1 schema must accept mapped rows with their original source format and row identities");
   assert.doesNotMatch(source, /client\.runPipeline\(/u);
 });
 
 test("Pipeline Engineering preserves cancellation and distinguishes cached replay from a fresh fit", () => {
-  assert.match(source, /engineRef\.current\?\.cancel\(runId\)/u);
-  assert.match(source, /abortRef\.current\?\.abort\(\)/u);
-  assert.match(source, /event\.source === "ReplayEngine"/u);
+  assert.match(source, /coordinatorRef\.current\?\.cancel\(runId\)/u);
+  assert.match(source, /output\.engineId === "ReplayEngine"/u);
+  assert.match(source, /output\.executionMode === "recorded-replay"/u);
   assert.match(source, /no new Pyodide scientific computation ran/u);
   assert.match(source, /Replayed from \$\{provenance\.source_run_id/u);
 });

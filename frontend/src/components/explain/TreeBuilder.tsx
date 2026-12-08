@@ -3,8 +3,8 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { TreeVisualization } from "./TreeVisualization";
 import { WS_URL } from "@/lib/config";
-import { LocalMlWorkerClient, type LocalTrainingPlaygroundRequest, type LocalTrainingPlaygroundResult } from "@/lib/compute/local-ml";
-import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import type { LocalTrainingPlaygroundRequest, LocalTrainingPlaygroundResult } from "@/lib/compute/local-ml";
+import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 
@@ -26,9 +26,11 @@ interface TreeBuilderProps {
   noise: number;
   nSamples: number;
   localFirstMode?: boolean;
+  runLocal: <T>(request: Record<string, unknown>, onProgress: (message: string) => void, moduleId?: string, onEstimate?: (estimate: ComputeEstimate) => void) => CoordinatedLocalRun<T>;
+  cancelLocal: (requestId: number | string | null) => void;
 }
 
-export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, localFirstMode = false }: TreeBuilderProps) {
+export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, localFirstMode = false, runLocal, cancelLocal }: TreeBuilderProps) {
   const [steps, setSteps] = useState<TreeStep[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -38,8 +40,6 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const localClientRef = useRef<LocalMlWorkerClient | null>(null);
-  const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
   const localRequestRef = useRef<string | null>(null);
   const localConfigKey = JSON.stringify([datasetName, hyperparameters, noise, nSamples]);
   const localConfigKeyRef = useRef(localConfigKey);
@@ -51,7 +51,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
     if (localConfigKeyRef.current === localConfigKey) return;
     localConfigKeyRef.current = localConfigKey;
     const staleRequest = localRequestRef.current;
-    if (staleRequest !== null) void localCoordinatorRef.current?.cancel(staleRequest);
+    if (staleRequest !== null) cancelLocal(staleRequest);
     localRequestRef.current = null;
     setLocalRunning(false);
     setComputeEstimate(null);
@@ -61,10 +61,10 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
       setLocalMessage("Configuration changed. Build the tree again to inspect its current fitted depths.");
     }
     localResultConfigKeyRef.current = null;
-  }, [localConfigKey]);
+  }, [cancelLocal, localConfigKey]);
 
   const connect = useCallback(() => {
-    if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
+    if (localRequestRef.current !== null) cancelLocal(localRequestRef.current);
     localRequestRef.current = null;
     setLocalRunning(false);
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
@@ -103,7 +103,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
     };
 
     ws.onclose = () => setConnected(false);
-  }, [datasetName, hyperparameters, noise, nSamples]);
+  }, [cancelLocal, datasetName, hyperparameters, noise, nSamples]);
 
   const startBuild = () => {
     localResultConfigKeyRef.current = null;
@@ -129,14 +129,12 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
     setLocalRunning(true);
     let requestId: number | string | null = null;
     try {
-      const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
-      const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
       const request: LocalTrainingPlaygroundRequest = {
         operation: "training-playground", algorithm: "decision-tree",
         dataset_name: datasetName as LocalTrainingPlaygroundRequest["dataset_name"],
         hyperparameters: { max_depth: 5 }, noise, n_samples: nSamples, resolution: 40,
       };
-      const run = coordinator.start<LocalTrainingPlaygroundResult>(request as unknown as Record<string, unknown>, setLocalMessage, undefined, setComputeEstimate);
+      const run = runLocal<LocalTrainingPlaygroundResult>(request as unknown as Record<string, unknown>, setLocalMessage, "classical-ml-workspace", setComputeEstimate);
       requestId = run.requestId;
       localRequestRef.current = requestId;
       const output = await run.promise;
@@ -173,7 +171,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
   };
 
   const cancelLocalBuild = () => {
-    if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
+    if (localRequestRef.current !== null) cancelLocal(localRequestRef.current);
     localRequestRef.current = null;
     setLocalRunning(false);
     setLocalMessage("Local computation canceled.");
@@ -210,10 +208,9 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
     return () => {
       if (playTimerRef.current) clearInterval(playTimerRef.current);
       if (wsRef.current) wsRef.current.close();
-      if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
-      localClientRef.current?.dispose();
+      if (localRequestRef.current !== null) cancelLocal(localRequestRef.current);
     };
-  }, []);
+  }, [cancelLocal]);
 
   // Draw grid on canvas
   useEffect(() => {
