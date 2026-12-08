@@ -392,7 +392,19 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
       setCloudProjectNameDraft(created.name);
       setCloudNotice("Cloud project is available for this local project. No local runs were uploaded.");
     } catch (createError) {
-      try { await refreshCloud(localProject.id); } catch { /* Keep the create error visible if refresh fails. */ }
+      try {
+        if (await refreshCloud(localProject.id)) {
+          const latest = await listCloudProjects();
+          setCloudProjects(latest);
+          const reconciled = latest.find((project) => project.id === localProject.id && project.name === localProject.name);
+          if (reconciled) {
+            setCloudProjectId(reconciled.id);
+            setCloudProjectNameDraft(reconciled.name);
+            setCloudNotice("Cloud project creation was confirmed after refreshing; no local runs were uploaded.");
+            return;
+          }
+        }
+      } catch { /* Keep the original create error visible if reconciliation fails. */ }
       setCloudError(createError instanceof Error ? createError.message : String(createError));
     } finally { setBusy(false); }
   };
@@ -469,6 +481,21 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
         setCloudError(refreshed
           ? "Another device added cloud runs after this list loaded. The project and its run list have been refreshed; delete or move those cloud runs before retrying."
           : "Another device added cloud runs after this list loaded, but the project and run list could not be refreshed. Retry Refresh cloud projects and runs before deleting it.");
+      } else if (deleteError instanceof CloudRequestError && deleteError.code === "PROJECT_NOT_FOUND") {
+        try {
+          const refreshed = await refreshCloud();
+          if (refreshed) {
+            const latest = await listCloudProjects();
+            setCloudProjects(latest);
+            if (!latest.some((project) => project.id === selected.id)) {
+              setCloudNotice("The cloud project was already deleted; a refresh confirmed that it is gone. Local data remains.");
+            } else {
+              setCloudError("The project still appears in the refreshed cloud list. Retry deletion with its current revision.");
+            }
+          } else setCloudError("The project may have been deleted, but this browser could not confirm it. Refresh cloud projects and runs before retrying.");
+        } catch {
+          setCloudError("The project may have been deleted, but this browser could not confirm it. Refresh cloud projects and runs before retrying.");
+        }
       } else setCloudError(deleteError instanceof Error ? deleteError.message : String(deleteError));
     } finally { setBusy(false); }
   };

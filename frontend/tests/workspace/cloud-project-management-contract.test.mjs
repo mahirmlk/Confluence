@@ -47,3 +47,10 @@ test("project mutation conflicts refresh the selected revision and deletion rema
   assert.match(guestRuns, /export async function renameGuestProject/u);
   assert.match(guestRuns, /entry\.project_id === projectId[\s\S]*project_name: normalizedName/u);
 });
+
+test("ambiguous create and delete responses reconcile against the refreshed owner project list", () => {
+  assert.match(workspace, /Cloud project creation was confirmed after refreshing/u);
+  assert.match(workspace, /latest\.find\(\(project\) => project\.id === localProject\.id && project\.name === localProject\.name\)/u);
+  assert.match(workspace, /deleteError\.code === "PROJECT_NOT_FOUND"[\s\S]*?The cloud project was already deleted; a refresh confirmed that it is gone/u);
+  assert.match(workspace, /The project may have been deleted, but this browser could not confirm it/u);
+});
