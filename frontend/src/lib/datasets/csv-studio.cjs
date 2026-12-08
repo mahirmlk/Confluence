@@ -317,6 +317,8 @@ function parseJsonTable(input, options = {}) {
 }
 
 function parseTextTable(input, options = {}) {
+  if (typeof input !== "string") throw new TypeError("TXT input must be decoded text.");
+  if (input.includes("\0")) throw new Error("TXT contains a NUL byte and is not accepted as UTF-8 text.");
   const candidates = [",", "\t"].flatMap((delimiter) => {
     try {
       const parsed = parseDelimitedText(input, { ...options, delimiter });
