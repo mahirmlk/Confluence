@@ -5,6 +5,7 @@ const DEFAULT_LIMITS = Object.freeze({
 });
 
 const NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const JSON_NUMBER_PATTERN = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/uy;
 
 function finiteNumber(value) {
   const trimmed = value.trim();
@@ -262,8 +263,8 @@ function parseJsonTable(input, options = {}) {
     const character = text[index];
     if (character === '"') return parseString();
     if (character === "{" || character === "[") throw new Error("JSON dataset cells must be strings, finite numbers, booleans, or null; nested values are not supported.");
-    const rest = text.slice(index);
-    const numberToken = rest.match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/u)?.[0];
+    JSON_NUMBER_PATTERN.lastIndex = index;
+    const numberToken = JSON_NUMBER_PATTERN.exec(text)?.[0];
     if (numberToken) {
       const number = Number(numberToken);
       if (!Number.isFinite(number)) throw new Error("JSON dataset numeric cells must be finite.");
@@ -271,7 +272,7 @@ function parseJsonTable(input, options = {}) {
       return numberToken;
     }
     for (const [literal, value] of [["true", "true"], ["false", "false"], ["null", ""]]) {
-      if (rest.startsWith(literal)) { index += literal.length; return value; }
+      if (text.startsWith(literal, index)) { index += literal.length; return value; }
     }
     throw new Error(`JSON dataset contains an unsupported cell at character ${index + 1}.`);
   };
