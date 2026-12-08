@@ -17,6 +17,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 
 const arrows: Record<Action, string> = { up: "↑", right: "→", down: "↓", left: "←" };
 const cellLabel = (state: number, width: number) => `row ${Math.floor(state / width) + 1}, column ${state % width + 1}`;
@@ -310,7 +311,7 @@ export default function ReinforcementLabPage() {
               <div className="mt-4 flex flex-wrap gap-2"><button onClick={runTraining} disabled={running} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">Train locally</button><button onClick={runComparison} disabled={running} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">Compare 4 paired seeds</button>{running && <button onClick={() => { cancelActiveRun(); setRunStatus("The dedicated worker was terminated and its result discarded."); }} className="rounded-lg border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-800">Cancel run</button>}<button onClick={reset} disabled={running} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">Clear results</button></div>
               <p role="status" aria-live="polite" aria-busy={running} className="mt-2 text-xs text-slate-600">{runStatus || "Training and comparison run only after an explicit action."}</p>
               {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
-              {completedRun && <button type="button" onClick={() => void exportCompletedRun()} className="mt-3 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium hover:bg-slate-50">Export completed run JSON</button>}
+              {completedRun && <><button type="button" onClick={() => void exportCompletedRun()} className="mt-3 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium hover:bg-slate-50">Export completed run JSON</button><SaveGuestLabArtifactButton buildEnvelope={() => createRunArtifactEnvelope({ run_id: completedRun.runId, module_id: "reinforcement-learning", execution_mode: "deterministic-simulation", created_at: completedRun.createdAt, engine_id: "JavaScriptEngine", config_field: "config", provenance: { ...completedRun.provenance }, payload: completedRun.payload })} title="Reinforcement learning" /></>}
               <p className="mt-2 text-xs text-slate-500">Local worker runs are bounded to 5,000 environment interactions and 100 steps per episode so results stay responsive and within the shared event size budget. Greedy evaluation below has ε = 0 and a 100-step cap.</p>
               {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
               {training && <div className="mt-5 border-t border-slate-100 pt-4">

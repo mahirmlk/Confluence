@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -405,7 +406,7 @@ export default function GenerativeDiffusionLab() {
                 </button>
                 {isRunning && <button type="button" onClick={() => cancelRun()} className="min-h-10 rounded border border-border px-3 py-2 text-sm">Cancel</button>}
               </div>
-              {result && <button type="button" onClick={exportRun} className="mt-2 min-h-9 w-full rounded border border-border px-3 py-2 text-xs">{isStale ? "Export previous run JSON" : "Export run JSON"}</button>}
+              {result && <><button type="button" onClick={exportRun} className="mt-2 min-h-9 w-full rounded border border-border px-3 py-2 text-xs">{isStale ? "Export previous run JSON" : "Export run JSON"}</button>{runtimeProvenance && <SaveGuestLabArtifactButton buildEnvelope={async () => { const artifact = createDiffusionRunArtifact(result, completedAt ?? new Date().toISOString(), { runId: runId ?? undefined, completedAt: completedAt ?? undefined }); return createRunArtifactEnvelope({ run_id: runId ?? `diffusion-seed-${result.seed}`, module_id: "generative-diffusion", execution_mode: "deterministic-simulation", created_at: artifact.createdAt, engine_id: "JavaScriptEngine", provenance: runtimeProvenance as unknown as Record<string, unknown>, config_field: "configuration", payload: artifact as unknown as Record<string, unknown> }); }} title="Generative diffusion" />}</>}
               <p role="status" aria-live="polite" className="mt-3 min-h-5 text-xs text-muted-foreground">
                 {isRunning ? "Running bounded local sampling in a dedicated Web Worker." : wasCancelled ? (result ? "Run cancelled. The previous completed run remains visible with its original configuration." : "Run cancelled. No result was committed.") : result ? (isStale ? "Controls changed. Charts still show the previous completed run." : "Computed locally · " + (runId ?? "local run") + " · " + (completedAt ?? "completion time unavailable") + " · seed " + result.seed + " · " + result.sampleCount + " samples · " + result.schedule.steps + " steps.") : "No run yet. Starting a run does not upload data or use a model service."}
               </p>

@@ -7,6 +7,7 @@ import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 
 const template = getWorkflowDefinition();
 const presets = ["How do workflow traces work?", "Why are tool permissions fixed?", "How do bounded workflows stop?"];
@@ -168,6 +169,7 @@ export function AgentWorkflowLab() {
       setMessage(error instanceof Error ? error.message : "The workflow artifact could not be exported.");
     }
   };
+  const buildArtifact = () => createRunArtifactEnvelope({ run_id: artifactContext!.runId, module_id: "agent-workflow", execution_mode: "deterministic-simulation", created_at: artifactContext!.createdAt, engine_id: "SandboxAgentEngine", config_field: "config", provenance: artifactContext!.provenance, payload: { config: { query: artifactContext!.query }, result: result! } });
 
   return (
     <main className="mx-auto w-full max-w-6xl px-5 py-10 md:px-8">
@@ -204,6 +206,7 @@ export function AgentWorkflowLab() {
             <p className="mt-2 text-sm leading-6">{result.answer}</p>
             {result.evidence && <p className="mt-2 text-xs text-muted-foreground">Source: {result.evidence.title} · curated local record · {result.evidence.id}</p>}
             <button type="button" onClick={() => void exportRun()} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export checksummed trace JSON</button>
+            {artifactContext && <SaveGuestLabArtifactButton buildEnvelope={buildArtifact} title="Agent workflow" />}
           </div>}
         </div>
 

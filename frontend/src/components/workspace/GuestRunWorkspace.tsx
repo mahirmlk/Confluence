@@ -5,6 +5,7 @@ import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import { createRunArtifactEnvelope, unwrapRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { guestRunSvg } from "@/lib/workspace/guest-run-svg";
 import { LocalStorageStatus } from "./LocalStorageStatus";
+import { GuestLabArtifactLibrary } from "./GuestLabArtifactLibrary";
 import { beginGitHubSignIn, deleteCloudAccount, deleteCloudRun, downloadCloudRun, getCloudCapabilities, getCloudSession, isCloudSyncAvailable, listCloudProjects, listCloudRuns, signOutCloud, syncCloudRuns, type CloudProjectManifest, type CloudRunManifest, type CloudSession } from "@/lib/workspace/cloud-sync";
 import {
   clearGuestWorkspace,
@@ -527,7 +528,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
   };
 
   const clearHistory = async () => {
-    if (!window.confirm("Clear all locally saved Confluence guest runs, experiments, drafts, and pending sync intents from this browser? Projects, existing private cloud copies, and exported files will not be affected.")) return;
+    if (!window.confirm("Clear all locally saved Confluence guest runs, lab artifacts, experiments, drafts, and pending sync intents from this browser? Projects, existing private cloud copies, and exported files will not be affected.")) return;
     setBusy(true);
     setError("");
     try {
@@ -555,7 +556,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
   };
 
   const resetWorkspace = async () => {
-    if (!window.confirm("Permanently clear all Confluence guest data stored in this browser, including runs, notes, projects, experiments, drafts, saved guest workspace settings, and pending sync intents? Existing private cloud copies and exported files will not be affected.")) return;
+    if (!window.confirm("Permanently clear all Confluence guest data stored in this browser, including runs, lab artifacts, notes, projects, experiments, drafts, saved guest workspace settings, and pending sync intents? Existing private cloud copies and exported files will not be affected.")) return;
     setBusy(true);
     setError("");
     try {
@@ -695,7 +696,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
   const removeProject = async () => {
     if (projectId === DEFAULT_GUEST_PROJECT_ID || projectRuns.length > 0 || projectDrafts.length > 0 || projectExperiments.length > 0) return;
     const name = projects.find((project) => project.id === projectId)?.name ?? "this project";
-    if (!window.confirm(`Delete the empty local project “${name}”? Saved runs are never deleted by this action.`)) return;
+    if (!window.confirm(`Delete the empty local project “${name}”? Saved runs are never deleted by this action; saved lab artifacts in this project will be deleted.`)) return;
     setBusy(true);
     setError("");
     try {
@@ -848,6 +849,8 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
         </>}
         {cloudError && <p role="alert" className="mt-2 text-xs text-destructive">Cloud sync: {cloudError}</p>}
       </div>
+
+      <GuestLabArtifactLibrary projectId={projectId} projectName={projects.find((project) => project.id === projectId)?.name ?? "My experiments"} />
 
       {opened && (
         <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

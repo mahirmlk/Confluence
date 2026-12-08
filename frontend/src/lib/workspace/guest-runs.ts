@@ -1,6 +1,8 @@
 
 import { LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget as getLocalClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "../compute/local-classifier-capabilities.ts";
 import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalBuiltinClassificationDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "../compute/local-dataset-capabilities.ts";
+import { validateGuestLabRunArtifact, type GuestLabArtifactModule } from "../compute/lab-artifact-contract.ts";
+import type { RunArtifactEnvelope } from "../compute/run-artifact-envelope.ts";
 
 export const GUEST_RUN_SCHEMA_VERSION = 1;
 export const GUEST_RUN_LIMIT = 25;
@@ -8,6 +10,8 @@ export const GUEST_DRAFT_LIMIT = 25;
 export const GUEST_RUN_BYTES_LIMIT = 2 * 1024 * 1024;
 export const GUEST_WORKSPACE_BYTES_LIMIT = 10 * 1024 * 1024;
 export const GUEST_SYNC_OUTBOX_BYTES_LIMIT = 32 * 1024;
+export const GUEST_LAB_ARTIFACT_LIMIT = 25;
+export const GUEST_LAB_ARTIFACT_BYTES_LIMIT = GUEST_RUN_BYTES_LIMIT;
 export const GUEST_UPLOADED_CLASSIFIERS = LOCAL_CLASSIFIER_ALGORITHMS;
 type GuestUploadedClassifier = typeof GUEST_UPLOADED_CLASSIFIERS[number];
 const GUEST_SYNTHETIC_CLASSIFIERS = GUEST_UPLOADED_CLASSIFIERS;
@@ -21,7 +25,8 @@ const LINEAGE_STORE_NAME = "lineage";
 const DRAFT_STORE_NAME = "drafts";
 const SYNC_OUTBOX_STORE_NAME = "sync_outbox";
 const EXPERIMENT_STORE_NAME = "experiments";
-const DB_VERSION = 8;
+const LAB_ARTIFACT_STORE_NAME = "lab_artifacts";
+const DB_VERSION = 9;
 export const DEFAULT_GUEST_PROJECT_ID = "default";
 
 export interface GuestClassificationRunConfig {
@@ -258,6 +263,22 @@ export interface GuestProject {
   id: string;
   name: string;
   created_at: string;
+}
+
+export interface GuestLabArtifactRecord {
+  schema_version: 1;
+  id: string;
+  project_id: string;
+  title: string;
+  module_id: GuestLabArtifactModule;
+  created_at: string;
+  byte_length: number;
+  envelope: RunArtifactEnvelope;
+}
+
+export const GUEST_LAB_ARTIFACTS_CHANGED_EVENT = "confluence:guest-lab-artifacts-changed";
+function notifyGuestLabArtifactsChanged(): void {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(GUEST_LAB_ARTIFACTS_CHANGED_EVENT));
 }
 
 export interface GuestSyncOutboxEntry {
@@ -631,12 +652,14 @@ export function estimateGuestWorkspaceBytes(
   lineage: GuestRunLineage[],
   drafts: GuestRunDraft[] = [],
   experiments: GuestExperiment[] = [],
+  labArtifacts: GuestLabArtifactRecord[] = [],
 ): number {
   return runs.reduce((sum, run) => sum + (run.byte_length || estimateBytes(run)), 0)
     + annotations.reduce((sum, annotation) => sum + estimateBytes(annotation), 0)
     + lineage.reduce((sum, link) => sum + estimateBytes(link), 0)
     + drafts.reduce((sum, draft) => sum + estimateBytes(draft), 0)
-    + experiments.reduce((sum, experiment) => sum + estimateBytes(experiment), 0);
+    + experiments.reduce((sum, experiment) => sum + estimateBytes(experiment), 0)
+    + labArtifacts.reduce((sum, artifact) => sum + estimateBytes({ ...artifact, byte_length: 0 }), 0);
 }
 
 export function canAddGuestExperimentWithinBudget(
@@ -646,8 +669,9 @@ export function canAddGuestExperimentWithinBudget(
   drafts: GuestRunDraft[],
   experiments: GuestExperiment[],
   experiment: GuestExperiment,
+  labArtifacts: GuestLabArtifactRecord[] = [],
 ): boolean {
-  return estimateGuestWorkspaceBytes(runs, annotations, lineage, drafts, experiments) + estimateBytes(experiment)
+  return estimateGuestWorkspaceBytes(runs, annotations, lineage, drafts, experiments, labArtifacts) + estimateBytes(experiment)
     <= GUEST_WORKSPACE_BYTES_LIMIT;
 }
 
@@ -1449,6 +1473,11 @@ function openDatabase(): Promise<IDBDatabase> {
         const experiments = db.createObjectStore(EXPERIMENT_STORE_NAME, { keyPath: "id" });
         experiments.createIndex("project_id", "project_id", { unique: false });
       }
+      if (!db.objectStoreNames.contains(LAB_ARTIFACT_STORE_NAME)) {
+        const artifacts = db.createObjectStore(LAB_ARTIFACT_STORE_NAME, { keyPath: "id" });
+        artifacts.createIndex("project_id", "project_id", { unique: false });
+        artifacts.createIndex("created_at", "created_at", { unique: false });
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => request.result.close();
@@ -1619,7 +1648,7 @@ export async function saveGuestRunDraft(draft: GuestRunDraft): Promise<GuestRunD
   }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([DRAFT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME], "readwrite");
+    const tx = db.transaction([DRAFT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
     const draftsStore = tx.objectStore(DRAFT_STORE_NAME);
     const savedDraftLookup = draftsStore.get(draft.id);
     const allDraftsLookup = draftsStore.getAll();
@@ -1629,6 +1658,7 @@ export async function saveGuestRunDraft(draft: GuestRunDraft): Promise<GuestRunD
     const allRunsLookup = runsStore.getAll();
     const allAnnotationsLookup = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
     const allLineageLookup = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const allArtifactsLookup = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
     const projectLookup = draft.project_id === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(draft.project_id);
     const now = new Date().toISOString();
     let savedDraft: GuestRunDraft | undefined;
@@ -1637,6 +1667,7 @@ export async function saveGuestRunDraft(draft: GuestRunDraft): Promise<GuestRunD
     let existingRuns: GuestRunSnapshot[] | null = null;
     let existingAnnotations: GuestRunAnnotation[] | null = null;
     let existingLineage: GuestRunLineage[] | null = null;
+    let existingArtifacts: GuestLabArtifactRecord[] | null = null;
     let parentExists: boolean | null = null;
     let parentProjectId = DEFAULT_GUEST_PROJECT_ID;
     let projectExists: boolean | null = draft.project_id === DEFAULT_GUEST_PROJECT_ID;
@@ -1644,7 +1675,7 @@ export async function saveGuestRunDraft(draft: GuestRunDraft): Promise<GuestRunD
     let committed = false;
     const commitIfReady = () => {
       if (!savedDraftReady || committed || existingDrafts === null || existingRuns === null || existingAnnotations === null
-        || existingLineage === null || parentExists === null || projectExists === null) return;
+        || existingLineage === null || existingArtifacts === null || parentExists === null || projectExists === null) return;
       if (!projectExists) {
         failure = new Error("This guest project no longer exists. Refresh before saving the draft.");
         tx.abort();
@@ -1676,6 +1707,8 @@ export async function saveGuestRunDraft(draft: GuestRunDraft): Promise<GuestRunD
         existingAnnotations,
         existingLineage,
         existingDrafts.filter((item) => item.id !== draft.id),
+        [],
+        existingArtifacts,
       );
       if (usedBytes + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local workspace data before saving this draft.");
@@ -1704,6 +1737,8 @@ export async function saveGuestRunDraft(draft: GuestRunDraft): Promise<GuestRunD
     allAnnotationsLookup.onerror = () => { failure = allAnnotationsLookup.error ?? new Error("Could not inspect guest run metadata."); tx.abort(); };
     allLineageLookup.onsuccess = () => { existingLineage = allLineageLookup.result as GuestRunLineage[]; commitIfReady(); };
     allLineageLookup.onerror = () => { failure = allLineageLookup.error ?? new Error("Could not inspect guest run lineage."); tx.abort(); };
+    allArtifactsLookup.onsuccess = () => { existingArtifacts = allArtifactsLookup.result as GuestLabArtifactRecord[]; commitIfReady(); };
+    allArtifactsLookup.onerror = () => { failure = allArtifactsLookup.error ?? new Error("Could not inspect saved lab artifacts."); tx.abort(); };
     if (projectLookup) {
       projectLookup.onsuccess = () => { projectExists = Boolean(projectLookup.result); commitIfReady(); };
       projectLookup.onerror = () => { failure = projectLookup.error ?? new Error("Could not verify the guest project."); tx.abort(); };
@@ -1870,7 +1905,7 @@ export async function saveGuestExperiment(projectId: string, title: string, pare
   return new Promise((resolve, reject) => {
     const tx = db.transaction([
       EXPERIMENT_STORE_NAME, PROJECT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME,
-      LINEAGE_STORE_NAME, DRAFT_STORE_NAME,
+      LINEAGE_STORE_NAME, DRAFT_STORE_NAME, LAB_ARTIFACT_STORE_NAME,
     ], "readwrite");
     const store = tx.objectStore(EXPERIMENT_STORE_NAME);
     const all = store.getAll();
@@ -1880,16 +1915,18 @@ export async function saveGuestExperiment(projectId: string, title: string, pare
     const allAnnotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
     const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
     const allDraftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const allArtifactsRequest = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
     let existing: GuestExperiment[] | null = null;
     let runs: GuestRunSnapshot[] | null = null;
     let annotations: GuestRunAnnotation[] | null = null;
     let lineage: GuestRunLineage[] | null = null;
     let drafts: GuestRunDraft[] | null = null;
+    let labArtifacts: GuestLabArtifactRecord[] | null = null;
     let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
     let parentIsValid: boolean | null = parentExperimentId === null;
     let failure: Error | null = null;
     const commit = () => {
-      if (existing === null || runs === null || annotations === null || lineage === null || drafts === null
+      if (existing === null || runs === null || annotations === null || lineage === null || drafts === null || labArtifacts === null
         || projectExists === null || parentIsValid === null) return;
       if (!projectExists) { failure = new Error("The selected project no longer exists."); tx.abort(); return; }
       if (!parentIsValid) { failure = new Error("A branch experiment must have a parent in the same project."); tx.abort(); return; }
@@ -1901,7 +1938,7 @@ export async function saveGuestExperiment(projectId: string, title: string, pare
       if (parentExperimentId && !existing.some((item) => item.id === parentExperimentId && item.project_id === projectId)) {
         failure = new Error("A branch experiment must have a parent in the same project."); tx.abort(); return;
       }
-      if (!canAddGuestExperimentWithinBudget(runs, annotations, lineage, drafts, existing, experiment)) {
+      if (!canAddGuestExperimentWithinBudget(runs, annotations, lineage, drafts, existing, experiment, labArtifacts)) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local workspace data before creating an experiment.");
         tx.abort();
         return;
@@ -1918,6 +1955,8 @@ export async function saveGuestExperiment(projectId: string, title: string, pare
     allLineageRequest.onerror = () => { failure = allLineageRequest.error ?? new Error("Could not inspect run lineage."); tx.abort(); };
     allDraftsRequest.onsuccess = () => { drafts = allDraftsRequest.result as GuestRunDraft[]; commit(); };
     allDraftsRequest.onerror = () => { failure = allDraftsRequest.error ?? new Error("Could not inspect saved drafts."); tx.abort(); };
+    allArtifactsRequest.onsuccess = () => { labArtifacts = allArtifactsRequest.result as GuestLabArtifactRecord[]; commit(); };
+    allArtifactsRequest.onerror = () => { failure = allArtifactsRequest.error ?? new Error("Could not inspect saved lab artifacts."); tx.abort(); };
     if (project) { project.onsuccess = () => { projectExists = Boolean(project.result); commit(); }; project.onerror = () => { failure = project.error ?? new Error("Could not verify the project."); tx.abort(); }; }
     if (parent) { parent.onsuccess = () => { parentIsValid = Boolean(parent.result && (parent.result as GuestExperiment).project_id === projectId); commit(); }; parent.onerror = () => { failure = parent.error ?? new Error("Could not verify the parent experiment."); tx.abort(); }; }
     tx.oncomplete = () => { db.close(); resolve(experiment); };
@@ -1935,7 +1974,7 @@ export async function saveGuestExperimentNotes(experimentId: string, notes: stri
   const uniqueTags = [...new Map(tags.map((tag) => [tag.trim().toLocaleLowerCase(), tag.trim()])).values()];
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([EXPERIMENT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
+    const tx = db.transaction([EXPERIMENT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
     const experiments = tx.objectStore(EXPERIMENT_STORE_NAME);
     const lookup = experiments.get(experimentId);
     const allExperiments = experiments.getAll();
@@ -1943,17 +1982,19 @@ export async function saveGuestExperimentNotes(experimentId: string, notes: stri
     const allAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
     const allLineage = tx.objectStore(LINEAGE_STORE_NAME).getAll();
     const allDrafts = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const allArtifacts = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
     let selected: GuestExperiment | null = null;
     let existingExperiments: GuestExperiment[] | null = null;
     let runs: GuestRunSnapshot[] | null = null;
     let annotations: GuestRunAnnotation[] | null = null;
     let lineage: GuestRunLineage[] | null = null;
     let drafts: GuestRunDraft[] | null = null;
+    let labArtifacts: GuestLabArtifactRecord[] | null = null;
     let failure: Error | null = null;
     const commit = () => {
-      if (!selected || !existingExperiments || !runs || !annotations || !lineage || !drafts) return;
+      if (!selected || !existingExperiments || !runs || !annotations || !lineage || !drafts || !labArtifacts) return;
       const updated = { ...selected, notes, tags: uniqueTags, updated_at: new Date().toISOString() };
-      if (estimateGuestWorkspaceBytes(runs, annotations, lineage, drafts, existingExperiments.filter((item) => item.id !== experimentId)) + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
+      if (estimateGuestWorkspaceBytes(runs, annotations, lineage, drafts, existingExperiments.filter((item) => item.id !== experimentId), labArtifacts) + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local workspace data before saving experiment notes."); tx.abort(); return;
       }
       experiments.put(updated);
@@ -1966,6 +2007,7 @@ export async function saveGuestExperimentNotes(experimentId: string, notes: stri
     allAnnotations.onsuccess = () => { annotations = allAnnotations.result as GuestRunAnnotation[]; commit(); };
     allLineage.onsuccess = () => { lineage = allLineage.result as GuestRunLineage[]; commit(); };
     allDrafts.onsuccess = () => { drafts = allDrafts.result as GuestRunDraft[]; commit(); };
+    allArtifacts.onsuccess = () => { labArtifacts = allArtifacts.result as GuestLabArtifactRecord[]; commit(); };
     tx.oncomplete = () => { db.close(); if (selected) resolve(selected); else reject(new Error("Could not update experiment notes.")); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not update experiment notes.")); };
     tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not update experiment notes.")); };
@@ -1978,7 +2020,7 @@ export async function setGuestRunExperiment(runId: string, experimentId: string 
   }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, EXPERIMENT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, EXPERIMENT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
     const runStore = tx.objectStore(STORE_NAME);
     const annotationStore = tx.objectStore(ANNOTATION_STORE_NAME);
     const experimentStore = tx.objectStore(EXPERIMENT_STORE_NAME);
@@ -1990,6 +2032,7 @@ export async function setGuestRunExperiment(runId: string, experimentId: string 
     const allExperimentsRequest = experimentStore.getAll();
     const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
     const allDraftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const allLabArtifactsRequest = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
     let run: GuestRunSnapshot | null = null;
     let annotation: GuestRunAnnotation | null = null;
     let experiment: GuestExperiment | null = null;
@@ -1999,11 +2042,12 @@ export async function setGuestRunExperiment(runId: string, experimentId: string 
     let allExperiments: GuestExperiment[] | null = null;
     let allLineage: GuestRunLineage[] | null = null;
     let allDrafts: GuestRunDraft[] | null = null;
+    let allLabArtifacts: GuestLabArtifactRecord[] | null = null;
     let runReady = false; let annotationReady = false; let experimentReady = !experimentId; let previousExperimentReady = true;
     let output: GuestRunAnnotation | null = null; let failure: Error | null = null;
     const commit = () => {
       if (!runReady || !annotationReady || !experimentReady || !previousExperimentReady || !run
-        || !allRuns || !allAnnotations || !allExperiments || !allLineage || !allDrafts) return;
+        || !allRuns || !allAnnotations || !allExperiments || !allLineage || !allDrafts || !allLabArtifacts) return;
       const projectId = annotation?.project_id ?? DEFAULT_GUEST_PROJECT_ID;
       if (experimentId && (!experiment || experiment.project_id !== projectId)) {
         failure = new Error("The selected experiment must belong to the same project as this run."); tx.abort(); return;
@@ -2017,7 +2061,7 @@ export async function setGuestRunExperiment(runId: string, experimentId: string 
         const nextExperiments = previousExperiment?.baseline_run_id === runId
           ? allExperiments.map((item) => item.id === previousExperiment!.id ? { ...previousExperiment!, baseline_run_id: null, updated_at: new Date().toISOString() } : item)
           : allExperiments;
-        const usedBytes = estimateGuestWorkspaceBytes(allRuns, allAnnotations.filter((item) => item.run_id !== runId), allLineage, allDrafts, nextExperiments);
+        const usedBytes = estimateGuestWorkspaceBytes(allRuns, allAnnotations.filter((item) => item.run_id !== runId), allLineage, allDrafts, nextExperiments, allLabArtifacts);
         if (usedBytes + estimateBytes(output) > GUEST_WORKSPACE_BYTES_LIMIT) {
           failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local workspace data before changing experiment membership."); tx.abort(); return;
         }
@@ -2045,6 +2089,7 @@ export async function setGuestRunExperiment(runId: string, experimentId: string 
     allExperimentsRequest.onsuccess = () => { allExperiments = allExperimentsRequest.result as GuestExperiment[]; commit(); };
     allLineageRequest.onsuccess = () => { allLineage = allLineageRequest.result as GuestRunLineage[]; commit(); };
     allDraftsRequest.onsuccess = () => { allDrafts = allDraftsRequest.result as GuestRunDraft[]; commit(); };
+    allLabArtifactsRequest.onsuccess = () => { allLabArtifacts = allLabArtifactsRequest.result as GuestLabArtifactRecord[]; commit(); };
     if (experimentRequest) { experimentRequest.onsuccess = () => { experiment = experimentRequest.result as GuestExperiment | undefined ?? null; experimentReady = true; commit(); }; experimentRequest.onerror = () => { failure = experimentRequest.error ?? new Error("Could not find the selected experiment."); tx.abort(); }; }
     tx.oncomplete = () => { db.close(); if (output) resolve(output); else reject(new Error("Could not assign the run to its experiment.")); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not assign the run to its experiment.")); };
@@ -2124,20 +2169,22 @@ export async function deleteGuestProject(projectId: string): Promise<void> {
   }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([PROJECT_STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
+    const tx = db.transaction([PROJECT_STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
     const projects = tx.objectStore(PROJECT_STORE_NAME);
     const projectRequest = projects.get(projectId);
     const annotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
     const draftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
     const experimentsRequest = tx.objectStore(EXPERIMENT_STORE_NAME).getAll();
+    const artifactsRequest = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
     let projectExists = false;
     let projectReady = false;
     let annotations: GuestRunAnnotation[] | null = null;
     let drafts: GuestRunDraft[] | null = null;
     let experiments: GuestExperiment[] | null = null;
+    let artifacts: GuestLabArtifactRecord[] | null = null;
     let failure: Error | null = null;
     const deleteIfReady = () => {
-      if (!projectReady || annotations === null || drafts === null || experiments === null) return;
+      if (!projectReady || annotations === null || drafts === null || experiments === null || artifacts === null) return;
       if (!projectExists) {
         failure = new Error("This guest project no longer exists.");
         tx.abort();
@@ -2158,6 +2205,9 @@ export async function deleteGuestProject(projectId: string): Promise<void> {
         tx.abort();
         return;
       }
+      for (const artifact of artifacts) {
+        if (artifact.project_id === projectId) tx.objectStore(LAB_ARTIFACT_STORE_NAME).delete(artifact.id);
+      }
       projects.delete(projectId);
       tx.objectStore(WORKSPACE_STORE_NAME).delete(`baseline:${projectId}`);
     };
@@ -2169,7 +2219,9 @@ export async function deleteGuestProject(projectId: string): Promise<void> {
     draftsRequest.onerror = () => { failure = draftsRequest.error ?? new Error("Could not inspect guest project drafts."); tx.abort(); };
     experimentsRequest.onsuccess = () => { experiments = experimentsRequest.result as GuestExperiment[]; deleteIfReady(); };
     experimentsRequest.onerror = () => { failure = experimentsRequest.error ?? new Error("Could not inspect guest project experiments."); tx.abort(); };
-    tx.oncomplete = () => { db.close(); resolve(); };
+    artifactsRequest.onsuccess = () => { artifacts = artifactsRequest.result as GuestLabArtifactRecord[]; deleteIfReady(); };
+    artifactsRequest.onerror = () => { failure = artifactsRequest.error ?? new Error("Could not inspect guest project artifacts."); tx.abort(); };
+    tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
     tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
   });
@@ -2287,7 +2339,7 @@ export async function listGuestRunAnnotations(): Promise<Record<string, GuestRun
 export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnotationInput): Promise<GuestRunAnnotation> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
     const runs = tx.objectStore(STORE_NAME);
     const lookup = runs.get(runId);
     const existingAnnotationRequest = tx.objectStore(ANNOTATION_STORE_NAME).get(runId);
@@ -2304,17 +2356,20 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
     const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
     const allDraftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
     const allExperimentsRequest = tx.objectStore(EXPERIMENT_STORE_NAME).getAll();
+    const allLabArtifactsRequest = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
     let existingLineage: GuestRunLineage[] | null = null;
     let existingDrafts: GuestRunDraft[] | null = null;
     let existingExperiments: GuestExperiment[] | null = null;
+    let existingLabArtifacts: GuestLabArtifactRecord[] | null = null;
     const commitIfReady = () => {
-      if (!foundRun || !annotation || existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null || existingExperiments === null) return;
+      if (!foundRun || !annotation || existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null || existingExperiments === null || existingLabArtifacts === null) return;
       const usedBytes = estimateGuestWorkspaceBytes(
         existingRuns,
         existingAnnotations.filter((item) => item.run_id !== runId),
         existingLineage,
         existingDrafts,
         existingExperiments,
+        existingLabArtifacts,
       );
       if (usedBytes + estimateBytes(annotation) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before saving notes.");
@@ -2339,6 +2394,7 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
     allLineageRequest.onsuccess = () => { existingLineage = allLineageRequest.result as GuestRunLineage[]; commitIfReady(); };
     allDraftsRequest.onsuccess = () => { existingDrafts = allDraftsRequest.result as GuestRunDraft[]; commitIfReady(); };
     allExperimentsRequest.onsuccess = () => { existingExperiments = allExperimentsRequest.result as GuestExperiment[]; commitIfReady(); };
+    allLabArtifactsRequest.onsuccess = () => { existingLabArtifacts = allLabArtifactsRequest.result as GuestLabArtifactRecord[]; commitIfReady(); };
     existingAnnotationRequest.onsuccess = () => {
       existingAnnotation = existingAnnotationRequest.result as GuestRunAnnotation | undefined;
       try {
@@ -2368,7 +2424,7 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
   }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
     const runs = tx.objectStore(STORE_NAME);
     const annotations = tx.objectStore(ANNOTATION_STORE_NAME);
     const runRequest = runs.get(runId);
@@ -2377,6 +2433,7 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
     const allAnnotationsRequest = annotations.getAll();
     const allLineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
     const allDraftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const allLabArtifactsRequest = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
     const projectRequest = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
     let runExists = false;
     let runReady = false;
@@ -2386,11 +2443,12 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
     let existingAnnotations: GuestRunAnnotation[] | null = null;
     let existingLineage: GuestRunLineage[] | null = null;
     let existingDrafts: GuestRunDraft[] | null = null;
+    let existingLabArtifacts: GuestLabArtifactRecord[] | null = null;
     let projectExists = projectId === DEFAULT_GUEST_PROJECT_ID;
     let projectReady = projectId === DEFAULT_GUEST_PROJECT_ID;
     let failure: Error | null = null;
     const commitIfReady = () => {
-      if (!runReady || !annotationReady || !projectReady || existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null) return;
+      if (!runReady || !annotationReady || !projectReady || existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null || existingLabArtifacts === null) return;
       if (!runExists) {
         failure = new Error("This saved run no longer exists. Refresh the guest workspace before moving it.");
         tx.abort();
@@ -2422,6 +2480,8 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
           existingAnnotations.filter((savedAnnotation) => savedAnnotation.run_id !== runId),
           existingLineage,
           existingDrafts,
+          [],
+          existingLabArtifacts,
         );
         if (usedBytes + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
           failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local history before moving it.");
@@ -2443,6 +2503,7 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
     allAnnotationsRequest.onsuccess = () => { existingAnnotations = allAnnotationsRequest.result as GuestRunAnnotation[]; commitIfReady(); };
     allLineageRequest.onsuccess = () => { existingLineage = allLineageRequest.result as GuestRunLineage[]; commitIfReady(); };
     allDraftsRequest.onsuccess = () => { existingDrafts = allDraftsRequest.result as GuestRunDraft[]; commitIfReady(); };
+    allLabArtifactsRequest.onsuccess = () => { existingLabArtifacts = allLabArtifactsRequest.result as GuestLabArtifactRecord[]; commitIfReady(); };
     if (projectRequest) {
       projectRequest.onsuccess = () => { projectExists = Boolean(projectRequest.result); projectReady = true; commitIfReady(); };
       projectRequest.onerror = () => { failure = projectRequest.error ?? new Error("Could not verify guest project."); tx.abort(); };
@@ -2476,6 +2537,116 @@ export async function listGuestRuns(): Promise<GuestRunSnapshot[]> {
   });
 }
 
+export async function listGuestLabArtifacts(projectId?: string): Promise<GuestLabArtifactRecord[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(LAB_ARTIFACT_STORE_NAME, "readonly");
+    const request = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
+    request.onsuccess = async () => {
+      const valid: GuestLabArtifactRecord[] = [];
+      for (const candidate of request.result as unknown[]) {
+        if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+        const saved = candidate as GuestLabArtifactRecord;
+        try {
+          if (saved.schema_version !== 1 || saved.id !== `${saved.module_id}:${saved.envelope?.run_id}`
+            || (saved.project_id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(saved.project_id))
+            || typeof saved.title !== "string" || !saved.title.trim() || saved.title.length > 80
+            || saved.byte_length !== estimateBytes({ ...saved, byte_length: 0 }) || saved.byte_length > GUEST_LAB_ARTIFACT_BYTES_LIMIT
+            || (projectId && saved.project_id !== projectId)) continue;
+          await validateGuestLabRunArtifact(saved.envelope);
+          valid.push(saved);
+        } catch {
+          // Same-origin IndexedDB is treated as untrusted; unsupported or corrupt artifacts are not replayed.
+        }
+      }
+      resolve(valid.sort((left, right) => right.created_at.localeCompare(left.created_at)));
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not read saved local lab artifacts."));
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => reject(tx.error ?? new Error("Could not read saved local lab artifacts."));
+  });
+}
+
+/** Save a checksummed, semantically validated artifact into a local guest project. */
+export async function saveGuestLabArtifact(value: unknown, projectId = DEFAULT_GUEST_PROJECT_ID, title?: string): Promise<GuestLabArtifactRecord> {
+  if ((projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))) throw new Error("Choose a valid local project before saving this lab artifact.");
+  const envelope = await validateGuestLabRunArtifact(value);
+  const moduleId = envelope.module_id as GuestLabArtifactModule;
+  const savedTitle = title?.trim() || `${moduleId} · ${envelope.run_id.slice(0, 8)}`;
+  if (!savedTitle || savedTitle.length > 80 || /[\u0000-\u001f\u007f]/.test(savedTitle)) throw new Error("Artifact titles must contain 1–80 readable characters.");
+  const id = `${moduleId}:${envelope.run_id}`;
+  const record = { schema_version: 1 as const, id, project_id: projectId, title: savedTitle, module_id: moduleId, created_at: envelope.created_at, byte_length: 0, envelope };
+  record.byte_length = estimateBytes(record);
+  if (record.byte_length > GUEST_LAB_ARTIFACT_BYTES_LIMIT) throw new Error("This lab artifact exceeds the local 2 MiB per-artifact limit.");
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([LAB_ARTIFACT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME, PROJECT_STORE_NAME], "readwrite");
+    const artifactStore = tx.objectStore(LAB_ARTIFACT_STORE_NAME);
+    const existingLookup = artifactStore.get(id);
+    const artifactsLookup = artifactStore.getAll();
+    const runsLookup = tx.objectStore(STORE_NAME).getAll();
+    const annotationsLookup = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const lineageLookup = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const draftsLookup = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const experimentsLookup = tx.objectStore(EXPERIMENT_STORE_NAME).getAll();
+    const projectLookup = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
+    let existing: GuestLabArtifactRecord | undefined;
+    let artifacts: GuestLabArtifactRecord[] | null = null;
+    let runs: GuestRunSnapshot[] | null = null;
+    let annotations: GuestRunAnnotation[] | null = null;
+    let lineage: GuestRunLineage[] | null = null;
+    let drafts: GuestRunDraft[] | null = null;
+    let experiments: GuestExperiment[] | null = null;
+    let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
+    let failure: Error | null = null;
+    let committed = false;
+    const commit = () => {
+      if (committed || artifacts === null || runs === null || annotations === null || lineage === null || drafts === null || experiments === null || projectExists === null) return;
+      if (!projectExists) { failure = new Error("The selected local project no longer exists. Refresh and try again."); tx.abort(); return; }
+      if (existing) {
+        if (existing.project_id !== projectId || JSON.stringify(existing.envelope) !== JSON.stringify(envelope)) {
+          failure = new Error("This immutable lab run ID already exists in a different local project or with different contents."); tx.abort(); return;
+        }
+        committed = true;
+        return;
+      }
+      if (artifacts.length >= GUEST_LAB_ARTIFACT_LIMIT) { failure = new Error("The local lab artifact library is full (25 records). Export or delete an artifact before saving another."); tx.abort(); return; }
+      const used = estimateGuestWorkspaceBytes(runs, annotations, lineage, drafts, experiments, artifacts);
+      if (used + record.byte_length > GUEST_WORKSPACE_BYTES_LIMIT) { failure = new Error("Guest workspace reached its 10 MiB aggregate budget. Export or clear local data before saving this artifact."); tx.abort(); return; }
+      artifactStore.add(record);
+      committed = true;
+    };
+    existingLookup.onsuccess = () => { existing = existingLookup.result as GuestLabArtifactRecord | undefined; commit(); };
+    existingLookup.onerror = () => { failure = existingLookup.error ?? new Error("Could not inspect the existing lab artifact."); tx.abort(); };
+    artifactsLookup.onsuccess = () => { artifacts = artifactsLookup.result as GuestLabArtifactRecord[]; commit(); };
+    runsLookup.onsuccess = () => { runs = runsLookup.result as GuestRunSnapshot[]; commit(); };
+    annotationsLookup.onsuccess = () => { annotations = annotationsLookup.result as GuestRunAnnotation[]; commit(); };
+    lineageLookup.onsuccess = () => { lineage = lineageLookup.result as GuestRunLineage[]; commit(); };
+    draftsLookup.onsuccess = () => { drafts = draftsLookup.result as GuestRunDraft[]; commit(); };
+    experimentsLookup.onsuccess = () => { experiments = experimentsLookup.result as GuestExperiment[]; commit(); };
+    if (projectLookup) { projectLookup.onsuccess = () => { projectExists = Boolean(projectLookup.result); commit(); }; projectLookup.onerror = () => { failure = projectLookup.error ?? new Error("Could not verify the selected project."); tx.abort(); }; }
+      tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(record); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the local lab artifact.")); };
+    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the local lab artifact.")); };
+  });
+}
+
+export async function importGuestLabArtifact(value: unknown, projectId = DEFAULT_GUEST_PROJECT_ID): Promise<GuestLabArtifactRecord> {
+  return saveGuestLabArtifact(value, projectId);
+}
+
+export async function deleteGuestLabArtifact(id: string): Promise<void> {
+  if (typeof id !== "string" || id.length > 160 || !id.includes(":")) throw new Error("Choose a valid local lab artifact.");
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(LAB_ARTIFACT_STORE_NAME, "readwrite");
+    tx.objectStore(LAB_ARTIFACT_STORE_NAME).delete(id);
+    tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not delete the local lab artifact.")); };
+    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not delete the local lab artifact.")); };
+  });
+}
+
 export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAULT_GUEST_PROJECT_ID, parentRunId: string | null = null, replacingDraftId: string | null = null, experimentId: string | null = null): Promise<GuestRunSnapshot> {
   if ((projectId !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(projectId))
     || (experimentId !== null && !/^[0-9a-f-]{36}$/i.test(experimentId))) throw new Error("Select a valid guest project and local experiment before saving this run.");
@@ -2484,7 +2655,7 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
   const lineage = createGuestRunLineage(snapshot.id, parentRunId);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, PROJECT_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, EXPERIMENT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
     const store = tx.objectStore(STORE_NAME);
     const getAll = store.getAll();
     const getAnnotations = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
@@ -2493,6 +2664,7 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
     const draftsStore = tx.objectStore(DRAFT_STORE_NAME);
     const getDrafts = draftsStore.getAll();
     const getExperiments = tx.objectStore(EXPERIMENT_STORE_NAME).getAll();
+    const getLabArtifacts = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
     const getProject = projectId === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(projectId);
     const selectedExperimentLookup = experimentId ? tx.objectStore(EXPERIMENT_STORE_NAME).get(experimentId) : null;
     const parentLookup = parentRunId ? store.get(parentRunId) : null;
@@ -2502,6 +2674,7 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
     let existingLineage: GuestRunLineage[] | null = null;
     let existingDrafts: GuestRunDraft[] | null = null;
     let existingExperiments: GuestExperiment[] | null = null;
+    let existingLabArtifacts: GuestLabArtifactRecord[] | null = null;
     let selectedExperiment: GuestExperiment | null | undefined = experimentId ? null : undefined;
     let selectedExperimentReady = !experimentId;
     let projectExists: boolean | null = projectId === DEFAULT_GUEST_PROJECT_ID;
@@ -2509,7 +2682,7 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
     let parentProjectId = DEFAULT_GUEST_PROJECT_ID;
     let failure: Error | null = null;
     const addIfReady = () => {
-      if (existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null || existingExperiments === null || projectExists === null || parentExists === null || !selectedExperimentReady) return;
+      if (existingRuns === null || existingAnnotations === null || existingLineage === null || existingDrafts === null || existingExperiments === null || existingLabArtifacts === null || projectExists === null || parentExists === null || !selectedExperimentReady) return;
       if (!projectExists) {
         failure = new Error("This guest project no longer exists. Refresh the workspace before saving.");
         tx.abort();
@@ -2537,7 +2710,7 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
         return;
       }
       const usedBytes = estimateGuestWorkspaceBytes(existingRuns, existingAnnotations, existingLineage,
-        existingDrafts.filter((draft) => draft.id !== replacingDraftId), existingExperiments);
+        existingDrafts.filter((draft) => draft.id !== replacingDraftId), existingExperiments, existingLabArtifacts);
       if (existingRuns.length >= GUEST_RUN_LIMIT) {
         failure = new Error("Guest history is full (25 runs). Export a run or clear local history before saving again.");
         tx.abort();
@@ -2558,6 +2731,8 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
     getLineage.onsuccess = () => { existingLineage = getLineage.result as GuestRunLineage[]; addIfReady(); };
     getDrafts.onsuccess = () => { existingDrafts = getDrafts.result as GuestRunDraft[]; addIfReady(); };
     getExperiments.onsuccess = () => { existingExperiments = getExperiments.result as GuestExperiment[]; addIfReady(); };
+    getLabArtifacts.onsuccess = () => { existingLabArtifacts = getLabArtifacts.result as GuestLabArtifactRecord[]; addIfReady(); };
+    getLabArtifacts.onerror = () => { failure = getLabArtifacts.error ?? new Error("Could not inspect saved lab artifacts."); tx.abort(); };
     if (getProject) {
       getProject.onsuccess = () => { projectExists = Boolean(getProject.result); addIfReady(); };
       getProject.onerror = () => { failure = getProject.error ?? new Error("Could not verify the selected guest project."); tx.abort(); };
@@ -2605,7 +2780,7 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
   const lineage = createGuestRunLineage(run.id, parentRunId);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, PROJECT_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, PROJECT_STORE_NAME, EXPERIMENT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
     const runs = tx.objectStore(STORE_NAME);
     const existing = runs.get(run.id);
     const allRuns = runs.getAll();
@@ -2617,6 +2792,7 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
     const existingProject = destination.id === DEFAULT_GUEST_PROJECT_ID ? null : projects.get(destination.id);
     const allProjects = projects.getAll();
     const allExperiments = experiments.getAll();
+    const allLabArtifacts = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
     const selectedExperimentLookup = experimentId ? experiments.get(experimentId) : null;
     let savedRuns: GuestRunSnapshot[] | null = null;
     let savedAnnotations: GuestRunAnnotation[] | null = null;
@@ -2624,6 +2800,7 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
     let savedDrafts: GuestRunDraft[] | null = null;
     let savedProjects: GuestProject[] | null = null;
     let savedExperiments: GuestExperiment[] | null = null;
+    let savedLabArtifacts: GuestLabArtifactRecord[] | null = null;
     let projectReady = destination.id === DEFAULT_GUEST_PROJECT_ID;
     let projectExists = projectReady;
     let selectedExperiment: GuestExperiment | null = null;
@@ -2633,7 +2810,7 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
     let complete = false;
     const commit = () => {
       if (complete || savedRuns === null || savedAnnotations === null || savedLineage === null || savedDrafts === null || savedProjects === null
-        || savedExperiments === null || !projectReady || !selectedExperimentReady) return;
+        || savedExperiments === null || savedLabArtifacts === null || !projectReady || !selectedExperimentReady) return;
       complete = true;
       if (!projectExists) {
         if (destination.id !== DEFAULT_GUEST_PROJECT_ID && savedProjects.length >= GUEST_PROJECT_LIMIT) {
@@ -2662,7 +2839,7 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
         return;
       }
       const annotation = createGuestRunAnnotation(run.id, { notes: "", tags: [], project_id: destination.id, ...(experimentId ? { experiment_id: experimentId } : {}) });
-      const usedBytes = estimateGuestWorkspaceBytes(savedRuns, savedAnnotations, savedLineage, savedDrafts, savedExperiments);
+      const usedBytes = estimateGuestWorkspaceBytes(savedRuns, savedAnnotations, savedLineage, savedDrafts, savedExperiments, savedLabArtifacts);
       if (usedBytes + snapshotBytes + estimateBytes(annotation) + estimateBytes(lineage) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export or clear local history before importing.");
         tx.abort();
@@ -2680,6 +2857,8 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
     allDrafts.onsuccess = () => { savedDrafts = allDrafts.result as GuestRunDraft[]; commit(); };
     allExperiments.onsuccess = () => { savedExperiments = allExperiments.result as GuestExperiment[]; commit(); };
     allExperiments.onerror = () => { failure = allExperiments.error ?? new Error("Could not inspect local experiments before importing."); tx.abort(); };
+    allLabArtifacts.onsuccess = () => { savedLabArtifacts = allLabArtifacts.result as GuestLabArtifactRecord[]; commit(); };
+    allLabArtifacts.onerror = () => { failure = allLabArtifacts.error ?? new Error("Could not inspect local lab artifacts before importing."); tx.abort(); };
     allProjects.onsuccess = () => { savedProjects = allProjects.result as GuestProject[]; commit(); };
     allProjects.onerror = () => { failure = allProjects.error ?? new Error("Could not inspect local projects before importing."); tx.abort(); };
     if (existingProject) {
@@ -2709,7 +2888,7 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
 export async function clearGuestRuns(): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, SYNC_OUTBOX_STORE_NAME, EXPERIMENT_STORE_NAME], "readwrite");
+    const tx = db.transaction([STORE_NAME, ANNOTATION_STORE_NAME, WORKSPACE_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, SYNC_OUTBOX_STORE_NAME, EXPERIMENT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
     tx.objectStore(STORE_NAME).clear();
     tx.objectStore(ANNOTATION_STORE_NAME).clear();
     tx.objectStore(WORKSPACE_STORE_NAME).clear();
@@ -2717,7 +2896,8 @@ export async function clearGuestRuns(): Promise<void> {
     tx.objectStore(DRAFT_STORE_NAME).clear();
     tx.objectStore(SYNC_OUTBOX_STORE_NAME).clear();
     tx.objectStore(EXPERIMENT_STORE_NAME).clear();
-    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.objectStore(LAB_ARTIFACT_STORE_NAME).clear();
+    tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
   });
@@ -2735,6 +2915,7 @@ export async function clearGuestWorkspace(): Promise<void> {
       DRAFT_STORE_NAME,
       SYNC_OUTBOX_STORE_NAME,
       EXPERIMENT_STORE_NAME,
+      LAB_ARTIFACT_STORE_NAME,
     ], "readwrite");
     for (const storeName of [
       STORE_NAME,
@@ -2745,10 +2926,11 @@ export async function clearGuestWorkspace(): Promise<void> {
       DRAFT_STORE_NAME,
       SYNC_OUTBOX_STORE_NAME,
       EXPERIMENT_STORE_NAME,
+      LAB_ARTIFACT_STORE_NAME,
     ]) {
       tx.objectStore(storeName).clear();
     }
-    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not reset the guest workspace.")); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not reset the guest workspace.")); };
   });

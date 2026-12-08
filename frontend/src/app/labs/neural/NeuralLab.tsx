@@ -8,6 +8,7 @@ import representationDebugger from "./representation-debugger.cjs";
 import lessonManifest from "./xor-lesson-manifest.cjs";
 import type { LessonManifest } from "./lesson-contract.cjs";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { ComputeEngineRegistry, createLocalExperimentIdentity, TensorFlowEngine } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
@@ -808,6 +809,10 @@ export function NeuralLab() {
             </div>
 
             <div id="representation-debugger"><RepresentationDebugger analysis={representation} selectedUnit={selectedUnit} onSelectUnit={setSelectedUnit} selectedSampleId={selectedSampleId} onSelectSample={setSelectedSampleId} epoch={selectedSnapshot?.epoch ?? null} trainingMetrics={selectedSnapshot} batchSize={completedConfig?.batchSize ?? config.batchSize} onExport={exportPyTorchReference} onExportRun={() => { void exportMeasuredRun(); }} exportAvailable={completedRunId !== null && completedConfig !== null} /></div>
+            {completedRunId && completedConfig && selectedSnapshot && finalResult && provenance && <SaveGuestLabArtifactButton title="Neural network" buildEnvelope={async () => {
+              const payload = { schema_version: 1, config: completedConfig, run: { started_at: provenance.started_at, selected_epoch: selectedSnapshot.epoch }, dataset: { id: "seeded-xor", samples: samples.map(({ id, x, y, label, split }) => ({ id, x, y, label, split: split ?? "unknown" })) }, checkpoint: { epoch: selectedSnapshot.epoch, weights: selectedSnapshot.weights, train_loss: selectedSnapshot.train_loss, validation_loss: selectedSnapshot.validation_loss, train_accuracy: selectedSnapshot.train_accuracy, validation_accuracy: selectedSnapshot.validation_accuracy }, training: { train_count: finalResult.train_count, validation_count: finalResult.validation_count, duration_ms: durationMs, runtime: finalResult.runtime }, trace: history.map(({ epoch, train_loss, validation_loss, train_accuracy, validation_accuracy }) => ({ epoch, train_loss, validation_loss, train_accuracy, validation_accuracy })) };
+              return createRunArtifactEnvelope({ run_id: completedRunId, module_id: "neural-network", execution_mode: "live-local", created_at: provenance.started_at, engine_id: "TensorFlowEngine", config_field: "config", provenance: { engine: provenance.engine, mode: provenance.mode, version: provenance.version, backend: provenance.backend, started_at: provenance.started_at, seed: provenance.seed, ...(Number.isInteger(durationMs) && durationMs !== null ? { worker_elapsed_ms: Math.round(durationMs) } : {}) }, payload });
+            }} />}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <article className="border-l-2 border-[#2563eb] pl-3">
