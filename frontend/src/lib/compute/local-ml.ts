@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-06efb0f050d48fcaa18f363657316dd4c681acd71bdb026858bce478842321d3`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-d8eb1f09f8afe314802eb720a9ad879f7008f821fb3eb4381c65cbd36807d517`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -596,6 +596,10 @@ export interface LocalPipelineResult {
   final_preview: number[][];
   train_metrics: LocalPipelineMetrics;
   test_metrics: LocalPipelineMetrics;
+  evaluation_version?: "binary-classification-v1" | null;
+  holdout_score_order?: [0, 1] | null;
+  holdout_positive_class_id?: 1 | null;
+  holdout_cases?: Array<{ row_id: string; status: "evaluated"; expected_class: number; predicted_class: number; class_scores: [number, number] }> | null;
   leakage_warning: string | null;
   python_example: string;
   provenance: { engine: string; seed: number; class_order: number[] };

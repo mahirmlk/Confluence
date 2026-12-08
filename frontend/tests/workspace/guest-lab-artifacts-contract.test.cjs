@@ -24,7 +24,7 @@ test("local lab artifacts stay bounded, project-scoped, immutable, and outside c
 
 test("import validates digest and module semantics before read-only replay", () => {
   assert.match(contract, /unwrapRunArtifactEnvelope\(value\)/u);
-  for (const moduleId of ["generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network"]) {
+  for (const moduleId of ["generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering"]) {
     assert.ok(contract.includes(`"${moduleId}"`), `semantic validator covers ${moduleId}`);
   }
   assert.match(library, /file\.size > IMPORT_BYTES_LIMIT/u);
@@ -33,6 +33,8 @@ test("import validates digest and module semantics before read-only replay", () 
   assert.match(library, /it is never executed/u);
   assert.match(library, /compareGuestLabRunArtifacts\(baseline\.envelope, candidate\.envelope\)/u);
   assert.match(library, /Comparison unavailable: /u);
+  assert.match(contract, /pipelineEvaluationCompatibilityKey(beforeEvaluation) !== pipelineEvaluationCompatibilityKey(afterEvaluation)/u);
+  assert.match(contract, /[Mm]odel configuration is allowed to differ/u);
 });
 
 test("supported artifact producers expose explicit local save controls", () => {
@@ -42,6 +44,7 @@ test("supported artifact producers expose explicit local save controls", () => {
     "app/labs/neural/NeuralLab.tsx",
     "components/agents/AgentWorkflowLab.tsx",
     "components/agents/AgentEvaluationLab.tsx",
+    "app/labs/pipelines/PipelineLab.tsx",
   ]) {
     assert.match(read(file), /SaveGuestLabArtifactButton/u, `${file} can save its versioned envelope locally`);
   }

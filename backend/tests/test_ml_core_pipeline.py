@@ -170,12 +170,21 @@ def test_mapped_csv_pipeline_fits_only_training_rows_and_keeps_source_lineage_wi
     assert len(result["split"]["test_row_ids"]) == result["split"]["n_test"]
     assert set(result["split"]["train_row_ids"]).isdisjoint(result["split"]["test_row_ids"])
     assert result["split"]["random_state"] == 42
+    assert result["evaluation_version"] == "binary-classification-v1"
+    assert result["holdout_score_order"] == [0, 1]
+    assert result["holdout_positive_class_id"] == 1
+    assert len(result["holdout_cases"]) == result["split"]["n_test"]
+    assert [case["row_id"] for case in result["holdout_cases"]] == result["split"]["test_row_ids"]
+    assert all(case["status"] == "evaluated" and case["expected_class"] in (0, 1)
+               and case["predicted_class"] in (0, 1) and len(case["class_scores"]) == 2
+               and abs(sum(case["class_scores"]) - 1) < 1e-8 for case in result["holdout_cases"])
     assert "CSV_PATH = \"replace-with-original.csv\"" in result["python_example"]
     assert "EXPECTED_SHA256" in result["python_example"]
     assert "rows are not embedded" in result["python_example"]
     assert "measurement_a" not in result["python_example"] or "FEATURE_NAMES = ['measurement_a'" in result["python_example"]
     assert "X" not in result or not isinstance(result.get("X"), list)
     assert len(result["raw_preview"]) <= 5
+    assert all(not any(feature in case for feature in options["feature_names"]) for case in result["holdout_cases"])
 
 
 @pytest.mark.parametrize("overrides", [

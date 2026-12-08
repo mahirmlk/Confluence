@@ -477,6 +477,21 @@ def run_pipeline_experiment(
 
     train_evaluation = _metrics(model, X_train_model, y_train, classes)
     test_evaluation = _metrics(model, X_test_model, y_test, classes)
+    holdout_cases = None
+    if data_lineage and not leakage:
+        predicted_test = np.asarray(model.predict(X_test_model), dtype=np.int64)
+        probability_test = np.asarray(model.predict_proba(X_test_model), dtype=np.float64)
+        score_indexes = [int(np.flatnonzero(model.classes_ == class_id)[0]) for class_id in (0, 1)]
+        holdout_cases = [
+            {
+                "row_id": data_lineage["row_ids"][int(source_index)],
+                "status": "evaluated",
+                "expected_class": int(expected),
+                "predicted_class": int(predicted),
+                "class_scores": [float(probability_test[position, index]) for index in score_indexes],
+            }
+            for position, (source_index, expected, predicted) in enumerate(zip(test_indices, y_test, predicted_test, strict=True))
+        ]
     raw_numeric = np.asarray(X_train[:, 0], dtype=np.float64)
     raw_numeric = raw_numeric[np.isfinite(raw_numeric)]
     transformed_numeric = prepared_train[:, 0]
@@ -535,6 +550,10 @@ def run_pipeline_experiment(
         "final_preview": final_preview,
         "train_metrics": train_evaluation,
         "test_metrics": test_evaluation,
+        "holdout_cases": holdout_cases,
+        "evaluation_version": "binary-classification-v1" if holdout_cases is not None else None,
+        "holdout_score_order": [0, 1] if holdout_cases is not None else None,
+        "holdout_positive_class_id": 1 if holdout_cases is not None else None,
         "leakage_warning": LEAKAGE_WARNING if leakage else None,
         "python_example": _python_example(dataset_kind, n_samples, n_features, scaler, select_features, pca_components, classifier, params, random_state, leakage) if data_lineage is None else _mapped_python_example(data_lineage, scaler, select_features, pca_components, classifier, params, random_state),
         "provenance": {"engine": "shared scikit-learn Pipeline", "seed": int(random_state), "class_order": [int(value) for value in classes], **({"dataset": {key: value for key, value in data_lineage.items() if key != "row_ids"}} if data_lineage else {})},

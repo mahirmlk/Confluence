@@ -2,8 +2,8 @@
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = new URL(`/pyodide/v${PYODIDE_VERSION}/full/`, self.location.origin).href;
 const UPSTREAM_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.59/confluence_ml_core-0.1.59-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "06efb0f050d48fcaa18f363657316dd4c681acd71bdb026858bce478842321d3";
+const CORE_WHEEL_URL = "/ml-core/v0.1.60/confluence_ml_core-0.1.60-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "d8eb1f09f8afe314802eb720a9ad879f7008f821fb3eb4381c65cbd36807d517";
 importScripts("/workers/classical-ml-workspace-validator.js");
 const validate = self.ConfluenceClassicalMlValidator.validate;
 const isBuiltinClassificationDataset = self.ConfluenceClassicalMlValidator.isBuiltinClassificationDataset;

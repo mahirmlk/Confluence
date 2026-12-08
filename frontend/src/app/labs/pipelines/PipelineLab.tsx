@@ -11,6 +11,9 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { consumeCsvHandoff } from "@/lib/datasets/csv-handoff";
 import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { derivePipelineEvaluation, hasValidHoldoutOutcomes, PIPELINE_EVALUATOR_VERSION, type PipelineEvaluation } from "@/lib/compute/pipeline-evaluation";
 
 type Draft = Omit<LocalPipelineRequest, "operation" | "random_state">;
 const DEFAULT: Draft = {
@@ -30,6 +33,7 @@ const EXPLANATIONS: Record<string, string> = {
 };
 
 type MappedPipelineCsv = {
+  file: File;
   fileName: string;
   source_sha256: string;
   feature_names: string[];
@@ -86,12 +90,58 @@ function SampleTable({ columns, rows, title }: { columns: string[]; rows: (strin
     </table>{columns.length > visible.length && <p className="border-t border-border/70 px-2 py-1 text-[10px] text-muted-foreground">Showing {visible.length} of {columns.length} columns.</p>}</div>;
 }
 
-function ConfusionMatrix({ label, matrix }: { label: string; matrix: number[][] }) {
+function ConfusionMatrix({ label, matrix, classNames = ["0", "1"] }: { label: string; matrix: number[][]; classNames?: string[] }) {
   return <div className="mt-3 overflow-x-auto"><table className="w-full max-w-xs text-[10px]">
     <caption className="pb-1 text-left text-[10px] font-medium">{label} confusion matrix · rows = observed, columns = predicted</caption>
-    <thead><tr><th scope="col" className="p-1 text-left">Observed ↓ / Predicted →</th><th scope="col" className="p-1">0</th><th scope="col" className="p-1">1</th></tr></thead>
-    <tbody>{matrix.map((row, index) => <tr key={index} className="border-t border-border/70"><th scope="row" className="p-1 text-left">{index}</th>{row.map((count, column) => <td key={column} className="p-1 text-center font-mono">{count}</td>)}</tr>)}</tbody>
+    <thead><tr><th scope="col" className="p-1 text-left">Observed ↓ / Predicted →</th>{classNames.map((name) => <th key={name} scope="col" className="p-1">{name}</th>)}</tr></thead>
+    <tbody>{matrix.map((row, index) => <tr key={index} className="border-t border-border/70"><th scope="row" className="p-1 text-left">{classNames[index] ?? index}</th>{row.map((count, column) => <td key={column} className="p-1 text-center font-mono">{count}</td>)}</tr>)}</tbody>
   </table></div>;
+}
+
+function PipelineEvaluationEvidence({
+  evaluation, result, completedRun, provenance,
+}: {
+  evaluation: PipelineEvaluation;
+  result: LocalPipelineResult;
+  completedRun: { runId: string; createdAt: string } | null;
+  provenance: LocalRuntimeProvenance | ReplayRuntimeProvenance | null;
+}) {
+  const summary = derivePipelineEvaluation(evaluation);
+  const displayMetric = (value: number | null) => value === null ? "Unavailable" : `${(value * 100).toFixed(1)}%`;
+  const makeArtifact = async () => {
+    if (!completedRun || !provenance) throw new Error("This evaluation has no completed run provenance.");
+    const replay = provenance.engine === "ReplayEngine";
+    const config = {
+      dataset_kind: "mapped-csv", n_samples: result.config.n_samples, n_features: result.config.n_features,
+      scaler: result.config.scaler, select_features: result.config.select_features, pca_components: result.config.pca_components,
+      classifier: result.config.classifier, hyperparameters: result.config.hyperparameters, random_state: result.config.random_state,
+    };
+    return createRunArtifactEnvelope({
+      run_id: completedRun.runId, module_id: "pipeline-engineering",
+      execution_mode: replay ? "recorded-replay" : "live-local", created_at: completedRun.createdAt,
+      engine_id: replay ? "ReplayEngine" : "PyodideEngine", config_field: "config",
+      provenance: provenance as unknown as Record<string, unknown>,
+      payload: { config, evaluation, summary },
+    });
+  };
+  return <section className="rounded-lg border border-border bg-background p-3" aria-labelledby="pipeline-evaluation-title">
+    <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 id="pipeline-evaluation-title" className="text-xs font-semibold">Held-out evaluation · {evaluation.evaluator_version}</h3><p className="mt-1 text-[10px] text-muted-foreground">Cases use the fitted pipeline’s exact holdout outputs. This report stores case IDs and outcomes only; it excludes uploaded feature rows.</p></div>
+      {completedRun && provenance && <SaveGuestLabArtifactButton title="Pipeline evaluation" buildEnvelope={makeArtifact} />}
+    </div>
+    <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 text-[10px]">
+      <div className="rounded bg-muted/40 p-2"><dt className="text-muted-foreground">Evaluation status</dt><dd className="font-semibold">{summary.status}</dd></div>
+      <div className="rounded bg-muted/40 p-2"><dt className="text-muted-foreground">Coverage</dt><dd className="font-mono">{summary.coverage === null ? "Unavailable" : `${summary.evaluated_cases}/${summary.total_cases} · ${(summary.coverage * 100).toFixed(1)}%`}</dd></div>
+      <div className="rounded bg-muted/40 p-2"><dt className="text-muted-foreground">Failed / unsupported / unevaluated</dt><dd className="font-mono">{summary.failed_cases} / {summary.unsupported_cases} / {summary.unevaluated_cases}</dd></div>
+      <div className="rounded bg-muted/40 p-2"><dt className="text-muted-foreground">Accuracy / balanced accuracy</dt><dd className="font-mono">{displayMetric(summary.accuracy.value)} / {displayMetric(summary.balanced_accuracy.value)}</dd></div>
+    </dl>
+    <div className="mt-3 grid gap-3 md:grid-cols-2">
+      <div className="overflow-x-auto"><table className="w-full text-[10px]"><caption className="mb-1 text-left font-semibold">Per-class held-out metrics · positive-class orientation is {evaluation.class_names[1]} (class ID 1)</caption><thead><tr><th scope="col" className="py-1 text-left">Class</th><th scope="col" className="py-1 text-right">Precision</th><th scope="col" className="py-1 text-right">Recall</th><th scope="col" className="py-1 text-right">F1</th></tr></thead><tbody>{summary.per_class.map((row) => <tr key={row.class_id} className="border-t border-border/70"><th scope="row" className="py-1.5 text-left font-normal">{evaluation.class_names[row.class_id]}</th><td className="py-1.5 text-right font-mono" title={row.precision.unsupported_reason ?? undefined}>{displayMetric(row.precision.value)}</td><td className="py-1.5 text-right font-mono" title={row.recall.unsupported_reason ?? undefined}>{displayMetric(row.recall.value)}</td><td className="py-1.5 text-right font-mono" title={row.f1.unsupported_reason ?? undefined}>{displayMetric(row.f1.value)}</td></tr>)}</tbody></table></div>
+      <dl className="grid grid-cols-2 gap-2 text-[10px]"><div className="rounded bg-muted/40 p-2"><dt className="text-muted-foreground">ROC-AUC</dt><dd className="font-mono" title={summary.roc_auc.unsupported_reason ?? undefined}>{displayMetric(summary.roc_auc.value)}</dd></div><div className="rounded bg-muted/40 p-2"><dt className="text-muted-foreground">Average precision (AP)</dt><dd className="font-mono" title={summary.average_precision.unsupported_reason ?? undefined}>{displayMetric(summary.average_precision.value)}</dd></div></dl>
+    </div>
+    {summary.confusion_matrix && <ConfusionMatrix label="Evaluation" matrix={summary.confusion_matrix} classNames={evaluation.class_names} />}
+    <div className="mt-3 overflow-x-auto rounded border border-border"><table className="min-w-full text-[10px]"><caption className="sr-only">Every held-out case with source identity, expected and predicted classes, and both class scores</caption><thead><tr className="border-b border-border"><th scope="col" className="p-2 text-left">Source row ID</th><th scope="col" className="p-2 text-left">Status</th><th scope="col" className="p-2 text-left">Expected</th><th scope="col" className="p-2 text-left">Predicted</th><th scope="col" className="p-2 text-right">Score: {evaluation.class_names[0]}</th><th scope="col" className="p-2 text-right">Score: {evaluation.class_names[1]}</th></tr></thead><tbody>{evaluation.cases.map((item) => <tr key={item.row_id} className={`border-t border-border/60 ${item.status === "evaluated" && item.expected_class !== item.predicted_class ? "bg-destructive/5" : ""}`}><th scope="row" className="p-2 text-left font-mono font-normal">{item.row_id}</th><td className="p-2">{item.status}</td><td className="p-2">{item.expected_class === undefined ? "—" : evaluation.class_names[item.expected_class]}</td><td className="p-2">{item.predicted_class === undefined ? "—" : evaluation.class_names[item.predicted_class]}</td><td className="p-2 text-right font-mono">{item.class_scores ? item.class_scores[0].toFixed(4) : "—"}</td><td className="p-2 text-right font-mono">{item.class_scores ? item.class_scores[1].toFixed(4) : "—"}</td></tr>)}</tbody></table></div>
+    <p className="mt-2 text-[10px] text-muted-foreground">Exact Autopsy handoff is unavailable here: the current Wrong Prediction Explorer refits its own model and cannot inspect this fitted Pipeline instance. These rows report measured outcomes only.</p>
+  </section>;
 }
 
 export default function PipelineLab() {
@@ -104,6 +154,7 @@ export default function PipelineLab() {
   const [loading, setLoading] = useState(false);
   const [threshold, setThreshold] = useState(0.5);
   const [mappedCsv, setMappedCsv] = useState<MappedPipelineCsv | null>(null);
+  const [completedRun, setCompletedRun] = useState<{ runId: string; createdAt: string } | null>(null);
   const handoffPromiseRef = useRef<Promise<MappedPipelineCsv> | null>(null);
   const worker = useRef<LocalMlWorkerClient | null>(null);
   const engineRef = useRef<PyodideEngine | null>(null);
@@ -165,7 +216,7 @@ export default function PipelineLab() {
       if (classNames.some((name) => mapped.filter((row) => row.label === name).length < 4)) throw new Error("Each target class needs at least four complete rows for the held-out pipeline split.");
       if ([...handoff.featureNames, handoff.targetName].some((name) => name.length < 1 || name.length > 128)) throw new Error("Feature and target names must be at most 128 characters.");
       return {
-        fileName: handoff.file.name, source_sha256: parsed.sha256, feature_names: [...handoff.featureNames], target_name: handoff.targetName,
+        file: handoff.file, fileName: handoff.file.name, source_sha256: parsed.sha256, feature_names: [...handoff.featureNames], target_name: handoff.targetName,
         class_names: classNames, X: mapped.map((row) => row.values), y: mapped.map((row) => classNames.indexOf(row.label)),
         row_ids: mapped.map((row) => `${parsed.sha256}:${row.rowIndex}`),
         source_row_count: parsed.parsed.rows.length, excluded_row_count: parsed.parsed.rows.length - mapped.length,
@@ -197,7 +248,7 @@ export default function PipelineLab() {
     event.preventDefault();
     if (loading) return;
     const generation = ++generationRef.current;
-    setResult(null); setProvenance(null); setError(""); setComputeEstimate(null); setLoading(true); setProgress("Preparing the local pipeline…");
+    setResult(null); setCompletedRun(null); setProvenance(null); setError(""); setComputeEstimate(null); setLoading(true); setProgress("Preparing the local pipeline…");
     let runId: string | null = null;
     let controller: AbortController | null = null;
     try {
@@ -257,8 +308,21 @@ export default function PipelineLab() {
         if (event.type === "canceled") throw new DOMException("Local computation canceled", "AbortError");
       }
       if (!outputResult || !outputProvenance) throw new Error("The local engine finished without a pipeline result event.");
+      if (outputResult.config.dataset_kind === "mapped-csv" && (!outputResult.dataset || !hasValidHoldoutOutcomes({
+        evaluator_version: outputResult.evaluation_version,
+        source_sha256: outputResult.dataset.source_sha256,
+        source_row_count: outputResult.dataset.source_row_count,
+        included_row_count: outputResult.dataset.included_row_count,
+        feature_names: outputResult.dataset.feature_names,
+        target_name: outputResult.dataset.target_name,
+        class_names: outputResult.dataset.class_names,
+        test_row_ids: outputResult.split.test_row_ids,
+        score_order: outputResult.holdout_score_order,
+        positive_class_id: outputResult.holdout_positive_class_id,
+        cases: outputResult.holdout_cases,
+      }))) throw new Error("The mapped holdout evidence did not preserve complete, ordered source identities, finite class scores, and the declared class orientation.");
       if (generation === generationRef.current) {
-        setResult(outputResult); setProvenance(outputProvenance);
+        setResult(outputResult); setProvenance(outputProvenance); setCompletedRun({ runId, createdAt: new Date().toISOString() });
       }
     } catch (runError) {
       if (!(runError instanceof DOMException && runError.name === "AbortError") && generation === generationRef.current) setError(runError instanceof Error ? runError.message : String(runError));
@@ -280,7 +344,7 @@ export default function PipelineLab() {
     const runId = runIdRef.current;
     abortRef.current?.abort();
     if (runId !== null) void engineRef.current?.cancel(runId);
-    generationRef.current++; runIdRef.current = null; abortRef.current = null; setDraft(DEFAULT); setMappedCsv(null); setResult(null); setProvenance(null); setError(""); setProgress(""); setLoading(false); setThreshold(0.5);
+    generationRef.current++; runIdRef.current = null; abortRef.current = null; setDraft(DEFAULT); setMappedCsv(null); setResult(null); setCompletedRun(null); setProvenance(null); setError(""); setProgress(""); setLoading(false); setThreshold(0.5);
   };
   const downloadCode = () => {
     if (!result) return;
@@ -292,6 +356,40 @@ export default function PipelineLab() {
   const selectedFeatureCount = Math.min(draft.select_features, maxSelected);
   const pcaComponentCount = Math.min(draft.pca_components, selectedFeatureCount);
   const classes = useMemo(() => result?.input_schema.class_counts ?? [], [result]);
+  const pipelineEvaluation = useMemo<PipelineEvaluation | null>(() => {
+    if (!result?.dataset || result.config.dataset_kind !== "mapped-csv"
+      || result.config.n_samples !== result.dataset.included_row_count
+      || result.config.n_features !== result.dataset.feature_names.length
+      || result.dataset.excluded_row_count !== result.dataset.source_row_count - result.dataset.included_row_count
+      || JSON.stringify(result.input_schema.feature_names) !== JSON.stringify(result.dataset.feature_names)
+      || result.input_schema.target_name !== result.dataset.target_name
+      || JSON.stringify(result.input_schema.class_names) !== JSON.stringify(result.dataset.class_names)
+      || result.input_schema.class_counts.length !== 2
+      || result.input_schema.class_counts.some((count) => !Number.isInteger(count) || count <= 0)
+      || result.input_schema.class_counts.reduce((sum, count) => sum + count, 0) !== result.dataset.included_row_count
+      || !hasValidHoldoutOutcomes({
+      evaluator_version: result.evaluation_version, source_sha256: result.dataset.source_sha256,
+      source_row_count: result.dataset.source_row_count, included_row_count: result.dataset.included_row_count,
+      feature_names: result.dataset.feature_names, target_name: result.dataset.target_name, class_names: result.dataset.class_names,
+      test_row_ids: result.split.test_row_ids, score_order: result.holdout_score_order,
+      positive_class_id: result.holdout_positive_class_id, cases: result.holdout_cases,
+    })) return null;
+    return {
+      evaluator_version: PIPELINE_EVALUATOR_VERSION,
+      source_sha256: result.dataset.source_sha256,
+      feature_names: result.dataset.feature_names,
+      target_name: result.dataset.target_name,
+      class_names: result.dataset.class_names as [string, string],
+      source_row_count: result.dataset.source_row_count,
+      included_row_count: result.dataset.included_row_count,
+      excluded_row_count: result.dataset.excluded_row_count,
+      split: {
+        strategy: result.split.strategy, test_fraction: result.split.test_fraction,
+        random_state: result.split.random_state, holdout_row_ids: [...result.split.test_row_ids!],
+      },
+      positive_class_id: 1, score_order: [0, 1], cases: result.holdout_cases,
+    };
+  }, [result]);
 
   return <div className="mx-auto w-full max-w-7xl px-4 pb-20 pt-28 sm:px-6 lg:px-8">
     <header className="mb-8 max-w-3xl">
@@ -304,7 +402,7 @@ export default function PipelineLab() {
     <div className="grid items-start gap-6 xl:grid-cols-[330px_minmax(0,1fr)]">
       <form onSubmit={run} className="space-y-5 rounded-xl border border-border bg-card p-4 shadow-sm" aria-labelledby="pipeline-controls-title">
         <div className="flex items-center justify-between"><h2 id="pipeline-controls-title" className="text-sm font-semibold">Pipeline controls</h2><button type="button" onClick={reset} className="text-xs text-muted-foreground underline underline-offset-2">Reset</button></div>
-        {mappedCsv ? <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs leading-5"><p className="font-semibold">Local CSV · {mappedCsv.fileName}</p><p className="mt-1 text-muted-foreground">{mappedCsv.y.length} complete rows · {mappedCsv.feature_names.length} numeric features → {mappedCsv.target_name} · classes {mappedCsv.class_names.join(" / ")}</p><p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">SHA-256 {mappedCsv.source_sha256}</p><p className="mt-1 text-muted-foreground">Rows with a blank target or incomplete/non-numeric mapped feature were excluded before the split.</p><button type="button" onClick={() => { setMappedCsv(null); setResult(null); setProvenance(null); setProgress("Mapped CSV removed; your synthetic pipeline settings were preserved."); }} className="mt-2 min-h-9 rounded border border-border px-2 text-[10px]">Remove mapped CSV</button></div> : <>
+        {mappedCsv ? <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs leading-5"><p className="font-semibold">Local CSV · {mappedCsv.fileName}</p><p className="mt-1 text-muted-foreground">{mappedCsv.y.length} complete rows · {mappedCsv.feature_names.length} numeric features → {mappedCsv.target_name} · classes {mappedCsv.class_names.join(" / ")}</p><p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">SHA-256 {mappedCsv.source_sha256}</p><p className="mt-1 text-muted-foreground">Rows with a blank target or incomplete/non-numeric mapped feature were excluded before the split.</p><button type="button" onClick={() => { setMappedCsv(null); setResult(null); setCompletedRun(null); setProvenance(null); setProgress("Mapped CSV removed; your synthetic pipeline settings were preserved."); }} className="mt-2 min-h-9 rounded border border-border px-2 text-[10px]">Remove mapped CSV</button></div> : <>
           <label className="block text-xs text-muted-foreground">Dataset preset<select value={draft.dataset_kind} onChange={(e) => update("dataset_kind", e.target.value as Draft["dataset_kind"])} className="mt-1 min-h-10 w-full rounded-md border border-border bg-background px-2 text-foreground"><option value="signal">Signal + noise features</option><option value="null">No true feature signal</option></select></label>
           <label className="block text-xs text-muted-foreground">Rows · {draft.n_samples}<input type="range" min="120" max="1000" step="40" value={draft.n_samples} onChange={(e) => update("n_samples", Number(e.target.value))} className="mt-2 w-full accent-primary" /></label>
           <label className="block text-xs text-muted-foreground">Numeric features · {draft.n_features}<input type="range" min="8" max="64" step="4" value={draft.n_features} onChange={(e) => update("n_features", Number(e.target.value))} className="mt-2 w-full accent-primary" /></label>
@@ -348,6 +446,7 @@ export default function PipelineLab() {
             {rates && <div className="mt-2 overflow-x-auto"><table className="w-full text-[10px]"><caption className="sr-only">Rates from train and held-out probability rows at the selected threshold</caption><thead><tr><th scope="col" className="py-1 text-left">Metric</th><th scope="col" className="py-1 text-right">Train</th><th scope="col" className="py-1 text-right">Holdout</th></tr></thead><tbody>{([ ["Accuracy", "accuracy"], ["Balanced accuracy", "balanced_accuracy"], ["TPR", "true_positive_rate"], ["FPR", "false_positive_rate"], ["Precision", "precision"] ] as const).map(([name, key]) => { const a = rates.baseline[key]; const b = rates.shifted[key]; return <tr key={name} className="border-t border-border/70"><th scope="row" className="py-1.5 text-left font-normal">{name}</th><td className="py-1.5 text-right font-mono">{a.value === null ? "—" : (a.value * 100).toFixed(1) + "%"}</td><td className="py-1.5 text-right font-mono">{b.value === null ? "—" : (b.value * 100).toFixed(1) + "%"}</td></tr>; })}</tbody></table></div>}
             <p className="mt-2 text-[10px] text-muted-foreground">Threshold rates use returned scores; zero-denominator metrics stay unavailable. Repeatedly choosing this setting against one holdout can overfit it.</p>
           </div>
+          {pipelineEvaluation && <PipelineEvaluationEvidence evaluation={pipelineEvaluation} result={result} completedRun={completedRun} provenance={provenance} />}
           {result.dataset && <p className="rounded border border-border px-3 py-2 text-[10px] leading-5 text-muted-foreground">Mapped source SHA-256 {result.dataset.source_sha256} · {result.dataset.included_row_count} included / {result.dataset.excluded_row_count} excluded of {result.dataset.source_row_count} parsed rows · target {result.dataset.target_name}. Train and holdout row IDs are retained in result provenance; no full CSV row table is saved.</p>}
           <div><h3 className="mb-2 text-xs font-semibold">Measured numeric distribution before and after preprocessing</h3><p className="mb-2 text-[10px] text-muted-foreground">{result.preprocess_distribution.feature}; both histograms use training rows. Their x-axes show their separate measured scales.</p><HistogramPair result={result} /></div>
           <div className="grid gap-3 lg:grid-cols-2"><div className="space-y-2"><h3 className="text-xs font-semibold">Raw held-out examples · missing values preserved</h3><SampleTable columns={result.raw_preview_columns} rows={result.raw_preview} title="Raw held-out examples" /></div><div className="space-y-2"><h3 className="text-xs font-semibold">Final transformed examples</h3><SampleTable columns={result.final_preview_columns} rows={result.final_preview} title="Selected and projected held-out examples" /></div></div>

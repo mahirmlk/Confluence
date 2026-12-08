@@ -1,7 +1,8 @@
 import { unwrapRunArtifactEnvelope, type RunArtifactEnvelope } from "./run-artifact-envelope";
+import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_EVALUATOR_VERSION, type MetricValue, type PipelineEvaluation } from "./pipeline-evaluation";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -191,6 +192,66 @@ function validateNeural(payload: Record<string, unknown>): boolean {
       && Number.isInteger(snapshot.epoch) && ["train_loss", "validation_loss", "train_accuracy", "validation_accuracy"].every((key) => isFiniteNumber(snapshot[key]) && (key.endsWith("accuracy") ? snapshot[key] >= 0 && snapshot[key] <= 1 : snapshot[key] >= 0)));
 }
 
+function validatePipelineEvaluationPayload(payload: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "evaluation", "summary"]) || !isRecord(payload.config) || !isRecord(payload.evaluation) || !isRecord(payload.summary)) return false;
+  const config = payload.config;
+  if (!keysAre(config, ["dataset_kind", "n_samples", "n_features", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "random_state"])
+    || config.dataset_kind !== "mapped-csv" || !Number.isInteger(config.n_samples) || Number(config.n_samples) < 120 || Number(config.n_samples) > 1000
+    || !Number.isInteger(config.n_features) || Number(config.n_features) < 2 || Number(config.n_features) > 10
+    || !["standard", "robust", "minmax"].includes(String(config.scaler)) || !Number.isInteger(config.select_features) || Number(config.select_features) < 1 || Number(config.select_features) > Number(config.n_features)
+    || !Number.isInteger(config.pca_components) || Number(config.pca_components) < 0 || Number(config.pca_components) > Number(config.select_features)
+    || !["logistic-regression", "decision-tree", "random-forest"].includes(String(config.classifier)) || config.random_state !== 42
+    || !isRecord(config.hyperparameters) || Object.values(config.hyperparameters).some((value) => !isFiniteNumber(value))) return false;
+  const hyperparameters = config.hyperparameters;
+  if (config.classifier === "logistic-regression"
+    ? !keysAre(hyperparameters, ["C"]) || Number(hyperparameters.C) < 0.1 || Number(hyperparameters.C) > 10
+    : config.classifier === "decision-tree"
+      ? !keysAre(hyperparameters, ["max_depth"]) || !Number.isInteger(hyperparameters.max_depth) || Number(hyperparameters.max_depth) < 1 || Number(hyperparameters.max_depth) > 20
+      : !keysAre(hyperparameters, ["n_estimators"]) || !Number.isInteger(hyperparameters.n_estimators) || Number(hyperparameters.n_estimators) < 10 || Number(hyperparameters.n_estimators) > 100) return false;
+  const evaluation = payload.evaluation;
+  if (!keysAre(evaluation, ["evaluator_version", "source_sha256", "feature_names", "target_name", "class_names", "source_row_count", "included_row_count", "excluded_row_count", "split", "positive_class_id", "score_order", "cases"])
+    || evaluation.evaluator_version !== PIPELINE_EVALUATOR_VERSION || typeof evaluation.source_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(evaluation.source_sha256)
+    || !Array.isArray(evaluation.feature_names) || evaluation.feature_names.length !== config.n_features || evaluation.feature_names.some((name) => !boundedText(name, 128) || name.length === 0)
+    || new Set(evaluation.feature_names).size !== evaluation.feature_names.length || !boundedText(evaluation.target_name, 128) || evaluation.target_name.length === 0
+    || evaluation.feature_names.includes(evaluation.target_name as string)
+    || !Array.isArray(evaluation.class_names) || evaluation.class_names.length !== 2 || evaluation.class_names.some((name) => !boundedText(name, 128) || name.length === 0)
+    || new Set(evaluation.class_names).size !== 2
+    || !Number.isInteger(evaluation.source_row_count) || Number(evaluation.source_row_count) < 120 || Number(evaluation.source_row_count) > 10_000
+    || !Number.isInteger(evaluation.included_row_count) || evaluation.included_row_count !== config.n_samples
+    || !Number.isInteger(evaluation.excluded_row_count) || Number(evaluation.excluded_row_count) !== Number(evaluation.source_row_count) - Number(evaluation.included_row_count)
+    || evaluation.positive_class_id !== 1 || JSON.stringify(evaluation.score_order) !== "[0,1]" || !isRecord(evaluation.split)
+    || !keysAre(evaluation.split, ["strategy", "test_fraction", "random_state", "holdout_row_ids"])
+    || evaluation.split.strategy !== "stratified random holdout" || evaluation.split.random_state !== 42
+    || !isFiniteNumber(evaluation.split.test_fraction) || evaluation.split.test_fraction <= 0 || evaluation.split.test_fraction >= 1
+    || !Array.isArray(evaluation.split.holdout_row_ids) || evaluation.split.holdout_row_ids.length < 30 || evaluation.split.holdout_row_ids.length > 250
+    || !Array.isArray(evaluation.cases) || evaluation.cases.length !== evaluation.split.holdout_row_ids.length) return false;
+  const prefix = `${evaluation.source_sha256}:`;
+  const rowIds = evaluation.split.holdout_row_ids;
+  if (rowIds.some((rowId) => typeof rowId !== "string" || !rowId.startsWith(prefix) || !/^\d+$/.test(rowId.slice(prefix.length))
+    || String(Number(rowId.slice(prefix.length))) !== rowId.slice(prefix.length) || Number(rowId.slice(prefix.length)) >= Number(evaluation.source_row_count))
+    || new Set(rowIds).size !== rowIds.length
+    || Math.abs(Number(evaluation.split.test_fraction) - rowIds.length / Number(evaluation.included_row_count)) > 1e-10
+    || String(evaluation.class_names[0]) >= String(evaluation.class_names[1])) return false;
+  const validCases = evaluation.cases.every((item, index) => isRecord(item) && keysAre(item, ["row_id", "status", "expected_class", "predicted_class", "class_scores", "reason"], ["row_id", "status"])
+    && item.row_id === rowIds[index] && ["evaluated", "failed", "unsupported", "unevaluated"].includes(String(item.status))
+    && (item.status === "evaluated"
+      ? Object.hasOwn(item, "expected_class") && [0, 1].includes(Number(item.expected_class)) && Object.hasOwn(item, "predicted_class") && [0, 1].includes(Number(item.predicted_class))
+        && finiteArray(item.class_scores, 2, 2) && item.class_scores.every((score) => score >= 0 && score <= 1)
+        && Math.abs(item.class_scores[0] + item.class_scores[1] - 1) <= 1e-8
+        && item.predicted_class === (item.class_scores[1] > item.class_scores[0] ? 1 : 0) && item.reason === undefined
+      : boundedText(item.reason, 256) && item.reason.length > 0
+        && !Object.hasOwn(item, "expected_class") && !Object.hasOwn(item, "predicted_class") && !Object.hasOwn(item, "class_scores")));
+  if (!validCases) return false;
+  try {
+    const normalized = evaluation as unknown as PipelineEvaluation;
+    const derived = derivePipelineEvaluation(normalized);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.summary)) === JSON.stringify(canonicalize(derived));
+  } catch { return false; }
+}
+
 /** Validate both the generic checksum envelope and the selected lab's closed payload contract. */
 export async function validateGuestLabRunArtifact(value: unknown): Promise<RunArtifactEnvelope> {
   const { envelope, payload } = await unwrapRunArtifactEnvelope(value);
@@ -201,15 +262,39 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
       ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "deterministic-simulation" && envelope.config_field === "config" && validateReinforcement(payload)
       : envelope.module_id === "agent-workflow"
         ? envelope.engine_id === "SandboxAgentEngine" && envelope.execution_mode === "deterministic-simulation" && envelope.config_field === "config" && validateAgentWorkflow(payload, envelope)
-        : envelope.module_id === "agent-evaluation"
+      : envelope.module_id === "agent-evaluation"
           ? envelope.engine_id === "SandboxAgentEngine" && envelope.execution_mode === "deterministic-simulation" && envelope.config_field === "config" && validateAgentEvaluation(payload)
-          : envelope.engine_id === "TensorFlowEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateNeural(payload);
+          : envelope.module_id === "neural-network"
+            ? envelope.engine_id === "TensorFlowEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateNeural(payload)
+            : envelope.config_field === "config" && ((envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local") || (envelope.engine_id === "ReplayEngine" && envelope.execution_mode === "recorded-replay")) && validatePipelineEvaluationPayload(payload);
   if (!valid) throw new Error("The run artifact payload does not match its module's supported recorded-result contract.");
   return envelope;
 }
 
 export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candidate: RunArtifactEnvelope): GuestLabArtifactComparison {
   if (baseline.module_id !== candidate.module_id) return { compatible: false, reason: "Only artifacts from the same lab module can be compared.", metrics: [] };
+  if (baseline.module_id === "pipeline-engineering") {
+    const beforeEvaluation = baseline.payload.evaluation as unknown as PipelineEvaluation;
+    const afterEvaluation = candidate.payload.evaluation as unknown as PipelineEvaluation;
+    if (pipelineEvaluationCompatibilityKey(beforeEvaluation) !== pipelineEvaluationCompatibilityKey(afterEvaluation)) {
+      return { compatible: false, reason: "Evaluation unavailable: source hash, feature/target/class mapping, split, ordered holdout IDs, score orientation, or evaluator version differs.", metrics: [] };
+    }
+    const before = derivePipelineEvaluation(beforeEvaluation);
+    const after = derivePipelineEvaluation(afterEvaluation);
+    const definitions: Array<[string, MetricValue, MetricValue, string]> = [
+      ["coverage", before.coverage === null ? unavailable("No declared evaluation cases.") : metric(before.coverage), after.coverage === null ? unavailable("No declared evaluation cases.") : metric(after.coverage), "fraction"],
+      ["accuracy", before.accuracy, after.accuracy, "fraction"],
+      ["balanced accuracy", before.balanced_accuracy, after.balanced_accuracy, "fraction"],
+      ["ROC-AUC", before.roc_auc, after.roc_auc, "fraction"],
+      ["Average precision", before.average_precision, after.average_precision, "fraction"],
+      ...before.per_class.flatMap((item, index): Array<[string, MetricValue, MetricValue, string]> => [
+        [`${beforeEvaluation.class_names[item.class_id]} precision`, item.precision, after.per_class[index].precision, "fraction"],
+        [`${beforeEvaluation.class_names[item.class_id]} recall`, item.recall, after.per_class[index].recall, "fraction"],
+        [`${beforeEvaluation.class_names[item.class_id]} F1`, item.f1, after.per_class[index].f1, "fraction"],
+      ]),
+    ];
+    return { compatible: true, reason: "Same evaluator version and exact source/mapping/holdout contract; metrics are derived from saved per-case outcomes. Model configuration is allowed to differ.", metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left.value, candidate: right.value, delta: left.value === null || right.value === null ? null : right.value - left.value, unit })) };
+  }
   if (baseline.module_id !== "agent-evaluation") return { compatible: false, reason: "This module has no reviewed saved-run comparison metric yet; the artifacts remain available for read-only inspection.", metrics: [] };
   const before = baseline.payload.result as Record<string, unknown>;
   const after = candidate.payload.result as Record<string, unknown>;
