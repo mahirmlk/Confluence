@@ -22,4 +22,5 @@ export const DEFAULT_LIMITS: Readonly<{ maxRows: 10000; maxColumns: 50; maxCellL
 export function parseCsvText(input: string, options?: CsvLimits): ParsedCsv;
 export function parseTabSeparatedText(input: string, options?: CsvLimits): ParsedCsv;
 export function parseTextTable(input: string, options?: CsvLimits): ParsedCsv;
+export function parseJsonTable(input: string, options?: CsvLimits): ParsedCsv;
 

@@ -68,7 +68,7 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
     onStartRead?.();
     try {
       const extension = selected.name.toLowerCase().split(".").at(-1);
-      if (!extension || !["csv", "tsv", "txt"].includes(extension)) throw new Error("Choose a .csv, .tsv or .txt dataset.");
+      if (!extension || !["csv", "tsv", "txt", "json"].includes(extension)) throw new Error("Choose a .csv, .tsv, delimited .txt or row-object .json dataset.");
       if (selected.size === 0 || selected.size > MAX_FILE_BYTES) throw new Error("Choose a non-empty dataset no larger than 10 MiB.");
       setFile(selected);
       if (!globalThis.crypto?.subtle) throw new Error("Secure-browser Web Crypto is required for local dataset fingerprinting.");
@@ -104,7 +104,7 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
         if (workerRef.current === worker) workerRef.current = null;
         if (requestId === requestRef.current) { setLoading(false); setError("The local CSV profile worker failed."); }
       };
-      worker.postMessage({ request_id: requestId, bytes, file_type: extension as "csv" | "tsv" | "txt" }, [bytes]);
+      worker.postMessage({ request_id: requestId, bytes, file_type: extension as "csv" | "tsv" | "txt" | "json" }, [bytes]);
     } catch (cause) {
       if (requestId === requestRef.current) {
         setLoading(false);
@@ -195,8 +195,8 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
     onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
     onDrop={(event) => { event.preventDefault(); setDragOver(false); const selected = event.dataTransfer.files[0]; if (selected) void readLocally(selected); }}
     onClick={() => fileRef.current?.click()}>
-    <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" className="hidden" onChange={(event) => { const selected = event.target.files?.[0]; if (selected) void readLocally(selected); event.target.value = ""; }} />
-    <div className="text-sm text-muted-foreground mb-1">{loading ? "Profiling locally…" : "Drop a CSV, TSV or delimited TXT file here, or click to browse"}</div>
+    <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,.json,text/csv,text/tab-separated-values,text/plain,application/json" className="hidden" onChange={(event) => { const selected = event.target.files?.[0]; if (selected) void readLocally(selected); event.target.value = ""; }} />
+    <div className="text-sm text-muted-foreground mb-1">{loading ? "Profiling locally…" : "Drop a CSV, TSV, delimited TXT or row-object JSON file here, or click to browse"}</div>
     <div className="text-xs text-muted-foreground">Parsed in this browser · max 10 MiB · up to 10,000 rows</div>
     {error && <div className="text-xs text-red-500 mt-2">{error}</div>}
   </div>;
