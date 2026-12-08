@@ -7,10 +7,20 @@ import test from "node:test";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (path) => readFileSync(resolve(root, path), "utf8");
 const api = read("src/lib/workspace/cloud-sync.ts");
+const apiTypes = read("src/lib/api/cloud-types.ts");
 const workspace = read("src/components/workspace/GuestRunWorkspace.tsx");
 const guestRuns = read("src/lib/workspace/guest-runs.ts");
 
 test("private cloud project CRUD carries revisions and stays explicit", () => {
+  assert.match(api, /import type \{ components, operations \} from "\.\.\/api\/cloud-types"/u);
+  assert.match(api, /parseCloudProjectList\(await cloudRequest<unknown>/u);
+  assert.match(api, /parseCloudProjectCreate\(await cloudRequest<unknown>/u);
+  assert.match(api, /parseCloudProjectRename\(await cloudRequest<unknown>/u);
+  assert.match(api, /parseCloudProjectDelete\(await cloudRequest<unknown>/u);
+  assert.match(apiTypes, /"\/workspace\/projects"/u);
+  assert.match(apiTypes, /WorkspaceProjectCreateResult/u);
+  assert.match(apiTypes, /WorkspaceProjectRenameResult/u);
+  assert.match(apiTypes, /WorkspaceProjectDeleteResult/u);
   assert.match(api, /revision: number/u);
   assert.match(api, /createCloudProjectMetadata/u);
   assert.match(api, /method: "POST"/u);

@@ -146,6 +146,22 @@ export const WorkspaceProjectRenameSchema = z.strictObject({
 });
 export const WorkspaceProjectDeleteSchema = z.strictObject({ expectedRevision: z.number().int().positive() });
 
+const WorkspaceProjectManifestSchema = z.strictObject({
+  id: Uuid,
+  name: z.string().min(1).max(60),
+  revision: z.number().int().positive(),
+  createdAt: z.iso.datetime(),
+});
+export const WorkspaceProjectCreateResultSchema = z.strictObject({
+  project: WorkspaceProjectManifestSchema,
+  created: z.boolean(),
+});
+export const WorkspaceProjectRenameResultSchema = z.strictObject({ project: WorkspaceProjectManifestSchema });
+export const WorkspaceProjectDeleteResultSchema = z.strictObject({
+  deleted: z.literal(true),
+  revision: z.number().int().positive(),
+});
+
 export const RunManifestSchema = z.strictObject({
   id: Uuid, projectId: z.union([z.literal("default"), Uuid]), parentRunId: Uuid.nullable(), title: z.string().min(1).max(80),
   schemaVersion: z.literal(1), payloadSha256: z.string().regex(/^[a-f0-9]{64}$/), payloadBytes: z.number().int().positive().max(MAX_SYNC_RUN_BYTES),
@@ -786,7 +802,7 @@ function projectLimitError(error: unknown): WorkspaceError | null {
     : null;
 }
 
-export async function createProject(env: AuthEnvironment, ownerId: string, input: unknown): Promise<{ project: { id: string; name: string; revision: number; createdAt: string }; created: boolean }> {
+export async function createProject(env: AuthEnvironment, ownerId: string, input: unknown): Promise<z.infer<typeof WorkspaceProjectCreateResultSchema>> {
   assertStorage(env);
   const parsed = WorkspaceProjectCreateSchema.safeParse(input);
   if (!parsed.success) throw new WorkspaceError(422, "INVALID_PROJECT", "Project ID or name is invalid.");
@@ -811,10 +827,12 @@ export async function createProject(env: AuthEnvironment, ownerId: string, input
   if (!row || row.deletedAt !== null || row.name !== parsed.data.name) {
     throw new WorkspaceError(409, "PROJECT_ID_CONFLICT", "The project ID already exists with different or deleted metadata.");
   }
-  return { project: { id: row.id, name: row.name, revision: row.revision, createdAt: new Date(row.createdAt).toISOString() }, created };
+  return WorkspaceProjectCreateResultSchema.parse({
+    project: { id: row.id, name: row.name, revision: row.revision, createdAt: new Date(row.createdAt).toISOString() }, created,
+  });
 }
 
-export async function renameProject(env: AuthEnvironment, ownerId: string, projectId: string, input: unknown): Promise<{ project: { id: string; name: string; revision: number; createdAt: string } }> {
+export async function renameProject(env: AuthEnvironment, ownerId: string, projectId: string, input: unknown): Promise<z.infer<typeof WorkspaceProjectRenameResultSchema>> {
   assertStorage(env);
   const parsed = WorkspaceProjectRenameSchema.safeParse(input);
   if (!parsed.success) throw new WorkspaceError(422, "INVALID_PROJECT", "Project name or expected revision is invalid.");
@@ -836,10 +854,12 @@ export async function renameProject(env: AuthEnvironment, ownerId: string, proje
   const row = await env.DB.prepare("SELECT id, name, revision, createdAt, updatedAt, deletedAt FROM workspace_projects WHERE ownerId = ? AND id = ?")
     .bind(ownerId, projectId).first<WorkspaceProjectRecord>();
   if (!row || row.deletedAt !== null) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
-  return { project: { id: row.id, name: row.name, revision: row.revision, createdAt: new Date(row.createdAt).toISOString() } };
+  return WorkspaceProjectRenameResultSchema.parse({
+    project: { id: row.id, name: row.name, revision: row.revision, createdAt: new Date(row.createdAt).toISOString() },
+  });
 }
 
-export async function deleteProject(env: AuthEnvironment, ownerId: string, projectId: string, input: unknown): Promise<{ deleted: true; revision: number }> {
+export async function deleteProject(env: AuthEnvironment, ownerId: string, projectId: string, input: unknown): Promise<z.infer<typeof WorkspaceProjectDeleteResultSchema>> {
   assertStorage(env);
   const parsed = WorkspaceProjectDeleteSchema.safeParse(input);
   if (!parsed.success) throw new WorkspaceError(422, "INVALID_PROJECT_REVISION", "A positive expected revision is required.");
@@ -860,7 +880,7 @@ export async function deleteProject(env: AuthEnvironment, ownerId: string, proje
     if (current.revision !== parsed.data.expectedRevision) throw projectConflict();
     throw new WorkspaceError(409, "PROJECT_NOT_EMPTY", "Move or delete the project's cloud runs before deleting it.");
   }
-  return { deleted: true, revision: parsed.data.expectedRevision + 1 };
+  return WorkspaceProjectDeleteResultSchema.parse({ deleted: true, revision: parsed.data.expectedRevision + 1 });
 }
 
 async function findRun(env: AuthEnvironment & { DB: D1Binding }, ownerId: string, runId: string): Promise<DbRun> {

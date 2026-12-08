@@ -9,6 +9,7 @@
     "test": "tsx --test test/*.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check",
+    "export-cloud-openapi": "tsx scripts/export-openapi.ts",
     "deploy": "wrangler deploy"
   },
   "dependencies": {

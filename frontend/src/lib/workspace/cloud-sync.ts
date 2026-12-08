@@ -1,3 +1,4 @@
+import type { components, operations } from "../api/cloud-types";
 import type { GuestProject, GuestRunSnapshot } from "./guest-runs";
 
 export type CloudSession =
@@ -17,12 +18,63 @@ export interface CloudRunManifest {
   status: "pending" | "ready" | "deleting";
 }
 
-export interface CloudProjectManifest {
-  id: string;
-  name: string;
-  revision: number;
-  createdAt: string;
-  runCount: number;
+export type CloudProjectManifest = components["schemas"]["WorkspaceProjects"]["projects"][number];
+
+type CloudProjectListResponse = operations["listPrivateProjects"]["responses"][200]["content"]["application/json"];
+type CloudProjectCreateResponse = operations["createPrivateProject"]["responses"][201]["content"]["application/json"];
+type CloudProjectRenameResponse = operations["renamePrivateProject"]["responses"][200]["content"]["application/json"];
+type CloudProjectDeleteResponse = operations["deletePrivateProject"]["responses"][200]["content"]["application/json"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasOnlyKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
+  return Object.keys(value).length === expected.length && expected.every((key) => Object.hasOwn(value, key));
+}
+
+function isProjectManifest(value: unknown, includeRunCount: boolean): boolean {
+  if (!isRecord(value)) return false;
+  const keys = includeRunCount ? ["id", "name", "revision", "createdAt", "runCount"] : ["id", "name", "revision", "createdAt"];
+  const validId = typeof value.id === "string" && (includeRunCount && value.id === "default"
+    || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.id));
+  return hasOnlyKeys(value, keys)
+    && validId
+    && typeof value.name === "string" && value.name.length >= 1 && value.name.length <= 60
+    && typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision > 0
+    && typeof value.createdAt === "string" && Number.isFinite(Date.parse(value.createdAt))
+    && new Date(value.createdAt).toISOString() === value.createdAt
+    && (!includeRunCount || (typeof value.runCount === "number" && Number.isSafeInteger(value.runCount) && value.runCount >= 0));
+}
+
+function parseCloudProjectList(value: unknown): CloudProjectListResponse {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["projects"]) || !Array.isArray(value.projects) || value.projects.length > 11
+    || !value.projects.every((project) => isProjectManifest(project, true))) {
+    throw new Error("The cloud service returned an invalid private-project list.");
+  }
+  return value as CloudProjectListResponse;
+}
+
+function parseCloudProjectCreate(value: unknown): CloudProjectCreateResponse {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["project", "created"]) || !isProjectManifest(value.project, false) || typeof value.created !== "boolean") {
+    throw new Error("The cloud service returned an invalid project-create response.");
+  }
+  return value as CloudProjectCreateResponse;
+}
+
+function parseCloudProjectRename(value: unknown): CloudProjectRenameResponse {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["project"]) || !isProjectManifest(value.project, false)) {
+    throw new Error("The cloud service returned an invalid project-rename response.");
+  }
+  return value as CloudProjectRenameResponse;
+}
+
+function parseCloudProjectDelete(value: unknown): CloudProjectDeleteResponse {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["deleted", "revision"]) || value.deleted !== true
+    || typeof value.revision !== "number" || !Number.isSafeInteger(value.revision) || value.revision < 1) {
+    throw new Error("The cloud service returned an invalid project-delete response.");
+  }
+  return value as CloudProjectDeleteResponse;
 }
 
 export interface CloudCapabilities {
@@ -104,28 +156,30 @@ export async function listCloudRuns(projectId: string): Promise<CloudRunManifest
 }
 
 export async function listCloudProjects(): Promise<CloudProjectManifest[]> {
-  const result = await cloudRequest<{ projects: CloudProjectManifest[] }>("/workspace/projects");
+  const result = parseCloudProjectList(await cloudRequest<unknown>("/workspace/projects"));
   return result.projects;
 }
 
 export async function createCloudProjectMetadata(project: Pick<GuestProject, "id" | "name">): Promise<CloudProjectManifest> {
-  const result = await cloudRequest<{ project: Omit<CloudProjectManifest, "runCount">; created: boolean }>("/workspace/projects", {
+  const payload: operations["createPrivateProject"]["requestBody"]["content"]["application/json"] = project;
+  const result = parseCloudProjectCreate(await cloudRequest<unknown>("/workspace/projects", {
     method: "POST",
-    body: JSON.stringify(project),
-  });
+    body: JSON.stringify(payload),
+  }));
   return { ...result.project, runCount: 0 };
 }
 
 export async function renameCloudProjectMetadata(projectId: string, expectedRevision: number, name: string): Promise<void> {
-  await cloudRequest(`/workspace/projects/${encodeURIComponent(projectId)}`, {
+  const payload: operations["renamePrivateProject"]["requestBody"]["content"]["application/json"] = { expectedRevision, name };
+  parseCloudProjectRename(await cloudRequest<unknown>(`/workspace/projects/${encodeURIComponent(projectId)}`, {
     method: "PATCH",
-    body: JSON.stringify({ expectedRevision, name }),
-  });
+    body: JSON.stringify(payload),
+  }));
 }
 
 export async function deleteCloudProjectMetadata(projectId: string, expectedRevision: number): Promise<void> {
   const query = new URLSearchParams({ expectedRevision: String(expectedRevision) });
-  await cloudRequest(`/workspace/projects/${encodeURIComponent(projectId)}?${query}`, { method: "DELETE" });
+  parseCloudProjectDelete(await cloudRequest<unknown>(`/workspace/projects/${encodeURIComponent(projectId)}?${query}`, { method: "DELETE" }));
 }
 
 export async function syncCloudRuns(project: GuestProject, items: Array<{ run: GuestRunSnapshot; parentRunId: string | null }>): Promise<void> {

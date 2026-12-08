@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RunListSchema, RunManifestSchema, SyncBatchResultSchema, SyncBatchSchema, WorkspaceProjectCreateSchema, WorkspaceProjectDeleteSchema, WorkspaceProjectListSchema, WorkspaceProjectRenameSchema } from "./workspace.js";
+import { RunListSchema, RunManifestSchema, SyncBatchResultSchema, SyncBatchSchema, WorkspaceProjectCreateResultSchema, WorkspaceProjectCreateSchema, WorkspaceProjectDeleteResultSchema, WorkspaceProjectDeleteSchema, WorkspaceProjectListSchema, WorkspaceProjectRenameResultSchema, WorkspaceProjectRenameSchema } from "./workspace.js";
 import { LAB_MODULES } from "../../packages/module-registry/index.cjs";
 
 export const RequestIdSchema = z.uuid();
@@ -112,8 +112,11 @@ export const OPENAPI_DOCUMENT = {
       RunList: z.toJSONSchema(RunListSchema),
       WorkspaceProjects: z.toJSONSchema(WorkspaceProjectListSchema),
       WorkspaceProjectCreate: z.toJSONSchema(WorkspaceProjectCreateSchema),
+      WorkspaceProjectCreateResult: z.toJSONSchema(WorkspaceProjectCreateResultSchema),
       WorkspaceProjectRename: z.toJSONSchema(WorkspaceProjectRenameSchema),
+      WorkspaceProjectRenameResult: z.toJSONSchema(WorkspaceProjectRenameResultSchema),
       WorkspaceProjectDelete: z.toJSONSchema(WorkspaceProjectDeleteSchema),
+      WorkspaceProjectDeleteResult: z.toJSONSchema(WorkspaceProjectDeleteResultSchema),
     },
   },
   paths: {
@@ -201,7 +204,11 @@ export const OPENAPI_DOCUMENT = {
       post: {
         operationId: "createPrivateProject",
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectCreate" } } } },
-        responses: { "201": { description: "Private project created." }, "200": { description: "An identical retried create request was accepted." }, "409": { description: "Project quota or project ID conflict." } },
+        responses: {
+          "201": { description: "Private project created.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectCreateResult" } } } },
+          "200": { description: "An identical retried create request was accepted.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectCreateResult" } } } },
+          "409": { description: "Project quota or project ID conflict.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        },
       },
     },
     "/workspace/projects/{projectId}": {
@@ -209,12 +216,18 @@ export const OPENAPI_DOCUMENT = {
       patch: {
         operationId: "renamePrivateProject",
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectRename" } } } },
-        responses: { "200": { description: "Project renamed and revision incremented." }, "409": { description: "The expected project revision is stale or the project contains runs." } },
+        responses: {
+          "200": { description: "Project renamed and revision incremented.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectRenameResult" } } } },
+          "409": { description: "The expected project revision is stale or the project contains runs.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        },
       },
       delete: {
         operationId: "deletePrivateProject",
         parameters: [{ name: "expectedRevision", in: "query", required: true, schema: { type: "integer", minimum: 1 } }],
-        responses: { "200": { description: "Empty project soft-deleted and revision incremented." }, "409": { description: "The expected project revision is stale or the project contains runs." } },
+        responses: {
+          "200": { description: "Empty project soft-deleted and revision incremented.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectDeleteResult" } } } },
+          "409": { description: "The expected project revision is stale or the project contains runs.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        },
       },
     },
     "/workspace/runs": {

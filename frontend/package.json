@@ -66,7 +66,8 @@
     "test:lora": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/transformer/lora-adapter.test.mjs",
     "test:vector-core": "node --test tests/math/vector-core.test.mjs",
     "test:rl": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/rl/gridworld.test.mjs",
-    "generate-types": "openapi-typescript http://localhost:8000/openapi.json -o src/lib/api/types.ts"
+    "generate-types": "openapi-typescript http://localhost:8000/openapi.json -o src/lib/api/types.ts",
+    "generate-cloud-types": "npm --prefix ../api run export-cloud-openapi && openapi-typescript ../api/cloud-openapi.generated.json -o src/lib/api/cloud-types.ts"
   },
   "dependencies": {
     "@next/third-parties": "^16.2.9",
