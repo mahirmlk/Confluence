@@ -65,9 +65,13 @@ test("supported artifact producers expose explicit local save controls", () => {
 
 test("mapped CSV pipeline notebook export is local, source-checked, and reproduces the recorded holdout", () => {
   assert.match(library, /artifact\.module_id === "pipeline-engineering"[\s\S]*?downloadPipelineArtifactNotebook\(artifact\.envelope\)/u);
-  assert.match(pipelineNotebook, /Path\(input\("Path to the original CSV:/u);
+  assert.match(pipelineNotebook, /Path\(input\("Path to the original tabular file:/u);
   assert.match(pipelineNotebook, /actual_sha256 != E\["source_sha256"\]/u);
-  assert.match(pipelineNotebook, /if row and any\(value not in \(None, ""\) for value in row\.values\(\)\)/u);
+  assert.match(pipelineNotebook, /def delimited_records\(delimiter\)/u);
+  assert.match(pipelineNotebook, /E\["source_format"\] == "json"/u);
+  assert.match(pipelineNotebook, /parse_int=lambda token: token/u);
+  assert.match(pipelineNotebook, /E\["source_format"\] == "tsv"/u);
+  assert.match(pipelineNotebook, /E\["source_format"\] == "txt"/u);
   assert.match(pipelineNotebook, /actual_holdout_ids != expected_holdout_ids/u);
   assert.match(pipelineNotebook, /test_size=len\(E\["cases"\]\)/u);
   assert.match(pipelineNotebook, /summary\.evaluated_cases !== evaluation\.cases\.length/u);

@@ -539,6 +539,7 @@ export interface LocalPipelineRequest {
 }
 export interface LocalUploadedPipelineRequest {
   operation: "uploaded-pipeline";
+  source_format: "csv" | "tsv" | "txt" | "json";
   X: number[][];
   y: number[];
   feature_names: string[];
@@ -583,7 +584,7 @@ export interface LocalPipelineResult {
   config: { dataset_kind: "signal" | "null" | "mapped-csv"; n_samples: number; n_features: number; scaler: "standard" | "robust" | "minmax"; select_features: number; pca_components: number; classifier: "logistic-regression" | "decision-tree" | "random-forest"; hyperparameters: Record<string, number>; leakage: boolean; random_state: number };
   split: { strategy: string; n_train: number; n_test: number; test_fraction: number; random_state: number; train_indices: number[]; test_indices: number[]; train_row_ids?: string[]; test_row_ids?: string[] };
   input_schema: { feature_names: string[]; numeric_features: number[]; categorical_features: number[]; target_name: string; class_names: string[]; class_counts: number[]; missing_cells: number };
-  dataset?: { source_sha256: string; feature_names: string[]; target_name: string; class_names: string[]; source_row_count: number; included_row_count: number; excluded_row_count: number } | null;
+  dataset?: { source_sha256: string; source_format: "csv" | "tsv" | "txt" | "json"; feature_names: string[]; target_name: string; class_names: string[]; source_row_count: number; included_row_count: number; excluded_row_count: number } | null;
   nodes: LocalPipelineNode[];
   selected_features: string[];
   model_features: string[];

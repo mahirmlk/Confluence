@@ -11,6 +11,8 @@ export type PipelineEvaluationCase = {
 export type PipelineEvaluation = {
   evaluator_version: typeof PIPELINE_EVALUATOR_VERSION;
   source_sha256: string;
+  /** Absent only on historical CSV artifacts saved before source formats were recorded. */
+  source_format?: "csv" | "tsv" | "txt" | "json";
   feature_names: string[];
   target_name: string;
   class_names: [string, string];
@@ -185,6 +187,7 @@ export function pipelineEvaluationCompatibilityKey(evaluation: PipelineEvaluatio
   return JSON.stringify({
     evaluator_version: evaluation.evaluator_version,
     source_sha256: evaluation.source_sha256,
+    source_format: evaluation.source_format ?? "csv",
     feature_names: evaluation.feature_names,
     target_name: evaluation.target_name,
     class_names: evaluation.class_names,

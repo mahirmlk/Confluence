@@ -214,8 +214,9 @@ function validatePipelineEvaluationPayload(payload: Record<string, unknown>): bo
       ? !keysAre(hyperparameters, ["max_depth"]) || !Number.isInteger(hyperparameters.max_depth) || Number(hyperparameters.max_depth) < 1 || Number(hyperparameters.max_depth) > 20
       : !keysAre(hyperparameters, ["n_estimators"]) || !Number.isInteger(hyperparameters.n_estimators) || Number(hyperparameters.n_estimators) < 10 || Number(hyperparameters.n_estimators) > 100) return false;
   const evaluation = payload.evaluation;
-  if (!keysAre(evaluation, ["evaluator_version", "source_sha256", "feature_names", "target_name", "class_names", "source_row_count", "included_row_count", "excluded_row_count", "split", "positive_class_id", "score_order", "cases"])
+  if (!keysAre(evaluation, ["evaluator_version", "source_sha256", "source_format", "feature_names", "target_name", "class_names", "source_row_count", "included_row_count", "excluded_row_count", "split", "positive_class_id", "score_order", "cases"], ["evaluator_version", "source_sha256", "feature_names", "target_name", "class_names", "source_row_count", "included_row_count", "excluded_row_count", "split", "positive_class_id", "score_order", "cases"])
     || evaluation.evaluator_version !== PIPELINE_EVALUATOR_VERSION || typeof evaluation.source_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(evaluation.source_sha256)
+    || (Object.hasOwn(evaluation, "source_format") && !["csv", "tsv", "txt", "json"].includes(String(evaluation.source_format)))
     || !Array.isArray(evaluation.feature_names) || evaluation.feature_names.length !== config.n_features || evaluation.feature_names.some((name) => !boundedText(name, 128) || name.length === 0)
     || new Set(evaluation.feature_names).size !== evaluation.feature_names.length || !boundedText(evaluation.target_name, 128) || evaluation.target_name.length === 0
     || evaluation.feature_names.includes(evaluation.target_name as string)

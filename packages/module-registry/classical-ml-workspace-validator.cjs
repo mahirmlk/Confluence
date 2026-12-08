@@ -158,7 +158,7 @@ function validate(request) {
     : operation === "robustness"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "shift_kind", "shift_feature", "shift_value", "positive_prevalence", "random_state"]
     : operation === "uploaded-pipeline"
-      ? ["operation", "X", "y", "feature_names", "target_name", "class_names", "source_sha256", "row_ids", "source_row_count", "excluded_row_count", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "random_state"]
+      ? ["operation", "source_format", "X", "y", "feature_names", "target_name", "class_names", "source_sha256", "row_ids", "source_row_count", "excluded_row_count", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "random_state"]
     : operation === "pipeline"
       ? ["operation", "dataset_kind", "n_samples", "n_features", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "leakage", "random_state"]
     : operation === "clustering"
@@ -985,6 +985,9 @@ function validate(request) {
     return { ...request, operation, dataset_name: request.dataset_name };
   }
   if (operation === "uploaded-pipeline") {
+    if (!["csv", "tsv", "txt", "json"].includes(request.source_format)) {
+      throw new Error("Mapped pipeline source format must be CSV, TSV, delimited TXT, or row-object JSON.");
+    }
     const rowCount = request.X?.length;
     const featureCount = request.X?.[0]?.length;
     if (!Array.isArray(request.X) || !Number.isInteger(rowCount) || rowCount < 120 || rowCount > MAX_SAMPLES

@@ -1139,6 +1139,7 @@ json.dumps(result)
     return;
   }
   if (request.operation === "uploaded-pipeline") {
+    if (!["csv", "tsv", "txt", "json"].includes(request.source_format)) throw new Error("The uploaded pipeline source format is invalid.");
     sendProgress(requestId, "Splitting the mapped CSV rows first; imputation, scaling, feature selection, PCA and the classifier fit on training rows only…");
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
     const resultJson = await pyodide.runPythonAsync(`
@@ -1159,6 +1160,7 @@ json.dumps(result)
 `);
     pyodide.globals.delete("confluence_request_json");
     const result = JSON.parse(resultJson);
+    if (result.dataset) result.dataset.source_format = request.source_format;
     if (canceledRequests.has(requestId)) return;
     sendEvent(requestId, "result", {
       result,

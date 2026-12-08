@@ -30,6 +30,7 @@ function makeNotebookCells(envelope: RunArtifactEnvelope): Array<Record<string, 
   if (config.dataset_kind !== "mapped-csv" || !Array.isArray(evaluation.feature_names)
     || !Array.isArray(evaluation.class_names) || !Array.isArray(evaluation.cases)
     || typeof evaluation.source_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(evaluation.source_sha256)
+    || (evaluation.source_format !== undefined && !["csv", "tsv", "txt", "json"].includes(String(evaluation.source_format)))
     || typeof evaluation.target_name !== "string" || typeof evaluation.source_row_count !== "number"
     || typeof evaluation.included_row_count !== "number" || typeof config.random_state !== "number"
     || typeof config.select_features !== "number" || typeof config.pca_components !== "number"
@@ -56,7 +57,8 @@ function makeNotebookCells(envelope: RunArtifactEnvelope): Array<Record<string, 
     throw new Error("The saved artifact has a pipeline configuration unsupported by the notebook exporter.");
   }
 
-  const artifactSnapshot = JSON.stringify({ config, evaluation, summary });
+  const sourceFormat = evaluation.source_format === undefined ? "csv" : String(evaluation.source_format);
+  const artifactSnapshot = JSON.stringify({ config, evaluation: { ...evaluation, source_format: sourceFormat }, summary });
   const numpyVersion = trustedVersion(envelope.provenance.numpy_version);
   const sklearnVersion = trustedVersion(envelope.provenance.scikit_learn_version);
   const pythonVersion = trustedVersion(envelope.provenance.python_version);
@@ -66,7 +68,7 @@ function makeNotebookCells(envelope: RunArtifactEnvelope): Array<Record<string, 
   const intro = [
     "# Reproduce a local Confluence Pipeline Engineering run",
     "",
-    "This notebook reads the original CSV from a path you choose. It contains the run configuration, source SHA-256, mapping names, held-out row identities, and recorded metrics, but no uploaded feature rows.",
+    `This notebook reads the original ${sourceFormat.toUpperCase()}-format file from a path you choose. It contains the run configuration, source SHA-256, mapping names, held-out row identities, and recorded metrics, but no uploaded feature rows.`,
     "",
     "The first code cell checks the source hash and mapped complete-row count, then verifies that the stratified holdout has the same source row IDs. It fits the configured sklearn pipeline and prints measured metrics beside the saved run. A different scikit-learn version can produce small numerical differences; the artifact records the original runtime version.",
     "",
@@ -78,6 +80,7 @@ function makeNotebookCells(envelope: RunArtifactEnvelope): Array<Record<string, 
   ].join("\n");
   const code = `import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 
@@ -99,30 +102,89 @@ C = RUN["config"]
 E = RUN["evaluation"]
 EXPECTED = RUN["summary"]
 
-# Select the exact local CSV used for the saved run.
-CSV_PATH = Path(input("Path to the original CSV: ").strip()).expanduser()
-source_bytes = CSV_PATH.read_bytes()
+# Select the exact local tabular file used for the saved run.
+SOURCE_PATH = Path(input("Path to the original tabular file: ").strip()).expanduser()
+source_bytes = SOURCE_PATH.read_bytes()
 actual_sha256 = hashlib.sha256(source_bytes).hexdigest()
 if actual_sha256 != E["source_sha256"]:
     raise ValueError("Source SHA-256 differs from the saved run; refusing to report a reproduction.")
+source_text = source_bytes.decode("utf-8-sig", errors="strict")
 
-with CSV_PATH.open("r", encoding="utf-8-sig", newline="") as source:
-    reader = csv.DictReader(source)
-    if reader.fieldnames is None:
-        raise ValueError("The CSV must have a header row.")
-    headers = [name.strip() for name in reader.fieldnames]
-    if len(set(headers)) != len(headers):
-        raise ValueError("The CSV contains duplicate normalized headers.")
-    needed = [*E["feature_names"], E["target_name"]]
-    if any(name not in headers for name in needed):
-        raise ValueError("The CSV does not contain the saved feature and target mapping.")
-    # csv-studio omits completely empty records. Match that exact row numbering
-    # so source hash + row IDs continue to refer to the original mapped records.
-    raw_rows = [
-        {key.strip(): value for key, value in row.items() if key is not None}
-        for row in reader
-        if row and any(value not in (None, "") for value in row.values())
-    ]
+def reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("The JSON source contains a duplicate object key.")
+        result[key] = value
+    return result
+
+def reject_nonstandard_json_constant(value):
+    raise ValueError("The JSON source contains a non-standard numeric constant.")
+
+def delimited_records(delimiter):
+    records = list(csv.reader(io.StringIO(source_text, newline=""), delimiter=delimiter, strict=True))
+    # Match csv-studio: blank records with no non-empty cells are omitted before row IDs are assigned.
+    return [row for row in records if any(value != "" for value in row)]
+
+def rows_from_records(records):
+    if len(records) < 2:
+        raise ValueError("The selected delimited file needs a header and at least one data row.")
+    headers = [name.strip() for name in records[0]]
+    if not headers or any(not name for name in headers) or len(set(headers)) != len(headers):
+        raise ValueError("The selected delimited file has blank or duplicate normalized headers.")
+    if any(len(row) != len(headers) for row in records[1:]):
+        raise ValueError("The selected delimited file has a row with a different number of cells than its header.")
+    return [{headers[index]: value for index, value in enumerate(row)} for row in records[1:]]
+
+if E["source_format"] == "json":
+    objects = json.loads(source_text, parse_int=lambda token: token, parse_float=lambda token: token,
+                         parse_constant=reject_nonstandard_json_constant,
+                         object_pairs_hook=reject_duplicate_json_keys)
+    if not isinstance(objects, list) or not objects or not all(isinstance(row, dict) for row in objects):
+        raise ValueError("The JSON source must be a non-empty array of flat row objects.")
+    original_headers = list(objects[0].keys())
+    headers = [name.strip() for name in original_headers]
+    if not headers or any(not name for name in headers) or len(set(headers)) != len(headers):
+        raise ValueError("The JSON source has blank or duplicate normalized headers.")
+    raw_rows = []
+    for obj in objects:
+        # Compare original JSON keys before header trimming. A whitespace-padded key
+        # must not be accepted as equivalent to the first row's normalized key.
+        if len(obj) != len(original_headers) or set(obj) != set(original_headers):
+            raise ValueError("Every JSON row must have the same exact keys as the first row.")
+        normalized = {}
+        for original_key, key in zip(original_headers, headers):
+            value = obj[original_key]
+            if isinstance(value, (dict, list)):
+                raise ValueError("Nested JSON cells are not supported by this local dataset format.")
+            normalized[key.strip()] = "" if value is None else str(value).lower() if isinstance(value, bool) else str(value)
+        raw_rows.append(normalized)
+else:
+    if E["source_format"] == "csv":
+        raw_rows = rows_from_records(delimited_records(","))
+    elif E["source_format"] == "tsv":
+        raw_rows = rows_from_records(delimited_records("\\t"))
+    elif E["source_format"] == "txt":
+        candidates = []
+        for delimiter in (",", "\\t"):
+            try:
+                records = delimited_records(delimiter)
+                if records and len(records[0]) > 1:
+                    rows_from_records(records)
+                    candidates.append(records)
+            except (csv.Error, ValueError):
+                continue
+        if len(candidates) != 1:
+            raise ValueError("TXT delimiter is ambiguous or the file is not consistently comma- or tab-delimited.")
+        raw_rows = rows_from_records(candidates[0])
+
+headers = list(raw_rows[0].keys()) if raw_rows else []
+if not headers or len(set(name.strip() for name in headers)) != len(headers):
+    raise ValueError("The source has no valid unique header row.")
+headers = [name.strip() for name in headers]
+needed = [*E["feature_names"], E["target_name"]]
+if any(name not in headers for name in needed):
+    raise ValueError("The selected file does not contain the saved feature and target mapping.")
 
 if len(raw_rows) != E["source_row_count"]:
     raise ValueError("Parsed source row count differs from the saved run.")
@@ -132,7 +194,7 @@ for source_row_index, row in enumerate(raw_rows):
     if not label:
         continue
     if label not in E["class_names"]:
-        raise ValueError("The CSV contains a target class absent from the saved mapping.")
+        raise ValueError("The source contains a target class absent from the saved mapping.")
     values = []
     for name in E["feature_names"]:
         text = (row.get(name) or "").strip()

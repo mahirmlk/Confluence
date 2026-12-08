@@ -94,6 +94,7 @@ const pipelineRequest = (classifier, hyperparameters) => object({
 });
 const uploadedPipelineRequest = (classifier, hyperparameters) => object({
   operation: constant("uploaded-pipeline"),
+  source_format: enumeration("csv", "tsv", "txt", "json"),
   X: array(array({ type: "number" }, 2, 10), 120, 1000),
   y: array(integer(0, 1), 120, 1000),
   feature_names: array(string(128, 1), 2, 10, { uniqueItems: true }),

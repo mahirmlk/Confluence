@@ -16,6 +16,7 @@ const pipelineNotebook = read("../src/lib/compute/pipeline-notebook-export.ts");
 
 test("CSV handoff is a bounded, expiring, one-time same-origin IndexedDB transfer", () => {
   assert.match(handoff, /confluence-local-csv-handoff/);
+  assert.match(handoff, /ACCEPTED_EXTENSIONS = new Set\(\["csv", "tsv", "txt", "json"\]\)/);
   assert.match(handoff, /10 \* 1024 \* 1024/);
   assert.match(handoff, /15 \* 60 \* 1000/);
   assert.match(handoff, /transaction\.objectStore\(STORE_NAME\)\.put/);
@@ -80,14 +81,21 @@ test("Dataset Studio offers a bounded pipeline handoff that reuses the one-time 
   assert.match(studio, /mappingProfile\.classNames\.length !== 2/u);
   assert.match(studio, /\/labs\/pipelines\?pipelineCsvHandoff=1/u);
   assert.match(pipelineLab, /consumeCsvHandoff\(\)/u);
+  assert.match(pipelineLab, /file_type: extension as "csv" \| "tsv" \| "txt" \| "json"/u);
   assert.match(pipelineLab, /pipelineCsvHandoff/u);
   assert.match(pipelineLab, /csv-profile\.worker\.ts/u);
   assert.match(pipelineLab, /operation: "uploaded-pipeline"/u);
   assert.match(pipelineLab, /source_sha256: mappedCsv\.source_sha256/u);
+  assert.match(pipelineLab, /source_format: mappedCsv\.source_format/u);
+  assert.match(pipelineLab, /source_format: result\.dataset\.source_format/u);
   assert.match(pipelineLab, /row_ids: mappedCsv\.row_ids/u);
   assert.match(pipelineLab, /Rows with a blank target or incomplete\/non-numeric mapped feature were excluded/u);
-  assert.match(pipelineNotebook, /Path\(input\("Path to the original CSV: "\)\.strip\(\)\)\.expanduser\(\)/u);
-  assert.match(pipelineNotebook, /actual_sha256 != E\["source_sha256"\]:/u);
+  assert.match(pipelineNotebook, /Path\(input\("Path to the original tabular file: "\)\.strip\(\)\)\.expanduser\(\)/u);
+  assert.match(pipelineNotebook, /E\["source_format"\] == "json"/u);
+  assert.match(pipelineNotebook, /E\["source_format"\] == "tsv"/u);
+  assert.match(pipelineNotebook, /E\["source_format"\] == "txt"/u);
+  assert.match(pipelineNotebook, /reject_duplicate_json_keys/u);
+  assert.match(pipelineNotebook, /headers = \[name\.strip\(\) for name in original_headers\][\s\S]*?set\(obj\) != set\(original_headers\)/u);  assert.match(pipelineNotebook, /actual_sha256 != E\["source_sha256"\]:/u);
   assert.match(pipelineNotebook, /needed = \[\*E\["feature_names"\], E\["target_name"\]\]/u);
   assert.match(pipelineNotebook, /len\(X_rows\) != E\["included_row_count"\]:/u);
   assert.match(pipelineNotebook, /actual_holdout_ids != expected_holdout_ids/u);

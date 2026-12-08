@@ -55,9 +55,12 @@ test("Pipeline Engineering receives an explicit bounded CSV handoff and keeps it
   assert.match(source, /row_ids: mapped\.map\(\(row\) => `\$\{parsed\.sha256\}:\$\{row\.rowIndex\}`\)/u);
   assert.match(source, /operation: "uploaded-pipeline"/u);
   assert.match(source, /mappedCsv\.source_sha256/u);
+  assert.match(source, /mappedCsv\.source_format/u);
+  assert.match(source, /source_format: result\.dataset\.source_format/u);
+  assert.match(worker, /result\.dataset\.source_format = request\.source_format/u);
   assert.match(source, /mappedCsv\.excluded_row_count/u);
-  assert.match(source, /Mapped CSV removed; your synthetic pipeline settings were preserved\./u);
-  assert.match(source, /result\.dataset \? "The script asks you to select the original CSV/u);
+  assert.match(source, /Mapped dataset removed; your synthetic pipeline settings were preserved\./u);
+  assert.match(source, /result\.dataset \? "The script asks you to select the original local tabular file/u);
   assert.match(worker, /const request = validate\(rawRequest\)/u);
   assert.match(worker, /if \(request\.operation === "uploaded-pipeline"\)/u);
   assert.match(worker, /run_mapped_csv_pipeline_experiment\(/u);

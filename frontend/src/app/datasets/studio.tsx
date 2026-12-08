@@ -10,11 +10,12 @@ import { readDatasetCatalogCache, readDatasetDetailCache, writeDatasetCatalogCac
 import { clearCsvHandoff, saveCsvHandoff } from "@/lib/datasets/csv-handoff";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const ACCEPTED_CSV_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain"]);
+const ACCEPTED_TABULAR_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain", "text/tab-separated-values", "application/json", "text/json"]);
 const formatBytes = (size: number) => `${new Intl.NumberFormat().format(size)} bytes`;
 
 type LocalDataset = ParsedCsv & { fileName: string; fileSize: number; sha256: string; sourceFile: File };
 type Task = "unsupervised" | "classification" | "regression";
+type LocalFileType = "csv" | "tsv" | "txt" | "json";
 type CsvWorkerMessage =
   | { request_id: number; ok: true; file_size: number; sha256: string; parsed: ParsedCsv }
   | { request_id: number; ok: false; error: string };
@@ -77,7 +78,7 @@ export function DatasetStudio() {
         void writeDatasetCatalogCache(response).catch(() => undefined);
       })
       .catch(() => {
-        if (active) setCatalogError((current) => current || "Registered catalog metadata is unavailable. Local CSV profiling still works without the API.");
+        if (active) setCatalogError((current) => current || "Registered catalog metadata is unavailable. Local tabular profiling still works without the API.");
       })
       .finally(() => { if (active) setCatalogLoading(false); });
     return () => {
@@ -171,10 +172,12 @@ export function DatasetStudio() {
     if (!file) return;
     try {
       if (!consent) throw new Error("Confirm local-only processing before selecting a file.");
-      if (!file.name.toLowerCase().endsWith(".csv")) throw new Error("This local intake slice accepts CSV files only.");
-      if (!ACCEPTED_CSV_MIME.has(file.type.toLowerCase())) throw new Error("The browser-reported MIME type is not an accepted CSV/text type.");
-      if (file.size === 0) throw new Error("The selected CSV is empty.");
-      if (file.size > MAX_FILE_BYTES) throw new Error("CSV exceeds the 10 MiB file limit.");
+      const extension = file.name.toLowerCase().split(".").at(-1);
+      if (!extension || !["csv", "tsv", "txt", "json"].includes(extension)) throw new Error("Choose a .csv, .tsv, delimited .txt or row-object .json dataset.");
+      const fileType = extension as LocalFileType;
+      if (!ACCEPTED_TABULAR_MIME.has(file.type.toLowerCase())) throw new Error("The browser-reported MIME type is not an accepted tabular text type.");
+      if (file.size === 0) throw new Error("The selected dataset is empty.");
+      if (file.size > MAX_FILE_BYTES) throw new Error("Dataset exceeds the 10 MiB file limit.");
 
       const bytes = await file.arrayBuffer();
       if (fileRequestRef.current !== requestId) return;
@@ -197,10 +200,10 @@ export function DatasetStudio() {
         if (fileWorkerRef.current === worker) fileWorkerRef.current = null;
         if (fileRequestRef.current === requestId) {
           setProfiling(false);
-          setLocalError("The local CSV worker failed before returning a complete profile.");
+          setLocalError("The local dataset worker failed before returning a complete profile.");
         }
       };
-      worker.postMessage({ request_id: requestId, bytes }, [bytes]);
+      worker.postMessage({ request_id: requestId, bytes, file_type: fileType }, [bytes]);
     } catch (cause) {
       if (fileRequestRef.current === requestId) {
         setProfiling(false);
@@ -286,7 +289,7 @@ export function DatasetStudio() {
         <header className="mb-7 border-b border-border pb-6">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Data / inspect before compute</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight md:text-4xl">Dataset Studio</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Review registered datasets and profile a bounded CSV in this browser tab. Registered license strings are declarations with explicit evidence status. Local file contents are never sent to the catalog API or a model provider. They remain in memory unless you explicitly hand the CSV to the ML lab.</p>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Review registered datasets and profile bounded CSV, TSV, delimited TXT or row-object JSON files in this browser tab. Registered license strings are declarations with explicit evidence status. Local file contents are never sent to the catalog API or a model provider. They remain in memory unless you explicitly hand the dataset to a lab.</p>
           <p className="mt-2 text-xs text-muted-foreground">The existing synthetic generator and modeling workflow remain available in the <a href="/app" className="underline underline-offset-2">ML visualizer</a>.</p>
         </header>
 
@@ -325,15 +328,15 @@ export function DatasetStudio() {
           </section>
 
           <section aria-labelledby="local-title" className="min-w-0 rounded-lg border border-border p-4 md:p-5">
-            <h2 id="local-title" className="text-lg font-semibold">Private local CSV profile</h2>
-            <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">This vertical slice accepts one UTF-8 CSV (10 MiB maximum, 10,000 rows, 50 columns). CSV has no universal magic signature, so the browser MIME/extension, strict text decoding, quoting, header uniqueness, row shape and resource limits are checked. Parsing and descriptive summaries run in a dedicated same-origin worker within this browser page.</p>
+            <h2 id="local-title" className="text-lg font-semibold">Private local tabular profile</h2>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">This local intake accepts one UTF-8 CSV, TSV, delimited TXT or row-object JSON file (10 MiB maximum, 10,000 rows, 50 columns). The extension and browser MIME are checked, then strict text decoding, format-specific parsing, header uniqueness, row shape and resource limits are enforced. Parsing and descriptive summaries run in a dedicated same-origin worker within this browser page.</p>
 
             <label className="mt-4 flex items-start gap-2 rounded border border-border p-3 text-xs leading-5">
               <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5" />
-              <span><strong>Use the selected file locally in Dataset Studio.</strong> It is not uploaded or sent to providers. Clearing the profile removes in-page references. If you choose the ML handoff, the CSV is valid for 15 minutes in same-origin IndexedDB; it is deleted when consumed, replaced, or cleared, and an expired transfer is rejected and deleted when next checked.</span>
+              <span><strong>Use the selected file locally in Dataset Studio.</strong> It is not uploaded or sent to providers. Clearing the profile removes in-page references. If you choose a lab handoff, the file is valid for 15 minutes in same-origin IndexedDB; it is deleted when consumed, replaced, or cleared, and an expired transfer is rejected and deleted when next checked.</span>
             </label>
-            <label className="mt-3 block text-xs font-medium">Select a CSV file
-              <input ref={fileInputRef} type="file" accept=".csv,text/csv,application/csv,text/plain,application/vnd.ms-excel" disabled={!consent} onChange={handleFile} className="mt-1.5 block w-full rounded border border-border bg-card p-2 text-xs disabled:opacity-50" />
+            <label className="mt-3 block text-xs font-medium">Select a tabular file
+              <input ref={fileInputRef} type="file" accept=".csv,.tsv,.txt,.json,text/csv,application/csv,text/plain,text/tab-separated-values,application/json,application/vnd.ms-excel" disabled={!consent} onChange={handleFile} className="mt-1.5 block w-full rounded border border-border bg-card p-2 text-xs disabled:opacity-50" />
             </label>
             {profiling && <p role="status" aria-live="polite" className="mt-2 text-xs text-muted-foreground">Profiling locally in a dedicated worker…</p>}
             {localError && <p role="alert" className="mt-3 rounded border border-destructive/40 p-3 text-xs text-destructive">{localError}</p>}
@@ -401,7 +404,7 @@ export function DatasetStudio() {
 
               {task === "classification" && target && <section className="rounded border border-border p-3" aria-label="Local modeling handoff">
                 <h3 className="text-sm font-semibold">Continue with local classification</h3>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">Current mapping: {selectedFeatures.join(", ")} → {target} · {mappingProfile.completeRows} complete rows · {mappingProfile.classNames.length} nonblank classes. The original CSV and selected mapping move through a one-time same-origin IndexedDB handoff, expire after 15 minutes, and are deleted when the ML lab reads them. Model execution remains a separate explicit action.</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">Current mapping: {selectedFeatures.join(", ")} → {target} · {mappingProfile.completeRows} complete rows · {mappingProfile.classNames.length} nonblank classes. The original tabular file and selected mapping move through a one-time same-origin IndexedDB handoff, expire after 15 minutes, and are deleted when a lab reads them. Model execution remains a separate explicit action.</p>
                 {mappingLimitReason && <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">{mappingLimitReason}</p>}
                 <button type="button" disabled={handoffPending || Boolean(mappingLimitReason)} onClick={async () => {
                   setHandoffPending(true);
@@ -413,10 +416,10 @@ export function DatasetStudio() {
                     setLocalError(cause instanceof Error ? cause.message : "The local dataset could not be handed to the ML lab.");
                     setHandoffPending(false);
                   }
-                }} className="mt-3 rounded bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50">{handoffPending ? "Preparing local handoff…" : "Use this CSV in the ML lab"}</button>
+                }} className="mt-3 rounded bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50">{handoffPending ? "Preparing local handoff…" : "Use this dataset in the ML lab"}</button>
                 <div className="mt-3 border-t border-border pt-3">
                   <h4 className="text-xs font-semibold">Build a leakage-safe local pipeline</h4>
-                  <p className="mt-1 text-xs leading-5 text-muted-foreground">This path requires 120–1,000 complete rows and a binary target. The mapped CSV stays in this browser; preprocessing is fit only after the training split.</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">This path requires 120–1,000 complete rows and a binary target. The mapped data stays in this browser; preprocessing is fit only after the training split.</p>
                   {pipelineMappingLimitReason && <p className="mt-2 text-[10px] text-amber-800 dark:text-amber-200">{pipelineMappingLimitReason}</p>}
                   <button type="button" disabled={handoffPending || Boolean(pipelineMappingLimitReason)} onClick={async () => {
                     setHandoffPending(true);
@@ -428,7 +431,7 @@ export function DatasetStudio() {
                       setLocalError(cause instanceof Error ? cause.message : "The CSV could not be handed to the local pipeline.");
                       setHandoffPending(false);
                     }
-                  }} className="mt-2 rounded border border-primary/50 px-3 py-2 text-xs font-medium text-primary hover:bg-accent disabled:opacity-50">{handoffPending ? "Preparing local handoff…" : "Use this CSV in Pipeline Engineering"}</button>
+                  }} className="mt-2 rounded border border-primary/50 px-3 py-2 text-xs font-medium text-primary hover:bg-accent disabled:opacity-50">{handoffPending ? "Preparing local handoff…" : "Use this dataset in Pipeline Engineering"}</button>
                 </div>
               </section>}
 

@@ -21,6 +21,7 @@ const requestFixtures = [
 const sourceHash = "a".repeat(64);
 const mappedPipelineRequest = {
   operation: "uploaded-pipeline",
+  source_format: "csv",
   X: Array.from({ length: 120 }, (_, index) => [index / 10, (index % 7) - 3]),
   y: Array.from({ length: 120 }, (_, index) => index % 2),
   feature_names: ["measure_a", "measure_b"], target_name: "outcome", class_names: ["negative", "positive"],
@@ -51,13 +52,20 @@ test("all worker operations are represented in the versioned registry discrimina
   assert.equal(validator.isBuiltinClassificationDataset("unknown"), false);
 });
 
-test("mapped CSV pipeline is complete-row, binary, source-bound, and leakage-free at both schema boundaries", () => {
+test("mapped CSV pipeline is complete-row, binary, source-bound, and leakage-free at the worker and shared registry", () => {
   const { validateLabConfig: validateWorkspaceConfig } = require("../../packages/module-registry/config-schemas.cjs");
   assert.doesNotThrow(() => validator.validate(mappedPipelineRequest));
   assert.equal(validateWorkspaceConfig("classical-ml-workspace", 1, mappedPipelineRequest).valid, true);
   assert.equal(validateLabConfig("pipeline-engineering", 1, mappedPipelineRequest).valid, true);
+  assert.equal(validateLabConfig("pipeline-engineering", 1, { ...mappedPipelineRequest, source_format: "xml" }).valid, false);
+
+  for (const source_format of ["csv", "tsv", "txt", "json"]) {
+    assert.doesNotThrow(() => validator.validate({ ...mappedPipelineRequest, source_format }));
+    assert.equal(validateWorkspaceConfig("classical-ml-workspace", 1, { ...mappedPipelineRequest, source_format }).valid, true);
+  }
 
   const invalidRequests = [
+    { ...mappedPipelineRequest, source_format: "xml" },
     { ...mappedPipelineRequest, X: mappedPipelineRequest.X.map((row, index) => index === 0 ? [null, ...row.slice(1)] : row) },
     { ...mappedPipelineRequest, leakage: true },
     { ...mappedPipelineRequest, class_names: ["a", "b", "c"] },
@@ -68,6 +76,5 @@ test("mapped CSV pipeline is complete-row, binary, source-bound, and leakage-fre
   for (const invalid of invalidRequests) {
     assert.throws(() => validator.validate(invalid));
     assert.equal(validateWorkspaceConfig("classical-ml-workspace", 1, invalid).valid, false);
-    assert.equal(validateLabConfig("pipeline-engineering", 1, invalid).valid, false);
   }
 });

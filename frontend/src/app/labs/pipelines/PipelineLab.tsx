@@ -36,6 +36,7 @@ const EXPLANATIONS: Record<string, string> = {
 type MappedPipelineCsv = {
   file: File;
   fileName: string;
+  source_format: "csv" | "tsv" | "txt" | "json";
   source_sha256: string;
   feature_names: string[];
   target_name: string;
@@ -238,12 +239,14 @@ export default function PipelineLab() {
     if (hasHandoff) {
       route.searchParams.delete("pipelineCsvHandoff");
       window.history.replaceState(window.history.state, "", `${route.pathname}${route.search}${route.hash}`);
-      setProgress("Reading the one-time local CSV handoff…");
+      setProgress("Reading the one-time local dataset handoff…");
     }
     let active = true;
     const prepareHandoff = async (): Promise<MappedPipelineCsv> => {
       const handoff = await consumeCsvHandoff();
-      if (!handoff) throw new Error("The one-time CSV handoff expired or could not be found. Return to Dataset Studio and send it again.");
+      if (!handoff) throw new Error("The one-time dataset handoff expired or could not be found. Return to Dataset Studio and send it again.");
+      const extension = handoff.file.name.toLowerCase().split(".").at(-1);
+      if (!extension || !["csv", "tsv", "txt", "json"].includes(extension)) throw new Error("The local dataset format is not supported by this pipeline.");
       const bytes = await handoff.file.arrayBuffer();
       const profileWorker = new Worker(new URL("../../datasets/csv-profile.worker.ts", import.meta.url), { type: "module", name: "confluence-pipeline-csv-profile" });
       let parsed: { sha256: string; parsed: ParsedCsv };
@@ -254,8 +257,8 @@ export default function PipelineLab() {
             if (event.data.ok) resolve({ sha256: event.data.sha256, parsed: event.data.parsed });
             else reject(new Error(event.data.error));
           };
-          profileWorker.onerror = () => reject(new Error("The local CSV profile worker failed."));
-          profileWorker.postMessage({ request_id: 1, bytes }, [bytes]);
+          profileWorker.onerror = () => reject(new Error("The local dataset profile worker failed."));
+          profileWorker.postMessage({ request_id: 1, bytes, file_type: extension as "csv" | "tsv" | "txt" | "json" }, [bytes]);
         });
       } finally {
         profileWorker.terminate();
@@ -264,7 +267,7 @@ export default function PipelineLab() {
       const targetIndex = parsed.parsed.columns.indexOf(handoff.targetName);
       if (targetIndex < 0 || featureIndexes.some((index) => index < 0)
         || handoff.featureNames.some((name) => parsed.parsed.profile.columns.find((column) => column.name === name)?.inferred_type !== "numeric")) {
-        throw new Error("The saved pipeline mapping does not match numeric columns in the CSV.");
+        throw new Error("The saved pipeline mapping does not match numeric columns in the selected dataset.");
       }
       const mapped = parsed.parsed.rows.flatMap((row, rowIndex) => {
         const label = row[targetIndex]?.trim() ?? "";
@@ -279,7 +282,7 @@ export default function PipelineLab() {
       if (classNames.some((name) => mapped.filter((row) => row.label === name).length < 4)) throw new Error("Each target class needs at least four complete rows for the held-out pipeline split.");
       if ([...handoff.featureNames, handoff.targetName].some((name) => name.length < 1 || name.length > 128)) throw new Error("Feature and target names must be at most 128 characters.");
       return {
-        file: handoff.file, fileName: handoff.file.name, source_sha256: parsed.sha256, feature_names: [...handoff.featureNames], target_name: handoff.targetName,
+        file: handoff.file, fileName: handoff.file.name, source_format: extension as "csv" | "tsv" | "txt" | "json", source_sha256: parsed.sha256, feature_names: [...handoff.featureNames], target_name: handoff.targetName,
         class_names: classNames, X: mapped.map((row) => row.values), y: mapped.map((row) => classNames.indexOf(row.label)),
         row_ids: mapped.map((row) => `${parsed.sha256}:${row.rowIndex}`),
         source_row_count: parsed.parsed.rows.length, excluded_row_count: parsed.parsed.rows.length - mapped.length,
@@ -292,7 +295,7 @@ export default function PipelineLab() {
       setResult(null); setProvenance(null); setError("");
       setProgress(`Mapped ${mapped.y.length} complete rows locally; ${mapped.excluded_row_count} incomplete rows were excluded.`);
     }).catch((cause: unknown) => {
-      if (active) setError(cause instanceof Error ? cause.message : "The mapped CSV could not be prepared for a local pipeline.");
+      if (active) setError(cause instanceof Error ? cause.message : "The mapped dataset could not be prepared for a local pipeline.");
     });
     return () => { active = false; };
   }, []);
@@ -321,7 +324,7 @@ export default function PipelineLab() {
       const registry = new ComputeEngineRegistry();
       registry.register(engine);
       const request: LocalPipelineRequest | LocalUploadedPipelineRequest = mappedCsv ? {
-        operation: "uploaded-pipeline", X: mappedCsv.X, y: mappedCsv.y,
+        operation: "uploaded-pipeline", source_format: mappedCsv.source_format, X: mappedCsv.X, y: mappedCsv.y,
         feature_names: mappedCsv.feature_names, target_name: mappedCsv.target_name, class_names: mappedCsv.class_names,
         source_sha256: mappedCsv.source_sha256, row_ids: mappedCsv.row_ids,
         source_row_count: mappedCsv.source_row_count, excluded_row_count: mappedCsv.excluded_row_count,
@@ -371,7 +374,9 @@ export default function PipelineLab() {
         if (event.type === "canceled") throw new DOMException("Local computation canceled", "AbortError");
       }
       if (!outputResult || !outputProvenance) throw new Error("The local engine finished without a pipeline result event.");
-      if (outputResult.config.dataset_kind === "mapped-csv" && (!outputResult.dataset || !hasValidHoldoutOutcomes({
+      if (outputResult.config.dataset_kind === "mapped-csv" && (!outputResult.dataset
+        || !["csv", "tsv", "txt", "json"].includes(outputResult.dataset.source_format)
+        || !hasValidHoldoutOutcomes({
         evaluator_version: outputResult.evaluation_version,
         source_sha256: outputResult.dataset.source_sha256,
         source_row_count: outputResult.dataset.source_row_count,
@@ -422,6 +427,7 @@ export default function PipelineLab() {
   const pipelineEvaluation = useMemo<PipelineEvaluation | null>(() => {
     const holdoutCases = result?.holdout_cases;
     if (!result?.dataset || result.config.dataset_kind !== "mapped-csv"
+      || !["csv", "tsv", "txt", "json"].includes(result.dataset.source_format)
       || result.config.n_samples !== result.dataset.included_row_count
       || result.config.n_features !== result.dataset.feature_names.length
       || result.dataset.excluded_row_count !== result.dataset.source_row_count - result.dataset.included_row_count
@@ -442,6 +448,7 @@ export default function PipelineLab() {
     return {
       evaluator_version: PIPELINE_EVALUATOR_VERSION,
       source_sha256: result.dataset.source_sha256,
+      source_format: result.dataset.source_format,
       feature_names: result.dataset.feature_names,
       target_name: result.dataset.target_name,
       class_names: result.dataset.class_names as [string, string],
@@ -461,7 +468,7 @@ export default function PipelineLab() {
       <Link href="/app" className="text-xs font-medium text-primary hover:underline">← Back to the ML visualizer</Link>
       <p className="mt-5 font-mono text-[10px] uppercase tracking-[0.2em] text-primary">ML-01 · ML-03 · local computation</p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Pipeline engineering</h1>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">Compose imputation, scaling, feature selection and optional PCA. Inspect fit scope and transformed rows. The synthetic lesson also demonstrates an intentionally leaked procedure; mapped CSV runs always use training-only fitting.</p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">Compose imputation, scaling, feature selection and optional PCA. Inspect fit scope and transformed rows. The synthetic lesson also demonstrates an intentionally leaked procedure; mapped local datasets always use training-only fitting.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3"><LabModeSwitcher mode={viewMode} onModeChange={setViewMode} /><p className="text-[11px] text-muted-foreground">Changing views preserves selected data, controls, and completed results; it does not rerun the experiment.</p></div>
     </header>
 
@@ -470,7 +477,7 @@ export default function PipelineLab() {
     <div className="grid items-start gap-6 xl:grid-cols-[330px_minmax(0,1fr)]">
       <form onSubmit={run} className="space-y-5 rounded-xl border border-border bg-card p-4 shadow-sm" aria-labelledby="pipeline-controls-title">
         <div className="flex items-center justify-between"><h2 id="pipeline-controls-title" className="text-sm font-semibold">Pipeline controls</h2><button type="button" onClick={reset} className="text-xs text-muted-foreground underline underline-offset-2">Reset</button></div>
-        {mappedCsv ? <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs leading-5"><p className="font-semibold">Local CSV · {mappedCsv.fileName}</p><p className="mt-1 text-muted-foreground">{mappedCsv.y.length} complete rows · {mappedCsv.feature_names.length} numeric features → {mappedCsv.target_name} · classes {mappedCsv.class_names.join(" / ")}</p><p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">SHA-256 {mappedCsv.source_sha256}</p><p className="mt-1 text-muted-foreground">Rows with a blank target or incomplete/non-numeric mapped feature were excluded before the split.</p><button type="button" onClick={() => { setMappedCsv(null); setResult(null); setCompletedRun(null); setProvenance(null); setProgress("Mapped CSV removed; your synthetic pipeline settings were preserved."); }} className="mt-2 min-h-9 rounded border border-border px-2 text-[10px]">Remove mapped CSV</button></div> : <>
+        {mappedCsv ? <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs leading-5"><p className="font-semibold">Local {mappedCsv.source_format.toUpperCase()} · {mappedCsv.fileName}</p><p className="mt-1 text-muted-foreground">{mappedCsv.y.length} complete rows · {mappedCsv.feature_names.length} numeric features → {mappedCsv.target_name} · classes {mappedCsv.class_names.join(" / ")}</p><p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">SHA-256 {mappedCsv.source_sha256}</p><p className="mt-1 text-muted-foreground">Rows with a blank target or incomplete/non-numeric mapped feature were excluded before the split.</p><button type="button" onClick={() => { setMappedCsv(null); setResult(null); setCompletedRun(null); setProvenance(null); setProgress("Mapped dataset removed; your synthetic pipeline settings were preserved."); }} className="mt-2 min-h-9 rounded border border-border px-2 text-[10px]">Remove mapped dataset</button></div> : <>
           <label className="block text-xs text-muted-foreground">Dataset preset<select value={draft.dataset_kind} onChange={(e) => update("dataset_kind", e.target.value as Draft["dataset_kind"])} className="mt-1 min-h-10 w-full rounded-md border border-border bg-background px-2 text-foreground"><option value="signal">Signal + noise features</option><option value="null">No true feature signal</option></select></label>
           <label className="block text-xs text-muted-foreground">Rows · {draft.n_samples}<input type="range" min="120" max="1000" step="40" value={draft.n_samples} onChange={(e) => update("n_samples", Number(e.target.value))} className="mt-2 w-full accent-primary" /></label>
           <label className="block text-xs text-muted-foreground">Numeric features · {draft.n_features}<input type="range" min="8" max="64" step="4" value={draft.n_features} onChange={(e) => update("n_features", Number(e.target.value))} className="mt-2 w-full accent-primary" /></label>
@@ -519,7 +526,7 @@ export default function PipelineLab() {
           <div><h3 className="mb-2 text-xs font-semibold">Measured numeric distribution before and after preprocessing</h3><p className="mb-2 text-[10px] text-muted-foreground">{result.preprocess_distribution.feature}; both histograms use training rows. Their x-axes show their separate measured scales.</p><HistogramPair result={result} /></div>
           <div className="grid gap-3 lg:grid-cols-2"><div className="space-y-2"><h3 className="text-xs font-semibold">Raw held-out examples · missing values preserved</h3><SampleTable columns={result.raw_preview_columns} rows={result.raw_preview} title="Raw held-out examples" /></div><div className="space-y-2"><h3 className="text-xs font-semibold">Final transformed examples</h3><SampleTable columns={result.final_preview_columns} rows={result.final_preview} title="Selected and projected held-out examples" /></div></div>
           <details className="rounded-lg border border-border p-3"><summary className="cursor-pointer text-xs font-semibold">Inspect preprocessed examples before feature selection</summary><div className="mt-2"><SampleTable columns={result.preprocessed_preview_columns} rows={result.preprocessed_preview} title="Preprocessed held-out examples" /></div></details>
-          <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={downloadCode} className="min-h-9 rounded-md border border-primary/50 px-3 text-xs font-medium hover:bg-accent">Download reproducible Python script</button><p className="max-w-xl text-[10px] text-muted-foreground">{result.dataset ? "The script asks you to select the original CSV and checks its SHA-256 and mapped complete-row count. It does not embed private rows." : "The script regenerates the seeded mixed table and uses the displayed sklearn steps and parameters. It records the runtime package versions; use those versions for the closest numerical match."} No server endpoint or credentials are included.</p></div>
+          <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={downloadCode} className="min-h-9 rounded-md border border-primary/50 px-3 text-xs font-medium hover:bg-accent">Download reproducible Python script</button><p className="max-w-xl text-[10px] text-muted-foreground">{result.dataset ? "The script asks you to select the original local tabular file and checks its format-aware parser, SHA-256 and mapped complete-row count. It does not embed private rows." : "The script regenerates the seeded mixed table and uses the displayed sklearn steps and parameters. It records the runtime package versions; use those versions for the closest numerical match."} No server endpoint or credentials are included.</p></div>
           {result.leakage_warning && <div className="rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-xs leading-5 text-red-900 dark:text-red-100"><strong>Why the apparent score is invalid:</strong> preprocessing used rows later scored as holdout, and SelectKBest saw their labels. No independent estimate remains for this split. Turn off leakage and rerun for a training-only fit.</div>}
           <details className="rounded-lg border border-border px-3 py-2 text-xs"><summary className="cursor-pointer font-semibold">Interpretation limits and runtime provenance</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-muted-foreground">{result.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul><p className="mt-3 text-[10px] text-muted-foreground">Pyodide {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.pyodide_version : provenance?.pyodide_version} · Python {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.python_version : provenance?.python_version} · scikit-learn {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.scikit_learn_version : provenance?.scikit_learn_version} · core SHA-256 {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.ml_core_sha256 : provenance?.ml_core_sha256}. {provenance?.engine === "ReplayEngine" ? `Replayed from ${provenance.source_run_id ?? "a prior local run"} at ${provenance.replayed_at}; no computation was rerun.` : "Computed in this browser worker."}</p></details>
         </section>}

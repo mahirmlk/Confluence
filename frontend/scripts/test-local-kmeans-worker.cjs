@@ -1145,6 +1145,7 @@ test("mapped CSV pipeline loads only scikit-learn and delegates to the shared ma
   const rowIds = Array.from({ length: 120 }, (_, index) => `${sourceHash}:${index}`);
   await harness.dispatch({ type: "run", request_id: 89, request: {
     operation: "uploaded-pipeline",
+    source_format: "csv",
     X: Array.from({ length: 120 }, (_, index) => [index / 10, (index % 7) - 3]),
     y: Array.from({ length: 120 }, (_, index) => index % 2),
     feature_names: ["measure_a", "measure_b"], target_name: "outcome", class_names: ["negative", "positive"],

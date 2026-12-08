@@ -3,7 +3,8 @@ const STORE_NAME = "handoff";
 const HANDOFF_KEY = "pending";
 const HANDOFF_TTL_MS = 15 * 60 * 1000;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const ACCEPTED_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain"]);
+const ACCEPTED_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain", "text/tab-separated-values", "application/json", "text/json"]);
+const ACCEPTED_EXTENSIONS = new Set(["csv", "tsv", "txt", "json"]);
 
 interface HandoffRecord {
   key: typeof HANDOFF_KEY;
@@ -27,10 +28,11 @@ function openDatabase(): Promise<IDBDatabase> {
 }
 
 function validateFile(file: File) {
-  if (!file.name.toLowerCase().endsWith(".csv") || !ACCEPTED_MIME.has(file.type.toLowerCase())) {
-    throw new Error("Only a CSV file with an accepted browser MIME type can be handed to the ML lab.");
+  const extension = file.name.toLowerCase().split(".").at(-1);
+  if (!extension || !ACCEPTED_EXTENSIONS.has(extension) || !ACCEPTED_MIME.has(file.type.toLowerCase())) {
+    throw new Error("Only a CSV, TSV, delimited TXT or row-object JSON file with an accepted browser MIME type can be handed to a lab.");
   }
-  if (file.size < 1 || file.size > MAX_FILE_BYTES) throw new Error("The CSV handoff must be between 1 byte and 10 MiB.");
+  if (file.size < 1 || file.size > MAX_FILE_BYTES) throw new Error("The local dataset handoff must be between 1 byte and 10 MiB.");
 }
 
 /** Store a user-requested, short-lived, same-origin local transfer. No server or provider is contacted. */
@@ -99,7 +101,7 @@ export async function consumeCsvHandoff(): Promise<{ file: File; targetName: str
     });
     if (!record || !Number.isFinite(record.expiresAt) || record.expiresAt < Date.now() || !(record.blob instanceof Blob)
       || record.blob.size < 1 || record.blob.size > MAX_FILE_BYTES
-      || typeof record.fileName !== "string" || !record.fileName.toLowerCase().endsWith(".csv")
+      || typeof record.fileName !== "string" || !ACCEPTED_EXTENSIONS.has(record.fileName.toLowerCase().split(".").at(-1) ?? "")
       || typeof record.targetName !== "string" || record.targetName.length < 1 || record.targetName.length > 128
       || !Array.isArray(record.featureNames) || record.featureNames.length < 2 || record.featureNames.length > 10
       || record.featureNames.some((name) => typeof name !== "string" || name.length < 1 || name.length > 128 || name === record.targetName)
