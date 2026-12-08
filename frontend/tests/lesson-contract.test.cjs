@@ -151,7 +151,9 @@ test("restoring a saved configuration cancels all prior-config evaluation handle
     assert.ok(restoreConfig.includes(output), `${output} should be cleared when draft settings are restored`);
   }
 
-  const pointChange = page.slice(page.indexOf("const handleCustomPointsChange = useCallback"), page.indexOf("const [localCsvInput", page.indexOf("const handleCustomPointsChange = useCallback"));
+  const pointChangeStart = page.indexOf("const handleCustomPointsChange = useCallback");
+  const pointChangeEnd = page.indexOf("const [localCsvInput", pointChangeStart);
+  const pointChange = page.slice(pointChangeStart, pointChangeEnd);
   assert.match(pointChange, /localMetricsGenerationRef\.current\+\+/u);
   assert.match(pointChange, /cancelLocalRequest\(localMetricsRequestRef\.current\)/u);
   assert.match(pointChange, /setLocalMetricsLoading\(false\)/u);

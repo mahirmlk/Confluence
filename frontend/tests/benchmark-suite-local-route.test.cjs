@@ -10,6 +10,7 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   const component = read("src/components/compare/BenchmarkSuite.tsx");
   const localHandler = component.slice(component.indexOf("const startBenchmark = useCallback"), component.indexOf("const startServerBenchmark = useCallback"));
   const worker = read("public/workers/ml-core.worker.js");
+  const validator = read("public/workers/classical-ml-workspace-validator.js");
   const engine = read("src/lib/compute/experiment-engine.ts");
   const coordinator = read("src/lib/compute/pyodide-run-coordinator.ts");
   const core = read("../packages/ml-core/src/confluence_ml/algorithms/classification.py");
@@ -30,8 +31,8 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   assert.match(component, /algoScoreCounts\[r\.algorithm\] \+= 1/u);
   assert.match(component, /title=\{r\?\.error/u);
   assert.match(component, /error\?: string \| null/u);
-  assert.match(worker, /request\.n_samples > 400/u);
-  assert.match(worker, /work > 600_000_000/u);
+  assert.match(worker, /const request = validate\(rawRequest\)/u);
+  assert.match(validator, /operation === "benchmark-suite"[\s\S]*?request\.n_samples > 400[\s\S]*?work > 600_000_000/u);
   assert.match(worker, /run_classification_benchmark/u);
   assert.match(core, /"peak_memory_kb": None/u);
   assert.match(engine, /"algorithm-race", "benchmark-suite"/u);

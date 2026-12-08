@@ -22,7 +22,8 @@ test("guardrails route binds visible controls to the persistent bounded local wo
   assert.match(component, /onClick=\{tryWrite\}/u);
   assert.match(component, /onClick=\{\(\) => decide\("approve"\)\}/u);
   assert.match(component, /onClick=\{\(\) => decide\("deny"\)\}/u);
-  assert.match(component, /setResourceText\(untrustedResource\?\.text/u);
+  assert.match(component, /const resourceText = state\?\.resourceText \?\? ""/u);
+  assert.match(component, /<strong className="text-xs uppercase tracking-wide">Untrusted resource content<\/strong>/u);
   assert.match(component, /not a wire-compatible MCP transport/u);
   assert.match(component, /No model, server process, network, credential, filesystem or external write/u);
   assert.match(component, /page-lifetime worker/u);

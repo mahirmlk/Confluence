@@ -1,5 +1,5 @@
-import { unwrapRunArtifactEnvelope, type RunArtifactEnvelope } from "./run-artifact-envelope";
-import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_EVALUATOR_VERSION, type MetricValue, type PipelineEvaluation } from "./pipeline-evaluation";
+import { unwrapRunArtifactEnvelope, type RunArtifactEnvelope } from "./run-artifact-envelope.ts";
+import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_EVALUATOR_VERSION, type MetricValue, type PipelineEvaluation } from "./pipeline-evaluation.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
   "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering",

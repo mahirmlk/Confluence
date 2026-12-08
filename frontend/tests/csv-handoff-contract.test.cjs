@@ -10,6 +10,7 @@ const uploadPanel = read("../src/components/controls/UploadPanel.tsx");
 const inlineEditor = read("../src/components/controls/InlineDataEditor.tsx");
 const app = read("../src/app/app/page.tsx");
 const mlWorker = read("../public/workers/ml-core.worker.js");
+const mlValidator = read("../public/workers/classical-ml-workspace-validator.js");
 const pipelineLab = read("../app/labs/pipelines/PipelineLab.tsx");
 
 test("CSV handoff is a bounded, expiring, one-time same-origin IndexedDB transfer", () => {
@@ -117,8 +118,12 @@ test("drawn points reuse the bounded Python classifier worker and keep the API h
   assert.match(app, /if \(hasMappedLocalCsv \|\| dataSource === "custom"\) setActivePanel\("decision"\)/);
   assert.match(app, /No point query was sent to the server/);
   assert.match(app, /Send custom points to legacy server API/);
-  assert.match(mlWorker, /request\.operation === "uploaded-classification"[\s\S]*?run_uploaded_classification_visualization/);
-  assert.match(mlWorker, /Mapped local input must contain 10 to 1,000 complete rows/);
+  assert.match(mlWorker, /importScripts\("\/workers\/classical-ml-workspace-validator\.js"\)/);
+  assert.match(mlWorker, /const request = validate\(rawRequest\);\s+const pyodide = await getRuntime\(requestId\)/,
+    "the shared validator must accept or reject uploaded requests before Pyodide starts");
+  assert.match(mlWorker, /if \(request\.operation === "uploaded-classification"\)[\s\S]*?run_uploaded_classification_visualization/);
+  assert.match(mlValidator, /if \(operation === "uploaded-classification"\)[\s\S]*?request\.X\.length < 10[\s\S]*?request\.X\.length > MAX_SAMPLES[\s\S]*?request\.feature_names\.length !== request\.X\[0\]\.length/);
+  assert.match(mlValidator, /Mapped local input must contain 10 to 1,000 complete rows and 2 to 10 finite numeric features\./);
 });
 
 test("replacing or clearing the Dataset Studio file deletes a pending handoff", () => {

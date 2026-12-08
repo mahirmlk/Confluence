@@ -6,8 +6,12 @@ const { runInNewContext } = require("node:vm");
 const { webcrypto } = require("node:crypto");
 
 const workerPath = resolve(__dirname, "../public/workers/ml-core.worker.js");
+const validatorPath = resolve(__dirname, "../public/workers/classical-ml-workspace-validator.js");
+const localPyodideScriptUrl = "http://localhost/pyodide/v0.27.7/full/pyodide.js";
+const pinnedPyodideScriptUrl = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js";
 const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.60/confluence_ml_core-0.1.60-py3-none-any.whl");
 const source = readFileSync(workerPath, "utf8");
+const validatorSource = readFileSync(validatorPath, "utf8");
 
 async function waitForComputationCount(harness, expected) {
   const deadline = Date.now() + 1_000;
@@ -247,7 +251,17 @@ function createHarness() {
       const bytes = readFileSync(wheelPath);
       return new Response(bytes, { status: 200, headers: { "content-length": String(bytes.length) } });
     },
-    importScripts() { importCount += 1; },
+    importScripts(...scriptUrls) {
+      for (const scriptUrl of scriptUrls) {
+        if (scriptUrl === "/workers/classical-ml-workspace-validator.js") {
+          runInNewContext(validatorSource, context, { filename: validatorPath });
+        } else if (scriptUrl === localPyodideScriptUrl || scriptUrl === pinnedPyodideScriptUrl) {
+          importCount += 1;
+        } else {
+          throw new Error(`Unexpected worker script import: ${String(scriptUrl)}`);
+        }
+      }
+    },
     Response,
     URL,
   };

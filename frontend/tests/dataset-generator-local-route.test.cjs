@@ -10,6 +10,7 @@ test("Data Generator Studio previews through bounded local Python and hands real
   const component = read("src/components/controls/DataGeneratorStudio.tsx");
   const page = read("src/app/app/page.tsx");
   const worker = read("public/workers/ml-core.worker.js");
+  const validator = read("public/workers/classical-ml-workspace-validator.js");
   const core = read("../packages/ml-core/src/confluence_ml/datasets/visualization.py");
   const backend = read("../backend/app/algorithms/generators/core.py");
 
@@ -18,7 +19,8 @@ test("Data Generator Studio previews through bounded local Python and hands real
   assert.match(component, /onClick=\{\(\) => void fetchPreview\(\)\}/u);
   assert.match(component, /previewConfigKey === configKey/u);
   assert.doesNotMatch(component, /setTimeout\(fetchPreview/u);
-  assert.match(worker, /request\.n_samples > 1_000/u);
+  assert.match(worker, /const request = validate\(rawRequest\)/u);
+  assert.match(validator, /operation === "dataset-generator-preview"[\s\S]*?request\.n_samples > 1_000/u);
   assert.match(worker, /make_interactive_dataset/u);
   assert.match(core, /generator == "swiss-roll"/u);
   assert.match(backend, /from confluence_ml\.datasets\.visualization import make_interactive_dataset/u);

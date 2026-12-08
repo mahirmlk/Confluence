@@ -82,10 +82,18 @@ test("Pyodide engine support is catalogued, probe-gated, and fixed-command only"
   assert.equal((await engine.supports(experiment({ moduleId: "neural-network" }), ready)).supported, false);
   assert.equal((await engine.supports(experiment({ request: { operation: "arbitrary-python" } }), ready)).supported, false);
   assert.equal((await engine.supports(experiment({ request: { algorithm: "logistic-regression" } }), ready)).supported, false, "catalogued executable schemas reject incomplete local requests");
-  assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "clustering-elbow" } }), ready)).supported, true);
-  assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "decision-path" } }), ready)).supported, true);
-  assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "prediction-explanation" } }), ready)).supported, true);
-  assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: "algorithm-race" } }), ready)).supported, true);
+  const workspaceRequests = [
+    { operation: "clustering-elbow", algorithm: "kmeans", dataset_name: "blobs", hyperparameters: {}, noise: 0.5, n_samples: 240, k_min: 2, k_max: 4 },
+    { operation: "decision-path", algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, point: [0, 0], noise: 0.5, n_samples: 240 },
+    { operation: "prediction-explanation", algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, point: [0, 0], noise: 0.5, n_samples: 240 },
+    { operation: "algorithm-race", dataset_name: "blobs", algorithms: ["logistic-regression", "decision-tree"], hyperparameters: { "logistic-regression": { C: 1 }, "decision-tree": { max_depth: 5 } }, noise: 0.5, n_samples: 240, resolution: 24 },
+  ];
+  for (const request of workspaceRequests) {
+    assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request }), ready)).supported, true, `${request.operation} accepts a complete catalogued request`);
+  }
+  for (const request of ["clustering-elbow", "decision-path", "prediction-explanation", "algorithm-race"]) {
+    assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request: { operation: request } }), ready)).supported, false, `${request} rejects an incomplete request`);
+  }
   assert.equal((await engine.supports(experiment({ request: { operation: "unreviewed-elbow" } }), ready)).supported, false);
 });
 

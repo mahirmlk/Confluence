@@ -10,13 +10,14 @@ const read = (path) => readFile(resolve(here, path), "utf8");
 test("training-error Autopsy is a bounded local Pyodide command", async () => {
   const [worker, validator, engine, core] = await Promise.all([
     read("../public/workers/ml-core.worker.js"),
-    read("../../packages/module-registry/classical-ml-workspace-validator.cjs"),
+    read("../public/workers/classical-ml-workspace-validator.js"),
     read("../src/lib/compute/experiment-engine.ts"),
     read("../../packages/ml-core/src/confluence_ml/algorithms/training_errors.py"),
   ]);
 
   assert.match(worker, /operation === "training-errors"/u);
-  assert.match(worker, /\["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples"\]/u);
+  assert.match(worker, /const request = validate\(rawRequest\)/u);
+  assert.match(validator, /operation === "training-errors"[\s\S]*?\["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples"\]/u);
   assert.match(validator, /validateSyntheticDiagnosticClassifier\(request\)/u);
   assert.match(worker, /build_training_error_autopsy\(/u);
   assert.match(worker, /max_cases=20, neighbor_count=3/u);

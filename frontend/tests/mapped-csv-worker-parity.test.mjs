@@ -9,10 +9,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (path) => readFile(resolve(here, path), "utf8");
 
 test("mapped CSV fixture matches the fixed Pyodide worker source contract", async () => {
-  const [fixtureText, sourceBytes, worker, engine, ui] = await Promise.all([
+  const [fixtureText, sourceBytes, worker, validator, engine, ui] = await Promise.all([
     read("fixtures/mapped-csv-classification-v1.json"),
     readFile(resolve(here, "fixtures/mapped-csv-classification-v1.csv")),
     read("../public/workers/ml-core.worker.js"),
+    read("../public/workers/classical-ml-workspace-validator.js"),
     read("../src/lib/compute/experiment-engine.ts"),
     read("../src/app/app/page.tsx"),
   ]);
@@ -41,8 +42,11 @@ test("mapped CSV fixture matches the fixed Pyodide worker source contract", asyn
 
   assert.match(engine, /"uploaded-classification"/u);
   assert.match(engine, /"uploaded-autopsy"/u);
-  assert.match(worker, /if \(operation === "uploaded-classification"\)/u);
-  assert.match(worker, /if \(operation === "uploaded-autopsy"\)/u);
+  assert.match(worker, /const request = validate\(rawRequest\)/u);
+  assert.match(worker, /if \(request\.operation === "uploaded-classification"\)/u);
+  assert.match(worker, /if \(request\.operation === "uploaded-autopsy"\)/u);
+  assert.match(validator, /operation === "uploaded-classification"[\s\S]*?\["operation", "algorithm", "hyperparameters", "X", "y", "feature_names", "class_names", "resolution"\]/u);
+  assert.match(validator, /operation === "uploaded-autopsy"[\s\S]*?\["operation", "algorithm", "hyperparameters", "X", "y", "feature_names", "class_names", "source_sha256", "row_ids"/u);
   assert.match(worker, /run_uploaded_classification_visualization\(/u);
   assert.match(worker, /np\.asarray\(request\["X"\], dtype=float\), np\.asarray\(request\["y"\], dtype=int\)/u);
   assert.match(worker, /request\["algorithm"\], request\["hyperparameters"\], request\["resolution"\]/u);

@@ -7,6 +7,7 @@ const sourcePath = path.join(__dirname, "../src/app/labs/pipelines/PipelineLab.t
 const source = fs.readFileSync(sourcePath, "utf8");
 const studio = fs.readFileSync(path.join(__dirname, "../src/app/datasets/studio.tsx"), "utf8");
 const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+const validator = fs.readFileSync(path.join(__dirname, "../public/workers/classical-ml-workspace-validator.js"), "utf8");
 const modeSwitcher = fs.readFileSync(path.join(__dirname, "../src/components/labs/LabModeSwitcher.tsx"), "utf8");
 
 test("Pipeline Engineering routes through the catalog-backed local engine contract", () => {
@@ -57,5 +58,8 @@ test("Pipeline Engineering receives an explicit bounded CSV handoff and keeps it
   assert.match(source, /mappedCsv\.excluded_row_count/u);
   assert.match(source, /mappedCsv removed; your synthetic pipeline settings were preserved/u);
   assert.match(source, /result\.dataset \? "The script asks you to select the original CSV/u);
-  assert.match(worker, /request\.operation === "uploaded-pipeline"[\s\S]*?run_mapped_csv_pipeline_experiment/u);
+  assert.match(worker, /const request = validate\(rawRequest\)/u);
+  assert.match(worker, /if \(request\.operation === "uploaded-pipeline"\)/u);
+  assert.match(worker, /run_mapped_csv_pipeline_experiment\(/u);
+  assert.match(validator, /operation === "uploaded-pipeline"[\s\S]*?rowCount > MAX_SAMPLES[\s\S]*?request\.random_state !== 42/u);
 });
