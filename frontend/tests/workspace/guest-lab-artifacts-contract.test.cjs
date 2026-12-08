@@ -8,6 +8,7 @@ const workspace = read("lib/workspace/guest-runs.ts");
 const contract = read("lib/compute/lab-artifact-contract.ts");
 const library = read("components/workspace/GuestLabArtifactLibrary.tsx");
 const saveButton = read("components/workspace/SaveGuestLabArtifactButton.tsx");
+const pipelineNotebook = read("lib/compute/pipeline-notebook-export.ts");
 
 test("local lab artifacts stay bounded, project-scoped, immutable, and outside cloud sync", () => {
   assert.match(workspace, /GUEST_LAB_ARTIFACT_LIMIT = 25/u);
@@ -50,4 +51,22 @@ test("supported artifact producers expose explicit local save controls", () => {
   }
   assert.match(saveButton, /saveGuestLabArtifact\(envelope, projectId, title\)/u);
   assert.match(saveButton, /No upload occurred/u);
+});
+
+test("mapped CSV pipeline notebook export is local, source-checked, and reproduces the recorded holdout", () => {
+  assert.match(library, /artifact\.module_id === "pipeline-engineering"[\s\S]*?downloadPipelineArtifactNotebook\(artifact\.envelope\)/u);
+  assert.match(pipelineNotebook, /Path\(input\("Path to the original CSV:/u);
+  assert.match(pipelineNotebook, /actual_sha256 != E\["source_sha256"\]/u);
+  assert.match(pipelineNotebook, /if row and any\(value not in \(None, ""\) for value in row\.values\(\)\)/u);
+  assert.match(pipelineNotebook, /actual_holdout_ids != expected_holdout_ids/u);
+  assert.match(pipelineNotebook, /test_size=len\(E\["cases"\]\)/u);
+  assert.match(pipelineNotebook, /summary\.evaluated_cases !== evaluation\.cases\.length/u);
+  assert.match(pipelineNotebook, /Metric deltas \(reproduced - recorded\)/u);
+  assert.match(pipelineNotebook, /function trustedVersion\(value: unknown\)/u);
+  assert.match(pipelineNotebook, /no command was generated from those values/u);
+  assert.match(pipelineNotebook, /No uploaded feature rows/u);
+  assert.match(pipelineNotebook, /Nothing in this notebook is run by Confluence/u);
+  assert.match(pipelineNotebook, /createPipelineArtifactNotebook/u);
+  assert.match(pipelineNotebook, /application\/x-ipynb\+json/u);
+  assert.match(pipelineNotebook, /scikit-learn version can produce small numerical differences/u);
 });

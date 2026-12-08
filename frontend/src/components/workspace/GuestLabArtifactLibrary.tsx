@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { compareGuestLabRunArtifacts } from "@/lib/compute/lab-artifact-contract";
 import { downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
+import { downloadPipelineArtifactNotebook } from "@/lib/compute/pipeline-notebook-export";
 import { deleteGuestLabArtifact, GUEST_LAB_ARTIFACTS_CHANGED_EVENT, GUEST_LAB_ARTIFACT_BYTES_LIMIT, importGuestLabArtifact, listGuestLabArtifacts, type GuestLabArtifactRecord } from "@/lib/workspace/guest-runs";
 
 const IMPORT_BYTES_LIMIT = GUEST_LAB_ARTIFACT_BYTES_LIMIT;
@@ -74,6 +75,10 @@ export function GuestLabArtifactLibrary({ projectId, projectName }: { projectId:
             <div className="flex flex-wrap gap-1">
               <button type="button" onClick={() => setSelectedId((current) => current === artifact.id ? "" : artifact.id)} className="rounded border border-border px-2 py-1 text-[10px] hover:bg-accent">{selectedId === artifact.id ? "Close replay" : "Inspect replay"}</button>
               <button type="button" onClick={() => downloadRunArtifactJson(`confluence-${artifact.module_id}-${artifact.envelope.run_id}.json`, artifact.envelope)} className="rounded border border-border px-2 py-1 text-[10px] hover:bg-accent">Export JSON</button>
+              {artifact.module_id === "pipeline-engineering" && <button type="button" onClick={() => {
+                try { downloadPipelineArtifactNotebook(artifact.envelope); setError(""); }
+                catch (cause) { setError(cause instanceof Error ? cause.message : "The Pipeline notebook could not be exported."); }
+              }} className="rounded border border-border px-2 py-1 text-[10px] hover:bg-accent">Export notebook</button>}
               <button type="button" onClick={() => void remove(artifact)} disabled={busy} className="rounded border border-border px-2 py-1 text-[10px] text-destructive hover:bg-accent disabled:opacity-50">Delete</button>
             </div>
           </div>
