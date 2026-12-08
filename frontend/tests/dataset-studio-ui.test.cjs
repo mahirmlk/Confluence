@@ -56,6 +56,8 @@ test("CSV, TSV, and TXT all use the local worker by default; only an explicit le
   assert.match(worker, /!\["csv", "tsv", "txt"\]\.includes\(event\.data\.file_type\)/);
   assert.match(worker, /parseTabSeparatedText\(decoded, limits\)/);
   assert.match(worker, /parseTextTable\(decoded, limits\)/);
+  assert.match(uploadPanel, /if \(!info && file && error\)/);
+  assert.match(uploadPanel, /The file stayed in this browser/);
   assert.match(uploadPanel, /Send to legacy server API/);
   assert.match(uploadPanel, /body\.append\("file", file\)/);
 });

@@ -70,6 +70,7 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
       const extension = selected.name.toLowerCase().split(".").at(-1);
       if (!extension || !["csv", "tsv", "txt"].includes(extension)) throw new Error("Choose a .csv, .tsv or .txt dataset.");
       if (selected.size === 0 || selected.size > MAX_FILE_BYTES) throw new Error("Choose a non-empty dataset no larger than 10 MiB.");
+      setFile(selected);
       if (!globalThis.crypto?.subtle) throw new Error("Secure-browser Web Crypto is required for local dataset fingerprinting.");
       const bytes = await selected.arrayBuffer();
       if (requestId !== requestRef.current) return;
@@ -181,6 +182,14 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
       setError(axios.isAxiosError(cause) ? String(cause.response?.data?.detail || cause.message) : "The legacy server route failed.");
     } finally { setLoading(false); }
   };
+
+  if (!info && file && error) return <div className="space-y-3 rounded-lg border border-border p-4">
+    <div className="text-sm font-medium">{file.name} selected</div>
+    <div className="text-xs text-red-500">{error}</div>
+    <p className="text-xs text-muted-foreground">The file stayed in this browser. Choose the legacy action only if you consent to send it to the Confluence API.</p>
+    <button onClick={() => void sendToLegacyServer()} disabled={loading} className="w-full rounded-md border border-border px-3 py-2 text-xs text-muted-foreground disabled:opacity-50">{loading ? "Sending to legacy server…" : "Send to legacy server API"}</button>
+    <button onClick={() => { requestRef.current++; setFile(null); setError(""); onClear(); }} className="w-full text-xs text-muted-foreground">Clear selection</button>
+  </div>;
 
   if (!info) return <div className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors ${dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"}`}
     onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
