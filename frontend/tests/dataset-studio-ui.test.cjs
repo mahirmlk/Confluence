@@ -47,6 +47,22 @@ test("local CSV intake requires consent and profiles bytes in-browser without in
   assert.match(source, /Use this CSV in the ML lab/);
 });
 
+test("CSV, TSV, and TXT all use the local worker by default; only an explicit legacy action transfers a file", () => {
+  const uploadPanel = fs.readFileSync(path.join(__dirname, "../src/components/controls/UploadPanel.tsx"), "utf8");
+  assert.match(uploadPanel, /\["csv", "tsv", "txt", "json"\]/);
+  assert.match(uploadPanel, /file_type: extension as "csv" \| "tsv" \| "txt" \| "json"/);
+  assert.match(uploadPanel, /worker\.postMessage\(\{ request_id: requestId, bytes, file_type:/);
+  assert.match(worker, /file_type: "csv" \| "tsv" \| "txt" \| "json"/);
+  assert.match(worker, /!\["csv", "tsv", "txt"\]\.includes\(event\.data\.file_type\)/);
+  assert.match(worker, /parseTabSeparatedText\(decoded, limits\)/);
+  assert.match(worker, /parseTextTable\(decoded, limits\)/);
+  assert.match(worker, /parseJsonTable\(decoded, limits\)/);
+  assert.match(uploadPanel, /if \(!info && file && error\)/);
+  assert.match(uploadPanel, /The file stayed in this browser/);
+  assert.match(uploadPanel, /Send to legacy server API/);
+  assert.match(uploadPanel, /body\.append\("file", file\)/);
+});
+
 test("the local profile exposes target/feature roles and explicitly leaves splits and leakage unverified", () => {
   assert.match(source, /targetIndex === index \? "Target" : selectedFeatures\.includes\(column\.name\) \? "Selected feature" : "Available"/);
   assert.match(source, /Numeric feature mapping/);
@@ -58,3 +74,4 @@ test("the local profile exposes target/feature roles and explicitly leaves split
   assert.match(source, /target-proxy review have not been run/);
   assert.match(source, /Provenance status: unverified/);
 });
+

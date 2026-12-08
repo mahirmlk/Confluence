@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseCsvText } = require("../src/lib/datasets/csv-studio.cjs");
+const { parseCsvText, parseTabSeparatedText, parseTextTable, parseJsonTable } = require("../src/lib/datasets/csv-studio.cjs");
 
 test("parses UTF-8 CSV quoting, escaped quotes, commas and embedded line breaks", () => {
   const parsed = parseCsvText('\ufeffname,note,value\r\nA,"contains, comma",1\r\nB,"two lines\nwith ""quotes""",2\r\n');
@@ -9,6 +9,39 @@ test("parses UTF-8 CSV quoting, escaped quotes, commas and embedded line breaks"
     ["A", "contains, comma", "1"],
     ["B", 'two lines\nwith "quotes"', "2"],
   ]);
+});
+
+test("parses quoted TSV fields, embedded tabs and line breaks while treating commas as content", () => {
+  const parsed = parseTabSeparatedText('\ufeffname\tnote\tvalue\r\nA\t"contains\ttab, and comma"\t1\r\nB\t"two lines\nwith ""quotes"""\t2\r\n');
+  assert.deepEqual(parsed.columns, ["name", "note", "value"]);
+  assert.deepEqual(parsed.rows, [["A", "contains\ttab, and comma", "1"], ["B", 'two lines\nwith "quotes"', "2"]]);
+  assert.equal(parsed.profile.columns[2].numeric.max, 2);
+});
+
+test("detects only one strict comma or tab table in TXT", () => {
+  assert.deepEqual(parseTextTable('x,y\r\n1,"a,b"\r\n').rows, [["1", "a,b"]]);
+  assert.deepEqual(parseTextTable('x\ty\r\n1\t"a\tb"\r\n').rows, [["1", "a\tb"]]);
+  assert.throws(() => parseTextTable("plain text\nwithout a table"), /consistent comma- or tab-delimited/);
+  assert.throws(() => parseTextTable("a,b\tc\n1,2\t3\n"), /ambiguous/);
+  assert.throws(() => parseTextTable('a,b\n1,"unfinished'), /consistent comma- or tab-delimited/);
+});
+
+test("parses bounded JSON row objects with primitive cells and stable first-row column order", () => {
+  const parsed = parseJsonTable('\ufeff[{"name":"A","value":1,"active":true,"note":null},{"note":"ok","active":false,"value":2,"name":"B"}]');
+  assert.deepEqual(parsed.columns, ["name", "value", "active", "note"]);
+  assert.deepEqual(parsed.rows, [["A", "1", "true", ""], ["B", "2", "false", "ok"]]);
+  assert.equal(parsed.profile.columns[1].numeric.max, 2);
+  assert.deepEqual(parseJsonTable('[{"x":"a,b"},{"x":"c\\t\\n"}]').columns, ["x"]);
+});
+
+test("rejects ambiguous, nested, duplicate-key, irregular and non-finite JSON datasets", () => {
+  assert.throws(() => parseJsonTable('{"x":1}'), /expected '\['/);
+  assert.throws(() => parseJsonTable('[{"x":1,"\\u0078":2},{"x":3}]'), /duplicate key/);
+  assert.throws(() => parseJsonTable('[{"x":{"nested":1}},{"x":2}]'), /nested values/);
+  assert.throws(() => parseJsonTable('[{"x":1},{"y":2}]'), /same exact keys/);
+  assert.throws(() => parseJsonTable('[{"x":1e999},{"x":2}]'), /finite/);
+  assert.throws(() => parseJsonTable('[{},{}]'), /at least one column/);
+  assert.throws(() => parseJsonTable('[{"x":1},{"x":2}] trailing'), /unexpected content/);
 });
 
 test("profiles blanks, numeric quantiles, category counts and pairwise correlations from rows", () => {
@@ -70,4 +103,11 @@ test("rejects malformed headers, row widths, quotes, NUL and bounded-input overf
   assert.throws(() => parseCsvText("a\n1\n2\n", { maxRows: 1 }), /row limit/);
   assert.throws(() => parseCsvText("a,b\n1,2\n", { maxColumns: 1 }), /column limit/);
   assert.throws(() => parseCsvText("a\n12345\n", { maxCellLength: 4 }), /cell exceeds/);
+  assert.throws(() => parseTabSeparatedText("a\tb\n1\n"), /same number/);
+  assert.throws(() => parseTabSeparatedText("a\ta\n1\t2\n"), /unique/);
+  assert.throws(() => parseTextTable("a\tb\n1\t\u0000\n"), /NUL/);
+  assert.throws(() => parseJsonTable('[{"x":1},{"x":2}]', { maxRows: 1 }), /row limit/);
+  assert.throws(() => parseJsonTable('[{"x":1,"y":2},{"x":3,"y":4}]', { maxColumns: 1 }), /column limit/);
+  assert.throws(() => parseJsonTable('[{"x":"12345"},{"x":"ok"}]', { maxCellLength: 4 }), /cell exceeds/);
 });
+

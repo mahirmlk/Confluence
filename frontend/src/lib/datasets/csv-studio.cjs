@@ -5,6 +5,7 @@ const DEFAULT_LIMITS = Object.freeze({
 });
 
 const NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const JSON_NUMBER_PATTERN = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/uy;
 
 function finiteNumber(value) {
   const trimmed = value.trim();
@@ -22,7 +23,7 @@ function quantile(sorted, probability) {
   return sorted[lower] * (1 - fraction) + sorted[upper] * fraction;
 }
 
-function parseRecords(text, limits) {
+function parseRecords(text, limits, delimiter) {
   if (typeof text !== "string") throw new TypeError("CSV input must be decoded text.");
   if (text.includes("\0")) throw new Error("CSV contains a NUL byte and is not accepted as UTF-8 text.");
 
@@ -66,7 +67,7 @@ function parseRecords(text, limits) {
     }
 
     if (closedQuote) {
-      if (character === ",") finishCell();
+      if (character === delimiter) finishCell();
       else if (character === "\n") finishRecord();
       else if (character === "\r") {
         if (text[index + 1] === "\n") index += 1;
@@ -77,7 +78,7 @@ function parseRecords(text, limits) {
     } else if (character === '"') {
       if (cell.length !== 0) throw new Error(`Unexpected quote in an unquoted CSV cell at character ${index + 1}.`);
       quoted = true;
-    } else if (character === ",") {
+    } else if (character === delimiter) {
       finishCell();
     } else if (character === "\n") {
       finishRecord();
@@ -195,21 +196,150 @@ function profileExactDuplicateRows(rows) {
   return { duplicate_row_count: duplicateRowCount, duplicate_group_count: duplicateGroupCount, sample_row_numbers: sampleRowNumbers };
 }
 
-function parseCsvText(input, options = {}) {
-  if (typeof input !== "string") throw new TypeError("CSV input must be decoded text.");
+function normalizeLimits(options = {}) {
   const limits = { ...DEFAULT_LIMITS, ...options };
   for (const key of Object.keys(DEFAULT_LIMITS)) {
     if (!Number.isInteger(limits[key]) || limits[key] < 1) throw new TypeError(`${key} must be a positive integer.`);
   }
-  const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
-  const records = parseRecords(text, limits);
-  if (records.length < 2) throw new Error("CSV must contain a header and at least one non-empty data row.");
+  return limits;
+}
+
+function buildParsedTable(records, limits) {
+  if (records.length < 2) throw new Error("The dataset must contain a header and at least one non-empty data row.");
   const header = records[0].map((value) => value.trim());
-  if (header.some((value) => value.length === 0)) throw new Error("CSV column headers cannot be blank.");
-  if (new Set(header).size !== header.length) throw new Error("CSV column headers must be unique after trimming whitespace.");
+  if (header.some((value) => value.length > limits.maxCellLength)) throw new Error(`A dataset header exceeds the ${limits.maxCellLength.toLocaleString()} character limit.`);
+  if (header.some((value) => value.length === 0)) throw new Error("Dataset column headers cannot be blank.");
+  if (header.length === 0) throw new Error("Dataset must contain at least one column.");
+  if (header.length > limits.maxColumns) throw new Error(`Dataset exceeds the ${limits.maxColumns} column limit.`);
+  if (new Set(header).size !== header.length) throw new Error("Dataset column headers must be unique after trimming whitespace.");
   if (records.slice(1).some((row) => row.length !== header.length)) throw new Error("Every non-empty data row must have the same number of cells as the header.");
+  if (records.length - 1 > limits.maxRows) throw new Error(`Dataset exceeds the ${limits.maxRows.toLocaleString()} data row limit.`);
   const rows = records.slice(1);
+  if (rows.some((row) => row.some((value) => value.length > limits.maxCellLength))) throw new Error(`A dataset cell exceeds the ${limits.maxCellLength.toLocaleString()} character limit.`);
   return { columns: header, rows, profile: profileColumns(header, rows), duplicate_rows: profileExactDuplicateRows(rows) };
 }
 
-module.exports = { DEFAULT_LIMITS, parseCsvText };
+function parseDelimitedText(input, options = {}) {
+  if (typeof input !== "string") throw new TypeError("CSV input must be decoded text.");
+  const delimiter = options.delimiter ?? ",";
+  if (delimiter !== "," && delimiter !== "\t") throw new TypeError("The local dataset parser supports comma or tab delimiters.");
+  const limitOptions = { ...options };
+  delete limitOptions.delimiter;
+  const limits = normalizeLimits(limitOptions);
+  const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
+  const records = parseRecords(text, limits, delimiter);
+  return buildParsedTable(records, limits);
+}
+
+function parseJsonTable(input, options = {}) {
+  if (typeof input !== "string") throw new TypeError("JSON input must be decoded text.");
+  if (input.includes("\0")) throw new Error("JSON contains a NUL byte and is not accepted as UTF-8 text.");
+  const limits = normalizeLimits(options);
+  const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
+  let index = 0;
+  const whitespace = () => { while (/[\u0009\u000a\u000d\u0020]/.test(text[index] ?? "")) index += 1; };
+  const expect = (character) => {
+    whitespace();
+    if (text[index] !== character) throw new Error(`JSON dataset expected '${character}' at character ${index + 1}.`);
+    index += 1;
+  };
+  const parseString = () => {
+    whitespace();
+    const start = index;
+    if (text[index] !== '"') throw new Error(`JSON dataset expected a string at character ${index + 1}.`);
+    index += 1;
+    while (index < text.length) {
+      const character = text[index];
+      if (character === "\\") { index += 2; continue; }
+      index += 1;
+      if (character === '"') {
+        try { return JSON.parse(text.slice(start, index)); }
+        catch { throw new Error(`JSON dataset contains an invalid string at character ${start + 1}.`); }
+      }
+    }
+    throw new Error(`JSON dataset has an unterminated string at character ${start + 1}.`);
+  };
+  const parseCell = () => {
+    whitespace();
+    const character = text[index];
+    if (character === '"') return parseString();
+    if (character === "{" || character === "[") throw new Error("JSON dataset cells must be strings, finite numbers, booleans, or null; nested values are not supported.");
+    JSON_NUMBER_PATTERN.lastIndex = index;
+    const numberToken = JSON_NUMBER_PATTERN.exec(text)?.[0];
+    if (numberToken) {
+      const number = Number(numberToken);
+      if (!Number.isFinite(number)) throw new Error("JSON dataset numeric cells must be finite.");
+      index += numberToken.length;
+      return numberToken;
+    }
+    for (const [literal, value] of [["true", "true"], ["false", "false"], ["null", ""]]) {
+      if (text.startsWith(literal, index)) { index += literal.length; return value; }
+    }
+    throw new Error(`JSON dataset contains an unsupported cell at character ${index + 1}.`);
+  };
+  const parseRow = () => {
+    expect("{");
+    whitespace();
+    const values = new Map();
+    if (text[index] === "}") { index += 1; return values; }
+    while (true) {
+      const key = parseString();
+      if (values.has(key)) throw new Error(`JSON dataset row contains duplicate key '${key}'.`);
+      if (values.size >= limits.maxColumns) throw new Error(`JSON dataset exceeds the ${limits.maxColumns} column limit.`);
+      expect(":");
+      const value = parseCell();
+      if (value.length > limits.maxCellLength) throw new Error(`A JSON dataset cell exceeds the ${limits.maxCellLength.toLocaleString()} character limit.`);
+      values.set(key, value);
+      whitespace();
+      if (text[index] === "}") { index += 1; return values; }
+      expect(",");
+    }
+  };
+
+  expect("[");
+  whitespace();
+  const objects = [];
+  if (text[index] !== "]") {
+    while (true) {
+      if (objects.length >= limits.maxRows) throw new Error(`JSON dataset exceeds the ${limits.maxRows.toLocaleString()} data row limit.`);
+      objects.push(parseRow());
+      whitespace();
+      if (text[index] === "]") break;
+      expect(",");
+    }
+  }
+  expect("]");
+  whitespace();
+  if (index !== text.length) throw new Error(`JSON dataset has unexpected content at character ${index + 1}.`);
+  if (objects.length < 1) throw new Error("JSON dataset must contain at least one row object.");
+  const columns = [...objects[0].keys()];
+  if (objects.some((row) => row.size !== columns.length || columns.some((column) => !row.has(column)))) throw new Error("Every JSON data row must have the same exact keys as the first row.");
+  return buildParsedTable([columns, ...objects.map((row) => columns.map((column) => row.get(column)))], limits);
+}
+
+function parseTextTable(input, options = {}) {
+  if (typeof input !== "string") throw new TypeError("TXT input must be decoded text.");
+  if (input.includes("\0")) throw new Error("TXT contains a NUL byte and is not accepted as UTF-8 text.");
+  const candidates = [",", "\t"].flatMap((delimiter) => {
+    try {
+      const parsed = parseDelimitedText(input, { ...options, delimiter });
+      return parsed.columns.length > 1 ? [{ delimiter, parsed }] : [];
+    } catch {
+      return [];
+    }
+  });
+  if (candidates.length === 0) throw new Error("TXT must contain a consistent comma- or tab-delimited header and data rows.");
+  if (candidates.length > 1) throw new Error("TXT delimiter is ambiguous; save the data as .csv or .tsv and try again.");
+  return candidates[0].parsed;
+}
+
+function parseCsvText(input, options = {}) {
+  return parseDelimitedText(input, { ...options, delimiter: "," });
+}
+
+function parseTabSeparatedText(input, options = {}) {
+  return parseDelimitedText(input, { ...options, delimiter: "\t" });
+}
+
+module.exports = { DEFAULT_LIMITS, parseCsvText, parseTabSeparatedText, parseTextTable, parseJsonTable };
+
