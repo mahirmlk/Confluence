@@ -14,6 +14,7 @@ import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { derivePipelineEvaluation, hasValidHoldoutOutcomes, PIPELINE_EVALUATOR_VERSION, type PipelineEvaluation } from "@/lib/compute/pipeline-evaluation";
+import { LabModeSwitcher, type LabViewMode } from "@/components/labs/LabModeSwitcher";
 
 type Draft = Omit<LocalPipelineRequest, "operation" | "random_state">;
 const DEFAULT: Draft = {
@@ -98,6 +99,67 @@ function ConfusionMatrix({ label, matrix, classNames = ["0", "1"] }: { label: st
   </table></div>;
 }
 
+function PipelineModeContext({
+  mode, draft, result, stale,
+}: {
+  mode: LabViewMode;
+  draft: Draft;
+  result: LocalPipelineResult | null;
+  stale: boolean;
+}) {
+  const config = result?.config ?? { ...draft, random_state: 42 };
+  const classNames = result?.input_schema.class_names ?? ["Class 0", "Class 1"];
+  const matrix = result?.test_metrics.confusion_matrix ?? null;
+  const display = (value: number) => `${(value * 100).toFixed(1)}%`;
+
+  return <section className="rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="pipeline-mode-context-title">
+    {mode === "learn" ? <>
+      <h2 id="pipeline-mode-context-title" className="text-sm font-semibold">Learn · how a pipeline is tested</h2>
+      <p className="mt-2 text-xs leading-5 text-muted-foreground">A pipeline chains steps that prepare rows and make predictions. For example, a screening model can be fit on past labeled cases and checked on separate cases. In standard mode, the data is split first: training rows fit learned steps, while held-out rows (examples kept aside for a final check) measure predictions on examples the fitted pipeline did not use. The labelled leakage lesson intentionally fits some steps before splitting and has invalid test metrics.</p>
+      <ol className="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4" aria-label="Pipeline lesson sequence">
+        <li className="rounded border border-border bg-background p-2"><strong>1 · Impute</strong><span className="mt-1 block text-muted-foreground">Replace missing numeric values with medians fit on training rows in standard mode.</span></li>
+        <li className="rounded border border-border bg-background p-2"><strong>2 · Scale</strong><span className="mt-1 block text-muted-foreground">Put numeric features on a comparable scale using training-row statistics in standard mode.</span></li>
+        <li className="rounded border border-border bg-background p-2"><strong>3 · Select / compress</strong><span className="mt-1 block text-muted-foreground">SelectKBest (a selector that scores columns using training labels) keeps chosen features. Optional PCA (principal component analysis) re-expresses them as principal-component axes; choosing fewer components compresses the data.</span></li>
+        <li className="rounded border border-border bg-background p-2"><strong>4 · Predict and check</strong><span className="mt-1 block text-muted-foreground">Fit the classifier on training rows and score the holdout; leakage-mode transforms invalidate this estimate.</span></li>
+      </ol>
+      {result ? <div className="mt-3 rounded-lg border border-primary/30 bg-primary/5 p-3" aria-live="polite">
+        {stale && <p role="status" className="mb-2 text-[11px]">Controls changed after this run; these takeaways describe the last completed result.</p>}
+        <h3 className="text-xs font-semibold">What this {stale ? "previous run" : "run"} observed</h3>
+        {result.config.leakage
+          ? <p className="mt-1 text-xs leading-5">This run intentionally fit learned preprocessing before splitting. Its measured accuracy ({display(result.test_metrics.accuracy)}) and balanced accuracy ({display(result.test_metrics.balanced_accuracy)}) demonstrate the unsafe procedure and are not valid estimates of performance on new data.</p>
+          : <>
+            <p className="mt-1 text-xs leading-5">On {result.split.n_test} held-out examples, accuracy was {display(result.test_metrics.accuracy)} and balanced accuracy was {display(result.test_metrics.balanced_accuracy)}. Accuracy is the share of all predictions that were correct; balanced accuracy is the average recall across classes, giving each class equal weight.</p>
+            {matrix && <ul className="mt-2 grid gap-1 sm:grid-cols-2" aria-label="Observed recall by held-out class">{classNames.slice(0, 2).map((name, classId) => {
+              const observed = matrix[classId] ?? [];
+              const classTotal = observed.reduce((sum, count) => sum + count, 0);
+              const recall = classTotal > 0 ? observed[classId] / classTotal : null;
+              return <li key={name} className="rounded border border-border bg-background px-2 py-1.5 text-[11px]">{name}: {classTotal} held-out examples · recall {recall === null ? "unavailable" : display(recall)}</li>;
+            })}</ul>}
+            <p className="mt-2 text-[11px] text-muted-foreground">Compare the two class recalls to see whether the classifier finds both classes equally well. These values describe this split only.</p>
+          </>}
+      </div> : <details className="mt-3 rounded-lg border border-border p-3 text-xs">
+        <summary className="cursor-pointer font-medium">Before you run: make a prediction</summary>
+        <p className="mt-2 leading-5 text-muted-foreground">Will training accuracy be higher than held-out accuracy for your selected model and data? Run once and compare the measured values. The question does not assume that either result must be higher.</p>
+      </details>}
+    </> : <>
+      <h2 id="pipeline-mode-context-title" className="text-sm font-semibold">Research · run configuration and method</h2>
+      {stale && result && <p role="status" className="mt-2 rounded border border-amber-500/40 bg-amber-500/5 p-2 text-xs">The displayed result belongs to the previous run configuration; the current controls have changed. Switching view mode does not rerun or replace either configuration.</p>}
+      <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Dataset</dt><dd className="font-mono">{config.dataset_kind} · {config.n_samples} rows · {config.n_features} features</dd></div>
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Preprocessing</dt><dd className="font-mono">{config.scaler} · SelectKBest k={config.select_features} · PCA {config.pca_components || "off"}</dd></div>
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Estimator and parameters</dt><dd className="font-mono">{config.classifier} · {JSON.stringify(config.hyperparameters)}</dd></div>
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Random state / evaluation</dt><dd className="font-mono">{config.random_state} · {result?.split.strategy ?? "stratified random holdout"} · {result ? `test fraction ${result.split.test_fraction.toFixed(4)}` : "test_size 0.25"}</dd></div>
+      </dl>
+      <p className="mt-3 rounded border border-border bg-background p-2 text-[11px] leading-5">Metric definitions: accuracy = correct predictions / evaluated cases. Balanced accuracy = the mean of per-class recall; recall for class c = correctly predicted c cases / observed c cases. Per-class counts and confusion matrices below use the actual held-out outputs.</p>
+      {result && <div className="mt-3 grid gap-2 text-[11px] sm:grid-cols-2">
+        <p className="rounded border border-border bg-background p-2">Observed split: {result.split.n_train} training / {result.split.n_test} holdout rows (test fraction {result.split.test_fraction.toFixed(4)}).</p>
+        <p className="rounded border border-border bg-background p-2">Fit scopes: {result.nodes.map((node) => `${node.label} — ${node.fit_rows} rows (${node.fit_scope})`).join("; ")}</p>
+      </div>}
+    </>}
+    <p role="note" aria-label="Evaluation caveat" className="mt-3 rounded border border-amber-500/40 bg-amber-500/5 p-2 text-[11px] leading-5 text-muted-foreground">Caveat in both modes: one held-out split is only one estimate. Repeatedly choosing settings against this same holdout can overfit it, and the score is not a guarantee of future performance. The intentional leakage demonstration uses a procedure whose test metrics are invalid.</p>
+  </section>;
+}
+
 function PipelineEvaluationEvidence({
   evaluation, result, completedRun, provenance,
 }: {
@@ -154,6 +216,7 @@ export default function PipelineLab() {
   const [loading, setLoading] = useState(false);
   const [threshold, setThreshold] = useState(0.5);
   const [mappedCsv, setMappedCsv] = useState<MappedPipelineCsv | null>(null);
+  const [viewMode, setViewMode] = useState<LabViewMode>("learn");
   const [completedRun, setCompletedRun] = useState<{ runId: string; createdAt: string } | null>(null);
   const handoffPromiseRef = useRef<Promise<MappedPipelineCsv> | null>(null);
   const worker = useRef<LocalMlWorkerClient | null>(null);
@@ -397,7 +460,10 @@ export default function PipelineLab() {
       <p className="mt-5 font-mono text-[10px] uppercase tracking-[0.2em] text-primary">ML-01 · ML-03 · local computation</p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Pipeline engineering</h1>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">Compose imputation, scaling, feature selection and optional PCA. Inspect fit scope and transformed rows. The synthetic lesson also demonstrates an intentionally leaked procedure; mapped CSV runs always use training-only fitting.</p>
+      <div className="mt-4 flex flex-wrap items-center gap-3"><LabModeSwitcher mode={viewMode} onModeChange={setViewMode} /><p className="text-[11px] text-muted-foreground">Changing views preserves selected data, controls, and completed results; it does not rerun the experiment.</p></div>
     </header>
+
+    <div className="mb-6"><PipelineModeContext mode={viewMode} draft={draft} result={result} stale={stale} /></div>
 
     <div className="grid items-start gap-6 xl:grid-cols-[330px_minmax(0,1fr)]">
       <form onSubmit={run} className="space-y-5 rounded-xl border border-border bg-card p-4 shadow-sm" aria-labelledby="pipeline-controls-title">

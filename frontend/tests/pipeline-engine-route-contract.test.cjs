@@ -7,6 +7,7 @@ const sourcePath = path.join(__dirname, "../src/app/labs/pipelines/PipelineLab.t
 const source = fs.readFileSync(sourcePath, "utf8");
 const studio = fs.readFileSync(path.join(__dirname, "../src/app/datasets/studio.tsx"), "utf8");
 const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+const modeSwitcher = fs.readFileSync(path.join(__dirname, "../src/components/labs/LabModeSwitcher.tsx"), "utf8");
 
 test("Pipeline Engineering routes through the catalog-backed local engine contract", () => {
   assert.match(source, /new ComputeEngineRegistry\(\)/u);
@@ -25,6 +26,22 @@ test("Pipeline Engineering preserves cancellation and distinguishes cached repla
   assert.match(source, /event\.source === "ReplayEngine"/u);
   assert.match(source, /no new Pyodide scientific computation ran/u);
   assert.match(source, /Replayed from \$\{provenance\.source_run_id/u);
+});
+
+test("Pipeline Engineering Learn and Research views preserve state and explain measured outcomes", () => {
+  assert.match(source, /useState<LabViewMode>\("learn"\)/u);
+  assert.match(source, /<LabModeSwitcher mode=\{viewMode\} onModeChange=\{setViewMode\}/u);
+  assert.match(source, /Changing views preserves selected data, controls, and completed results; it does not rerun/u);
+  assert.match(source, /What this \{stale \? "previous run" : "run"\} observed/u);
+  assert.match(source, /result\.test_metrics\.accuracy/u);
+  assert.match(source, /result\.test_metrics\.balanced_accuracy/u);
+  assert.match(source, /fit on training rows in standard mode/u);
+  assert.match(source, /run configuration and method/u);
+  assert.match(source, /result\.nodes\.map\(\(node\) => `\$\{node\.label\}/u);
+  assert.match(source, /role="note" aria-label="Evaluation caveat"/u);
+  assert.match(modeSwitcher, /role="group" aria-label="Laboratory view mode"/u);
+  assert.match(modeSwitcher, /aria-pressed=\{mode === option\}/u);
+  assert.match(modeSwitcher, /"learn" \| "research"/u);
 });
 
 test("Pipeline Engineering receives an explicit bounded CSV handoff and keeps its synthetic draft unchanged", () => {
