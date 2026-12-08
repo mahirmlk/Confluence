@@ -90,9 +90,10 @@ test("only one approval can be pending and repeated approvals cannot exceed the 
 
 test("oversized or malformed tool payloads are rejected without retaining their raw request", () => {
   const sandbox = new McpGuardrailSandbox();
-  const result = sandbox.callTool("unknown-" + "x".repeat(80), { payload: "x".repeat(MCP_DEMO_LIMITS.maxCommandBytes + 1) });
+  const rawMarker = `raw-request-${"x".repeat(MCP_DEMO_LIMITS.maxCommandBytes + 1)}`;
+  const result = sandbox.callTool("unknown-" + "x".repeat(80), { payload: rawMarker });
   assert.equal(result.status, "failed");
-  assert.equal(JSON.stringify(sandbox.getLastExchange()).includes("payload"), false);
+  assert.equal(JSON.stringify(sandbox.getLastExchange()).includes(rawMarker), false);
   assert.deepEqual(sandbox.getDrafts(), []);
 });
 

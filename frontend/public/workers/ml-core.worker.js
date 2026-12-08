@@ -4,6 +4,7 @@ const INDEX_URL = new URL(`/pyodide/v${PYODIDE_VERSION}/full/`, self.location.or
 const UPSTREAM_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
 const CORE_WHEEL_URL = "/ml-core/v0.1.60/confluence_ml_core-0.1.60-py3-none-any.whl";
 const CORE_WHEEL_SHA256 = "d8eb1f09f8afe314802eb720a9ad879f7008f821fb3eb4381c65cbd36807d517";
+const MAX_CORE_WHEEL_BYTES = 128 * 1024;
 importScripts("/workers/classical-ml-workspace-validator.js");
 const validate = self.ConfluenceClassicalMlValidator.validate;
 const isBuiltinClassificationDataset = self.ConfluenceClassicalMlValidator.isBuiltinClassificationDataset;
@@ -116,7 +117,7 @@ async function getRuntime(requestId) {
       sendProgress(requestId, "Verifying and loading Confluence’s local scientific package…");
       const wheelResponse = await fetch(CORE_WHEEL_URL, { credentials: "same-origin", cache: "force-cache" });
       if (!wheelResponse.ok) throw new Error("The local scientific package could not be loaded.");
-      const wheelBytes = await readBoundedResponse(wheelResponse, 65536);
+      const wheelBytes = await readBoundedResponse(wheelResponse, MAX_CORE_WHEEL_BYTES);
       const wheelDigest = Array.from(new Uint8Array(await self.crypto.subtle.digest("SHA-256", wheelBytes)))
         .map((byte) => byte.toString(16).padStart(2, "0")).join("");
       if (wheelDigest !== CORE_WHEEL_SHA256) throw new Error("The local scientific package checksum did not match the reviewed version.");

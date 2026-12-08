@@ -9,6 +9,19 @@ const ts = require("typescript");
 const sourcePath = path.join(__dirname, "../src/lib/workspace/guest-runs.ts");
 const source = fs.readFileSync(sourcePath, "utf8");
 const loadedSources = new Map();
+const guestContext = vm.createContext({
+  crypto: require("node:crypto").webcrypto,
+  Blob,
+  Buffer,
+  TextEncoder,
+  TextDecoder,
+  indexedDB: undefined,
+});
+function runGuestModule(sourceText, filename, loadedModule, localRequire) {
+  const wrapper = vm.runInContext(`(function (module, exports, require) { ${sourceText}\n})`, guestContext, { filename });
+  wrapper(loadedModule, loadedModule.exports, localRequire);
+  return loadedModule.exports;
+}
 function resolveRelativeModule(parentPath, specifier) {
   const target = path.resolve(path.dirname(parentPath), specifier);
   const candidates = path.extname(target)
@@ -33,19 +46,7 @@ function loadTypeScriptModule(modulePath) {
     }
     return require(specifier);
   };
-  vm.runInNewContext(moduleOutput, {
-    module: loadedModule,
-    exports: loadedModule.exports,
-    require: localRequire,
-    crypto: require("node:crypto").webcrypto,
-    Blob,
-    Date,
-    Object,
-    TextEncoder,
-    TextDecoder,
-    indexedDB: undefined,
-  });
-  return loadedModule.exports;
+  return runGuestModule(moduleOutput, modulePath, loadedModule, localRequire);
 }
 const sourceRequire = (specifier) => {
   const resolved = specifier.startsWith(".") ? resolveRelativeModule(sourcePath, specifier) : undefined;
@@ -57,16 +58,7 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 });
 const loadedModule = { exports: {} };
-vm.runInNewContext(outputText, {
-  module: loadedModule,
-  exports: loadedModule.exports,
-  require: sourceRequire,
-  crypto: require("node:crypto").webcrypto,
-  Blob,
-  Date,
-  Object,
-  indexedDB: undefined,
-});
+runGuestModule(outputText, sourcePath, loadedModule, sourceRequire);
 const {
   createGuestRunSnapshot,
   compareGuestRuns,

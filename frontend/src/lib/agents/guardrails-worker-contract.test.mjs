@@ -19,7 +19,7 @@ test("page-session worker correlates commands, replays idempotently, bounds stat
   const worker = await readFile(resolve(here, "guardrails.worker.ts"), "utf8");
   const engine = await readFile(resolve(here, "guardrails-session.ts"), "utf8");
   const core = await readFile(resolve(here, "guardrails.ts"), "utf8");
-  assert.match(worker, /message\.request_id !== typedCommand\.requestId/u);
+  assert.match(worker, /typedCommand\.requestId !== message\.request_id/u);
   assert.match(worker, /Object\.keys\(value\)\.length !== 5[\s\S]*?\["type", "request_id", "run_id", "attempt_id", "command"\]/u);
   assert.match(worker, /typedCommand\.expectedStateVersion !== stateVersion/u);
   assert.match(worker, /replay\.get\(typedCommand\.requestId\)/u);

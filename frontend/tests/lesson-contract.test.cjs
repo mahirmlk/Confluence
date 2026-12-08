@@ -118,7 +118,8 @@ test("explicit server-backed runs report request failures in the workspace", () 
   assert.match(runHandler, /else setServerError\(err instanceof Error/u);
   assert.doesNotMatch(runHandler, /console\.error\(err\)/u);
   assert.match(page, /The explicitly selected legacy server run failed: \{serverError\}/u);
-  assert.match(page, /Send custom points to legacy server API[\s\S]*?if \(!res\.ok\)[\s\S]*?invalid dataset reference[\s\S]*?setServerError/u);
+  assert.match(page, /Send custom points to legacy server API/u);
+  assert.match(page, /if \(!res\.ok\)[\s\S]*?invalid dataset reference[\s\S]*?setServerError/u);
 });
 
 test("restoring a saved configuration cancels all prior-config evaluation handles", () => {

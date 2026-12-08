@@ -11,7 +11,7 @@ const inlineEditor = read("../src/components/controls/InlineDataEditor.tsx");
 const app = read("../src/app/app/page.tsx");
 const mlWorker = read("../public/workers/ml-core.worker.js");
 const mlValidator = read("../public/workers/classical-ml-workspace-validator.js");
-const pipelineLab = read("../app/labs/pipelines/PipelineLab.tsx");
+const pipelineLab = read("../src/app/labs/pipelines/PipelineLab.tsx");
 
 test("CSV handoff is a bounded, expiring, one-time same-origin IndexedDB transfer", () => {
   assert.match(handoff, /confluence-local-csv-handoff/);

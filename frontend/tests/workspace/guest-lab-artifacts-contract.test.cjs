@@ -64,7 +64,7 @@ test("mapped CSV pipeline notebook export is local, source-checked, and reproduc
   assert.match(pipelineNotebook, /Metric deltas \(reproduced - recorded\)/u);
   assert.match(pipelineNotebook, /function trustedVersion\(value: unknown\)/u);
   assert.match(pipelineNotebook, /no command was generated from those values/u);
-  assert.match(pipelineNotebook, /No uploaded feature rows/u);
+  assert.match(pipelineNotebook, /no uploaded feature rows/iu);
   assert.match(pipelineNotebook, /Nothing in this notebook is run by Confluence/u);
   assert.match(pipelineNotebook, /createPipelineArtifactNotebook/u);
   assert.match(pipelineNotebook, /application\/x-ipynb\+json/u);

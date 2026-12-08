@@ -86,7 +86,7 @@ test("Pyodide engine support is catalogued, probe-gated, and fixed-command only"
     { operation: "clustering-elbow", algorithm: "kmeans", dataset_name: "blobs", hyperparameters: {}, noise: 0.5, n_samples: 240, k_min: 2, k_max: 4 },
     { operation: "decision-path", algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, point: [0, 0], noise: 0.5, n_samples: 240 },
     { operation: "prediction-explanation", algorithm: "logistic-regression", dataset_name: "blobs", hyperparameters: { C: 1 }, point: [0, 0], noise: 0.5, n_samples: 240 },
-    { operation: "algorithm-race", dataset_name: "blobs", algorithms: ["logistic-regression", "decision-tree"], hyperparameters: { "logistic-regression": { C: 1 }, "decision-tree": { max_depth: 5 } }, noise: 0.5, n_samples: 240, resolution: 24 },
+    { operation: "algorithm-race", dataset_name: "blobs", algorithms: ["logistic-regression", "decision-tree"], noise: 0.5, n_samples: 240, resolution: 24 },
   ];
   for (const request of workspaceRequests) {
     assert.equal((await engine.supports(experiment({ moduleId: "classical-ml-workspace", request }), ready)).supported, true, `${request.operation} accepts a complete catalogued request`);
