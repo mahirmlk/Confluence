@@ -237,7 +237,7 @@ with open(CSV_PATH, "r", encoding="utf-8-sig", newline="") as source:
     normalized_headers = [name.strip() for name in reader.fieldnames]
     if len(set(normalized_headers)) != len(normalized_headers) or TARGET_NAME not in normalized_headers or any(name not in normalized_headers for name in FEATURE_NAMES):
         raise ValueError("The selected CSV does not contain the recorded mapping.")
-    rows = [{key.strip(): value for key, value in row.items() if key is not None} for row in reader]
+    rows = [{{key.strip(): value for key, value in row.items() if key is not None}} for row in reader]
 if len(rows) != EXPECTED_SOURCE_ROWS:
     raise ValueError("The selected CSV has a different parsed row count.")
 

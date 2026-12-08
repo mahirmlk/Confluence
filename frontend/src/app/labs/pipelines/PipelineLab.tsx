@@ -420,6 +420,7 @@ export default function PipelineLab() {
   const pcaComponentCount = Math.min(draft.pca_components, selectedFeatureCount);
   const classes = useMemo(() => result?.input_schema.class_counts ?? [], [result]);
   const pipelineEvaluation = useMemo<PipelineEvaluation | null>(() => {
+    const holdoutCases = result?.holdout_cases;
     if (!result?.dataset || result.config.dataset_kind !== "mapped-csv"
       || result.config.n_samples !== result.dataset.included_row_count
       || result.config.n_features !== result.dataset.feature_names.length
@@ -430,12 +431,13 @@ export default function PipelineLab() {
       || result.input_schema.class_counts.length !== 2
       || result.input_schema.class_counts.some((count) => !Number.isInteger(count) || count <= 0)
       || result.input_schema.class_counts.reduce((sum, count) => sum + count, 0) !== result.dataset.included_row_count
+      || !Array.isArray(holdoutCases)
       || !hasValidHoldoutOutcomes({
       evaluator_version: result.evaluation_version, source_sha256: result.dataset.source_sha256,
       source_row_count: result.dataset.source_row_count, included_row_count: result.dataset.included_row_count,
       feature_names: result.dataset.feature_names, target_name: result.dataset.target_name, class_names: result.dataset.class_names,
       test_row_ids: result.split.test_row_ids, score_order: result.holdout_score_order,
-      positive_class_id: result.holdout_positive_class_id, cases: result.holdout_cases,
+      positive_class_id: result.holdout_positive_class_id, cases: holdoutCases,
     })) return null;
     return {
       evaluator_version: PIPELINE_EVALUATOR_VERSION,
@@ -450,7 +452,7 @@ export default function PipelineLab() {
         strategy: result.split.strategy, test_fraction: result.split.test_fraction,
         random_state: result.split.random_state, holdout_row_ids: [...result.split.test_row_ids!],
       },
-      positive_class_id: 1, score_order: [0, 1], cases: result.holdout_cases,
+      positive_class_id: 1, score_order: [0, 1], cases: holdoutCases,
     };
   }, [result]);
 

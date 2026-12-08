@@ -15,9 +15,10 @@ export interface GuestLabArtifactComparison {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
   && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isInteger = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
 const keysAre = (value: Record<string, unknown>, allowed: string[], required: string[] = allowed) =>
   Object.keys(value).every((key) => allowed.includes(key)) && required.every((key) => Object.hasOwn(value, key));
-const boundedText = (value: unknown, max: number) => typeof value === "string" && value.length <= max;
+const boundedText = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
 const finiteArray = (value: unknown, min: number, max: number): value is number[] => Array.isArray(value) && value.length >= min && value.length <= max && value.every(isFiniteNumber);
 const unavailable = (unsupported_reason: string): MetricValue => ({ value: null, unsupported_reason });
 const metric = (value: number): MetricValue => ({ value, unsupported_reason: null });
@@ -38,7 +39,7 @@ function validateGridConfig(config: unknown): config is Record<string, unknown> 
   return Number.isInteger(config.width) && Number.isInteger(config.height) && Number(config.width) >= 2 && Number(config.height) >= 2 && cells <= 100
     && Number.isInteger(config.start) && Number.isInteger(config.goal) && Number(config.start) >= 0 && Number(config.goal) >= 0
     && Number(config.start) < cells && Number(config.goal) < cells && config.start !== config.goal
-    && Array.isArray(config.obstacles) && config.obstacles.length <= 96 && config.obstacles.every((cell) => Number.isInteger(cell) && cell >= 0 && cell < cells && cell !== config.start && cell !== config.goal)
+    && Array.isArray(config.obstacles) && config.obstacles.length <= 96 && config.obstacles.every((cell) => isInteger(cell) && cell >= 0 && cell < cells && cell !== config.start && cell !== config.goal)
     && new Set(config.obstacles).size === config.obstacles.length
     && isFiniteNumber(config.slipProbability) && config.slipProbability >= 0 && config.slipProbability <= 0.75
     && isFiniteNumber(config.stepReward) && isFiniteNumber(config.goalReward) && isFiniteNumber(config.discount) && config.discount >= 0 && config.discount <= 1;
@@ -95,7 +96,7 @@ function validateAgentEvaluation(payload: Record<string, unknown>): boolean {
     || result.suiteVersion !== "agent-workflow-fixed-v1" || result.provenance !== "deterministic-local-fixed-suite"
     || result.timingNote !== "single local run; not a benchmark" || !Array.isArray(result.cases) || result.cases.length !== 4
     || !isRecord(summary) || !keysAre(summary, ["totalCases", "completedCases", "failedCases", "cancelledCases", "skippedCases", "coverage", "taskExactMatchRate", "traceConformanceRate", "toolSelectionRate", "meanSteps", "meanTraceDepth", "meanDurationMs"])
-    || summary.totalCases !== 4 || ![summary.completedCases, summary.failedCases, summary.cancelledCases, summary.skippedCases].every((count) => Number.isInteger(count) && count >= 0 && count <= 4)
+    || summary.totalCases !== 4 || ![summary.completedCases, summary.failedCases, summary.cancelledCases, summary.skippedCases].every((count) => isInteger(count) && count >= 0 && count <= 4)
     || !isFiniteNumber(summary.coverage) || summary.coverage < 0 || summary.coverage > 1
     || !["taskExactMatchRate", "traceConformanceRate", "toolSelectionRate"].every((key) => summary[key] === null || (isFiniteNumber(summary[key]) && summary[key] >= 0 && summary[key] <= 1))
     || !["meanSteps", "meanTraceDepth", "meanDurationMs"].every((key) => summary[key] === null || (isFiniteNumber(summary[key]) && summary[key] >= 0))
@@ -108,7 +109,7 @@ function validateAgentEvaluation(payload: Record<string, unknown>): boolean {
     && ["passed", "failed", "cancelled", "skipped"].includes(String(item.status))
     && (item.expectedEvidenceId === null || ["local-01", "local-02", "local-03"].includes(String(item.expectedEvidenceId)))
     && (item.actualEvidenceId === null || ["local-01", "local-02", "local-03"].includes(String(item.actualEvidenceId)))
-    && Number.isInteger(item.stepCount) && item.stepCount >= 0 && item.stepCount <= 8 && Number.isInteger(item.maxTraceDepth) && item.maxTraceDepth >= 0 && item.maxTraceDepth <= 4
+    && isInteger(item.stepCount) && item.stepCount >= 0 && item.stepCount <= 8 && isInteger(item.maxTraceDepth) && item.maxTraceDepth >= 0 && item.maxTraceDepth <= 4
     && (item.durationMs === null || (isFiniteNumber(item.durationMs) && item.durationMs >= 0))
     && Array.isArray(item.actualToolCalls) && item.actualToolCalls.length <= 4 && item.actualToolCalls.every((tool) => tool === "curated-knowledge-lookup")
     && (item.checks === null || (isRecord(item.checks) && keysAre(item.checks, ["workflowSucceeded", "evidenceExactMatch", "traceSequenceMatches", "toolSelectionMatches"]) && Object.values(item.checks).every((value) => typeof value === "boolean")))
@@ -119,39 +120,41 @@ function validateAgentEvaluation(payload: Record<string, unknown>): boolean {
 function validateReinforcement(payload: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "operation", "algorithm", "options", "result"], ["config", "operation", "options", "result"]) || !validateGridConfig(payload.config)
     || !["train", "compare"].includes(String(payload.operation)) || !isRecord(payload.options) || !isRecord(payload.result) && !Array.isArray(payload.result)) return false;
+  const options = payload.options;
   if (payload.operation === "train") {
-    if (!Object.hasOwn(payload, "algorithm") || !keysAre(payload.options, ["seed", "interactionBudget", "alpha", "epsilon", "maxEpisodeSteps"])
-      || !isFiniteNumber(payload.options.alpha) || payload.options.alpha < 0 || payload.options.alpha > 1
-      || !isFiniteNumber(payload.options.epsilon) || payload.options.epsilon < 0 || payload.options.epsilon > 1
-      || !Number.isInteger(payload.options.seed) || !Number.isInteger(payload.options.interactionBudget) || Number(payload.options.interactionBudget) < 1 || Number(payload.options.interactionBudget) > 5000
-      || payload.options.maxEpisodeSteps !== 100) return false;
+    if (!Object.hasOwn(payload, "algorithm") || !keysAre(options, ["seed", "interactionBudget", "alpha", "epsilon", "maxEpisodeSteps"])
+      || !isFiniteNumber(options.alpha) || options.alpha < 0 || options.alpha > 1
+      || !isFiniteNumber(options.epsilon) || options.epsilon < 0 || options.epsilon > 1
+      || !isInteger(options.seed) || !isInteger(options.interactionBudget) || options.interactionBudget < 1 || options.interactionBudget > 5000
+      || options.maxEpisodeSteps !== 100) return false;
     const result = payload.result as Record<string, unknown>;
     return keysAre(result, ["algorithm", "seed", "interactionBudget", "interactions", "q", "episodes", "finalEpisodeTrace", "completedEpisodes"])
       && ["q-learning", "sarsa"].includes(String(result.algorithm)) && result.algorithm === payload.algorithm
-      && result.seed === payload.options.seed && result.interactionBudget === payload.options.interactionBudget
+      && result.seed === options.seed && result.interactionBudget === options.interactionBudget
       && Number.isInteger(result.seed) && Number.isInteger(result.interactionBudget) && Number(result.interactionBudget) <= 5000
       && Number.isInteger(result.interactions) && Number(result.interactions) >= 0 && Number(result.interactions) <= Number(result.interactionBudget)
       && result.completedEpisodes === (Array.isArray(result.episodes) ? result.episodes.length : -1)
       && Array.isArray(result.q) && result.q.length === Number(payload.config.width) * Number(payload.config.height)
       && result.q.every((row) => finiteArray(row, 4, 4)) && Array.isArray(result.episodes) && result.episodes.length <= 50000
-      && result.episodes.every((episode) => isRecord(episode) && keysAre(episode, ["steps", "shapedReturn", "success"]) && Number.isInteger(episode.steps) && episode.steps >= 0 && episode.steps <= 100 && isFiniteNumber(episode.shapedReturn) && typeof episode.success === "boolean")
+      && result.episodes.every((episode) => isRecord(episode) && keysAre(episode, ["steps", "shapedReturn", "success"]) && isInteger(episode.steps) && episode.steps >= 0 && episode.steps <= 100 && isFiniteNumber(episode.shapedReturn) && typeof episode.success === "boolean")
       && Array.isArray(result.finalEpisodeTrace) && result.finalEpisodeTrace.length <= 100 && result.finalEpisodeTrace.every((step) => isRecord(step)
-        && keysAre(step, ["state", "action", "reward", "cumulativeReturn", "nextState", "terminated"]) && Number.isInteger(step.state) && step.state >= 0
-        && Number.isInteger(step.nextState) && step.nextState >= 0 && ["up", "right", "down", "left"].includes(String(step.action))
+        && keysAre(step, ["state", "action", "reward", "cumulativeReturn", "nextState", "terminated"]) && isInteger(step.state) && step.state >= 0
+        && isInteger(step.nextState) && step.nextState >= 0 && ["up", "right", "down", "left"].includes(String(step.action))
         && isFiniteNumber(step.reward) && isFiniteNumber(step.cumulativeReturn) && typeof step.terminated === "boolean");
   }
-  if (Object.hasOwn(payload, "algorithm") || !keysAre(payload.options, ["seeds", "interactionBudget", "alpha", "epsilon", "evaluationEpisodes", "maxEpisodeSteps"])
-    || !Array.isArray(payload.options.seeds) || payload.options.seeds.length !== 4 || payload.options.seeds.some((seed) => !Number.isInteger(seed))
-    || !Number.isInteger(payload.options.interactionBudget) || Number(payload.options.interactionBudget) < 1 || Number(payload.options.interactionBudget) > 5000
-    || !isFiniteNumber(payload.options.alpha) || payload.options.alpha < 0 || payload.options.alpha > 1
-    || !isFiniteNumber(payload.options.epsilon) || payload.options.epsilon < 0 || payload.options.epsilon > 1
-    || payload.options.evaluationEpisodes !== 30 || payload.options.maxEpisodeSteps !== 100) return false;
+  if (Object.hasOwn(payload, "algorithm") || !keysAre(options, ["seeds", "interactionBudget", "alpha", "epsilon", "evaluationEpisodes", "maxEpisodeSteps"])
+    || !Array.isArray(options.seeds) || options.seeds.length !== 4 || !options.seeds.every(isInteger)
+    || !isInteger(options.interactionBudget) || options.interactionBudget < 1 || options.interactionBudget > 5000
+    || !isFiniteNumber(options.alpha) || options.alpha < 0 || options.alpha > 1
+    || !isFiniteNumber(options.epsilon) || options.epsilon < 0 || options.epsilon > 1
+    || !isInteger(options.evaluationEpisodes) || options.evaluationEpisodes !== 30 || !isInteger(options.maxEpisodeSteps) || options.maxEpisodeSteps !== 100) return false;
   const result = payload.result;
-  const expectedSeeds = payload.options.seeds as number[];
+  const expectedSeeds = options.seeds;
+  const interactionBudget = options.interactionBudget as number;
   return Array.isArray(result) && result.length === 8 && result.every((row) => isRecord(row) && keysAre(row, ["algorithm", "seed", "training", "evaluation"])
     && ["q-learning", "sarsa"].includes(String(row.algorithm)) && Number.isInteger(row.seed)
     && expectedSeeds.includes(row.seed as number) && isRecord(row.training) && keysAre(row.training, ["interactions"]) && Number.isInteger(row.training.interactions)
-    && Number(row.training.interactions) >= 0 && Number(row.training.interactions) <= Number(payload.options.interactionBudget)
+    && Number(row.training.interactions) >= 0 && Number(row.training.interactions) <= interactionBudget
     && isRecord(row.evaluation) && keysAre(row.evaluation, ["taskSuccessRate", "meanShapedReturn"]) && isFiniteNumber(row.evaluation.taskSuccessRate) && row.evaluation.taskSuccessRate >= 0 && row.evaluation.taskSuccessRate <= 1
     && isFiniteNumber(row.evaluation.meanShapedReturn))
     && expectedSeeds.every((seed) => ["q-learning", "sarsa"].every((algorithm) => result.some((row) => (row as Record<string, unknown>).seed === seed && (row as Record<string, unknown>).algorithm === algorithm)));
@@ -176,7 +179,7 @@ function validateNeural(payload: Record<string, unknown>): boolean {
     && checkpoint.weights.every((layer) => isRecord(layer) && keysAre(layer, ["name", "weights"]) && boundedText(layer.name, 64)
       && Array.isArray(layer.weights) && layer.weights.length >= 1 && layer.weights.length <= 8
       && layer.weights.every((tensor) => isRecord(tensor) && keysAre(tensor, ["shape", "values"]) && Array.isArray(tensor.shape)
-        && tensor.shape.length >= 1 && tensor.shape.length <= 4 && tensor.shape.every((dimension) => Number.isInteger(dimension) && dimension > 0 && dimension <= 4096)
+        && tensor.shape.length >= 1 && tensor.shape.length <= 4 && tensor.shape.every((dimension) => isInteger(dimension) && dimension > 0 && dimension <= 4096)
         && finiteArray(tensor.values, 1, 100_000) && tensor.shape.reduce((size, dimension) => size * Number(dimension), 1) === tensor.values.length))
     && isFiniteNumber(checkpoint.train_loss) && checkpoint.train_loss >= 0 && isFiniteNumber(checkpoint.validation_loss) && checkpoint.validation_loss >= 0
     && isFiniteNumber(checkpoint.train_accuracy) && checkpoint.train_accuracy >= 0 && checkpoint.train_accuracy <= 1

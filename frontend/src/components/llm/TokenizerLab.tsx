@@ -107,6 +107,10 @@ function isIntegerInRange(value: unknown, min: number, max: number): value is nu
   return Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
 }
 
+function isByteArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every((byte) => isIntegerInRange(byte, 0, 255));
+}
+
 function isFiniteInRange(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 }
@@ -128,27 +132,32 @@ function validateTokenSequence(value: unknown, text: string, maximum: number, co
   let priorStart = 0;
   for (const entry of value) {
     if (!isRecord(entry) || !hasExactKeys(entry, ["id", "bytes", "byteStart", "byteEnd", "start", "end", "byteText", "isWholeUtf8"])) return false;
-    if (!isIntegerInRange(entry.id, 0, 287) || !Array.isArray(entry.bytes) || entry.bytes.length === 0 || entry.bytes.length > MAX_INPUT_BYTES * 4
-      || !entry.bytes.every((byte) => isIntegerInRange(byte, 0, 255))
-      || !isIntegerInRange(entry.byteStart, 0, sourceBytes.length) || entry.byteStart !== coveredBytes
-      || !isIntegerInRange(entry.byteEnd, entry.byteStart + 1, sourceBytes.length)
-      || entry.byteEnd - entry.byteStart !== entry.bytes.length
-      || !isIntegerInRange(entry.start, 0, text.length) || !isIntegerInRange(entry.end, entry.start, text.length)
-      || entry.start < priorStart || typeof entry.byteText !== "string" || entry.byteText.length > MAX_INPUT_BYTES * 4
+    const id = entry.id;
+    const bytes = entry.bytes;
+    const byteStart = entry.byteStart;
+    const byteEnd = entry.byteEnd;
+    const start = entry.start;
+    const end = entry.end;
+    if (!isIntegerInRange(id, 0, 287) || !isByteArray(bytes) || bytes.length === 0 || bytes.length > MAX_INPUT_BYTES * 4
+      || !isIntegerInRange(byteStart, 0, sourceBytes.length) || byteStart !== coveredBytes
+      || !isIntegerInRange(byteEnd, byteStart + 1, sourceBytes.length)
+      || byteEnd - byteStart !== bytes.length
+      || !isIntegerInRange(start, 0, text.length) || !isIntegerInRange(end, start, text.length)
+      || start < priorStart || typeof entry.byteText !== "string" || entry.byteText.length > MAX_INPUT_BYTES * 4
       || typeof entry.isWholeUtf8 !== "boolean") return false;
-    const expectedBytes = entry.id < 256 ? [entry.id] : vocabulary.get(entry.id);
-    if (!expectedBytes || expectedBytes.length !== entry.bytes.length || !expectedBytes.every((byte, index) => byte === entry.bytes[index])) return false;
-    const sourceSlice = Array.from(sourceBytes.slice(entry.byteStart, entry.byteEnd));
-    if (!sourceSlice.every((byte, index) => byte === entry.bytes[index])) return false;
-    const overlappingPoints = points.filter((point) => point.byteStart < entry.byteEnd && point.byteEnd > entry.byteStart);
-    if (!overlappingPoints.length || entry.start !== overlappingPoints[0].start || entry.end !== overlappingPoints[overlappingPoints.length - 1].end) return false;
+    const expectedBytes = id < 256 ? [id] : vocabulary.get(id);
+    if (!expectedBytes || expectedBytes.length !== bytes.length || !expectedBytes.every((byte, index) => byte === bytes[index])) return false;
+    const sourceSlice = Array.from(sourceBytes.slice(byteStart, byteEnd));
+    if (!sourceSlice.every((byte, index) => byte === bytes[index])) return false;
+    const overlappingPoints = points.filter((point) => point.byteStart < byteEnd && point.byteEnd > byteStart);
+    if (!overlappingPoints.length || start !== overlappingPoints[0].start || end !== overlappingPoints[overlappingPoints.length - 1].end) return false;
     let decoded = "";
     let wholeUtf8 = true;
-    try { decoded = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(entry.bytes)); }
-    catch { decoded = new TextDecoder("utf-8", { fatal: false }).decode(Uint8Array.from(entry.bytes)); wholeUtf8 = false; }
+    try { decoded = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(bytes)); }
+    catch { decoded = new TextDecoder("utf-8", { fatal: false }).decode(Uint8Array.from(bytes)); wholeUtf8 = false; }
     if (entry.byteText !== decoded || entry.isWholeUtf8 !== wholeUtf8) return false;
-    coveredBytes = entry.byteEnd;
-    priorStart = entry.start;
+    coveredBytes = byteEnd;
+    priorStart = start;
   }
   return complete ? coveredBytes === sourceBytes.length : (value.length === 0 || value[0].byteStart === 0) && coveredBytes <= sourceBytes.length;
 }
@@ -198,17 +207,21 @@ function validateTokenizerResult(value: unknown, request: TokenizerRequest): val
 
   const vocabulary = new Map<number, number[]>(Array.from({ length: 256 }, (_, id) => [id, [id]] as [number, number[]]));
   for (const [index, mergeValue] of value.model.merges.entries()) {
-    if (!isRecord(mergeValue) || !hasExactKeys(mergeValue, ["id", "left", "right", "bytes", "count"])
-      || mergeValue.id !== 256 + index || !isIntegerInRange(mergeValue.left, 0, mergeValue.id - 1)
-      || !isIntegerInRange(mergeValue.right, 0, mergeValue.id - 1)
-      || !Array.isArray(mergeValue.bytes) || !mergeValue.bytes.length || mergeValue.bytes.length > MAX_INPUT_BYTES * 4
-      || !mergeValue.bytes.every((byte) => isIntegerInRange(byte, 0, 255))
-      || !isIntegerInRange(mergeValue.count, 2, value.model.corpusBytes)) return false;
-    const left = vocabulary.get(mergeValue.left);
-    const right = vocabulary.get(mergeValue.right);
-    if (!left || !right || mergeValue.bytes.length !== left.length + right.length
-      || ![...left, ...right].every((byte, offset) => byte === mergeValue.bytes[offset])) return false;
-    vocabulary.set(mergeValue.id as number, mergeValue.bytes as number[]);
+    if (!isRecord(mergeValue) || !hasExactKeys(mergeValue, ["id", "left", "right", "bytes", "count"])) return false;
+    const mergeId = mergeValue.id;
+    const mergeLeft = mergeValue.left;
+    const mergeRight = mergeValue.right;
+    const mergeBytes = mergeValue.bytes;
+    const mergeCount = mergeValue.count;
+    if (!isIntegerInRange(mergeId, 256, 287) || mergeId !== 256 + index || !isIntegerInRange(mergeLeft, 0, mergeId - 1)
+      || !isIntegerInRange(mergeRight, 0, mergeId - 1)
+      || !isByteArray(mergeBytes) || !mergeBytes.length || mergeBytes.length > MAX_INPUT_BYTES * 4
+      || !isIntegerInRange(mergeCount, 2, value.model.corpusBytes)) return false;
+    const left = vocabulary.get(mergeLeft);
+    const right = vocabulary.get(mergeRight);
+    if (!left || !right || mergeBytes.length !== left.length + right.length
+      || ![...left, ...right].every((byte, offset) => byte === mergeBytes[offset])) return false;
+    vocabulary.set(mergeId, mergeBytes);
   }
 
   const inputBytes = new TextEncoder().encode(request.input).length;

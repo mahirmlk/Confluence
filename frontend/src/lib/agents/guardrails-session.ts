@@ -37,27 +37,27 @@ class GuardrailsSessionEngine implements ComputeEngine {
   constructor(workerFactory: GuardrailsWorkerFactory) { this.workerFactory = workerFactory; }
 
   async supports(experiment: ComputeExperiment, caps: DeviceCapabilities): Promise<SupportResult> {
-    const module = LAB_MODULES.find((item) => item.id === experiment.moduleId);
-    const capabilities = module?.capabilities;
-    if (!module || !capabilities || capabilities.engineId !== this.id || module.compute !== "sandbox") {
+    const labModule = LAB_MODULES.find((item) => item.id === experiment.moduleId);
+    const capabilities = labModule?.capabilities;
+    if (!labModule || !capabilities || capabilities.engineId !== this.id || labModule.compute !== "sandbox") {
       return { supported: false, status: "unsupported", reason: "This adapter supports only the catalogued Guardrails session module.", engineId: this.id, commandValidation: "not-applicable" };
     }
     if (experiment.preference !== "local-only" || !isGuardrailsSessionCommand(experiment.request)
-      || !validateLabConfig(module.id, capabilities.configSchemaVersion, experiment.request).valid) {
+      || !validateLabConfig(labModule.id, capabilities.configSchemaVersion, experiment.request).valid) {
       return { supported: false, status: "unsupported", reason: "The Guardrails command must match its strict, versioned local session schema.", engineId: this.id, commandValidation: "worker-boundary" };
     }
-    const readiness = resolveLabRouteReadiness(module.compute, caps);
+    const readiness = resolveLabRouteReadiness(labModule.compute, caps);
     if (readiness.status !== "ready") return { supported: false, ...readiness, engineId: this.id, commandValidation: "not-applicable" };
     if (!caps.worker) return { supported: false, status: "unavailable", reason: "This browser cannot start the same-origin worker required for the page-session lesson.", engineId: this.id, commandValidation: "not-applicable" };
     return { supported: true, status: "ready", reason: "The fixed local Guardrails session worker is available; arbitrary tools and network access remain disabled.", engineId: this.id, commandValidation: "worker-boundary" };
   }
 
   async estimate(experiment: ComputeExperiment): Promise<ComputeEstimate> {
-    const module = LAB_MODULES.find((item) => item.id === experiment.moduleId);
-    if (!module?.capabilities || module.capabilities.engineId !== this.id) throw new Error("A catalogued Guardrails session is required for a local estimate.");
+    const labModule = LAB_MODULES.find((item) => item.id === experiment.moduleId);
+    if (!labModule?.capabilities || labModule.capabilities.engineId !== this.id) throw new Error("A catalogued Guardrails session is required for a local estimate.");
     return {
       kind: "bounded-local", basis: "resourceLimits", status: "not-measured", wallClockMs: null, peakMemoryBytes: null,
-      resourceLimits: module.capabilities.resourceLimits,
+      resourceLimits: labModule.capabilities.resourceLimits,
       explanation: "The lesson uses fixed command, response, draft, audit, and replay-cache bounds; device time and memory are not measured.",
     };
   }
@@ -90,7 +90,8 @@ class GuardrailsSessionEngine implements ComputeEngine {
     }, (event) => {
       if (event.type === "result") {
         const session = event.result.session;
-        if (event.provenance.algorithm !== "agent-guardrails" || !isGuardrailsSessionSnapshot(session)
+        if (event.source !== "JavaScript Web Worker" || event.provenance.engine !== "JavaScript Web Worker"
+          || event.provenance.algorithm !== "agent-guardrails" || !isGuardrailsSessionSnapshot(session)
           || session.sessionId !== command.sessionId || session.requestId !== command.requestId
           || session.expectedStateVersion !== command.expectedStateVersion) throw new Error("The Guardrails worker returned an uncorrelated or malformed session result.");
       }
