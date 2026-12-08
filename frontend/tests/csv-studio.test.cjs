@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseCsvText } = require("../src/lib/datasets/csv-studio.cjs");
+const { parseCsvText, parseTabSeparatedText, parseTextTable } = require("../src/lib/datasets/csv-studio.cjs");
 
 test("parses UTF-8 CSV quoting, escaped quotes, commas and embedded line breaks", () => {
   const parsed = parseCsvText('\ufeffname,note,value\r\nA,"contains, comma",1\r\nB,"two lines\nwith ""quotes""",2\r\n');
@@ -9,6 +9,21 @@ test("parses UTF-8 CSV quoting, escaped quotes, commas and embedded line breaks"
     ["A", "contains, comma", "1"],
     ["B", 'two lines\nwith "quotes"', "2"],
   ]);
+});
+
+test("parses quoted TSV fields, embedded tabs and line breaks while treating commas as content", () => {
+  const parsed = parseTabSeparatedText('\ufeffname\tnote\tvalue\r\nA\t"contains\ttab, and comma"\t1\r\nB\t"two lines\nwith ""quotes"""\t2\r\n');
+  assert.deepEqual(parsed.columns, ["name", "note", "value"]);
+  assert.deepEqual(parsed.rows, [["A", "contains\ttab, and comma", "1"], ["B", 'two lines\nwith "quotes"', "2"]]);
+  assert.equal(parsed.profile.columns[2].numeric.max, 2);
+});
+
+test("detects only one strict comma or tab table in TXT", () => {
+  assert.deepEqual(parseTextTable('x,y\r\n1,"a,b"\r\n').rows, [["1", "a,b"]]);
+  assert.deepEqual(parseTextTable('x\ty\r\n1\t"a\tb"\r\n').rows, [["1", "a\tb"]]);
+  assert.throws(() => parseTextTable("plain text\nwithout a table"), /consistent comma- or tab-delimited/);
+  assert.throws(() => parseTextTable("a,b\tc\n1,2\t3\n"), /ambiguous/);
+  assert.throws(() => parseTextTable('a,b\n1,"unfinished'), /consistent comma- or tab-delimited/);
 });
 
 test("profiles blanks, numeric quantiles, category counts and pairwise correlations from rows", () => {
@@ -70,4 +85,8 @@ test("rejects malformed headers, row widths, quotes, NUL and bounded-input overf
   assert.throws(() => parseCsvText("a\n1\n2\n", { maxRows: 1 }), /row limit/);
   assert.throws(() => parseCsvText("a,b\n1,2\n", { maxColumns: 1 }), /column limit/);
   assert.throws(() => parseCsvText("a\n12345\n", { maxCellLength: 4 }), /cell exceeds/);
+  assert.throws(() => parseTabSeparatedText("a\tb\n1\n"), /same number/);
+  assert.throws(() => parseTabSeparatedText("a\ta\n1\t2\n"), /unique/);
+  assert.throws(() => parseTextTable("a\tb\n1\t\u0000\n"), /NUL/);
 });
+

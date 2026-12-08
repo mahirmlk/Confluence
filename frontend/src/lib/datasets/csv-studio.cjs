@@ -22,7 +22,7 @@ function quantile(sorted, probability) {
   return sorted[lower] * (1 - fraction) + sorted[upper] * fraction;
 }
 
-function parseRecords(text, limits) {
+function parseRecords(text, limits, delimiter) {
   if (typeof text !== "string") throw new TypeError("CSV input must be decoded text.");
   if (text.includes("\0")) throw new Error("CSV contains a NUL byte and is not accepted as UTF-8 text.");
 
@@ -66,7 +66,7 @@ function parseRecords(text, limits) {
     }
 
     if (closedQuote) {
-      if (character === ",") finishCell();
+      if (character === delimiter) finishCell();
       else if (character === "\n") finishRecord();
       else if (character === "\r") {
         if (text[index + 1] === "\n") index += 1;
@@ -77,7 +77,7 @@ function parseRecords(text, limits) {
     } else if (character === '"') {
       if (cell.length !== 0) throw new Error(`Unexpected quote in an unquoted CSV cell at character ${index + 1}.`);
       quoted = true;
-    } else if (character === ",") {
+    } else if (character === delimiter) {
       finishCell();
     } else if (character === "\n") {
       finishRecord();
@@ -195,14 +195,17 @@ function profileExactDuplicateRows(rows) {
   return { duplicate_row_count: duplicateRowCount, duplicate_group_count: duplicateGroupCount, sample_row_numbers: sampleRowNumbers };
 }
 
-function parseCsvText(input, options = {}) {
+function parseDelimitedText(input, options = {}) {
   if (typeof input !== "string") throw new TypeError("CSV input must be decoded text.");
-  const limits = { ...DEFAULT_LIMITS, ...options };
+  const delimiter = options.delimiter ?? ",";
+  if (delimiter !== "," && delimiter !== "\t") throw new TypeError("The local dataset parser supports comma or tab delimiters.");
+  const { delimiter: _delimiter, ...limitOptions } = options;
+  const limits = { ...DEFAULT_LIMITS, ...limitOptions };
   for (const key of Object.keys(DEFAULT_LIMITS)) {
     if (!Number.isInteger(limits[key]) || limits[key] < 1) throw new TypeError(`${key} must be a positive integer.`);
   }
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
-  const records = parseRecords(text, limits);
+  const records = parseRecords(text, limits, delimiter);
   if (records.length < 2) throw new Error("CSV must contain a header and at least one non-empty data row.");
   const header = records[0].map((value) => value.trim());
   if (header.some((value) => value.length === 0)) throw new Error("CSV column headers cannot be blank.");
@@ -212,4 +215,27 @@ function parseCsvText(input, options = {}) {
   return { columns: header, rows, profile: profileColumns(header, rows), duplicate_rows: profileExactDuplicateRows(rows) };
 }
 
-module.exports = { DEFAULT_LIMITS, parseCsvText };
+function parseTextTable(input, options = {}) {
+  const candidates = [",", "\t"].flatMap((delimiter) => {
+    try {
+      const parsed = parseDelimitedText(input, { ...options, delimiter });
+      return parsed.columns.length > 1 ? [{ delimiter, parsed }] : [];
+    } catch {
+      return [];
+    }
+  });
+  if (candidates.length === 0) throw new Error("TXT must contain a consistent comma- or tab-delimited header and data rows.");
+  if (candidates.length > 1) throw new Error("TXT delimiter is ambiguous; save the data as .csv or .tsv and try again.");
+  return candidates[0].parsed;
+}
+
+function parseCsvText(input, options = {}) {
+  return parseDelimitedText(input, { ...options, delimiter: "," });
+}
+
+function parseTabSeparatedText(input, options = {}) {
+  return parseDelimitedText(input, { ...options, delimiter: "\t" });
+}
+
+module.exports = { DEFAULT_LIMITS, parseCsvText, parseTabSeparatedText, parseTextTable };
+

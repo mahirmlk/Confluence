@@ -17,5 +17,9 @@ export type CsvProfile = {
 export type ExactDuplicateRowSummary = { duplicate_row_count: number; duplicate_group_count: number; sample_row_numbers: number[] };
 export type ParsedCsv = { columns: string[]; rows: string[][]; profile: CsvProfile; duplicate_rows: ExactDuplicateRowSummary };
 export type CsvLimits = { maxRows?: number; maxColumns?: number; maxCellLength?: number };
+export type DelimitedTextOptions = CsvLimits & { delimiter?: "," | "\t" };
 export const DEFAULT_LIMITS: Readonly<{ maxRows: 10000; maxColumns: 50; maxCellLength: number }>;
 export function parseCsvText(input: string, options?: CsvLimits): ParsedCsv;
+export function parseTabSeparatedText(input: string, options?: CsvLimits): ParsedCsv;
+export function parseTextTable(input: string, options?: CsvLimits): ParsedCsv;
+

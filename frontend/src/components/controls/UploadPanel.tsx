@@ -69,12 +69,7 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
     try {
       const extension = selected.name.toLowerCase().split(".").at(-1);
       if (!extension || !["csv", "tsv", "txt"].includes(extension)) throw new Error("Choose a .csv, .tsv or .txt dataset.");
-      if (selected.size === 0 || selected.size > MAX_FILE_BYTES) throw new Error("Choose a non-empty CSV no larger than 10 MiB.");
-      if (extension !== "csv") {
-        setFile(selected);
-        setLoading(false);
-        return;
-      }
+      if (selected.size === 0 || selected.size > MAX_FILE_BYTES) throw new Error("Choose a non-empty dataset no larger than 10 MiB.");
       if (!globalThis.crypto?.subtle) throw new Error("Secure-browser Web Crypto is required for local dataset fingerprinting.");
       const bytes = await selected.arrayBuffer();
       if (requestId !== requestRef.current) return;
@@ -108,11 +103,11 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
         if (workerRef.current === worker) workerRef.current = null;
         if (requestId === requestRef.current) { setLoading(false); setError("The local CSV profile worker failed."); }
       };
-      worker.postMessage({ request_id: requestId, bytes }, [bytes]);
+      worker.postMessage({ request_id: requestId, bytes, file_type: extension as "csv" | "tsv" | "txt" }, [bytes]);
     } catch (cause) {
       if (requestId === requestRef.current) {
         setLoading(false);
-        setError(cause instanceof Error ? cause.message : "The CSV could not be read locally.");
+        setError(cause instanceof Error ? cause.message : "The dataset could not be read locally.");
       }
     }
   }, [onStartRead]);
@@ -187,20 +182,12 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
     } finally { setLoading(false); }
   };
 
-  if (!info && file) return <div className="space-y-3 rounded-lg border border-border p-4">
-    <div className="text-sm font-medium">{file.name} selected</div>
-    <p className="text-xs text-muted-foreground">TSV/TXT parsing is not supported in the local CSV worker. Continue only if you want the file sent to the retained legacy API.</p>
-    <button onClick={() => void sendToLegacyServer()} disabled={loading} className="w-full rounded-md border border-border px-3 py-2 text-xs text-muted-foreground disabled:opacity-50">{loading ? "Sending to legacy server…" : "Send to legacy server API"}</button>
-    <button onClick={() => { requestRef.current++; setFile(null); setError(""); onClear(); }} className="w-full text-xs text-muted-foreground">Clear selection</button>
-    {error && <div className="text-xs text-red-500">{error}</div>}
-  </div>;
-
   if (!info) return <div className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors ${dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"}`}
     onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
     onDrop={(event) => { event.preventDefault(); setDragOver(false); const selected = event.dataTransfer.files[0]; if (selected) void readLocally(selected); }}
     onClick={() => fileRef.current?.click()}>
     <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" className="hidden" onChange={(event) => { const selected = event.target.files?.[0]; if (selected) void readLocally(selected); event.target.value = ""; }} />
-    <div className="text-sm text-muted-foreground mb-1">{loading ? "Profiling locally…" : "Drop a CSV file here or click to browse"}</div>
+    <div className="text-sm text-muted-foreground mb-1">{loading ? "Profiling locally…" : "Drop a CSV, TSV or delimited TXT file here, or click to browse"}</div>
     <div className="text-xs text-muted-foreground">Parsed in this browser · max 10 MiB · up to 10,000 rows</div>
     {error && <div className="text-xs text-red-500 mt-2">{error}</div>}
   </div>;
@@ -234,3 +221,4 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
     {error && <div className="text-xs text-red-500">{error}</div>}
   </div>;
 }
+
