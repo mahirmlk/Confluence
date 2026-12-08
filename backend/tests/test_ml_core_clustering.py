@@ -4,7 +4,29 @@ from sklearn.cluster import KMeans
 from sklearn.datasets import make_blobs
 from sklearn.metrics import silhouette_score
 
-from confluence_ml.algorithms.clustering import compute_clustering_elbow, fit_and_predict_clustering
+from confluence_ml.algorithms.clustering import compute_clustering_elbow, fit_and_predict_clustering, prepare_clustering_visualization_features
+from confluence_ml.datasets.visualization import DATASET_GENERATORS, generate_builtin_dataset
+from app.pipeline import VisualizationPipeline
+
+
+def test_clustering_display_preprocessing_matches_retained_fastapi_pipeline_for_all_local_builtins():
+    for dataset_name in DATASET_GENERATORS:
+        X, y = generate_builtin_dataset(dataset_name, n_samples=80, noise=0.2)
+        actual, metadata = prepare_clustering_visualization_features(X)
+        expected, expected_metadata = VisualizationPipeline().process(X, "kmeans", scale=False)
+
+        np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+        assert actual.shape == (len(y), 2)
+        assert metadata["original_features"] == expected_metadata["original_features"]
+        assert metadata["scaled"] is expected_metadata["scaled"] is True
+        assert metadata["pca_applied"] is expected_metadata["pca_applied"]
+        if metadata["pca_applied"]:
+            np.testing.assert_allclose(
+                metadata["explained_variance_ratio"],
+                expected_metadata["explained_variance_ratio"],
+                rtol=1e-12,
+                atol=1e-12,
+            )
 
 
 @pytest.mark.parametrize(

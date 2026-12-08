@@ -5,7 +5,7 @@ from fastapi import APIRouter
 from ..models.schemas import ClusteringRequest, ClusteringResponse, DatasetSample, DatasetListResponse, ClusteringElbowRequest, ClusteringElbowResponse
 from ..algorithms.datasets import generate_dataset
 from ..algorithms.clustering import CLUSTERING_ALGORITHMS, fit_and_predict_clustering
-from ..pipeline import VisualizationPipeline
+from confluence_ml.algorithms.clustering import prepare_clustering_visualization_features
 from ..grid import generate_meshgrid, compute_grid_bounds
 
 logger = logging.getLogger(__name__)
@@ -19,9 +19,9 @@ async def predict_clustering(request: ClusteringRequest):
 
     X, y = await asyncio.to_thread(generate_dataset, request.dataset_name, n_samples=request.n_samples, noise=request.noise)
 
-    # Use unified pipeline (no scaling for clustering — algorithms are scale-sensitive differently)
-    pipeline = VisualizationPipeline()
-    X_2d, metadata = pipeline.process(X, request.algorithm, scale=False)
+    # Keep the FastAPI compatibility route on the same extracted display transform
+    # that the browser worker uses; all scaling happens before the 2D fit.
+    X_2d, metadata = prepare_clustering_visualization_features(X)
 
     # Add class names
     from ..pipeline import DATASET_CLASS_NAMES

@@ -48,7 +48,7 @@ export function ClusteringCanvas({
   const drawAxisLabels = useCallback((ctx: CanvasRenderingContext2D) => {
     ctx.save();
 
-    let xLabel = "Feature 1";
+    let xLabel = vizMetadata?.scaled ? "Scaled Feature 1" : "Feature 1";
     if (vizMetadata?.pca_applied && vizMetadata.explained_variance_ratio) {
       xLabel = `PC1 (${(vizMetadata.explained_variance_ratio[0] * 100).toFixed(1)}%)`;
     }
@@ -57,7 +57,7 @@ export function ClusteringCanvas({
     ctx.textAlign = "center";
     ctx.fillText(xLabel, PAD_LEFT + plotW / 2, height - 6);
 
-    let yLabel = "Feature 2";
+    let yLabel = vizMetadata?.scaled ? "Scaled Feature 2" : "Feature 2";
     if (vizMetadata?.pca_applied && vizMetadata.explained_variance_ratio) {
       yLabel = `PC2 (${(vizMetadata.explained_variance_ratio[1] * 100).toFixed(1)}%)`;
     }

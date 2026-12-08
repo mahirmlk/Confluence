@@ -86,7 +86,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { isLocalFirstCandidate, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localFirstRunLimitReason, localRegressionEvaluationLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedPermutationImportance, supportsLocalUploadedRobustness, supportsLocalPermutationImportance, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
 import { localAutopsyUsesStandardScaling } from "@/lib/compute/local-classifier-capabilities";
-import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
+import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, guestCustomPointsEvidenceDataset, guestUploadedCsvEvidenceDataset, type GuestCsvSourceData, type GuestClassificationRunConfig, type GuestCustomPointsClassificationRunConfig, type GuestUploadedClassificationRunConfig, type GuestClusteringRunResult, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
@@ -837,7 +837,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       const clusteringRequest: LocalClusteringRequest = {
         operation: "clustering",
         algorithm: algorithm as LocalClusteringRequest["algorithm"],
-        dataset_name: "blobs",
+        dataset_name: datasetName as LocalClusteringRequest["dataset_name"],
         hyperparameters: algorithm === "dbscan"
           ? { eps: hyperparameters.eps ?? 0.5, min_samples: hyperparameters.min_samples ?? 5 }
           : { n_clusters: hyperparameters.n_clusters ?? 3 },
@@ -849,14 +849,14 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         algorithm: "kmeans", dataset_name: "blobs", hyperparameters: { n_clusters: hyperparameters.n_clusters ?? 3 },
         noise, n_samples: nSamples, resolution,
       };
-      const run = runCataloguedLocal<LocalComputeResponse>((algorithm === "kmeans" ? legacyKMeansRequest : clusteringRequest) as unknown as Record<string, unknown>, setLocalProgress);
+      const run = runCataloguedLocal<LocalComputeResponse>((algorithm === "kmeans" && datasetName === "blobs" ? legacyKMeansRequest : clusteringRequest) as unknown as Record<string, unknown>, setLocalProgress);
       requestId = run.requestId;
       localRequestRef.current = requestId;
       const output = await run.promise;
       if (generation === resultGenerationRef.current) {
         setResult(output.result);
         setLocalProvenance(output.provenance);
-        setResultProvenance(makeLocalResultProvenance(algorithm, clusteringRequest.hyperparameters, noise, nSamples, resolution, output.provenance));
+        setResultProvenance(makeLocalResultProvenance(algorithm, clusteringRequest.hyperparameters, noise, nSamples, resolution, output.provenance, `built-in ${datasetName}`));
         setLocalProgress(`Local ${algorithm} preview completed.`);
       }
     } catch (error) {
@@ -869,7 +869,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         setLocalLoading(false);
       }
     }
-  }, [algorithm, hyperparameters.n_clusters, hyperparameters.eps, hyperparameters.min_samples, noise, nSamples, resolution, runCataloguedLocal]);
+  }, [algorithm, datasetName, hyperparameters.n_clusters, hyperparameters.eps, hyperparameters.min_samples, noise, nSamples, resolution, runCataloguedLocal]);
 
   const runLocalGaussianNBPreview = useCallback(async () => {
     setLocalError("");
@@ -1068,7 +1068,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         seed: 42,
       };
     }
-    if (family === "clustering" && ["kmeans", "dbscan", "agglomerative", "gmm", "spectral"].includes(algorithm) && datasetName === "blobs"
+    if (family === "clustering" && ["kmeans", "dbscan", "agglomerative", "gmm", "spectral"].includes(algorithm) && isLocalDimReductionDataset(datasetName)
       && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId) {
       const clusteringParameters = algorithm === "dbscan"
         ? { eps: hyperparameters.eps ?? 0.5, min_samples: hyperparameters.min_samples ?? 5 }
@@ -1076,7 +1076,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       return {
         family: "clustering",
         algorithm: algorithm as Extract<GuestRunConfig, { family: "clustering" }> ["algorithm"],
-        dataset_name: "blobs",
+        dataset_name: datasetName as Extract<GuestRunConfig, { family: "clustering" }> ["dataset_name"],
         hyperparameters: clusteringParameters,
         noise,
         n_samples: nSamples,
@@ -3162,12 +3162,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           </>
         )}
 
-        {!localFirstEligible && family === "clustering" && algorithm === "kmeans" && dataSource === "synthetic" && datasetName === "blobs" && !uploadedDatasetId && !customDatasetId && (
+        {!localFirstEligible && family === "clustering" && algorithm === "kmeans" && dataSource === "synthetic" && isLocalDimReductionDataset(datasetName) && !uploadedDatasetId && !customDatasetId && (
           <>
             <button onClick={localLoading ? cancelLocalPreview : runLocalKMeansPreview} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label={localLoading ? "Cancel local K-Means preview" : "Run K-Means locally with Pyodide"}>
               {localLoading ? "Cancel local" : "Run locally · preview"}
             </button>
-            <span className="text-[10px] text-muted-foreground">Local K-Means uses generated blobs; first run downloads pinned Python runtime files from jsDelivr.</span>
+            <span className="text-[10px] text-muted-foreground">Local K-Means uses the selected built-in dataset; first run downloads pinned Python runtime files from jsDelivr.</span>
           </>
         )}
 

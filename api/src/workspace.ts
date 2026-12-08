@@ -21,6 +21,12 @@ const SYNTHETIC_CLASS_COUNTS = {
   blobs: 2, "blobs-3class": 3, "blobs-4class": 4,
   moons: 2, circles: 2, spirals: 2, xor: 2, "linearly-separable": 2, checkerboard: 2,
 } as const;
+const CLUSTERING_DATASET_CLASS_COUNTS = {
+  blobs: 2, "blobs-3class": 3, "blobs-4class": 4,
+  moons: 2, circles: 2, spirals: 2, xor: 2, "linearly-separable": 2, checkerboard: 2,
+  iris: 3, wine: 3, "breast-cancer": 2,
+} as const;
+const CLUSTERING_DATASETS = Object.keys(CLUSTERING_DATASET_CLASS_COUNTS) as [keyof typeof CLUSTERING_DATASET_CLASS_COUNTS, ...(keyof typeof CLUSTERING_DATASET_CLASS_COUNTS)[]];
 const ClassConfig = z.strictObject({
   family: z.literal("classification"), algorithm: z.enum(UPLOADED_CLASSIFIERS),
   dataset_name: z.enum(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]), hyperparameters: z.record(z.string(), Finite), noise: Finite,
@@ -65,7 +71,7 @@ const DimReductionConfig = z.strictObject({
   seed: z.number().int(), n_components: z.literal(2),
 });
 const ClusteringConfig = z.strictObject({
-  family: z.literal("clustering"), algorithm: z.enum(["kmeans", "dbscan", "agglomerative", "gmm", "spectral"]), dataset_name: z.literal("blobs"),
+  family: z.literal("clustering"), algorithm: z.enum(["kmeans", "dbscan", "agglomerative", "gmm", "spectral"]), dataset_name: z.enum(CLUSTERING_DATASETS),
   hyperparameters: z.record(z.string(), Finite), noise: Finite, n_samples: z.number().int(),
   resolution: z.number().int(), seed: z.number().int(),
 });
@@ -245,11 +251,18 @@ function verifyRun(run: WorkspaceRun): void {
       || result.metrics.sample_cluster_labels.length !== config.n_samples
       || result.label_grid.length !== config.resolution || result.label_grid.some((row) => row.length !== config.resolution)
       || result.label_grid.some((row) => row.some((label) => !Number.isInteger(label) || label < minLabel || label > maxLabel))
-      || result.points.y.some((label) => !Number.isInteger(label) || label < 0 || label > 1)
+      || result.points.y.some((label) => !Number.isInteger(label) || label < 0 || label >= CLUSTERING_DATASET_CLASS_COUNTS[config.dataset_name])
       || result.metrics.grid_assignment !== expectedAssignment
       || result.metrics.sample_cluster_labels.some((label) => label < minLabel || label > maxLabel)
       || result.viz_metadata.original_features !== 2 || result.viz_metadata.displayed_dimensions !== 2
+      || (!result.viz_metadata.scaled && config.dataset_name !== "blobs")
       || result.viz_metadata.pca_applied
+      || result.viz_metadata.explained_variance_ratio !== null || result.viz_metadata.total_variance_explained !== null
+      || (result.viz_metadata.class_names !== undefined && (
+        result.viz_metadata.class_names.length !== CLUSTERING_DATASET_CLASS_COUNTS[config.dataset_name]
+        || result.viz_metadata.class_names.some((name) => !name.trim())
+        || new Set(result.viz_metadata.class_names.map((name) => name.trim())).size !== result.viz_metadata.class_names.length
+      ))
       || (result.metrics.silhouette !== undefined && (result.metrics.silhouette < -1 || result.metrics.silhouette > 1))
       || [result.metrics.davies_bouldin, result.metrics.calinski_harabasz, result.metrics.inertia]
         .some((metric) => metric !== undefined && metric < 0)

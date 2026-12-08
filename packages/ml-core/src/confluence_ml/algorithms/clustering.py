@@ -11,6 +11,41 @@ from confluence_ml.algorithms.kmeans import fit_kmeans_visualization
 from confluence_ml.sanitize import sanitize_params
 
 
+def prepare_clustering_visualization_features(X: np.ndarray) -> tuple[np.ndarray, dict]:
+    """Match the legacy visualization space used by the FastAPI clustering route.
+
+    The historical pipeline standardizes every input before its 2D branch, then
+    applies a seeded two-component PCA only when more than two features exist.
+    Clustering itself receives this display space without a second scaler.
+    """
+    values = np.asarray(X, dtype=np.float64)
+    if values.ndim != 2 or values.shape[0] < 2 or values.shape[1] < 2 or not np.isfinite(values).all():
+        raise ValueError("Clustering visualization needs a finite sample matrix with at least two rows and two features.")
+
+    from sklearn.preprocessing import StandardScaler
+
+    scaled = StandardScaler().fit_transform(values)
+    metadata = {
+        "original_features": int(values.shape[1]),
+        "displayed_dimensions": 2,
+        "scaled": True,
+        "pca_applied": values.shape[1] > 2,
+        "explained_variance_ratio": None,
+        "total_variance_explained": None,
+    }
+    if values.shape[1] > 2:
+        from sklearn.decomposition import PCA
+
+        reducer = PCA(n_components=2, random_state=42)
+        display = reducer.fit_transform(scaled)
+        ratios = [float(value) for value in reducer.explained_variance_ratio_]
+        metadata["explained_variance_ratio"] = ratios
+        metadata["total_variance_explained"] = float(sum(ratios))
+    else:
+        display = scaled
+    return display, metadata
+
+
 def compute_clustering_elbow(
     X: np.ndarray,
     k_min: int = 2,

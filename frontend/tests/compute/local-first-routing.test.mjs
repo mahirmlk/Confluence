@@ -120,6 +120,10 @@ test("routes supported bounded classification, regression and clustering presets
     assert.equal(supportsLocalFirstRun(selection({ algorithm, family: "clustering", nSamples: 100, resolution: 40, hyperparameters: { n_clusters: 3 } })), true, `${algorithm} uses the shared bounded clustering worker`);
   }
   assert.equal(supportsLocalFirstRun(selection({ algorithm: "dbscan", family: "clustering", nSamples: 100, resolution: 40, hyperparameters: { eps: 0.5, min_samples: 5 } })), true);
+  for (const datasetName of LOCAL_DIM_REDUCTION_DATASETS) {
+    assert.equal(supportsLocalFirstRun(selection({ algorithm: "kmeans", family: "clustering", datasetName, nSamples: 100, resolution: 40, hyperparameters: { n_clusters: 3 } })), true, `${datasetName} shares the bounded local built-in data generator`);
+  }
+  assert.equal(supportsLocalFirstRun(selection({ algorithm: "kmeans", family: "clustering", datasetName: "mall-customers", nSamples: 100, resolution: 40, hyperparameters: { n_clusters: 3 } })), false, "non-built-in registry datasets remain on their compatibility path");
   assert.equal(supportsLocalFirstRun(selection({ algorithm: "spectral", family: "clustering", nSamples: 251, hyperparameters: { n_clusters: 3 } })), false);
   assert.equal(supportsLocalFirstRun(selection({ algorithm: "dbscan", family: "clustering", nSamples: 500, resolution: 120, hyperparameters: { eps: 0.5, min_samples: 5 } })), false);
   for (const algorithm of ["rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting", "qda", "gp-classifier", "perceptron", "mlp"]) {

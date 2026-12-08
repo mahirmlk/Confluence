@@ -425,6 +425,27 @@ test("workspace sync validates bounded embedding snapshots and reducer metadata"
 
 test("workspace sync accepts bounded local K-Means partitions and rejects invalid cluster labels", () => {
   assert.equal(batch(makeClusteringRun()).runs[0].run.config.family, "clustering");
+  const threeClass = makeClusteringRun();
+  const multiClass = {
+    ...threeClass,
+    config: { ...threeClass.config, dataset_name: "blobs-3class" },
+    result: {
+      ...threeClass.result,
+      points: { ...threeClass.result.points, y: Array.from({ length: 12 }, (_, index) => index % 3) },
+      viz_metadata: { ...threeClass.result.viz_metadata, class_names: ["Class 0", "Class 1", "Class 2"] },
+    },
+  };
+  assert.equal(batch(multiClass).runs[0].run.config.dataset_name, "blobs-3class");
+  assert.throws(() => batch({ ...multiClass, config: { ...multiClass.config, dataset_name: "mall-customers" } }), WorkspaceError);
+  assert.throws(() => batch({ ...multiClass, result: { ...multiClass.result, points: { ...multiClass.result.points, y: Array.from({ length: 12 }, (_, index) => index % 4) } } }), WorkspaceError);
+  assert.throws(() => batch({ ...multiClass, result: { ...multiClass.result, viz_metadata: { ...multiClass.result.viz_metadata, scaled: false } } }), WorkspaceError);
+  assert.throws(() => batch({ ...multiClass, result: { ...multiClass.result, viz_metadata: { ...multiClass.result.viz_metadata, class_names: ["Class 0", "Class 1"] } } }), WorkspaceError);
+  assert.throws(() => batch({ ...multiClass, result: { ...multiClass.result, viz_metadata: { ...multiClass.result.viz_metadata, class_names: ["Class 0", "  ", "Class 2"] } } }), WorkspaceError);
+  assert.throws(() => batch({ ...multiClass, result: { ...multiClass.result, viz_metadata: { ...multiClass.result.viz_metadata, class_names: ["Class 0", "Class 1", " Class 1 "] } } }), WorkspaceError);
+  assert.throws(() => batch({ ...multiClass, result: { ...multiClass.result, viz_metadata: { ...multiClass.result.viz_metadata, explained_variance_ratio: [0.5, 0.25], total_variance_explained: 0.75 } } }), WorkspaceError);
+  const iris = { ...multiClass, config: { ...multiClass.config, dataset_name: "iris" } };
+  assert.equal(batch(iris).runs[0].run.config.dataset_name, "iris");
+
   const wrongGrid = makeClusteringRun();
   assert.throws(() => batch({ ...wrongGrid, result: { ...wrongGrid.result, label_grid: wrongGrid.result.label_grid.map((row) => row.map(() => 3)) } }), WorkspaceError);
   const wrongSamples = makeClusteringRun();

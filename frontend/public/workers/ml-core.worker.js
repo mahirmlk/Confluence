@@ -2,8 +2,8 @@
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = new URL(`/pyodide/v${PYODIDE_VERSION}/full/`, self.location.origin).href;
 const UPSTREAM_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.57/confluence_ml_core-0.1.57-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "a808bf86988d05e32f79b83c3e5673dca39d46e631ccdcb0b4fd716c11d71371";
+const CORE_WHEEL_URL = "/ml-core/v0.1.58/confluence_ml_core-0.1.58-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "d297afb921d613716a1f2c74304eb5f83df48ae43746fb52756b959f98f2f7a0";
 const MAX_SAMPLES = 1000;
 const MAX_RESOLUTION = 120;
 const MAX_KNN_DISTANCE_FEATURE_OPS = 15_000_000;
@@ -1175,8 +1175,9 @@ function validate(request) {
   }
   if (operation === "clustering") {
     const algorithms = ["kmeans", "dbscan", "agglomerative", "gmm", "spectral"];
-    if (request.dataset_name !== "blobs" || !algorithms.includes(request.algorithm)) {
-      throw new Error("Local clustering currently supports seeded blobs with K-Means, DBSCAN, Agglomerative, Gaussian Mixture or Spectral clustering.");
+    const datasets = ["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"];
+    if (!datasets.includes(request.dataset_name) || !algorithms.includes(request.algorithm)) {
+      throw new Error("Local clustering supports the 12 reviewed built-in datasets with K-Means, DBSCAN, Agglomerative, Gaussian Mixture or Spectral clustering.");
     }
     if (!Number.isInteger(request.n_samples) || request.n_samples < 10 || request.n_samples > (request.algorithm === "kmeans" ? MAX_SAMPLES : 500)
       || !Number.isInteger(request.resolution) || request.resolution < 10 || request.resolution > MAX_RESOLUTION
@@ -1625,18 +1626,19 @@ json.dumps({
     return;
   }
   if (request.operation === "clustering") {
-    sendProgress(requestId, `Generating seeded blobs and fitting ${request.algorithm} locally…`);
+    sendProgress(requestId, `Generating ${request.dataset_name} and fitting ${request.algorithm} in the same standardized feature space as the retained API…`);
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
     const resultJson = await pyodide.runPythonAsync(`
 import json
 import numpy as np
 import sklearn
-from confluence_ml.datasets.synthetic import make_blobs_dataset
+from confluence_ml.datasets.visualization import generate_builtin_dataset
 from confluence_ml.grid import compute_grid_bounds, generate_meshgrid
-from confluence_ml.algorithms.clustering import fit_and_predict_clustering
+from confluence_ml.algorithms.clustering import fit_and_predict_clustering, prepare_clustering_visualization_features
 
 request = json.loads(confluence_request_json)
-X, y = make_blobs_dataset(n_samples=request["n_samples"], noise=request["noise"], n_classes=2)
+X, y = generate_builtin_dataset(request["dataset_name"], n_samples=request["n_samples"], noise=request["noise"])
+X, metadata = prepare_clustering_visualization_features(X)
 bounds = compute_grid_bounds(X)
 xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), request["resolution"])
 label_grid, metrics = fit_and_predict_clustering(request["algorithm"], request["hyperparameters"], X, xx, yy)
@@ -1645,8 +1647,7 @@ json.dumps({
         "label_grid": label_grid.tolist(), "points": {"X": X.tolist(), "y": y.astype(int).tolist()},
         "algorithm": request["algorithm"], "metrics": metrics, "cache_hit": False,
         "grid_bounds": {"x_min": float(bounds[0]), "x_max": float(bounds[1]), "y_min": float(bounds[2]), "y_max": float(bounds[3])},
-        "viz_metadata": {"original_features": 2, "displayed_dimensions": 2, "scaled": False,
-            "pca_applied": False, "explained_variance_ratio": None, "total_variance_explained": None}
+        "viz_metadata": metadata
     },
     "provenance": {"engine": "Pyodide Web Worker", "pyodide_version": "${PYODIDE_VERSION}",
         "python_version": __import__("sys").version.split()[0], "scikit_learn_version": sklearn.__version__,

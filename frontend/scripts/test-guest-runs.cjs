@@ -180,12 +180,14 @@ function makeDimReductionRun({ algorithm = "pca", dataset_name = "moons", hyperp
   });
 }
 
-function makeClusteringRun({ clusterCount = 3, labels = Array.from({ length: 12 }, (_, index) => index % 3), ...overrides } = {}) {
+function makeClusteringRun({ clusterCount = 3, labels = Array.from({ length: 12 }, (_, index) => index % 3), sourceLabels, ...overrides } = {}) {
   const config = {
     family: "clustering", algorithm: "kmeans", dataset_name: "blobs",
     hyperparameters: { n_clusters: clusterCount }, noise: 0.5, n_samples: 12, resolution: 10, seed: 42,
     ...overrides.config,
   };
+  const classCount = config.dataset_name === "blobs-3class" || ["iris", "wine"].includes(config.dataset_name) ? 3
+    : config.dataset_name === "blobs-4class" ? 4 : 2;
   const points = Array.from({ length: 12 }, (_, index) => [index / 5, Math.cos(index / 4)]);
   const grid = Array.from({ length: 10 }, (_, row) => Array.from({ length: 10 }, (_, col) => (row + col) % clusterCount));
   return createGuestRunSnapshot({
@@ -194,10 +196,11 @@ function makeClusteringRun({ clusterCount = 3, labels = Array.from({ length: 12 
       label_grid: grid,
       algorithm: "kmeans",
       cache_hit: false,
-      points: { X: points, y: Array.from({ length: 12 }, (_, index) => index % 2) },
+      points: { X: points, y: sourceLabels ?? Array.from({ length: 12 }, (_, index) => index % classCount) },
       metrics: { grid_assignment: "estimator predict()", sample_cluster_labels: labels, silhouette: 0.42, davies_bouldin: 0.8, calinski_harabasz: 12, inertia: 4 },
       grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 },
-      viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null, class_names: ["Class 0", "Class 1"] },
+      viz_metadata: { original_features: 2, displayed_dimensions: 2, scaled: true, pca_applied: false, explained_variance_ratio: null, total_variance_explained: null,
+        ...(classCount === 2 ? { class_names: ["Class 0", "Class 1"] } : {}) },
     },
     provenance: {
       engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12.7",
@@ -704,6 +707,29 @@ test("local K-Means snapshots export labels and compare partitions independent o
   assert.throws(() => createGuestRunSnapshot({ ...baseline, result: { ...baseline.result, label_grid: baseline.result.label_grid.map((row) => row.map(() => 3)) } }), /bounded local clustering run/);
   assert.throws(() => createGuestRunSnapshot({ ...baseline, result: { ...baseline.result, metrics: { ...baseline.result.metrics, silhouette: 1.2 } } }), /metrics/);
   assert.throws(() => createGuestRunSnapshot({ ...baseline, result: { ...baseline.result, viz_metadata: { ...baseline.result.viz_metadata, pca_applied: true } } }), /visualization metadata/);
+});
+
+test("multiclass local clustering snapshots preserve built-in dataset identity and encoded source labels", () => {
+  const sourceLabels = Array.from({ length: 12 }, (_, index) => index % 3);
+  const baseline = makeClusteringRun({ config: { dataset_name: "blobs-3class" }, sourceLabels });
+  const candidate = makeClusteringRun({ config: { dataset_name: "blobs-3class", hyperparameters: { n_clusters: 2 } }, sourceLabels, clusterCount: 2 });
+  assert.equal(baseline.config.dataset_name, "blobs-3class");
+  assert.equal(compareGuestRuns(baseline, candidate).compatible, true);
+  assert.equal(compareGuestRuns(baseline, makeClusteringRun({ config: { dataset_name: "wine" }, sourceLabels })).compatible, false);
+  assert.match(guestRunRowsCsv(baseline), /^feature_1,feature_2,source_class_label,cluster_label/u);
+  assert.match(guestRunPythonSource(baseline), /dataset: blobs-3class/u);
+  assert.equal(guestRunRequestMatchesConfig(baseline.config, {
+    algorithm: "kmeans", dataset: "built-in blobs-3class",
+    request: { hyperparameters: { n_clusters: 3 }, noise: 0.5, n_samples: 12, resolution: 10 },
+  }), true);
+  assert.equal(guestRunRequestMatchesConfig(makeClusteringRun().config, {
+    algorithm: "kmeans", dataset: "synthetic blobs",
+    request: { hyperparameters: { n_clusters: 3 }, noise: 0.5, n_samples: 12, resolution: 10 },
+  }), true, "previously saved blobs provenance remains eligible for replay/save matching");
+  assert.throws(() => createGuestRunSnapshot({ ...baseline, result: {
+    ...baseline.result,
+    points: { ...baseline.result.points, y: baseline.result.points.y.map((label, index) => index === 0 ? 3 : label) },
+  } }), /bounded local clustering run/u);
 });
 
 test("guest run snapshots preserve bounded DBSCAN noise and surrogate-grid semantics", () => {

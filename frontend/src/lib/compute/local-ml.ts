@@ -1,12 +1,12 @@
 import type { ClassificationCrossValidationResponse, ClassificationMetrics, ClusteringResponse, CoefficientResponse, DimReductionResponse, ModelAutopsyRequest, ModelAutopsyResponse, PermutationImportanceResponse, PredictionResponse, RegressionMetricsResponse, RegressionResponse } from "@/lib/api/client";
 import type { LocalAutopsyClassifier, LocalClassifierAlgorithm } from "./local-classifier-capabilities.ts";
-import type { LocalBinarySyntheticClassificationDataset, LocalBuiltinClassificationDataset, LocalSyntheticClassificationDataset } from "./local-dataset-capabilities.ts";
+import type { LocalBinarySyntheticClassificationDataset, LocalBuiltinClassificationDataset, LocalDimReductionDataset, LocalSyntheticClassificationDataset } from "./local-dataset-capabilities.ts";
 import { probeLocalRuntime } from "./local-runtime-probe.ts";
 import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-a808bf86988d05e32f79b83c3e5673dca39d46e631ccdcb0b4fd716c11d71371`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-d297afb921d613716a1f2c74304eb5f83df48ae43746fb52756b959f98f2f7a0`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -20,7 +20,7 @@ export interface LocalLogisticRequest {
 export interface LocalClusteringRequest {
   operation: "clustering";
   algorithm: "kmeans" | "dbscan" | "agglomerative" | "gmm" | "spectral";
-  dataset_name: "blobs";
+  dataset_name: LocalDimReductionDataset;
   hyperparameters: { n_clusters?: number; eps?: number; min_samples?: number };
   noise: number;
   n_samples: number;

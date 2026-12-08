@@ -81,7 +81,7 @@ export function isLocalFirstCandidate(selection: LocalFirstSelection): boolean {
     && isLocalDimReductionDataset(datasetName)) {
     return true;
   }
-  return family === "clustering" && datasetName === "blobs"
+  return family === "clustering" && isLocalDimReductionDataset(datasetName)
     && ["kmeans", "dbscan", "agglomerative", "gmm", "spectral"].includes(algorithm);
 }
 
@@ -196,7 +196,7 @@ export function localFirstRunLimitReason(selection: LocalFirstSelection): string
     return "This regression model is not enabled in the local pilot.";
   }
 
-  if (family === "clustering" && datasetName === "blobs") {
+  if (family === "clustering" && isLocalDimReductionDataset(datasetName)) {
     if (algorithm === "dbscan") {
       const eps = hyperparameters.eps ?? 0.5;
       const minSamples = hyperparameters.min_samples ?? 5;

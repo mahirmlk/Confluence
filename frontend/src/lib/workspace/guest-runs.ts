@@ -1,6 +1,6 @@
 
 import { LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget as getLocalClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "../compute/local-classifier-capabilities.ts";
-import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltinClassificationCapability, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalBuiltinClassificationDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "../compute/local-dataset-capabilities.ts";
+import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalBuiltinClassificationDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "../compute/local-dataset-capabilities.ts";
 
 export const GUEST_RUN_SCHEMA_VERSION = 1;
 export const GUEST_RUN_LIMIT = 25;
@@ -93,7 +93,7 @@ export interface GuestDimReductionRunConfig {
 export interface GuestClusteringRunConfig {
   family: "clustering";
   algorithm: "kmeans" | "dbscan" | "agglomerative" | "gmm" | "spectral";
-  dataset_name: "blobs";
+  dataset_name: LocalDimReductionDataset;
   hyperparameters: { n_clusters?: number; eps?: number; min_samples?: number };
   noise: number;
   n_samples: number;
@@ -358,7 +358,7 @@ function validateGuestRunConfig(config: GuestRunConfig): void {
     ? ("pca tsne umap isomap lda".split(" ").includes(config.algorithm)
       && isLocalDimReductionDataset(config.dataset_name))
     : isClusteringConfig
-      ? ["kmeans", "dbscan", "agglomerative", "gmm", "spectral"].includes(config.algorithm) && config.dataset_name === "blobs"
+      ? ["kmeans", "dbscan", "agglomerative", "gmm", "spectral"].includes(config.algorithm) && isLocalDimReductionDataset(config.dataset_name)
       : config.family === "classification"
     ? isUploadedCsvConfig
       ? (GUEST_UPLOADED_CLASSIFIERS as readonly string[]).includes(config.algorithm)
@@ -670,6 +670,9 @@ export function guestRunRequestMatchesConfig(config: GuestRunConfig | null, evid
       ? evidence?.dataset === guestCustomPointsEvidenceDataset(config)
     : config?.family === "dim-reduction"
       ? evidence?.dataset === `built-in ${config.dataset_name}`
+    : config?.family === "clustering" && isLocalDimReductionDataset(config.dataset_name)
+      ? evidence?.dataset === `built-in ${config.dataset_name}`
+        || (config.dataset_name === "blobs" && evidence?.dataset === "synthetic blobs")
     : config?.family === "classification" && isLocalBuiltinClassificationDataset(config.dataset_name)
       ? evidence?.dataset === `scikit-learn ${config.dataset_name} (registered built-in)`
       : Boolean(config && evidence?.dataset === `synthetic ${config.dataset_name}`);
@@ -738,6 +741,8 @@ function validateGuestDimReductionResult(config: GuestDimReductionRunConfig, res
 }
 
 function validateGuestClusteringResult(config: GuestClusteringRunConfig, result: GuestClusteringRunResult): void {
+  const classCount = localBuiltin2dDatasetCapability(config.dataset_name)?.classCount;
+  if (!classCount) throw new Error("The saved clustering dataset is outside the reviewed local built-in registry.");
   const maxClusterLabel = config.algorithm === "dbscan" ? config.n_samples - 1 : (config.hyperparameters.n_clusters ?? 3) - 1;
   const validClusterLabel = (label: number) => Number.isInteger(label) && label >= (config.algorithm === "dbscan" ? -1 : 0) && label <= maxClusterLabel;
   const expectedAssignment = ["kmeans", "gmm"].includes(config.algorithm) ? "estimator predict()"
@@ -747,7 +752,7 @@ function validateGuestClusteringResult(config: GuestClusteringRunConfig, result:
     || !Array.isArray(result.points?.X) || !Array.isArray(result.points?.y)
     || result.points.X.length !== config.n_samples || result.points.y.length !== config.n_samples
     || result.points.X.some((point) => !Array.isArray(point) || point.length !== 2 || point.some((value) => !Number.isFinite(value)))
-    || result.points.y.some((label) => !Number.isInteger(label) || label < 0 || label > 1)
+    || result.points.y.some((label) => !Number.isInteger(label) || label < 0 || label >= classCount)
     || !Array.isArray(result.label_grid) || result.label_grid.length !== config.resolution
     || result.label_grid.some((row) => !Array.isArray(row) || row.length !== config.resolution
       || row.some((label) => !validClusterLabel(label)))
@@ -765,8 +770,10 @@ function validateGuestClusteringResult(config: GuestClusteringRunConfig, result:
     || metadata.original_features !== 2 || metadata.displayed_dimensions !== 2
     || typeof metadata.scaled !== "boolean" || metadata.pca_applied !== false
     || metadata.explained_variance_ratio !== null || metadata.total_variance_explained !== null
-    || (metadata.class_names !== undefined && JSON.stringify(metadata.class_names) !== JSON.stringify(["Class 0", "Class 1"]))) {
-    throw new Error("Clustering visualization metadata must describe its two-feature input without a PCA projection.");
+    || (metadata.class_names !== undefined && (!Array.isArray(metadata.class_names) || metadata.class_names.length !== classCount
+      || metadata.class_names.some((name) => typeof name !== "string" || !name.trim() || name.length > 128)
+      || new Set(metadata.class_names.map((name) => name.trim())).size !== metadata.class_names.length))) {
+    throw new Error("Clustering visualization metadata must preserve its two-feature input, source class names when present, and absence of PCA.");
   }
   const allowedMetrics = ["grid_assignment", "sample_cluster_labels", "silhouette", "davies_bouldin", "calinski_harabasz", "inertia"];
   if (Object.keys(result.metrics).some((key) => !allowedMetrics.includes(key))
