@@ -151,7 +151,7 @@ function makeDimReductionRun({ algorithm = "pca", dataset_name = "moons", hyperp
   });
 }
 
-function makeClusteringRun({ clusterCount = 3, labels = Array.from({ length: 12 }, (_, index) => index % 3), sourceLabels, ...overrides } = {}) {
+function makeClusteringRun({ clusterCount = 3, labels = Array.from({ length: 12 }, (_, index) => index % clusterCount), sourceLabels, ...overrides } = {}) {
   const config = {
     family: "clustering", algorithm: "kmeans", dataset_name: "blobs",
     hyperparameters: { n_clusters: clusterCount }, noise: 0.5, n_samples: 12, resolution: 10, seed: 42,
