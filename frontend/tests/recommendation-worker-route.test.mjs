@@ -8,8 +8,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (path) => readFile(resolve(here, path), "utf8");
 
 test("dataset recommendations use measured local shape and preserve an explicit server fallback", async () => {
-  const [worker, engine, panel, core, router] = await Promise.all([
+  const [worker, validator, engine, panel, core, router] = await Promise.all([
     read("../public/workers/ml-core.worker.js"),
+    read("../../packages/module-registry/classical-ml-workspace-validator.cjs"),
     read("../src/lib/compute/experiment-engine.ts"),
     read("../src/components/controls/RecommendPanel.tsx"),
     read("../../packages/ml-core/src/confluence_ml/algorithms/recommendations.py"),
@@ -18,7 +19,7 @@ test("dataset recommendations use measured local shape and preserve an explicit 
 
   assert.match(worker, /operation === "recommendations"/u);
   assert.match(worker, /recommend_algorithms\(request\["dataset_name"\]/u);
-  assert.match(worker, /request\.n_samples > MAX_SAMPLES/u);
+  assert.match(validator, /request\.n_samples > MAX_SAMPLES/u);
   assert.match(engine, /"recommendations"/u);
   assert.match(panel, /operation: "recommendations"/u);
   assert.match(panel, /Analyze locally/u);

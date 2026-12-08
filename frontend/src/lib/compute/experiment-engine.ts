@@ -136,6 +136,9 @@ export class PyodideEngine implements ComputeEngine {
     if (!operation || !PYODIDE_OPERATIONS.has(operation)) {
       return this.unsupported("This request is not one of the fixed Pyodide worker commands.");
     }
+    if (labModule.id === "classical-ml-workspace" && !labModule.capabilities?.configSchema) {
+      return this.unsupported("The classical ML workspace has no registered versioned request schema.");
+    }
     if (labModule.capabilities?.configSchema
       && !validateLabConfig(experiment.moduleId, labModule.capabilities.configSchemaVersion, experiment.request).valid) {
       return this.unsupported("The request does not match this lab's versioned catalog configuration schema.");
@@ -176,6 +179,7 @@ export class PyodideEngine implements ComputeEngine {
     const labModule = moduleFor(experiment.moduleId);
     const operation = requestOperation(experiment.request);
     if (!labModule || labModule.compute !== "pyodide" || !operation || !PYODIDE_OPERATIONS.has(operation)
+      || (labModule.id === "classical-ml-workspace" && !labModule.capabilities?.configSchema)
       || (labModule.capabilities?.configSchema
         && !validateLabConfig(experiment.moduleId, labModule.capabilities.configSchemaVersion, experiment.request).valid)
       || !["automatic-local-first", "local-only"].includes(experiment.preference)) {

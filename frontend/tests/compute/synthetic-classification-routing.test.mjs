@@ -17,7 +17,7 @@ test("local previews route synthetic and registered datasets through shared clas
   assert.match(worker, /operation === "synthetic-classification" \|\| request\.operation === "builtin-classification"/u);
   assert.match(worker, /"builtin-classification"/u);
   assert.match(worker, /request\.noise !== 0/u);
-  assert.match(worker, /Object\.hasOwn\(LOCAL_BUILTIN_CLASSIFICATION_DATASETS, request\.dataset_name\)/u);
+  assert.match(worker, /isBuiltinClassificationDataset\(request\.dataset_name\)/u);
   assert.match(app, /scikit-learn \$\{datasetName\} \(registered built-in\)/u);
   assert.match(engine, /"builtin-classification"/u);
 });

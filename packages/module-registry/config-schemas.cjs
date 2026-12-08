@@ -1,5 +1,7 @@
 "use strict";
 
+const classicalMlWorkspaceValidator = require("./classical-ml-workspace-validator.cjs");
+
 const integer = (minimum, maximum) => ({ type: "integer", minimum, maximum });
 const number = (minimum, maximum, options = {}) => ({ type: "number", minimum, maximum, ...options });
 const string = (maximum, minimum = 0, options = {}) => ({ type: "string", minLength: minimum, maxLength: maximum, ...options });
@@ -92,6 +94,24 @@ const pipelineRequest = (classifier, hyperparameters) => object({
 });
 
 const CONFIG_SCHEMAS = Object.freeze({
+  "classical-ml-workspace": Object.freeze({
+    version: 1,
+    // The operation discriminator is declarative here; the shared semantic
+    // validator below owns the strict per-operation keys, shapes, and bounds.
+    schema: {
+      type: "object",
+      properties: { operation: enumeration(...classicalMlWorkspaceValidator.operations) },
+      additionalProperties: true,
+    },
+    validate(value) {
+      try {
+        classicalMlWorkspaceValidator.validate(value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  }),
   "agent-guardrails": Object.freeze({
     version: 1,
     schema: object({
