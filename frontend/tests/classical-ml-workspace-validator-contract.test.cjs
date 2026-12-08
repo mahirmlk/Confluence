@@ -18,6 +18,17 @@ const requestFixtures = [
   { name: "PCA explorer", valid: { operation: "pca-explore", dataset_name: "blobs", n_components: 2, noise: 0, n_samples: 100 }, invalid: { operation: "pca-explore", dataset_name: "blobs", n_components: 4, noise: 0, n_samples: 100 } },
   { name: "dimensionality reduction", valid: { operation: "dim-reduction", algorithm: "pca", dataset_name: "blobs", hyperparameters: {}, n_components: 2, noise: 0, n_samples: 100 }, invalid: { operation: "dim-reduction", algorithm: "pca", dataset_name: "blobs", hyperparameters: {}, n_components: 4, noise: 0, n_samples: 100 } },
 ];
+const sourceHash = "a".repeat(64);
+const mappedPipelineRequest = {
+  operation: "uploaded-pipeline",
+  X: Array.from({ length: 120 }, (_, index) => [index / 10, (index % 7) - 3]),
+  y: Array.from({ length: 120 }, (_, index) => index % 2),
+  feature_names: ["measure_a", "measure_b"], target_name: "outcome", class_names: ["negative", "positive"],
+  source_sha256: sourceHash, row_ids: Array.from({ length: 120 }, (_, index) => `${sourceHash}:${index}`),
+  source_row_count: 122, excluded_row_count: 2,
+  scaler: "standard", select_features: 2, pca_components: 1, classifier: "logistic-regression",
+  hyperparameters: { C: 1 }, random_state: 42,
+};
 
 test("browser validator artifact is byte-identical to the registry source", () => {
   assert.deepEqual(fs.readFileSync(artifact), fs.readFileSync(source));
@@ -38,4 +49,25 @@ test("all worker operations are represented in the versioned registry discrimina
   assert.deepEqual(operationSchema.enum, validator.operations);
   assert.equal(validator.isBuiltinClassificationDataset("iris"), true);
   assert.equal(validator.isBuiltinClassificationDataset("unknown"), false);
+});
+
+test("mapped CSV pipeline is complete-row, binary, source-bound, and leakage-free at both schema boundaries", () => {
+  const { validateLabConfig: validateWorkspaceConfig } = require("../../packages/module-registry/config-schemas.cjs");
+  assert.doesNotThrow(() => validator.validate(mappedPipelineRequest));
+  assert.equal(validateWorkspaceConfig("classical-ml-workspace", 1, mappedPipelineRequest).valid, true);
+  assert.equal(validateLabConfig("pipeline-engineering", 1, mappedPipelineRequest).valid, true);
+
+  const invalidRequests = [
+    { ...mappedPipelineRequest, X: mappedPipelineRequest.X.map((row, index) => index === 0 ? [null, ...row.slice(1)] : row) },
+    { ...mappedPipelineRequest, leakage: true },
+    { ...mappedPipelineRequest, class_names: ["a", "b", "c"] },
+    { ...mappedPipelineRequest, excluded_row_count: 1 },
+    { ...mappedPipelineRequest, row_ids: mappedPipelineRequest.row_ids.map((id, index) => index === 1 ? `${sourceHash}:00` : id) },
+    { ...mappedPipelineRequest, row_ids: mappedPipelineRequest.row_ids.map((id, index) => index === 1 ? `${sourceHash}:0` : id) },
+  ];
+  for (const invalid of invalidRequests) {
+    assert.throws(() => validator.validate(invalid));
+    assert.equal(validateWorkspaceConfig("classical-ml-workspace", 1, invalid).valid, false);
+    assert.equal(validateLabConfig("pipeline-engineering", 1, invalid).valid, false);
+  }
 });

@@ -10,6 +10,7 @@ const uploadPanel = read("../src/components/controls/UploadPanel.tsx");
 const inlineEditor = read("../src/components/controls/InlineDataEditor.tsx");
 const app = read("../src/app/app/page.tsx");
 const mlWorker = read("../public/workers/ml-core.worker.js");
+const pipelineLab = read("../app/labs/pipelines/PipelineLab.tsx");
 
 test("CSV handoff is a bounded, expiring, one-time same-origin IndexedDB transfer", () => {
   assert.match(handoff, /confluence-local-csv-handoff/);
@@ -69,6 +70,24 @@ test("the app consumes local handoffs only in the upload workspace", () => {
   assert.match(app, /onStartRead=\{handleCsvHandoffReadStart\}/);
   assert.match(app, /initialHandoff=\{csvHandoff\}/);
   assert.match(app, /clearUploadedCsv\(false\)/);
+});
+
+test("Dataset Studio offers a bounded pipeline handoff that reuses the one-time local CSV contract", () => {
+  assert.match(studio, /pipelineMappingLimitReason/u);
+  assert.match(studio, /mappingProfile\.completeRows < 120/u);
+  assert.match(studio, /mappingProfile\.classNames\.length !== 2/u);
+  assert.match(studio, /\/labs\/pipelines\?pipelineCsvHandoff=1/u);
+  assert.match(pipelineLab, /consumeCsvHandoff\(\)/u);
+  assert.match(pipelineLab, /pipelineCsvHandoff/u);
+  assert.match(pipelineLab, /csv-profile\.worker\.ts/u);
+  assert.match(pipelineLab, /operation: "uploaded-pipeline"/u);
+  assert.match(pipelineLab, /source_sha256: mappedCsv\.source_sha256/u);
+  assert.match(pipelineLab, /row_ids: mappedCsv\.row_ids/u);
+  assert.match(pipelineLab, /Rows with a blank target or incomplete\/non-numeric mapped feature were excluded/u);
+  assert.match(pipelineLab, /CSV_PATH = "replace-with-original\.csv"/u);
+  assert.match(mlWorker, /run_mapped_csv_pipeline_experiment/u);
+  assert.match(mlWorker, /source_sha256=request\["source_sha256"\]/u);
+  assert.match(mlWorker, /if \(request\.operation === "uploaded-pipeline"\)[\s\S]*?run_mapped_csv_pipeline_experiment/u);
 });
 
 test("mapped CSV computation requires an explicit local start, stays cancellable, and never falls through to the server run API", () => {

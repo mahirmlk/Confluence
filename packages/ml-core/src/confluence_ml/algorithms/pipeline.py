@@ -24,25 +24,25 @@ LEAKAGE_WARNING = (
 )
 
 
-def _make_preprocessor(n_features: int, scaler_name: str) -> ColumnTransformer:
+def _make_preprocessor(n_features: int, scaler_name: str, *, include_category: bool = True) -> ColumnTransformer:
     scaler = {
         "standard": StandardScaler,
         "robust": RobustScaler,
         "minmax": MinMaxScaler,
     }[scaler_name]()
     numeric = Pipeline([
-        ("impute", SimpleImputer(strategy="median")),
+        ("impute", SimpleImputer(strategy="median", keep_empty_features=True)),
         ("scale", scaler),
     ])
-    categorical = Pipeline([
-        ("impute", SimpleImputer(strategy="most_frequent")),
-        ("encode", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
-    ])
+    transformers = [("numeric", numeric, list(range(n_features)))]
+    if include_category:
+        categorical = Pipeline([
+            ("impute", SimpleImputer(strategy="most_frequent")),
+            ("encode", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
+        ])
+        transformers.append(("categorical", categorical, [n_features]))
     return ColumnTransformer(
-        [
-            ("numeric", numeric, list(range(n_features))),
-            ("categorical", categorical, [n_features]),
-        ],
+        transformers,
         remainder="drop",
         verbose_feature_names_out=False,
     )
@@ -189,6 +189,101 @@ print("Holdout accuracy:", pipeline.score(X_test, y_test))
     return code
 
 
+def _mapped_python_example(dataset: dict, scaler: str, select_features: int, pca_components: int, classifier: str, hyperparameters: dict, random_state: int) -> str:
+    """Export a reproducer that requires the original CSV without embedding its rows."""
+    if classifier == "logistic-regression":
+        classifier_expression = f"LogisticRegression(C={float(hyperparameters.get('C', 1.0))}, max_iter=1000, random_state={random_state})"
+    elif classifier == "decision-tree":
+        classifier_expression = f"DecisionTreeClassifier(max_depth={int(hyperparameters.get('max_depth', 5))}, random_state={random_state})"
+    else:
+        classifier_expression = f"RandomForestClassifier(n_estimators={int(hyperparameters.get('n_estimators', 100))}, random_state={random_state})"
+    scaler_expression = {"standard": "StandardScaler()", "robust": "RobustScaler()", "minmax": "MinMaxScaler()"}[scaler]
+    pca_line = f'    ("pca", PCA(n_components={pca_components}, random_state={random_state})),\n' if pca_components else ""
+    feature_names = repr(dataset["feature_names"])
+    class_names = repr(dataset["class_names"])
+    return f'''import csv
+import hashlib
+import numpy as np
+from sklearn.decomposition import PCA
+from sklearn.feature_selection import SelectKBest, f_classif
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, balanced_accuracy_score, confusion_matrix
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
+
+# Runtime dependencies for closest numerical reproduction: numpy=={np.__version__}, scikit-learn=={sklearn_version}.
+# Select the original local CSV. Its rows are not embedded in this export.
+CSV_PATH = "replace-with-original.csv"
+EXPECTED_SHA256 = "{dataset['source_sha256']}"
+FEATURE_NAMES = {feature_names}
+TARGET_NAME = {dataset['target_name']!r}
+CLASS_NAMES = {class_names}
+RANDOM_STATE = {random_state}
+EXPECTED_SOURCE_ROWS = {dataset['source_row_count']}
+EXPECTED_INCLUDED_ROWS = {dataset['included_row_count']}
+
+with open(CSV_PATH, "rb") as source:
+    source_bytes = source.read()
+if hashlib.sha256(source_bytes).hexdigest() != EXPECTED_SHA256:
+    raise ValueError("The selected CSV does not match the source used by this run.")
+with open(CSV_PATH, "r", encoding="utf-8-sig", newline="") as source:
+    reader = csv.DictReader(source)
+    if reader.fieldnames is None:
+        raise ValueError("The selected CSV does not contain a header.")
+    normalized_headers = [name.strip() for name in reader.fieldnames]
+    if len(set(normalized_headers)) != len(normalized_headers) or TARGET_NAME not in normalized_headers or any(name not in normalized_headers for name in FEATURE_NAMES):
+        raise ValueError("The selected CSV does not contain the recorded mapping.")
+    rows = [{key.strip(): value for key, value in row.items() if key is not None} for row in reader]
+if len(rows) != EXPECTED_SOURCE_ROWS:
+    raise ValueError("The selected CSV has a different parsed row count.")
+
+X_rows, y_rows = [], []
+for row in rows:
+    label = (row.get(TARGET_NAME) or "").strip()
+    if not label:
+        continue
+    if label not in CLASS_NAMES:
+        raise ValueError("The selected CSV has a target class not recorded in this run.")
+    values = []
+    complete_numeric_row = True
+    for name in FEATURE_NAMES:
+        text = (row.get(name) or "").strip()
+        try:
+            value = float(text)
+        except (TypeError, ValueError):
+            complete_numeric_row = False
+            break
+        if not np.isfinite(value):
+            complete_numeric_row = False
+            break
+        values.append(value)
+    if not complete_numeric_row:
+        continue  # Match the browser mapping: incomplete/non-numeric rows are excluded.
+    X_rows.append(values)
+    y_rows.append(CLASS_NAMES.index(label))
+if len(X_rows) != EXPECTED_INCLUDED_ROWS:
+    raise ValueError("The selected CSV does not reproduce the mapped complete-row count.")
+X, y = np.asarray(X_rows, dtype=np.float64), np.asarray(y_rows, dtype=np.int64)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.25, random_state=RANDOM_STATE, stratify=y)
+preprocessor = Pipeline([("impute", SimpleImputer(strategy="median", keep_empty_features=True)), ("scale", {scaler_expression})])
+steps = [("preprocess", preprocessor), ("select", SelectKBest(f_classif, k={select_features}))]
+if {bool(pca_components)!r}:
+    steps.append(("pca", PCA(n_components={pca_components}, random_state=RANDOM_STATE)))
+steps.append(("classifier", {classifier_expression}))
+model = Pipeline(steps)
+model.fit(X_train, y_train)  # Every learned transform is fit on training rows only.
+prediction = model.predict(X_test)
+print("Accuracy:", accuracy_score(y_test, prediction))
+print("Balanced accuracy:", balanced_accuracy_score(y_test, prediction))
+print("Confusion matrix:", confusion_matrix(y_test, prediction, labels=[0, 1]).tolist())
+'''
+
+
 def run_pipeline_experiment(
     *,
     dataset_kind: str = "signal",
@@ -201,14 +296,21 @@ def run_pipeline_experiment(
     hyperparameters: dict | None = None,
     leakage: bool = False,
     random_state: int = 42,
+    mapped_data: dict | None = None,
 ) -> dict:
     """Fit an auditable sklearn preprocessing pipeline and held-out model."""
     from confluence_ml.datasets.pipeline import make_pipeline_dataset
 
-    if isinstance(n_samples, bool) or not isinstance(n_samples, int) or not 120 <= n_samples <= MAX_SAMPLES:
-        raise ValueError("n_samples must be an integer from 120 through 1000")
-    if isinstance(n_features, bool) or not isinstance(n_features, int) or not 8 <= n_features <= 64:
-        raise ValueError("n_features must be an integer from 8 through 64")
+    if mapped_data is None:
+        if isinstance(n_samples, bool) or not isinstance(n_samples, int) or not 120 <= n_samples <= MAX_SAMPLES:
+            raise ValueError("n_samples must be an integer from 120 through 1000")
+        if isinstance(n_features, bool) or not isinstance(n_features, int) or not 8 <= n_features <= 64:
+            raise ValueError("n_features must be an integer from 8 through 64")
+    else:
+        if not isinstance(mapped_data, dict):
+            raise ValueError("Mapped pipeline data must be a bounded mapping")
+        if leakage:
+            raise ValueError("Intentional leakage mode is disabled for user-mapped data")
     if random_state != 42 or isinstance(random_state, bool):
         raise ValueError("random_state is fixed at 42 for the reviewed pipeline lesson")
     if not isinstance(leakage, bool):
@@ -240,10 +342,74 @@ def run_pipeline_experiment(
         if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 100:
             raise ValueError("Random Forest n_estimators must be an integer from 1 to 100")
 
-    X, y, input_names, numeric_indices = make_pipeline_dataset(
-        n_samples=n_samples, n_features=n_features, dataset_kind=dataset_kind,
-        random_state=random_state,
-    )
+    data_lineage = None
+    include_category = True
+    if mapped_data is None:
+        X, y, input_names, numeric_indices = make_pipeline_dataset(
+            n_samples=n_samples, n_features=n_features, dataset_kind=dataset_kind,
+            random_state=random_state,
+        )
+    else:
+        source_hash = mapped_data.get("source_sha256")
+        source_rows = mapped_data.get("source_row_count")
+        excluded_rows = mapped_data.get("excluded_row_count")
+        target_name = mapped_data.get("target_name")
+        feature_names = mapped_data.get("feature_names")
+        class_names = mapped_data.get("class_names")
+        row_ids = mapped_data.get("row_ids")
+        values = mapped_data.get("X")
+        labels = mapped_data.get("y")
+        if not isinstance(source_hash, str) or len(source_hash) != 64 or any(char not in "0123456789abcdef" for char in source_hash):
+            raise ValueError("Mapped pipeline source hash must be a lowercase SHA-256 digest")
+        if isinstance(source_rows, bool) or not isinstance(source_rows, int) or not 120 <= source_rows <= 10_000:
+            raise ValueError("Mapped pipeline source must contain 120 through 10,000 parsed rows")
+        if isinstance(excluded_rows, bool) or not isinstance(excluded_rows, int) or not 0 <= excluded_rows < source_rows:
+            raise ValueError("Mapped pipeline excluded-row count is invalid")
+        if not isinstance(target_name, str) or not 1 <= len(target_name) <= 128:
+            raise ValueError("Mapped pipeline target name is invalid")
+        if (not isinstance(feature_names, list) or not 2 <= len(feature_names) <= 10
+            or any(not isinstance(name, str) or not 1 <= len(name) <= 128 for name in feature_names)
+            or len(set(feature_names)) != len(feature_names) or target_name in feature_names):
+            raise ValueError("Mapped pipeline requires 2 through 10 distinct numeric feature names")
+        if (not isinstance(class_names, list) or len(class_names) != 2
+            or any(not isinstance(name, str) or not 1 <= len(name) <= 128 for name in class_names)
+            or len(set(class_names)) != 2):
+            raise ValueError("Mapped pipeline supports exactly two distinct non-empty class labels")
+        if not isinstance(values, list) or not 120 <= len(values) <= MAX_SAMPLES or not isinstance(labels, list) or len(labels) != len(values):
+            raise ValueError("Mapped pipeline requires 120 through 1,000 aligned feature rows and labels")
+        if not isinstance(row_ids, list) or len(row_ids) != len(values) or len(set(row_ids)) != len(row_ids):
+            raise ValueError("Mapped pipeline requires unique stable source row IDs")
+        prefix = source_hash + ":"
+        if any(not isinstance(row_id, str) or not row_id.startswith(prefix) or not row_id[len(prefix):].isdigit() for row_id in row_ids):
+            raise ValueError("Mapped pipeline row IDs must identify rows in the selected source CSV")
+        source_row_indexes = [int(row_id[len(prefix):]) for row_id in row_ids]
+        if (any(str(index) != row_id[len(prefix):] or index >= source_rows for index, row_id in zip(source_row_indexes, row_ids, strict=True))
+            or len(set(source_row_indexes)) != len(source_row_indexes)):
+            raise ValueError("Mapped pipeline row IDs must be canonical, distinct rows inside the selected source CSV")
+        if excluded_rows != source_rows - len(values):
+            raise ValueError("Mapped pipeline must account for every excluded source row")
+        if any(not isinstance(row, list) or len(row) != len(feature_names)
+            or any(isinstance(value, bool) or not isinstance(value, (int, float, np.number)) or not np.isfinite(value) for value in row)
+            for row in values):
+            raise ValueError("Mapped pipeline features must be rectangular finite numeric values")
+        if any(isinstance(label, bool) or not isinstance(label, int) or label not in (0, 1) for label in labels):
+            raise ValueError("Mapped pipeline labels must use the binary class IDs 0 and 1")
+        if set(labels) != {0, 1} or min(labels.count(0), labels.count(1)) < 4:
+            raise ValueError("Mapped pipeline needs both classes with at least four complete target labels each")
+        X = np.asarray([[np.nan if value is None else float(value) for value in row] for row in values], dtype=np.float64)
+        y = np.asarray(labels, dtype=np.int64)
+        input_names = list(feature_names)
+        numeric_indices = list(range(len(input_names)))
+        n_features = len(input_names)
+        n_samples = len(y)
+        dataset_kind = "mapped-csv"
+        include_category = False
+        data_lineage = {
+            "source_sha256": source_hash, "feature_names": input_names, "target_name": target_name,
+            "class_names": list(class_names), "source_row_count": source_rows,
+            "included_row_count": len(row_ids), "excluded_row_count": excluded_rows,
+            "row_ids": list(row_ids),
+        }
     classes = np.unique(y)
     if len(classes) != 2 or int(np.bincount(y).min()) < 4:
         raise ValueError("Pipeline lesson needs both classes with at least four examples each")
@@ -253,7 +419,10 @@ def run_pipeline_experiment(
     X_train, X_test = X[train_indices], X[test_indices]
     y_train, y_test = y[train_indices], y[test_indices]
 
-    preprocessor = _make_preprocessor(n_features, scaler)
+    max_encoded_features = n_features + (4 if include_category else 0)
+    if select_features > max_encoded_features:
+        raise ValueError("select_features exceeds the mapped numeric input width")
+    preprocessor = _make_preprocessor(n_features, scaler, include_category=include_category)
     selector = SelectKBest(score_func=f_classif, k=select_features)
     reducer = PCA(n_components=pca_components, random_state=random_state) if pca_components else "passthrough"
     estimator = build_autopsy_classifier(classifier, params)
@@ -325,7 +494,7 @@ def run_pipeline_experiment(
     final_preview = [[float(value) for value in row[:min(6, row.shape[0])]] for row in selected_preview_values]
 
     nodes = [
-        {"id": "dataset", "label": "Mixed tabular data", "status": "measured", "fit_scope": "generator", "fit_rows": len(y), "input_columns": [], "output_columns": input_names, "output_rows": len(y)},
+        {"id": "dataset", "label": "Mapped CSV rows" if data_lineage else "Mixed tabular data", "status": "measured", "fit_scope": "source hash + explicit mapping" if data_lineage else "generator", "fit_rows": len(y), "input_columns": [], "output_columns": input_names, "output_rows": len(y)},
         {"id": "split", "label": "Stratified split", "status": "measured", "fit_scope": "defined after learned transforms (intentional leakage)" if leakage else "labels only", "fit_rows": 0, "input_columns": input_names, "output_columns": input_names, "output_rows": len(y)},
         {"id": "preprocess", "label": "Impute · scale · encode", "status": "fit", "fit_scope": fit_scope, "fit_rows": prepared_fit_rows, "input_columns": input_names, "output_columns": prepared_names.tolist(), "output_rows": len(y)},
         {"id": "select", "label": "Supervised feature selection", "status": "fit", "fit_scope": fit_scope, "fit_rows": selector_fit_rows, "input_columns": prepared_names.tolist(), "output_columns": selected_names, "output_rows": len(y)},
@@ -348,14 +517,18 @@ def run_pipeline_experiment(
             "n_test": int(len(test_indices)), "test_fraction": float(len(test_indices) / len(y)),
             "random_state": int(random_state), "train_indices": train_indices[:12].astype(int).tolist(),
             "test_indices": test_indices[:12].astype(int).tolist(),
+            **({
+                "train_row_ids": [data_lineage["row_ids"][int(index)] for index in train_indices],
+                "test_row_ids": [data_lineage["row_ids"][int(index)] for index in test_indices],
+            } if data_lineage else {}),
         },
-        "input_schema": {"feature_names": input_names, "numeric_features": numeric_indices, "categorical_features": [n_features], "target_name": "class", "class_counts": class_counts.astype(int).tolist(), "missing_cells": int(np.sum(pd_is_missing(X)))},
+        "input_schema": {"feature_names": input_names, "numeric_features": numeric_indices, "categorical_features": [] if not include_category else [n_features], "target_name": data_lineage["target_name"] if data_lineage else "class", "class_names": data_lineage["class_names"] if data_lineage else ["0", "1"], "class_counts": class_counts.astype(int).tolist(), "missing_cells": int(np.sum(pd_is_missing(X)))},
         "nodes": nodes,
         "selected_features": selected_names,
         "model_features": model_names,
         "preprocess_distribution": {"feature": input_names[0], "before": _summary(raw_numeric), "after": _summary(transformed_numeric)},
-        "raw_preview_columns": input_names + ["class"],
-        "raw_preview": raw_preview,
+        "raw_preview_columns": input_names + ([data_lineage["target_name"]] if data_lineage else ["class"]),
+        "raw_preview": [row[:-1] + [data_lineage["class_names"][int(row[-1])]] for row in raw_preview] if data_lineage else raw_preview,
         "preprocessed_preview_columns": prepared_names.tolist()[:6],
         "preprocessed_preview": processed_preview,
         "final_preview_columns": model_names[:6],
@@ -363,15 +536,48 @@ def run_pipeline_experiment(
         "train_metrics": train_evaluation,
         "test_metrics": test_evaluation,
         "leakage_warning": LEAKAGE_WARNING if leakage else None,
-        "python_example": _python_example(dataset_kind, n_samples, n_features, scaler, select_features, pca_components, classifier, params, random_state, leakage),
-        "provenance": {"engine": "shared scikit-learn Pipeline", "seed": int(random_state), "class_order": [int(value) for value in classes]},
+        "python_example": _python_example(dataset_kind, n_samples, n_features, scaler, select_features, pca_components, classifier, params, random_state, leakage) if data_lineage is None else _mapped_python_example(data_lineage, scaler, select_features, pca_components, classifier, params, random_state),
+        "provenance": {"engine": "shared scikit-learn Pipeline", "seed": int(random_state), "class_order": [int(value) for value in classes], **({"dataset": {key: value for key, value in data_lineage.items() if key != "row_ids"}} if data_lineage else {})},
+        "dataset": {key: value for key, value in data_lineage.items() if key != "row_ids"} if data_lineage else None,
         "limitations": [
-            "The generated mixed table is a teaching fixture and is not evidence about a real dataset.",
+            "The generated mixed table is a teaching fixture and is not evidence about a real dataset." if data_lineage is None else "The selected CSV was processed locally; raw feature and target rows are not embedded in this result.",
             "The test split is used for one reported comparison; repeatedly selecting settings against it can overfit it.",
             "The null-signal preset intentionally has no predictive relationship; it is used to demonstrate supervised selection leakage.",
             "PCA is fit on the training representation in the proper pipeline and on all rows only in the labeled leakage demonstration.",
         ],
     }
+
+
+def run_mapped_csv_pipeline_experiment(
+    *,
+    X: list[list[float | None]],
+    y: list[int],
+    feature_names: list[str],
+    target_name: str,
+    class_names: list[str],
+    source_sha256: str,
+    row_ids: list[str],
+    source_row_count: int,
+    excluded_row_count: int,
+    scaler: str = "standard",
+    select_features: int = 2,
+    pca_components: int = 0,
+    classifier: str = "logistic-regression",
+    hyperparameters: dict | None = None,
+    random_state: int = 42,
+) -> dict:
+    """Run the reviewed training-only pipeline against bounded mapped CSV rows."""
+    return run_pipeline_experiment(
+        dataset_kind="signal", n_samples=len(X), n_features=len(feature_names),
+        scaler=scaler, select_features=select_features, pca_components=pca_components,
+        classifier=classifier, hyperparameters=hyperparameters, leakage=False,
+        random_state=random_state,
+        mapped_data={
+            "X": X, "y": y, "feature_names": feature_names, "target_name": target_name,
+            "class_names": class_names, "source_sha256": source_sha256, "row_ids": row_ids,
+            "source_row_count": source_row_count, "excluded_row_count": excluded_row_count,
+        },
+    )
 
 
 def pd_is_missing(values: np.ndarray) -> np.ndarray:

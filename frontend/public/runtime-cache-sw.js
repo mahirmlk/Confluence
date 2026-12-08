@@ -2,10 +2,10 @@
 const PYODIDE_VERSION = "0.27.7";
 const ASSET_PREFIX = `/pyodide/v${PYODIDE_VERSION}/full/`;
 const UPSTREAM_PREFIX = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_PATH = "/ml-core/v0.1.58/confluence_ml_core-0.1.58-py3-none-any.whl";
+const CORE_WHEEL_PATH = "/ml-core/v0.1.59/confluence_ml_core-0.1.59-py3-none-any.whl";
 const CLASSICAL_ML_VALIDATOR_PATH = "/workers/classical-ml-workspace-validator.js";
-const VALIDATOR_CACHE_VERSION = "704da4c50bcb026b62c875f8e68ec59e9e0316e98465959c7d1685f7e1c2d708";
-const CACHE_NAME = `confluence-local-runtime-pyodide-${PYODIDE_VERSION}-core-0.1.58`;
+const VALIDATOR_CACHE_VERSION = "f34ec6e0332456f28fb43926cf196c16f52e37d6bc1cbe564ef5bfe70f485e44";
+const CACHE_NAME = `confluence-local-runtime-pyodide-${PYODIDE_VERSION}-core-0.1.59`;
 const VALIDATOR_CACHE_NAME = `confluence-local-validator-${VALIDATOR_CACHE_VERSION}`;
 const ASSET_PATH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,240}$/;
 

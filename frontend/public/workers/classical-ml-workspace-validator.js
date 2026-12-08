@@ -15,7 +15,7 @@ const CLASSICAL_ML_OPERATIONS = Object.freeze([
   "uploaded-autopsy", "uploaded-permutation", "uploaded-calibration", "uploaded-fairness", "uploaded-robustness",
   "recommendations", "training-errors", "training-playground", "algorithm-race", "benchmark-suite",
   "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "calibration", "fairness",
-  "robustness", "pipeline", "clustering", "clustering-elbow", "decision-path", "prediction-explanation",
+  "robustness", "pipeline", "uploaded-pipeline", "clustering", "clustering-elbow", "decision-path", "prediction-explanation",
   "regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "pca-explore", "dim-reduction",
 ]);
 const LOCAL_CSV_CLASSIFIERS = [
@@ -157,6 +157,8 @@ function validate(request) {
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "group_feature", "group_quantile", "random_state"]
     : operation === "robustness"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "shift_kind", "shift_feature", "shift_value", "positive_prevalence", "random_state"]
+    : operation === "uploaded-pipeline"
+      ? ["operation", "X", "y", "feature_names", "target_name", "class_names", "source_sha256", "row_ids", "source_row_count", "excluded_row_count", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "random_state"]
     : operation === "pipeline"
       ? ["operation", "dataset_kind", "n_samples", "n_features", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "leakage", "random_state"]
     : operation === "clustering"
@@ -981,6 +983,74 @@ function validate(request) {
     }
     validateSyntheticDiagnosticClassifier(request);
     return { ...request, operation, dataset_name: request.dataset_name };
+  }
+  if (operation === "uploaded-pipeline") {
+    const rowCount = request.X?.length;
+    const featureCount = request.X?.[0]?.length;
+    if (!Array.isArray(request.X) || !Number.isInteger(rowCount) || rowCount < 120 || rowCount > MAX_SAMPLES
+      || !Number.isInteger(featureCount) || featureCount < 2 || featureCount > 10
+      || request.X.some((row) => !Array.isArray(row) || row.length !== featureCount
+        || row.some((value) => !Number.isFinite(value)))) {
+      throw new Error("Mapped pipelines require 120–1,000 complete rows and 2–10 finite numeric features.");
+    }
+    if (!Array.isArray(request.y) || request.y.length !== rowCount
+      || request.y.some((label) => !Number.isInteger(label) || (label !== 0 && label !== 1))
+      || request.y.filter((label) => label === 0).length < 4 || request.y.filter((label) => label === 1).length < 4) {
+      throw new Error("Mapped pipelines require two encoded classes with at least four labeled rows each.");
+    }
+    if (!Array.isArray(request.feature_names) || request.feature_names.length !== featureCount
+      || request.feature_names.some((name) => typeof name !== "string" || !name.length || name.length > 128)
+      || new Set(request.feature_names).size !== featureCount
+      || typeof request.target_name !== "string" || !request.target_name.length || request.target_name.length > 128
+      || request.feature_names.includes(request.target_name)) {
+      throw new Error("Mapped pipeline feature and target names must be distinct and bounded.");
+    }
+    if (!Array.isArray(request.class_names) || request.class_names.length !== 2
+      || request.class_names.some((name) => typeof name !== "string" || !name.length || name.length > 128)
+      || request.class_names[0] === request.class_names[1]
+      || !/^[a-f0-9]{64}$/u.test(request.source_sha256)) {
+      throw new Error("Mapped pipeline class labels or source fingerprint are invalid.");
+    }
+    if (!Number.isInteger(request.source_row_count) || request.source_row_count < rowCount || request.source_row_count > 10_000
+      || !Number.isInteger(request.excluded_row_count) || request.excluded_row_count !== request.source_row_count - rowCount
+      || !Array.isArray(request.row_ids) || request.row_ids.length !== rowCount || new Set(request.row_ids).size !== rowCount) {
+      throw new Error("Mapped pipeline source row counts and IDs do not match the selected CSV.");
+    }
+    const rowPrefix = `${request.source_sha256}:`;
+    const sourceRowIndexes = request.row_ids.map((id) => typeof id === "string" && id.startsWith(rowPrefix) ? id.slice(rowPrefix.length) : "");
+    if (sourceRowIndexes.some((index) => !/^\d+$/u.test(index) || String(Number(index)) !== index || Number(index) >= request.source_row_count)
+      || new Set(sourceRowIndexes).size !== rowCount) {
+      throw new Error("Mapped pipeline row IDs must refer to distinct rows in the source CSV.");
+    }
+    if (!Number.isInteger(request.select_features) || request.select_features < 1 || request.select_features > featureCount) {
+      throw new Error("Mapped pipeline feature selection must be between one and the selected feature count.");
+    }
+    if (!Number.isInteger(request.pca_components) || request.pca_components < 0 || request.pca_components > request.select_features) {
+      throw new Error("Mapped pipeline PCA components must be off or no greater than the selected feature count.");
+    }
+    if (!["standard", "robust", "minmax"].includes(request.scaler)
+      || !["logistic-regression", "decision-tree", "random-forest"].includes(request.classifier)) {
+      throw new Error("Choose a reviewed scaler and classifier for the mapped pipeline.");
+    }
+    const allowed = request.classifier === "logistic-regression" ? ["C"]
+      : request.classifier === "decision-tree" ? ["max_depth"] : ["n_estimators"];
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype
+      || Object.keys(request.hyperparameters).some((key) => !allowed.includes(key))) {
+      throw new Error("Mapped pipeline classifier parameters contain unsupported fields.");
+    }
+    if (request.classifier === "logistic-regression") {
+      const c = request.hyperparameters.C ?? 1;
+      if (!Number.isFinite(c) || c <= 0 || c > 1000) throw new Error("Logistic Regression C must be finite and between 0 and 1,000.");
+    } else if (request.classifier === "decision-tree") {
+      const depth = request.hyperparameters.max_depth ?? 5;
+      if (!Number.isInteger(depth) || depth < 1 || depth > 20) throw new Error("Tree depth must be an integer from 1 to 20.");
+    } else {
+      const trees = request.hyperparameters.n_estimators ?? 50;
+      if (!Number.isInteger(trees) || trees < 1 || trees > 100) throw new Error("Random Forest trees must be an integer from 1 to 100.");
+      if (rowCount * featureCount * trees > 1_000_000) throw new Error("Mapped Random Forest fit exceeds its reviewed local work limit.");
+    }
+    if (request.random_state !== 42) throw new Error("The reviewed mapped pipeline uses seed 42.");
+    return { ...request, X: request.X.map((row) => [...row]), y: [...request.y], feature_names: [...request.feature_names], class_names: [...request.class_names], row_ids: [...request.row_ids], hyperparameters: { ...request.hyperparameters } };
   }
   if (operation === "pipeline") {
     if (!["signal", "null"].includes(request.dataset_kind)) throw new Error("Choose the signal or null-signal teaching dataset.");

@@ -4,7 +4,7 @@ import pytest
 import numpy as np
 from sklearn.metrics import accuracy_score, balanced_accuracy_score
 
-from confluence_ml.algorithms.pipeline import run_pipeline_experiment
+from confluence_ml.algorithms.pipeline import run_mapped_csv_pipeline_experiment, run_pipeline_experiment
 from confluence_ml.datasets.pipeline import make_pipeline_dataset
 
 
@@ -129,3 +129,71 @@ def test_pipeline_rejects_unsupported_or_unbounded_settings(overrides):
     options.update(overrides)
     with pytest.raises(ValueError):
         run_pipeline_experiment(**options)
+
+
+def mapped_csv_options(**overrides):
+    source_hash = "ab" * 32
+    n_rows = 160
+    y = [index % 2 for index in range(n_rows)]
+    X = [[float(index % 13), float((index % 5) - 2)] for index in range(n_rows)]
+    options = {
+        "X": X, "y": y, "feature_names": ["measurement_a", "measurement_b"],
+        "target_name": "outcome", "class_names": ["negative", "positive"],
+        "source_sha256": source_hash, "row_ids": [f"{source_hash}:{index}" for index in range(n_rows)],
+        "source_row_count": 164, "excluded_row_count": 4,
+        "scaler": "standard", "select_features": 2, "pca_components": 1,
+        "classifier": "logistic-regression", "hyperparameters": {"C": 1.0}, "random_state": 42,
+    }
+    options.update(overrides)
+    return options
+
+
+def test_mapped_csv_pipeline_fits_only_training_rows_and_keeps_source_lineage_without_raw_table():
+    options = mapped_csv_options()
+    result = run_mapped_csv_pipeline_experiment(**options)
+
+    assert result["config"]["dataset_kind"] == "mapped-csv"
+    assert result["config"]["leakage"] is False
+    assert all(node["fit_rows"] == result["split"]["n_train"]
+               for node in result["nodes"] if node["id"] in {"preprocess", "select", "pca"})
+    assert all(node["fit_scope"] == "training rows only"
+               for node in result["nodes"] if node["id"] in {"preprocess", "select", "pca"})
+    assert result["input_schema"]["target_name"] == "outcome"
+    assert result["raw_preview_columns"] == ["measurement_a", "measurement_b", "outcome"]
+    assert result["dataset"] == {
+        "source_sha256": options["source_sha256"],
+        "feature_names": options["feature_names"], "target_name": "outcome",
+        "class_names": ["negative", "positive"], "source_row_count": 164,
+        "included_row_count": 160, "excluded_row_count": 4,
+    }
+    assert len(result["split"]["train_row_ids"]) == result["split"]["n_train"]
+    assert len(result["split"]["test_row_ids"]) == result["split"]["n_test"]
+    assert set(result["split"]["train_row_ids"]).isdisjoint(result["split"]["test_row_ids"])
+    assert result["split"]["random_state"] == 42
+    assert "CSV_PATH = \"replace-with-original.csv\"" in result["python_example"]
+    assert "EXPECTED_SHA256" in result["python_example"]
+    assert "rows are not embedded" in result["python_example"]
+    assert "measurement_a" not in result["python_example"] or "FEATURE_NAMES = ['measurement_a'" in result["python_example"]
+    assert "X" not in result or not isinstance(result.get("X"), list)
+    assert len(result["raw_preview"]) <= 5
+
+
+@pytest.mark.parametrize("overrides", [
+    {"row_ids": [f"{'ab' * 32}:{index}" for index in range(159)] + [f"{'ab' * 32}:0159"]},
+    {"excluded_row_count": 3},
+    {"source_sha256": "not-a-hash"},
+    {"X": [[None, 1.0]] * 160},
+    {"y": [0] * 160},
+])
+def test_mapped_csv_pipeline_rejects_bad_lineage_incomplete_rows_and_single_class(overrides):
+    with pytest.raises(ValueError):
+        run_mapped_csv_pipeline_experiment(**mapped_csv_options(**overrides))
+
+
+def test_mapped_csv_pipeline_cannot_use_the_intentional_leakage_demonstration():
+    with pytest.raises(ValueError, match="disabled for user-mapped data"):
+        run_pipeline_experiment(
+            dataset_kind="signal", n_samples=160, n_features=2, scaler="standard", select_features=2,
+            pca_components=0, classifier="logistic-regression", hyperparameters={"C": 1},
+            leakage=True, random_state=42, mapped_data={"X": [], "y": []},
+        )

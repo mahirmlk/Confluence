@@ -257,6 +257,13 @@ export function DatasetStudio() {
           : mappingProfile.classNames.length < 2 || mappingProfile.classNames.length > 10 ? `The selected target has ${mappingProfile.classNames.length} nonblank classes; local visualization supports 2–10.`
             : [...selectedFeatures, target, ...mappingProfile.classNames].some((value) => value.length > 128) ? "Feature names, target name and class labels must be at most 128 characters."
               : null;
+  const pipelineMappingLimitReason = task !== "classification" ? "Choose Classification to create a mapped pipeline."
+    : !target ? "Choose a target column."
+      : selectedFeatures.length < 2 || selectedFeatures.length > 10 ? "Choose 2–10 numeric feature columns."
+        : mappingProfile.completeRows < 120 || mappingProfile.completeRows > 1000 ? `A mapped pipeline needs 120–1,000 complete rows; this mapping has ${mappingProfile.completeRows}. No rows are silently sampled.`
+          : mappingProfile.classNames.length !== 2 ? `A mapped pipeline requires exactly two target classes; this mapping has ${mappingProfile.classNames.length}.`
+            : [...selectedFeatures, target, ...mappingProfile.classNames].some((value) => value.length > 128) ? "Feature names, target name and class labels must be at most 128 characters."
+              : null;
 
   const chooseTarget = (nextTarget: string) => {
     setTarget(nextTarget);
@@ -407,6 +414,22 @@ export function DatasetStudio() {
                     setHandoffPending(false);
                   }
                 }} className="mt-3 rounded bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50">{handoffPending ? "Preparing local handoff…" : "Use this CSV in the ML lab"}</button>
+                <div className="mt-3 border-t border-border pt-3">
+                  <h4 className="text-xs font-semibold">Build a leakage-safe local pipeline</h4>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">This path requires 120–1,000 complete rows and a binary target. The mapped CSV stays in this browser; preprocessing is fit only after the training split.</p>
+                  {pipelineMappingLimitReason && <p className="mt-2 text-[10px] text-amber-800 dark:text-amber-200">{pipelineMappingLimitReason}</p>}
+                  <button type="button" disabled={handoffPending || Boolean(pipelineMappingLimitReason)} onClick={async () => {
+                    setHandoffPending(true);
+                    setLocalError("");
+                    try {
+                      await saveCsvHandoff(localDataset.sourceFile, target, selectedFeatures);
+                      window.location.assign("/labs/pipelines?pipelineCsvHandoff=1");
+                    } catch (cause) {
+                      setLocalError(cause instanceof Error ? cause.message : "The CSV could not be handed to the local pipeline.");
+                      setHandoffPending(false);
+                    }
+                  }} className="mt-2 rounded border border-primary/50 px-3 py-2 text-xs font-medium text-primary hover:bg-accent disabled:opacity-50">{handoffPending ? "Preparing local handoff…" : "Use this CSV in Pipeline Engineering"}</button>
+                </div>
               </section>}
 
               <div>

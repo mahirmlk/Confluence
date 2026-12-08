@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-d297afb921d613716a1f2c74304eb5f83df48ae43746fb52756b959f98f2f7a0`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-06efb0f050d48fcaa18f363657316dd4c681acd71bdb026858bce478842321d3`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -537,6 +537,24 @@ export interface LocalPipelineRequest {
   leakage: boolean;
   random_state: 42;
 }
+export interface LocalUploadedPipelineRequest {
+  operation: "uploaded-pipeline";
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  target_name: string;
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
+  source_row_count: number;
+  excluded_row_count: number;
+  scaler: "standard" | "robust" | "minmax";
+  select_features: number;
+  pca_components: number;
+  classifier: "logistic-regression" | "decision-tree" | "random-forest";
+  hyperparameters: Record<string, number>;
+  random_state: 42;
+}
 export interface LocalPipelineMetrics {
   accuracy: number;
   balanced_accuracy: number;
@@ -562,9 +580,10 @@ export interface LocalPipelineDistribution {
 }
 export interface LocalPipelineResult {
   schema_version: 1;
-  config: Omit<LocalPipelineRequest, "operation" | "random_state"> & { random_state: number };
-  split: { strategy: string; n_train: number; n_test: number; test_fraction: number; random_state: number; train_indices: number[]; test_indices: number[] };
-  input_schema: { feature_names: string[]; numeric_features: number[]; categorical_features: number[]; target_name: string; class_counts: number[]; missing_cells: number };
+  config: { dataset_kind: "signal" | "null" | "mapped-csv"; n_samples: number; n_features: number; scaler: "standard" | "robust" | "minmax"; select_features: number; pca_components: number; classifier: "logistic-regression" | "decision-tree" | "random-forest"; hyperparameters: Record<string, number>; leakage: boolean; random_state: number };
+  split: { strategy: string; n_train: number; n_test: number; test_fraction: number; random_state: number; train_indices: number[]; test_indices: number[]; train_row_ids?: string[]; test_row_ids?: string[] };
+  input_schema: { feature_names: string[]; numeric_features: number[]; categorical_features: number[]; target_name: string; class_names: string[]; class_counts: number[]; missing_cells: number };
+  dataset?: { source_sha256: string; feature_names: string[]; target_name: string; class_names: string[]; source_row_count: number; included_row_count: number; excluded_row_count: number } | null;
   nodes: LocalPipelineNode[];
   selected_features: string[];
   model_features: string[];
@@ -709,7 +728,7 @@ export class LocalMlWorkerClient {
   }
 
   runPipeline(
-    request: LocalPipelineRequest,
+    request: LocalPipelineRequest | LocalUploadedPipelineRequest,
     onProgress: (message: string) => void,
   ): { requestId: number; promise: Promise<{ result: LocalPipelineResult; provenance: LocalRuntimeProvenance }> } {
     const run = this.runRequest(request, onProgress);

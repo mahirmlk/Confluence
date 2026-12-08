@@ -92,6 +92,24 @@ const pipelineRequest = (classifier, hyperparameters) => object({
   leakage: { type: "boolean" },
   random_state: constant(42),
 });
+const uploadedPipelineRequest = (classifier, hyperparameters) => object({
+  operation: constant("uploaded-pipeline"),
+  X: array(array({ type: "number" }, 2, 10), 120, 1000),
+  y: array(integer(0, 1), 120, 1000),
+  feature_names: array(string(128, 1), 2, 10, { uniqueItems: true }),
+  target_name: string(128, 1),
+  class_names: array(string(128, 1), 2, 2, { uniqueItems: true }),
+  source_sha256: string(64, 64, { pattern: "^[a-f0-9]{64}$" }),
+  row_ids: array(string(70, 66, { pattern: "^[a-f0-9]{64}:[0-9]{1,5}$" }), 120, 1000, { uniqueItems: true }),
+  source_row_count: integer(120, 10000),
+  excluded_row_count: integer(0, 9880),
+  scaler: enumeration("standard", "robust", "minmax"),
+  select_features: integer(1, 10),
+  pca_components: integer(0, 10),
+  classifier: constant(classifier),
+  hyperparameters: object(hyperparameters, []),
+  random_state: constant(42),
+});
 
 const CONFIG_SCHEMAS = Object.freeze({
   "classical-ml-workspace": Object.freeze({
@@ -156,6 +174,9 @@ const CONFIG_SCHEMAS = Object.freeze({
       pipelineRequest("logistic-regression", { C: number(0, 1000, { exclusiveMinimum: true }) }),
       pipelineRequest("decision-tree", { max_depth: integer(1, 20) }),
       pipelineRequest("random-forest", { n_estimators: integer(1, 100) }),
+      uploadedPipelineRequest("logistic-regression", { C: number(0, 1000, { exclusiveMinimum: true }) }),
+      uploadedPipelineRequest("decision-tree", { max_depth: integer(1, 20) }),
+      uploadedPipelineRequest("random-forest", { n_estimators: integer(1, 100) }),
     ),
   }),
   "logistic-regression": Object.freeze({
