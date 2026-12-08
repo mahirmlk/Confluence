@@ -223,7 +223,8 @@ function parseDelimitedText(input, options = {}) {
   if (typeof input !== "string") throw new TypeError("CSV input must be decoded text.");
   const delimiter = options.delimiter ?? ",";
   if (delimiter !== "," && delimiter !== "\t") throw new TypeError("The local dataset parser supports comma or tab delimiters.");
-  const { delimiter: _delimiter, ...limitOptions } = options;
+  const limitOptions = { ...options };
+  delete limitOptions.delimiter;
   const limits = normalizeLimits(limitOptions);
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const records = parseRecords(text, limits, delimiter);
