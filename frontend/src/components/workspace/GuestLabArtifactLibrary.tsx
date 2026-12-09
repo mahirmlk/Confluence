@@ -7,6 +7,14 @@ import { downloadPipelineArtifactNotebook } from "@/lib/compute/pipeline-noteboo
 import { deleteGuestLabArtifact, GUEST_LAB_ARTIFACTS_CHANGED_EVENT, GUEST_LAB_ARTIFACT_BYTES_LIMIT, importGuestLabArtifact, listGuestLabArtifacts, type GuestLabArtifactRecord } from "@/lib/workspace/guest-runs";
 
 const IMPORT_BYTES_LIMIT = GUEST_LAB_ARTIFACT_BYTES_LIMIT;
+const COMPARISON_NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
+
+function formatComparisonValue(value: number | null, unit: string) {
+  if (value === null) return "unavailable";
+  return unit === "pixels" || unit === "documents"
+    ? new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value)
+    : COMPARISON_NUMBER.format(value);
+}
 
 export function GuestLabArtifactLibrary({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [artifacts, setArtifacts] = useState<GuestLabArtifactRecord[]>([]);
@@ -95,7 +103,7 @@ export function GuestLabArtifactLibrary({ projectId, projectName }: { projectId:
         <label className="text-[10px]">Candidate<select value={candidateId} onChange={(event) => setCandidateId(event.target.value)} className="mt-1 w-full rounded border border-border bg-background p-1.5">{artifacts.map((item) => <option key={item.id} value={item.id}>{item.module_id} · {item.title}</option>)}</select></label>
       </div>
       {comparison && !comparison.compatible && <p className="mt-2 text-[10px] text-muted-foreground">Comparison unavailable: {comparison.reason}</p>}
-      {comparison?.compatible && <><p className="mt-2 text-[10px] text-muted-foreground">{comparison.reason}</p><div className="mt-1 grid gap-1 sm:grid-cols-2">{comparison.metrics.map((metric) => <p key={metric.name} className="rounded bg-muted/40 p-1.5 text-[10px]">{metric.name}: {metric.baseline === null ? "unavailable" : metric.baseline.toFixed(3)} → {metric.candidate === null ? "unavailable" : metric.candidate.toFixed(3)} {metric.unit}{metric.delta === null ? "" : ` · Δ ${metric.delta >= 0 ? "+" : ""}${metric.delta.toFixed(3)}`}</p>)}</div></>}
+      {comparison?.compatible && <><p className="mt-2 text-[10px] text-muted-foreground">{comparison.reason}</p><div className="mt-1 grid gap-1 sm:grid-cols-2">{comparison.metrics.map((metric) => <p key={metric.name} className="rounded bg-muted/40 p-1.5 text-[10px]"><span className="font-medium">{metric.name}</span><br />Baseline {formatComparisonValue(metric.baseline, metric.unit)} {metric.unit} → candidate {formatComparisonValue(metric.candidate, metric.unit)} {metric.unit}{metric.delta === null ? "" : ` · Δ ${metric.delta >= 0 ? "+" : ""}${formatComparisonValue(metric.delta, metric.unit)} ${metric.unit}`}</p>)}</div></>}
     </div>}
     {error && <p role="alert" className="mt-2 text-xs text-destructive">Lab artifact library: {error}</p>}
   </section>;

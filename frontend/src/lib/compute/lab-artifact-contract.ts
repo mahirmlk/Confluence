@@ -9,6 +9,7 @@ import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "..
 import { estimateEfficiency, INFERENCE_EFFICIENCY_CONTENT_VERSION, serializeEfficiencyEstimate, validateEfficiencyConfig } from "../llm/inference-efficiency.mjs";
 import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION, type VisionExperimentConfig } from "../vision/image-ops";
 import { runTransformerExperiment, TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "../transformer/experiment";
+import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
   "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope",
@@ -460,6 +461,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
 
 export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candidate: RunArtifactEnvelope): GuestLabArtifactComparison {
   if (baseline.module_id !== candidate.module_id) return { compatible: false, reason: "Only artifacts from the same lab module can be compared.", metrics: [] };
+  const specializedComparison = compareSpecializedLabArtifacts(baseline, candidate);
+  if (specializedComparison) return specializedComparison;
   if (baseline.module_id === "pipeline-engineering") {
     const beforeEvaluation = baseline.payload.evaluation as unknown as PipelineEvaluation;
     const afterEvaluation = candidate.payload.evaluation as unknown as PipelineEvaluation;
