@@ -200,7 +200,10 @@ export const OPENAPI_DOCUMENT = {
       },
     },
     "/workspace/projects": {
-      get: { operationId: "listPrivateProjects", responses: { "200": { description: "Authenticated user's private workspace project list.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjects" } } } } } },
+      get: { operationId: "listPrivateProjects", responses: {
+        "200": { description: "Authenticated user's private workspace project list.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjects" } } } },
+        default: { description: "A safe authentication or request error.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+      } },
       post: {
         operationId: "createPrivateProject",
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectCreate" } } } },
@@ -208,6 +211,7 @@ export const OPENAPI_DOCUMENT = {
           "201": { description: "Private project created.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectCreateResult" } } } },
           "200": { description: "An identical retried create request was accepted.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectCreateResult" } } } },
           "409": { description: "Project quota or project ID conflict.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+          default: { description: "A safe authentication, validation, or request error.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
         },
       },
     },
@@ -219,6 +223,7 @@ export const OPENAPI_DOCUMENT = {
         responses: {
           "200": { description: "Project renamed and revision incremented.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectRenameResult" } } } },
           "409": { description: "The expected project revision is stale or the project contains runs.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+          default: { description: "A safe authentication, validation, or request error.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
         },
       },
       delete: {
@@ -227,6 +232,7 @@ export const OPENAPI_DOCUMENT = {
         responses: {
           "200": { description: "Empty project soft-deleted and revision incremented.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceProjectDeleteResult" } } } },
           "409": { description: "The expected project revision is stale or the project contains runs.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+          default: { description: "A safe authentication, validation, or request error.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
         },
       },
     },

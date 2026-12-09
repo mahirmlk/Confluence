@@ -126,6 +126,15 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceProjects"];
                 };
             };
+            /** @description A safe authentication or request error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     createPrivateProject: {
@@ -168,6 +177,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description A safe authentication, validation, or request error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     deletePrivateProject: {
@@ -194,6 +212,15 @@ export interface operations {
             };
             /** @description The expected project revision is stale or the project contains runs. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A safe authentication, validation, or request error. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -229,6 +256,15 @@ export interface operations {
             };
             /** @description The expected project revision is stale or the project contains runs. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A safe authentication, validation, or request error. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

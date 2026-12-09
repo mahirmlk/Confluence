@@ -17,6 +17,9 @@ test("Hono OpenAPI exposes concrete create, rename and delete project responses"
   }
   assert.equal(projectItemPath.patch.responses["200"].content?.["application/json"]?.schema?.$ref, "#/components/schemas/WorkspaceProjectRenameResult");
   assert.equal(projectItemPath.delete.responses["200"].content?.["application/json"]?.schema?.$ref, "#/components/schemas/WorkspaceProjectDeleteResult");
+  for (const operation of [projectPaths.get, projectPaths.post, projectItemPath.patch, projectItemPath.delete]) {
+    assert.equal(operation.responses.default.content?.["application/json"]?.schema?.$ref, "#/components/schemas/ApiError");
+  }
   assert.ok(document.components.schemas.WorkspaceProjectCreateResult);
   assert.ok(document.components.schemas.WorkspaceProjectRenameResult);
   assert.ok(document.components.schemas.WorkspaceProjectDeleteResult);
