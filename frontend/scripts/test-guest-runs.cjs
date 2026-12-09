@@ -4,6 +4,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const ts = require("typescript");
+const { LAB_MODULES } = require("../../packages/module-registry/index.cjs");
 
 const sourcePath = path.join(__dirname, "../src/lib/workspace/guest-runs.ts");
 const source = fs.readFileSync(sourcePath, "utf8");
@@ -34,6 +35,10 @@ const {
   canAddGuestExperimentWithinBudget,
   createGuestRunLineage,
   createGuestRunDraft,
+  migrateGuestRunDraftRecord,
+  GUEST_RUN_CONFIG_MODULE_ID,
+  GUEST_RUN_CONFIG_SCHEMA_VERSION,
+  GUEST_RUN_DRAFT_SCHEMA_VERSION,
   estimateGuestWorkspaceBytes,
   createGuestSyncOutboxEntry,
   GUEST_RUN_SCHEMA_VERSION,
@@ -1048,7 +1053,9 @@ test("guest workspace quota includes persisted lineage metadata", () => {
 test("guest fork drafts are versioned config-only records tied to a saved-run-shaped parent", () => {
   const parentId = "123e4567-e89b-42d3-a456-426614174010";
   const draft = createGuestRunDraft(makeRun().config, "default", parentId, "  Try a deeper tree  ");
-  assert.equal(draft.schema_version, 1);
+  assert.equal(draft.schema_version, GUEST_RUN_DRAFT_SCHEMA_VERSION);
+  assert.equal(draft.module_id, GUEST_RUN_CONFIG_MODULE_ID);
+  assert.equal(draft.config_schema_version, GUEST_RUN_CONFIG_SCHEMA_VERSION);
   assert.equal(draft.parent_run_id, parentId);
   assert.equal(draft.project_id, "default");
   assert.equal(draft.title, "Try a deeper tree");
@@ -1056,6 +1063,66 @@ test("guest fork drafts are versioned config-only records tied to a saved-run-sh
   assert.equal("result" in draft, false);
   assert.throws(() => createGuestRunDraft({ ...makeRun().config, noise: Number.NaN }, "default", parentId, "Bad draft"), /validated local preview contract/);
   assert.throws(() => createGuestRunDraft(makeRun().config, "default", "missing-parent", "Bad draft"), /valid project, saved parent/);
+});
+
+test("guest draft config identity stays aligned with the executable module registry", () => {
+  const module = LAB_MODULES.find((entry) => entry.id === GUEST_RUN_CONFIG_MODULE_ID);
+  assert.ok(module, `module registry contains ${GUEST_RUN_CONFIG_MODULE_ID}`);
+  assert.equal(module.capabilities.configSchemaVersion, GUEST_RUN_CONFIG_SCHEMA_VERSION);
+});
+
+test("legacy guest config drafts migrate with explicit module/schema identity without mutating snapshots", () => {
+  const legacy = {
+    schema_version: 1,
+    id: "123e4567-e89b-42d3-a456-426614174010",
+    project_id: "default",
+    parent_run_id: "123e4567-e89b-42d3-a456-426614174011",
+    title: "Legacy draft",
+    config: makeRun().config,
+    created_at: "2026-12-01T00:00:00.000Z",
+    updated_at: "2026-12-02T00:00:00.000Z",
+  };
+  const immutableSnapshot = Object.freeze(plainJson(makeRun()));
+  const before = plainJson(immutableSnapshot);
+  const migrated = migrateGuestRunDraftRecord(legacy);
+  assert.equal(migrated.status, "ready");
+  assert.equal(migrated.migrated, true);
+  assert.equal(migrated.draft.schema_version, GUEST_RUN_DRAFT_SCHEMA_VERSION);
+  assert.equal(migrated.draft.module_id, GUEST_RUN_CONFIG_MODULE_ID);
+  assert.equal(migrated.draft.config_schema_version, GUEST_RUN_CONFIG_SCHEMA_VERSION);
+  assert.deepEqual(plainJson(migrated.draft.config), plainJson(legacy.config));
+  assert.equal("result" in migrated.draft, false);
+  assert.deepEqual(plainJson(immutableSnapshot), before);
+  assert.equal(legacy.schema_version, 1, "normalization must not mutate the stored legacy payload");
+});
+
+test("unsupported guest drafts remain intact and identify why they cannot be edited", () => {
+  const future = {
+    schema_version: 3,
+    id: "123e4567-e89b-42d3-a456-426614174012",
+    title: "Future lab draft",
+    config: { private: "local payload" },
+  };
+  const result = migrateGuestRunDraftRecord(future);
+  assert.equal(result.status, "unsupported");
+  assert.match(result.recovery.reason, /unknown workspace schema version/u);
+  assert.equal(result.recovery.raw, future, "recovery exposes the unchanged original payload");
+  assert.equal(migrateGuestRunDraftRecord({ ...future, schema_version: 2, module_id: "unknown-lab", config_schema_version: 1 }).status, "unsupported");
+  assert.equal(migrateGuestRunDraftRecord({ ...future, schema_version: 2, module_id: GUEST_RUN_CONFIG_MODULE_ID, config_schema_version: 99 }).status, "unsupported");
+});
+
+test("draft migration writes only normalized draft records and exposes unsupported records for recovery", () => {
+  const listing = source.slice(source.indexOf("export async function listGuestRunDrafts"), source.indexOf("export async function saveGuestRunDraft"));
+  assert.match(listing, /db\.transaction\(\[DRAFT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME\], "readwrite"\)/u);
+  assert.match(listing, /tx\.objectStore\(DRAFT_STORE_NAME\)\.put\(draft\)/u);
+  assert.doesNotMatch(listing, /objectStore\((?:STORE_NAME|ANNOTATION_STORE_NAME)\)\.put/u);
+  assert.match(source, /export async function listGuestRunDraftRecoveryRecords/u);
+  assert.match(source, /raw: value/u);
+  const recovery = source.slice(source.indexOf("export async function listGuestRunDraftRecoveryRecords"), source.indexOf("export async function saveGuestRunDraft"));
+  assert.match(recovery, /db\.transaction\(\[DRAFT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME\], "readonly"\)/u);
+  assert.match(recovery, /The saved parent run is missing from this workspace/u);
+  assert.match(recovery, /The saved parent run belongs to a different project/u);
+  assert.match(recovery, /raw: record/u);
 });
 
 test("guest workspace quota includes saved draft metadata", () => {

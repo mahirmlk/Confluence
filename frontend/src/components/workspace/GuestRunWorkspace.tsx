@@ -27,6 +27,7 @@ import {
   getGuestBaselineRunId,
   importGuestRunSnapshot,
   listGuestRunDrafts,
+  listGuestRunDraftRecoveryRecords,
   listGuestRunLineage,
   listGuestProjects,
   listGuestExperiments,
@@ -50,6 +51,7 @@ import {
   type GuestCsvSourceData,
   type GuestRunConfig,
   type GuestRunDraft,
+  type GuestRunDraftRecoveryRecord,
   type GuestRunResult,
   type GuestRunSnapshot,
   type CreateGuestRunInput,
@@ -86,6 +88,11 @@ async function downloadJson(run: GuestRunSnapshot, parentRunId: string | null): 
 function downloadExperimentManifest(experiment: GuestExperiment, runs: GuestRunSnapshot[], annotations: Record<string, GuestRunAnnotation>, lineage: Record<string, GuestRunLineage>): void {
   const manifest = createGuestExperimentManifest(experiment, runs, annotations, lineage);
   downloadText(JSON.stringify(manifest, null, 2), `confluence-experiment-${experiment.id.slice(0, 8)}-manifest.json`, "application/json");
+}
+
+function downloadDraftRecovery(record: GuestRunDraftRecoveryRecord, index: number): void {
+  const safeId = record.id && /^[0-9a-f-]{36}$/i.test(record.id) ? record.id.slice(0, 8) : `record-${index + 1}`;
+  downloadText(JSON.stringify({ recovery_reason: record.reason, original_draft: record.raw }, null, 2), `confluence-draft-recovery-${safeId}.json`, "application/json");
 }
 
 function downloadText(contents: string, filename: string, mediaType: string): void {
@@ -170,6 +177,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
   const [projectMoves, setProjectMoves] = useState<Record<string, string>>({});
   const [lineage, setLineage] = useState<Record<string, GuestRunLineage>>({});
   const [drafts, setDrafts] = useState<GuestRunDraft[]>([]);
+  const [draftRecoveries, setDraftRecoveries] = useState<GuestRunDraftRecoveryRecord[]>([]);
   const [branchParentId, setBranchParentId] = useState("");
   const [activeDraftId, setActiveDraftId] = useState("");
   const [draftTitle, setDraftTitle] = useState("");
@@ -193,12 +201,13 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
   const [cloudError, setCloudError] = useState("");
   const [cloudNotice, setCloudNotice] = useState("");
   const [cloudRefreshNeeded, setCloudRefreshNeeded] = useState(false);
+  const [cloudDiscoveryChecked, setCloudDiscoveryChecked] = useState(false);
   const cloudConfigured = isCloudSyncAvailable();
 
   const refresh = useCallback(async () => {
     try {
-      const [saved, savedAnnotations, savedBaselineId, savedProjects, savedExperiments, savedLineage, savedDrafts, savedOutbox] = await Promise.all([
-        listGuestRuns(), listGuestRunAnnotations(), getGuestBaselineRunId(projectId), listGuestProjects(), listGuestExperiments(), listGuestRunLineage(), listGuestRunDrafts(), listGuestSyncOutbox(),
+      const [saved, savedAnnotations, savedBaselineId, savedProjects, savedExperiments, savedLineage, savedDrafts, savedDraftRecoveries, savedOutbox] = await Promise.all([
+        listGuestRuns(), listGuestRunAnnotations(), getGuestBaselineRunId(projectId), listGuestProjects(), listGuestExperiments(), listGuestRunLineage(), listGuestRunDrafts(), listGuestRunDraftRecoveryRecords(), listGuestSyncOutbox(),
       ]);
       setRuns(saved);
       setProjects(savedProjects);
@@ -207,6 +216,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
       setAnnotations(savedAnnotations);
       setLineage(savedLineage);
       setDrafts(savedDrafts);
+      setDraftRecoveries(savedDraftRecoveries);
       setSyncOutbox(savedOutbox);
       setPersistedBaselineId(savedBaselineId ?? "");
       if (!savedProjects.some((project) => project.id === projectId)) setProjectId(DEFAULT_GUEST_PROJECT_ID);
@@ -283,7 +293,15 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
     return () => { active = false; };
   }, [cloudConfigured, cloudPersistenceEnabled, cloudProjectId, cloudSession.status]);
 
-  useEffect(() => { void refreshCloud(); }, [refreshCloud]);
+  const discoverCloud = async () => {
+    setBusy(true);
+    try {
+      await refreshCloud();
+      setCloudDiscoveryChecked(true);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     const selected = cloudProjects.find((project) => project.id === cloudProjectId);
@@ -980,7 +998,13 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
       <div className="mt-2 rounded border border-border bg-background/60 p-2" aria-label="Optional private cloud sync">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <strong>Optional private cloud sync</strong>
-          {!cloudConfigured ? <span className="text-muted-foreground">Not configured here. Local workspace and exports continue to work.</span> : !cloudIdentityEnabled || !cloudPersistenceEnabled ? <span className="text-muted-foreground">Private account sync is not configured for this Worker. Local workspace and exports continue to work.</span> : cloudSession.status === "not-configured" ? <span className="text-muted-foreground">The Worker has no identity configuration.</span> : cloudSession.status === "signed-out" ? <>
+          {!cloudConfigured ? <span className="text-muted-foreground">Not configured here. Local workspace and exports continue to work.</span> : !cloudDiscoveryChecked ? <>
+            <span className="text-muted-foreground">No cloud request has been made. Check availability only if you want to connect an account.</span>
+            <button type="button" onClick={() => void discoverCloud()} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50">{busy ? "Checking…" : "Check optional sync"}</button>
+          </> : !cloudIdentityEnabled || !cloudPersistenceEnabled ? <>
+            <span className="text-muted-foreground">Private account sync is not configured for this Worker. Local workspace and exports continue to work.</span>
+            <button type="button" onClick={() => void discoverCloud()} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50">{busy ? "Checking…" : "Check again"}</button>
+          </> : cloudSession.status === "not-configured" ? <span className="text-muted-foreground">The Worker has no identity configuration.</span> : cloudSession.status === "signed-out" ? <>
             <span className="text-muted-foreground">No upload occurs until you sign in and press Sync project runs.</span>
             <button type="button" onClick={() => void signIn()} disabled={busy} className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50">Sign in with GitHub</button>
           </> : <>
@@ -1092,6 +1116,16 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
                   ))}
                 </ul>
               )}
+              {draftRecoveries.length > 0 && <div className="mt-3 rounded border border-amber-500/40 bg-amber-500/5 p-2">
+                <p className="text-[10px] font-medium">{draftRecoveries.length} saved draft{draftRecoveries.length === 1 ? " needs" : "s need"} recovery</p>
+                <p className="mt-1 text-[10px] leading-4 text-muted-foreground">These drafts use an unsupported or damaged config, or no longer point to a saved parent in this project. Their original local JSON is preserved. Export it before clearing browser data.</p>
+                <ul className="mt-1 space-y-1" aria-label="Guest drafts available for recovery export">
+                  {draftRecoveries.map((record, index) => <li key={`${record.id ?? "unknown"}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2 text-[10px]">
+                    <span className="min-w-0"><strong className="block truncate">{record.title ?? `Unlabeled draft ${index + 1}`}</strong><span className="text-muted-foreground">{record.reason}</span></span>
+                    <button type="button" onClick={() => downloadDraftRecovery(record, index)} className="shrink-0 rounded border border-border px-2 py-1 hover:bg-accent">Export original JSON</button>
+                  </li>)}
+                </ul>
+              </div>}
             </div>
             {activeExperimentRuns.length === 0 ? <p className="text-xs text-muted-foreground">{activeExperiment ? `No runs in ${activeExperiment.title}. Save a computed local run to this experiment.` : `No runs in ${projects.find((project) => project.id === projectId)?.name ?? "this project"}. Run the supported local preview, then save it here.`}</p> : (
               <ul className="max-h-52 space-y-1 overflow-auto" aria-label="Saved guest runs">

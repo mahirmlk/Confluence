@@ -5,6 +5,10 @@ import { validateGuestLabRunArtifact, type GuestLabArtifactModule } from "../com
 import type { RunArtifactEnvelope } from "../compute/run-artifact-envelope.ts";
 
 export const GUEST_RUN_SCHEMA_VERSION = 1;
+export const GUEST_RUN_DRAFT_SCHEMA_VERSION = 2;
+/** Config identity for the classical local run workspace. Keep aligned with the module registry. */
+export const GUEST_RUN_CONFIG_MODULE_ID = "classical-ml-workspace";
+export const GUEST_RUN_CONFIG_SCHEMA_VERSION = 1;
 export const GUEST_RUN_LIMIT = 25;
 export const GUEST_DRAFT_LIMIT = 25;
 export const GUEST_RUN_BYTES_LIMIT = 2 * 1024 * 1024;
@@ -310,7 +314,9 @@ export interface GuestRunLineage {
 }
 
 export interface GuestRunDraft {
-  schema_version: 1;
+  schema_version: typeof GUEST_RUN_DRAFT_SCHEMA_VERSION;
+  module_id: typeof GUEST_RUN_CONFIG_MODULE_ID;
+  config_schema_version: typeof GUEST_RUN_CONFIG_SCHEMA_VERSION;
   id: string;
   project_id: string;
   parent_run_id: string;
@@ -319,6 +325,18 @@ export interface GuestRunDraft {
   created_at: string;
   updated_at: string;
 }
+
+export interface GuestRunDraftRecoveryRecord {
+  id: string | null;
+  title: string | null;
+  reason: string;
+  /** Original IndexedDB payload. Callers can offer it as a JSON recovery download. */
+  raw: unknown;
+}
+
+export type GuestRunDraftMigrationResult =
+  | { status: "ready"; draft: GuestRunDraft; migrated: boolean }
+  | { status: "unsupported"; recovery: GuestRunDraftRecoveryRecord };
 
 interface CreateGuestRunInputBase {
   title?: string;
@@ -510,7 +528,9 @@ export function createGuestRunDraft(config: GuestRunConfig, projectId: string, p
   }
   const now = new Date().toISOString();
   return {
-    schema_version: 1,
+    schema_version: GUEST_RUN_DRAFT_SCHEMA_VERSION,
+    module_id: GUEST_RUN_CONFIG_MODULE_ID,
+    config_schema_version: GUEST_RUN_CONFIG_SCHEMA_VERSION,
     id: crypto.randomUUID(),
     project_id: projectId,
     parent_run_id: parentRunId,
@@ -518,6 +538,63 @@ export function createGuestRunDraft(config: GuestRunConfig, projectId: string, p
     config,
     created_at: now,
     updated_at: now,
+  };
+}
+
+/**
+ * Normalize persisted draft records without mutating their source. Draft schema v1
+ * predates config identity; its supported classical-ML payload is safely attributed
+ * to the only config contract that could create those drafts.
+ */
+export function migrateGuestRunDraftRecord(value: unknown): GuestRunDraftMigrationResult {
+  const unsupported = (reason: string): GuestRunDraftMigrationResult => {
+    const record = value && typeof value === "object" ? value as Record<string, unknown> : null;
+    return {
+      status: "unsupported",
+      recovery: {
+        id: typeof record?.id === "string" ? record.id : null,
+        title: typeof record?.title === "string" ? record.title : null,
+        reason,
+        raw: value,
+      },
+    };
+  };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return unsupported("Draft data is not a supported object.");
+  const record = value as Record<string, unknown>;
+  const legacy = record.schema_version === 1;
+  if (!legacy && record.schema_version !== GUEST_RUN_DRAFT_SCHEMA_VERSION) return unsupported("This draft uses an unknown workspace schema version.");
+  const moduleId = legacy ? GUEST_RUN_CONFIG_MODULE_ID : record.module_id;
+  const configVersion = legacy ? GUEST_RUN_CONFIG_SCHEMA_VERSION : record.config_schema_version;
+  if (moduleId !== GUEST_RUN_CONFIG_MODULE_ID) return unsupported("This draft belongs to an unsupported lab module.");
+  if (configVersion !== GUEST_RUN_CONFIG_SCHEMA_VERSION) return unsupported("This draft uses an unsupported config schema version.");
+  if (typeof record.id !== "string" || !/^[0-9a-f-]{36}$/i.test(record.id)
+    || typeof record.project_id !== "string"
+    || (record.project_id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(record.project_id))
+    || typeof record.parent_run_id !== "string" || !/^[0-9a-f-]{36}$/i.test(record.parent_run_id)
+    || typeof record.title !== "string" || !record.title.trim() || record.title.length > 80
+    || !Number.isFinite(Date.parse(String(record.created_at))) || !Number.isFinite(Date.parse(String(record.updated_at)))) {
+    return unsupported("Draft metadata is malformed and needs recovery before it can be edited.");
+  }
+  try {
+    validateGuestRunConfig(record.config as GuestRunConfig);
+  } catch {
+    return unsupported("The saved config no longer matches a supported local run contract; its original JSON is preserved for recovery.");
+  }
+  return {
+    status: "ready",
+    migrated: legacy,
+    draft: {
+      schema_version: GUEST_RUN_DRAFT_SCHEMA_VERSION,
+      module_id: GUEST_RUN_CONFIG_MODULE_ID,
+      config_schema_version: GUEST_RUN_CONFIG_SCHEMA_VERSION,
+      id: String(record.id),
+      project_id: String(record.project_id),
+      parent_run_id: String(record.parent_run_id),
+      title: String(record.title),
+      config: record.config as GuestRunConfig,
+      created_at: String(record.created_at),
+      updated_at: String(record.updated_at),
+    },
   };
 }
 
@@ -1594,35 +1671,29 @@ export async function clearGuestSyncOutbox(): Promise<void> {
 export async function listGuestRunDrafts(): Promise<GuestRunDraft[]> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([DRAFT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME], "readonly");
+    const tx = db.transaction([DRAFT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME], "readwrite");
     const request = tx.objectStore(DRAFT_STORE_NAME).getAll();
     const runsRequest = tx.objectStore(STORE_NAME).getAll();
     const annotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
     let storedDrafts: GuestRunDraft[] | null = null;
     let storedRuns: GuestRunSnapshot[] | null = null;
     let storedAnnotations: GuestRunAnnotation[] | null = null;
+    let normalizedDrafts: GuestRunDraft[] | null = null;
     const resolveIfReady = () => {
       if (storedDrafts === null || storedRuns === null || storedAnnotations === null) return;
       const runIds = new Set(storedRuns.map((run) => run.id));
       const projectByRun = new Map(storedAnnotations.map((annotation) => [annotation.run_id, annotation.project_id ?? DEFAULT_GUEST_PROJECT_ID]));
       const valid: GuestRunDraft[] = [];
       for (const saved of storedDrafts) {
-        if (!saved || typeof saved !== "object" || saved.schema_version !== 1
-          || !/^[0-9a-f-]{36}$/i.test(saved.id)
-          || (saved.project_id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(saved.project_id))
-          || !/^[0-9a-f-]{36}$/i.test(saved.parent_run_id)
-          || typeof saved.title !== "string" || !saved.title.trim() || saved.title.length > 80
-          || !Number.isFinite(Date.parse(saved.created_at)) || !Number.isFinite(Date.parse(saved.updated_at))
-          || !runIds.has(saved.parent_run_id)
-          || (projectByRun.get(saved.parent_run_id) ?? DEFAULT_GUEST_PROJECT_ID) !== saved.project_id) continue;
-        try {
-          validateGuestRunConfig(saved.config);
-          valid.push(saved);
-        } catch {
-          // Treat malformed same-origin draft data as untrusted and omit it from the editor.
-        }
+        const migrated = migrateGuestRunDraftRecord(saved);
+        if (migrated.status !== "ready") continue;
+        const draft = migrated.draft;
+        if (!runIds.has(draft.parent_run_id)
+          || (projectByRun.get(draft.parent_run_id) ?? DEFAULT_GUEST_PROJECT_ID) !== draft.project_id) continue;
+        if (migrated.migrated) tx.objectStore(DRAFT_STORE_NAME).put(draft);
+        valid.push(draft);
       }
-      resolve(valid.sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
+      normalizedDrafts = valid.sort((left, right) => right.updated_at.localeCompare(left.updated_at));
     };
     request.onsuccess = () => { storedDrafts = request.result as GuestRunDraft[]; resolveIfReady(); };
     runsRequest.onsuccess = () => { storedRuns = runsRequest.result as GuestRunSnapshot[]; resolveIfReady(); };
@@ -1630,15 +1701,71 @@ export async function listGuestRunDrafts(): Promise<GuestRunDraft[]> {
     request.onerror = () => reject(request.error ?? new Error("Could not read guest drafts."));
     runsRequest.onerror = () => reject(runsRequest.error ?? new Error("Could not verify draft parent runs."));
     annotationsRequest.onerror = () => reject(annotationsRequest.error ?? new Error("Could not verify draft project metadata."));
-    tx.oncomplete = () => db.close();
-    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest drafts."));
-    tx.onabort = () => reject(tx.error ?? new Error("Could not read guest drafts."));
+    tx.oncomplete = () => {
+      db.close();
+      if (normalizedDrafts) resolve(normalizedDrafts);
+    };
+    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not read guest drafts.")); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not read guest drafts.")); };
+  });
+}
+
+/** Return unsupported records intact so a caller can offer a JSON recovery download. */
+export async function listGuestRunDraftRecoveryRecords(): Promise<GuestRunDraftRecoveryRecord[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([DRAFT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME], "readonly");
+    const draftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const runsRequest = tx.objectStore(STORE_NAME).getAll();
+    const annotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    let drafts: unknown[] | null = null;
+    let runs: GuestRunSnapshot[] | null = null;
+    let annotations: GuestRunAnnotation[] | null = null;
+    let recoveries: GuestRunDraftRecoveryRecord[] | null = null;
+    const inspect = () => {
+      if (drafts === null || runs === null || annotations === null) return;
+      const runIds = new Set(runs.map((run) => run.id));
+      const projectByRun = new Map(annotations.map((annotation) => [annotation.run_id, annotation.project_id ?? DEFAULT_GUEST_PROJECT_ID]));
+      recoveries = [];
+      for (const record of drafts) {
+        const migrated = migrateGuestRunDraftRecord(record);
+        if (migrated.status === "unsupported") {
+          recoveries.push(migrated.recovery);
+          continue;
+        }
+        const { draft } = migrated;
+        if (!runIds.has(draft.parent_run_id)) {
+          recoveries.push({ id: draft.id, title: draft.title, reason: "The saved parent run is missing from this workspace.", raw: record });
+        } else if ((projectByRun.get(draft.parent_run_id) ?? DEFAULT_GUEST_PROJECT_ID) !== draft.project_id) {
+          recoveries.push({ id: draft.id, title: draft.title, reason: "The saved parent run belongs to a different project.", raw: record });
+        }
+      }
+    };
+    draftsRequest.onsuccess = () => { drafts = draftsRequest.result as unknown[]; inspect(); };
+    runsRequest.onsuccess = () => { runs = runsRequest.result as GuestRunSnapshot[]; inspect(); };
+    annotationsRequest.onsuccess = () => { annotations = annotationsRequest.result as GuestRunAnnotation[]; inspect(); };
+    draftsRequest.onerror = () => reject(draftsRequest.error ?? new Error("Could not read recoverable guest drafts."));
+    runsRequest.onerror = () => reject(runsRequest.error ?? new Error("Could not inspect draft parent runs."));
+    annotationsRequest.onerror = () => reject(annotationsRequest.error ?? new Error("Could not inspect draft project metadata."));
+    tx.oncomplete = () => {
+      db.close();
+      if (recoveries) resolve(recoveries);
+    };
+    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not inspect recoverable guest drafts.")); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not inspect recoverable guest drafts.")); };
   });
 }
 
 export async function saveGuestRunDraft(draft: GuestRunDraft): Promise<GuestRunDraft> {
+  const normalized = migrateGuestRunDraftRecord(draft);
+  if (normalized.status !== "ready") {
+    throw new Error("This guest draft has an unsupported schema. Export its original JSON and create a new supported draft to continue.");
+  }
+  draft = normalized.draft;
   validateGuestRunConfig(draft.config);
-  if (draft.schema_version !== 1 || !/^[0-9a-f-]{36}$/i.test(draft.id)
+  if (draft.schema_version !== GUEST_RUN_DRAFT_SCHEMA_VERSION || draft.module_id !== GUEST_RUN_CONFIG_MODULE_ID
+    || draft.config_schema_version !== GUEST_RUN_CONFIG_SCHEMA_VERSION
+    || !/^[0-9a-f-]{36}$/i.test(draft.id)
     || (draft.project_id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(draft.project_id))
     || !/^[0-9a-f-]{36}$/i.test(draft.parent_run_id)
     || typeof draft.title !== "string" || !draft.title.trim() || draft.title.trim().length > 80

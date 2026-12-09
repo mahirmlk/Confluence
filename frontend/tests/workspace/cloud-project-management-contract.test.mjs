@@ -11,6 +11,25 @@ const apiTypes = read("src/lib/api/cloud-types.ts");
 const workspace = read("src/components/workspace/GuestRunWorkspace.tsx");
 const guestRuns = read("src/lib/workspace/guest-runs.ts");
 
+test("guest workspace does not contact cloud until the user checks optional sync", () => {
+  assert.doesNotMatch(workspace, /useEffect\(\(\) => \{ void refreshCloud\(\); \}, \[refreshCloud\]\)/u);
+  assert.match(workspace, /const discoverCloud = async \(\) => \{[\s\S]*?await refreshCloud\(\);[\s\S]*?setCloudDiscoveryChecked\(true\);/u);
+  assert.match(workspace, /No cloud request has been made\. Check availability only if you want to connect an account\./u);
+  assert.match(workspace, /onClick=\{\(\) => void discoverCloud\(\)\}[\s\S]*?Check optional sync/u);
+  assert.match(workspace, /getCloudCapabilities\(\);[\s\S]*?getCloudSession\(\);/u);
+  assert.doesNotMatch(workspace, /getCloudCapabilities\([^)]*(?:run|dataset|sourceData)/iu);
+  assert.doesNotMatch(workspace, /getCloudSession\([^)]*(?:run|dataset|sourceData)/iu);
+});
+
+test("unsupported guest drafts stay local and can be exported for recovery", () => {
+  assert.match(workspace, /listGuestRunDraftRecoveryRecords\(\)/u);
+  assert.match(workspace, /draftRecoveries\.map\(\(record, index\)/u);
+  assert.match(workspace, /Export original JSON/u);
+  assert.match(workspace, /confluence-draft-recovery-/u);
+  assert.match(guestRuns, /export async function listGuestRunDraftRecoveryRecords/u);
+  assert.match(guestRuns, /raw: record/u);
+});
+
 test("private cloud project CRUD carries revisions and stays explicit", () => {
   assert.match(api, /import type \{ components, operations \} from "\.\.\/api\/cloud-types"/u);
   assert.match(api, /parseCloudProjectList\(await cloudRequest<unknown>/u);
