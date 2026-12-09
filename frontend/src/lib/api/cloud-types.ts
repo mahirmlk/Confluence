@@ -126,7 +126,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceProjects"];
                 };
             };
-            /** @description A safe authentication or request error. */
+            /** @description A safe API error. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -177,7 +177,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description A safe authentication, validation, or request error. */
+            /** @description A safe API error. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -219,7 +219,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description A safe authentication, validation, or request error. */
+            /** @description A safe API error. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -263,7 +263,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description A safe authentication, validation, or request error. */
+            /** @description A safe API error. */
             default: {
                 headers: {
                     [name: string]: unknown;
