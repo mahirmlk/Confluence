@@ -67,9 +67,13 @@ function closeEnough(actual: number, expected: number): boolean {
 function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sanitized = false, allowLegacyCases = false): value is ModelAutopsyResponse | ModelAutopsyArtifactResult {
   if (!isRecord(value) || !isRecord(value.config) || !isInteger(value.config.n_samples)) return false;
   if (!isRecord(value.split) || !Array.isArray(value.split.train_sample_ids) || !Array.isArray(value.split.holdout_sample_ids)) return false;
+  if (!isRecord(value.metrics) || !Array.isArray(value.metrics.per_class) || !Array.isArray(value.metrics.confusion_matrix) || !Array.isArray(value.failures)) return false;
   const sampleCount = value.config.n_samples;
   const trainSampleIds = value.split.train_sample_ids;
   const holdoutSampleIds = value.split.holdout_sample_ids;
+  const perClass = value.metrics.per_class;
+  const confusionMatrix = value.metrics.confusion_matrix;
+  const failures = value.failures;
   const responseKeys = ["schema_version", "provenance", "config", "split", "feature_names", "metrics", "cases", "failures", "failure_count", "returned_failure_count", "truncated", "limitations"];
   const legacyResponseKeys = responseKeys.filter((key) => key !== "cases");
   if (!isRecord(value) || !(exactKeys(value, responseKeys) || (allowLegacyCases && exactKeys(value, legacyResponseKeys)))
@@ -109,17 +113,17 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     || !isFiniteNumber(value.metrics.accuracy) || value.metrics.accuracy < 0 || value.metrics.accuracy > 1
     || !isFiniteNumber(value.metrics.balanced_accuracy) || value.metrics.balanced_accuracy < 0 || value.metrics.balanced_accuracy > 1
     || !isInteger(value.metrics.errors) || value.metrics.errors < 0 || !isInteger(value.metrics.total) || value.metrics.total !== value.split.test_size
-    || !Array.isArray(value.metrics.per_class) || value.metrics.per_class.length < 2 || value.metrics.per_class.length > 8
-    || !Array.isArray(value.metrics.confusion_matrix) || value.metrics.confusion_matrix.length !== value.metrics.per_class.length
-    || !value.metrics.confusion_matrix.every((row) => Array.isArray(row) && row.length === value.metrics.per_class.length && row.every((count) => isInteger(count) && count >= 0))
-    || !Array.isArray(value.failures) || value.failures.length > 10
+    || perClass.length < 2 || perClass.length > 8
+    || confusionMatrix.length !== perClass.length
+    || !confusionMatrix.every((row) => Array.isArray(row) && row.length === perClass.length && row.every((count) => isInteger(count) && count >= 0))
+    || failures.length > 10
     || !isInteger(value.failure_count) || value.failure_count < 0 || value.failure_count > value.metrics.total
-    || value.failure_count !== value.metrics.errors || value.returned_failure_count !== value.failures.length
-    || value.returned_failure_count !== Math.min(value.failure_count, value.failures.length) || value.truncated !== (value.failure_count > value.returned_failure_count)
+    || value.failure_count !== value.metrics.errors || value.returned_failure_count !== failures.length
+    || value.returned_failure_count !== Math.min(value.failure_count, failures.length) || value.truncated !== (value.failure_count > value.returned_failure_count)
     || !Array.isArray(value.limitations) || value.limitations.length > 32 || !value.limitations.every((item) => boundedString(item, 512))) return false;
 
-  const classes = value.metrics.per_class;
-  const matrix = value.metrics.confusion_matrix as number[][];
+  const classes = perClass;
+  const matrix = confusionMatrix as number[][];
   if (!classes.every((item, index) => isRecord(item) && exactKeys(item, ["class_label", "precision", "recall", "f1", "support"])
     && item.class_label === index && isFiniteNumber(item.precision) && item.precision >= 0 && item.precision <= 1
     && isFiniteNumber(item.recall) && item.recall >= 0 && item.recall <= 1 && isFiniteNumber(item.f1) && item.f1 >= 0 && item.f1 <= 1
@@ -164,7 +168,6 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     if (!closeEnough(item.precision, precision) || !closeEnough(item.recall, recall) || !closeEnough(item.f1, f1)) return false;
   }
   if (config.source.classNames.length !== classes.length || !config.source.classNames.every((item) => boundedString(item, 128))) return false;
-  const failures = value.failures;
   const failureIds = new Set<number>();
   return failures.every((failure) => isRecord(failure)
     && (exactKeys(failure, ["sample_id", "features", "expected_class", "predicted_class", "predicted_probability", "true_class_probability", "margin", "probabilities", "neighbors", "neighbor_distance_space", "evidence", "observations", "hypotheses", "proposed_test", "proposed_test_unavailable_reason"])
