@@ -3,6 +3,7 @@ import { LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget as getLocalClassifie
 import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalBuiltinClassificationDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "../compute/local-dataset-capabilities.ts";
 import { validateGuestLabRunArtifact, type GuestLabArtifactModule } from "../compute/lab-artifact-contract.ts";
 import type { RunArtifactEnvelope } from "../compute/run-artifact-envelope.ts";
+import { actionableGuestStorageError, actionableGuestTransactionError } from "./storage-errors";
 
 export const GUEST_RUN_SCHEMA_VERSION = 1;
 export const GUEST_RUN_DRAFT_SCHEMA_VERSION = 2;
@@ -1560,7 +1561,7 @@ function openDatabase(): Promise<IDBDatabase> {
       request.result.onversionchange = () => request.result.close();
       resolve(request.result);
     };
-    request.onerror = () => reject(request.error ?? new Error("Could not open local guest storage."));
+    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not open local guest storage."), "Could not open local guest storage."));
     request.onblocked = () => reject(new Error("Guest storage is open in another tab. Close older Confluence tabs and retry."));
   });
 }
@@ -1582,9 +1583,9 @@ export async function listGuestRunLineage(): Promise<Record<string, GuestRunLine
       }
       resolve(Object.fromEntries(valid));
     };
-    request.onerror = () => reject(request.error ?? new Error("Could not read guest run lineage."));
+    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read guest run lineage."), "Could not read guest run lineage."));
     tx.oncomplete = () => db.close();
-    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest run lineage."));
+    tx.onerror = () => reject(actionableGuestTransactionError(null, tx.error, "Could not read guest run lineage."));
   });
 }
 
@@ -1598,9 +1599,9 @@ export async function listGuestSyncOutbox(): Promise<GuestSyncOutboxEntry[]> {
       && typeof entry.project_name === "string" && entry.project_name.length > 0 && entry.project_name.length <= 60
       && Array.isArray(entry.run_ids) && entry.run_ids.length <= GUEST_RUN_LIMIT
       && entry.run_ids.every((id) => /^[0-9a-f-]{36}$/i.test(id))));
-    request.onerror = () => reject(request.error ?? new Error("Could not read the local sync outbox."));
+    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read the local sync outbox."), "Could not read the local sync outbox."));
     tx.oncomplete = () => db.close();
-    tx.onerror = () => reject(tx.error ?? new Error("Could not read the local sync outbox."));
+    tx.onerror = () => reject(actionableGuestTransactionError(null, tx.error, "Could not read the local sync outbox."));
   });
 }
 
@@ -1641,8 +1642,8 @@ export async function queueGuestSync(project: GuestProject, runIds: string[]): P
       projectLookup.onerror = () => { failure = projectLookup.error ?? new Error("Could not verify the local project."); tx.abort(); };
     } else commit();
     tx.oncomplete = () => { db.close(); resolve(entry); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not queue the explicit workspace sync.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not queue the explicit workspace sync.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not queue the explicit workspace sync.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not queue the explicit workspace sync.")); };
   });
 }
 
@@ -1652,8 +1653,8 @@ export async function removeGuestSyncOutbox(projectId: string): Promise<void> {
     const tx = db.transaction(SYNC_OUTBOX_STORE_NAME, "readwrite");
     tx.objectStore(SYNC_OUTBOX_STORE_NAME).delete(projectId);
     tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear the local sync outbox entry.")); };
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear the local sync outbox entry.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not clear the local sync outbox entry.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not clear the local sync outbox entry.")); };
   });
 }
 
@@ -1663,8 +1664,8 @@ export async function clearGuestSyncOutbox(): Promise<void> {
     const tx = db.transaction(SYNC_OUTBOX_STORE_NAME, "readwrite");
     tx.objectStore(SYNC_OUTBOX_STORE_NAME).clear();
     tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear pending local sync intents.")); };
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear pending local sync intents.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not clear pending local sync intents.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not clear pending local sync intents.")); };
   });
 }
 
@@ -1698,15 +1699,15 @@ export async function listGuestRunDrafts(): Promise<GuestRunDraft[]> {
     request.onsuccess = () => { storedDrafts = request.result as GuestRunDraft[]; resolveIfReady(); };
     runsRequest.onsuccess = () => { storedRuns = runsRequest.result as GuestRunSnapshot[]; resolveIfReady(); };
     annotationsRequest.onsuccess = () => { storedAnnotations = annotationsRequest.result as GuestRunAnnotation[]; resolveIfReady(); };
-    request.onerror = () => reject(request.error ?? new Error("Could not read guest drafts."));
-    runsRequest.onerror = () => reject(runsRequest.error ?? new Error("Could not verify draft parent runs."));
-    annotationsRequest.onerror = () => reject(annotationsRequest.error ?? new Error("Could not verify draft project metadata."));
+    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read guest drafts."), "Could not read guest drafts."));
+    runsRequest.onerror = () => reject(actionableGuestStorageError(runsRequest.error ?? new Error("Could not verify draft parent runs."), "Could not verify draft parent runs."));
+    annotationsRequest.onerror = () => reject(actionableGuestStorageError(annotationsRequest.error ?? new Error("Could not verify draft project metadata."), "Could not verify draft project metadata."));
     tx.oncomplete = () => {
       db.close();
       if (normalizedDrafts) resolve(normalizedDrafts);
     };
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not read guest drafts.")); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not read guest drafts.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not read guest drafts.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not read guest drafts.")); };
   });
 }
 
@@ -1744,15 +1745,15 @@ export async function listGuestRunDraftRecoveryRecords(): Promise<GuestRunDraftR
     draftsRequest.onsuccess = () => { drafts = draftsRequest.result as unknown[]; inspect(); };
     runsRequest.onsuccess = () => { runs = runsRequest.result as GuestRunSnapshot[]; inspect(); };
     annotationsRequest.onsuccess = () => { annotations = annotationsRequest.result as GuestRunAnnotation[]; inspect(); };
-    draftsRequest.onerror = () => reject(draftsRequest.error ?? new Error("Could not read recoverable guest drafts."));
-    runsRequest.onerror = () => reject(runsRequest.error ?? new Error("Could not inspect draft parent runs."));
-    annotationsRequest.onerror = () => reject(annotationsRequest.error ?? new Error("Could not inspect draft project metadata."));
+    draftsRequest.onerror = () => reject(actionableGuestStorageError(draftsRequest.error ?? new Error("Could not read recoverable guest drafts."), "Could not read recoverable guest drafts."));
+    runsRequest.onerror = () => reject(actionableGuestStorageError(runsRequest.error ?? new Error("Could not inspect draft parent runs."), "Could not inspect draft parent runs."));
+    annotationsRequest.onerror = () => reject(actionableGuestStorageError(annotationsRequest.error ?? new Error("Could not inspect draft project metadata."), "Could not inspect draft project metadata."));
     tx.oncomplete = () => {
       db.close();
       if (recoveries) resolve(recoveries);
     };
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not inspect recoverable guest drafts.")); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not inspect recoverable guest drafts.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not inspect recoverable guest drafts.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not inspect recoverable guest drafts.")); };
   });
 }
 
@@ -1871,8 +1872,8 @@ export async function saveGuestRunDraft(draft: GuestRunDraft): Promise<GuestRunD
       projectLookup.onerror = () => { failure = projectLookup.error ?? new Error("Could not verify the guest project."); tx.abort(); };
     }
     tx.oncomplete = () => { db.close(); resolve(savedDraft!); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest draft.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest draft.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the guest draft.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the guest draft.")); };
   });
 }
 
@@ -1883,8 +1884,8 @@ export async function deleteGuestRunDraft(draftId: string): Promise<void> {
     const tx = db.transaction(DRAFT_STORE_NAME, "readwrite");
     tx.objectStore(DRAFT_STORE_NAME).delete(draftId);
     tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not delete the guest draft.")); };
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not delete the guest draft.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not delete the guest draft.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not delete the guest draft.")); };
   });
 }
 
@@ -1901,9 +1902,9 @@ export async function listGuestProjects(): Promise<GuestProject[]> {
       resolve([{ schema_version: 1 as const, id: DEFAULT_GUEST_PROJECT_ID, name: "My experiments", created_at: "1970-01-01T00:00:00.000Z" }, ...projects]
         .sort((left, right) => left.id === DEFAULT_GUEST_PROJECT_ID ? -1 : right.id === DEFAULT_GUEST_PROJECT_ID ? 1 : left.name.localeCompare(right.name)));
     };
-    request.onerror = () => reject(request.error ?? new Error("Could not read guest projects."));
+    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read guest projects."), "Could not read guest projects."));
     tx.oncomplete = () => db.close();
-    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest projects."));
+    tx.onerror = () => reject(actionableGuestTransactionError(null, tx.error, "Could not read guest projects."));
   });
 }
 
@@ -1932,8 +1933,8 @@ export async function saveGuestProject(name: string): Promise<GuestProject> {
     };
     request.onerror = () => { failure = request.error ?? new Error("Could not check guest projects."); tx.abort(); };
     tx.oncomplete = () => { db.close(); resolve(project); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest project.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest project.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the guest project.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the guest project.")); };
   });
 }
 
@@ -1997,8 +1998,8 @@ export async function renameGuestProject(projectId: string, name: string): Promi
     outboxRequest.onsuccess = () => { outbox = outboxRequest.result as GuestSyncOutboxEntry[]; commit(); };
     outboxRequest.onerror = () => { failure = outboxRequest.error ?? new Error("Could not inspect pending cloud sync intents."); tx.abort(); };
     tx.oncomplete = () => { db.close(); resolve(updated); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not rename the local project.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not rename the local project.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not rename the local project.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not rename the local project.")); };
   });
 }
 
@@ -2017,9 +2018,9 @@ export async function listGuestExperiments(): Promise<GuestExperiment[]> {
         && (item.parent_experiment_id === null || (/^[0-9a-f-]{36}$/i.test(item.parent_experiment_id) && item.parent_experiment_id !== item.id))
         && Number.isFinite(Date.parse(item.created_at)) && Number.isFinite(Date.parse(item.updated_at)))
       .sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
-    request.onerror = () => reject(request.error ?? new Error("Could not read guest experiments."));
+    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read guest experiments."), "Could not read guest experiments."));
     tx.oncomplete = () => db.close();
-    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest experiments."));
+    tx.onerror = () => reject(actionableGuestTransactionError(null, tx.error, "Could not read guest experiments."));
   });
 }
 
@@ -2152,8 +2153,8 @@ export async function saveGuestExperiment(projectId: string, title: string, pare
     if (project) { project.onsuccess = () => { projectExists = Boolean(project.result); commit(); }; project.onerror = () => { failure = project.error ?? new Error("Could not verify the project."); tx.abort(); }; }
     if (parent) { parent.onsuccess = () => { parentIsValid = Boolean(parent.result && (parent.result as GuestExperiment).project_id === projectId); commit(); }; parent.onerror = () => { failure = parent.error ?? new Error("Could not verify the parent experiment."); tx.abort(); }; }
     tx.oncomplete = () => { db.close(); resolve(experiment); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the local experiment.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the local experiment.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the local experiment.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the local experiment.")); };
   });
 }
 
@@ -2201,8 +2202,8 @@ export async function saveGuestExperimentNotes(experimentId: string, notes: stri
     allDrafts.onsuccess = () => { drafts = allDrafts.result as GuestRunDraft[]; commit(); };
     allArtifacts.onsuccess = () => { labArtifacts = allArtifacts.result as GuestLabArtifactRecord[]; commit(); };
     tx.oncomplete = () => { db.close(); if (selected) resolve(selected); else reject(new Error("Could not update experiment notes.")); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not update experiment notes.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not update experiment notes.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not update experiment notes.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not update experiment notes.")); };
   });
 }
 
@@ -2284,8 +2285,8 @@ export async function setGuestRunExperiment(runId: string, experimentId: string 
     allLabArtifactsRequest.onsuccess = () => { allLabArtifacts = allLabArtifactsRequest.result as GuestLabArtifactRecord[]; commit(); };
     if (experimentRequest) { experimentRequest.onsuccess = () => { experiment = experimentRequest.result as GuestExperiment | undefined ?? null; experimentReady = true; commit(); }; experimentRequest.onerror = () => { failure = experimentRequest.error ?? new Error("Could not find the selected experiment."); tx.abort(); }; }
     tx.oncomplete = () => { db.close(); if (output) resolve(output); else reject(new Error("Could not assign the run to its experiment.")); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not assign the run to its experiment.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not assign the run to its experiment.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not assign the run to its experiment.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not assign the run to its experiment.")); };
   });
 }
 
@@ -2316,8 +2317,8 @@ export async function setGuestExperimentBaseline(experimentId: string, runId: st
       annotationRequest.onerror = () => { failure = annotationRequest.error ?? new Error("Could not read the baseline run metadata."); tx.abort(); };
     }
     tx.oncomplete = () => { db.close(); if (experiment) resolve(experiment); else reject(new Error("Could not set the experiment baseline.")); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not set the experiment baseline.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not set the experiment baseline.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not set the experiment baseline.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not set the experiment baseline.")); };
   });
 }
 
@@ -2350,8 +2351,8 @@ export async function deleteGuestExperiment(experimentId: string): Promise<void>
     annotationsLookup.onsuccess = () => { annotations = annotationsLookup.result as GuestRunAnnotation[]; removeIfReady(); };
     annotationsLookup.onerror = () => { failure = annotationsLookup.error ?? new Error("Could not inspect experiment runs."); tx.abort(); };
     tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the local experiment.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the local experiment.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not delete the local experiment.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not delete the local experiment.")); };
   });
 }
 
@@ -2414,8 +2415,8 @@ export async function deleteGuestProject(projectId: string): Promise<void> {
     artifactsRequest.onsuccess = () => { artifacts = artifactsRequest.result as GuestLabArtifactRecord[]; deleteIfReady(); };
     artifactsRequest.onerror = () => { failure = artifactsRequest.error ?? new Error("Could not inspect guest project artifacts."); tx.abort(); };
     tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not delete the guest project.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not delete the guest project.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not delete the guest project.")); };
   });
 }
 
@@ -2438,14 +2439,14 @@ export async function getGuestBaselineRunId(projectId = DEFAULT_GUEST_PROJECT_ID
       let annotationReady = false;
       const complete = () => { if (runReady && annotationReady) exists = runExists && runProjectId === projectId; };
       runRequest.onsuccess = () => { runExists = Boolean(runRequest.result); runReady = true; complete(); };
-      runRequest.onerror = () => reject(runRequest.error ?? new Error("Could not verify the saved baseline run."));
+      runRequest.onerror = () => reject(actionableGuestStorageError(runRequest.error ?? new Error("Could not verify the saved baseline run."), "Could not verify the saved baseline run."));
       annotationRequest.onsuccess = () => {
         const annotation = annotationRequest.result as GuestRunAnnotation | undefined;
         runProjectId = annotation?.project_id ?? DEFAULT_GUEST_PROJECT_ID;
         annotationReady = true;
         complete();
       };
-      annotationRequest.onerror = () => reject(annotationRequest.error ?? new Error("Could not verify the baseline project."));
+      annotationRequest.onerror = () => reject(actionableGuestStorageError(annotationRequest.error ?? new Error("Could not verify the baseline project."), "Could not verify the baseline project."));
     };
     settingsRequest.onsuccess = () => {
       const saved = settingsRequest.result as GuestWorkspaceSettings | undefined;
@@ -2455,11 +2456,11 @@ export async function getGuestBaselineRunId(projectId = DEFAULT_GUEST_PROJECT_ID
       }
       const legacyRequest = settingsStore.get("workspace");
       legacyRequest.onsuccess = () => verifyBaseline(legacyRequest.result as GuestWorkspaceSettings | undefined);
-      legacyRequest.onerror = () => reject(legacyRequest.error ?? new Error("Could not read the saved guest baseline."));
+      legacyRequest.onerror = () => reject(actionableGuestStorageError(legacyRequest.error ?? new Error("Could not read the saved guest baseline."), "Could not read the saved guest baseline."));
     };
-    settingsRequest.onerror = () => reject(settingsRequest.error ?? new Error("Could not read the saved guest baseline."));
+    settingsRequest.onerror = () => reject(actionableGuestStorageError(settingsRequest.error ?? new Error("Could not read the saved guest baseline."), "Could not read the saved guest baseline."));
     tx.oncomplete = () => { db.close(); resolve(exists ? baselineId : null); };
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not read the saved guest baseline.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not read the saved guest baseline.")); };
   });
 }
 
@@ -2499,8 +2500,8 @@ export async function setGuestBaselineRun(runId: string, projectId = DEFAULT_GUE
     };
     annotationLookup.onerror = () => { failure = annotationLookup.error ?? new Error("Could not verify the selected baseline project."); tx.abort(); };
     tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest baseline.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the guest baseline.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the guest baseline.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the guest baseline.")); };
   });
 }
 
@@ -2522,9 +2523,9 @@ export async function listGuestRunAnnotations(): Promise<Record<string, GuestRun
       }
       resolve(Object.fromEntries(valid));
     };
-    request.onerror = () => reject(request.error ?? new Error("Could not read guest run notes and tags."));
+    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read guest run notes and tags."), "Could not read guest run notes and tags."));
     tx.oncomplete = () => db.close();
-    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest run notes and tags."));
+    tx.onerror = () => reject(actionableGuestTransactionError(null, tx.error, "Could not read guest run notes and tags."));
   });
 }
 
@@ -2604,8 +2605,8 @@ export async function saveGuestRunAnnotation(runId: string, input: GuestRunAnnot
       if (savedAnnotation) resolve(savedAnnotation);
       else reject(new Error("Could not save guest run notes."));
     };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save guest run notes.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save guest run notes.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save guest run notes.")); };
   });
 }
 
@@ -2701,8 +2702,8 @@ export async function setGuestRunProject(runId: string, projectId: string): Prom
       projectRequest.onerror = () => { failure = projectRequest.error ?? new Error("Could not verify guest project."); tx.abort(); };
     }
     tx.oncomplete = () => { db.close(); resolve(annotation!); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not move the saved run.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not move the saved run.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not move the saved run.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not move the saved run.")); };
   });
 }
 
@@ -2723,9 +2724,9 @@ export async function listGuestRuns(): Promise<GuestRunSnapshot[]> {
       }
       resolve(valid.sort((a, b) => b.created_at.localeCompare(a.created_at)));
     };
-    request.onerror = () => reject(request.error ?? new Error("Could not read guest run history."));
+    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read guest run history."), "Could not read guest run history."));
     tx.oncomplete = () => db.close();
-    tx.onerror = () => reject(tx.error ?? new Error("Could not read guest run history."));
+    tx.onerror = () => reject(actionableGuestTransactionError(null, tx.error, "Could not read guest run history."));
   });
 }
 
@@ -2753,9 +2754,9 @@ export async function listGuestLabArtifacts(projectId?: string): Promise<GuestLa
       }
       resolve(valid.sort((left, right) => right.created_at.localeCompare(left.created_at)));
     };
-    request.onerror = () => reject(request.error ?? new Error("Could not read saved local lab artifacts."));
+    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read saved local lab artifacts."), "Could not read saved local lab artifacts."));
     tx.oncomplete = () => db.close();
-    tx.onerror = () => reject(tx.error ?? new Error("Could not read saved local lab artifacts."));
+    tx.onerror = () => reject(actionableGuestTransactionError(null, tx.error, "Could not read saved local lab artifacts."));
   });
 }
 
@@ -2818,8 +2819,8 @@ export async function saveGuestLabArtifact(value: unknown, projectId = DEFAULT_G
     experimentsLookup.onsuccess = () => { experiments = experimentsLookup.result as GuestExperiment[]; commit(); };
     if (projectLookup) { projectLookup.onsuccess = () => { projectExists = Boolean(projectLookup.result); commit(); }; projectLookup.onerror = () => { failure = projectLookup.error ?? new Error("Could not verify the selected project."); tx.abort(); }; }
       tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(record); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the local lab artifact.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not save the local lab artifact.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the local lab artifact.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not save the local lab artifact.")); };
   });
 }
 
@@ -2834,8 +2835,8 @@ export async function deleteGuestLabArtifact(id: string): Promise<void> {
     const tx = db.transaction(LAB_ARTIFACT_STORE_NAME, "readwrite");
     tx.objectStore(LAB_ARTIFACT_STORE_NAME).delete(id);
     tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not delete the local lab artifact.")); };
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not delete the local lab artifact.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not delete the local lab artifact.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not delete the local lab artifact.")); };
   });
 }
 
@@ -2946,11 +2947,11 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
     tx.oncomplete = () => { db.close(); resolve(snapshot); };
     tx.onabort = () => {
       db.close();
-      reject(failure ?? tx.error ?? new Error("Could not save this guest run."));
+      reject(actionableGuestTransactionError(failure, tx.error, "Could not save this guest run."));
     };
     tx.onerror = () => {
       db.close();
-      reject(failure ?? tx.error ?? new Error("Could not save this guest run."));
+      reject(actionableGuestTransactionError(failure, tx.error, "Could not save this guest run."));
     };
   });
 }
@@ -3072,8 +3073,8 @@ export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId:
       selectedExperimentLookup.onerror = () => { failure = selectedExperimentLookup.error ?? new Error("Could not verify the destination experiment."); tx.abort(); };
     }
     tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not import the cloud run into this browser.")); };
-    tx.onerror = () => { db.close(); reject(failure ?? tx.error ?? new Error("Could not import the cloud run into this browser.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not import the cloud run into this browser.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not import the cloud run into this browser.")); };
   });
 }
 
@@ -3090,8 +3091,8 @@ export async function clearGuestRuns(): Promise<void> {
     tx.objectStore(EXPERIMENT_STORE_NAME).clear();
     tx.objectStore(LAB_ARTIFACT_STORE_NAME).clear();
     tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(); };
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not clear guest history.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not clear guest history.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not clear guest history.")); };
   });
 }
 
@@ -3123,8 +3124,8 @@ export async function clearGuestWorkspace(): Promise<void> {
       tx.objectStore(storeName).clear();
     }
     tx.oncomplete = () => { db.close(); notifyGuestLabArtifactsChanged(); resolve(); };
-    tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Could not reset the guest workspace.")); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Could not reset the guest workspace.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not reset the guest workspace.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(null, tx.error, "Could not reset the guest workspace.")); };
   });
 }
 

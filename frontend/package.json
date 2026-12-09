@@ -18,6 +18,7 @@
     "test:neural-activations": "node --test tests/neural-activation-substitution.test.cjs",
     "test:representation": "node --test tests/representation-debugger.test.cjs",
     "test:workspace": "node --test scripts/test-guest-runs.cjs",
+    "test:guest-storage-errors": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/workspace/guest-storage-errors.test.mjs",
     "test:cloud-project-management": "node --test tests/workspace/cloud-project-management-contract.test.mjs",
     "test:local-first-routing": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/local-first-routing.test.mjs",
     "test:experiment-engine": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/experiment-engine.test.mjs",
