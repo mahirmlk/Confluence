@@ -122,6 +122,7 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     || value.returned_failure_count !== Math.min(value.failure_count, failures.length) || value.truncated !== (value.failure_count > value.returned_failure_count)
     || !Array.isArray(value.limitations) || value.limitations.length > 32 || !value.limitations.every((item) => boundedString(item, 512))) return false;
 
+  const featureNames = value.feature_names as string[];
   const classes = perClass;
   const matrix = confusionMatrix as number[][];
   if (!classes.every((item, index) => isRecord(item) && exactKeys(item, ["class_label", "precision", "recall", "f1", "support"])
@@ -187,11 +188,11 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     && isInteger(failure.expected_class) && failure.expected_class >= 0 && failure.expected_class < classes.length
     && isInteger(failure.predicted_class) && failure.predicted_class >= 0 && failure.predicted_class < classes.length
     && failure.expected_class !== failure.predicted_class
-    && Array.isArray(failure.features) && failure.features.length === value.feature_names.length
+    && Array.isArray(failure.features) && failure.features.length === featureNames.length
     && failure.features.every((feature, index) => isRecord(feature) && exactKeys(feature, sanitized
       ? ["name", "train_min", "train_max", "inside_train_range"]
       : ["name", "value", "train_min", "train_max", "inside_train_range"])
-      && feature.name === value.feature_names[index] && isFiniteNumber(feature.train_min) && isFiniteNumber(feature.train_max)
+      && feature.name === featureNames[index] && isFiniteNumber(feature.train_min) && isFiniteNumber(feature.train_max)
       && feature.train_min <= feature.train_max && typeof feature.inside_train_range === "boolean"
       && (sanitized || (isFiniteNumber(feature.value) && feature.inside_train_range === (feature.value >= feature.train_min && feature.value <= feature.train_max))))
     && (failure.predicted_probability === null || (isFiniteNumber(failure.predicted_probability) && failure.predicted_probability >= 0 && failure.predicted_probability <= 1))
@@ -214,8 +215,8 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
       && isInteger(neighbor.label) && neighbor.label >= 0 && neighbor.label < classes.length && isFiniteNumber(neighbor.distance) && neighbor.distance >= 0
       && (sanitized ? exactKeys(neighbor, ["sample_id", "label", "distance"])
         : exactKeys(neighbor, ["sample_id", "label", "distance", "features"]) && Array.isArray(neighbor.features)
-          && neighbor.features.length === value.feature_names.length && neighbor.features.every((feature, index) => isRecord(feature)
-            && exactKeys(feature, ["name", "value"]) && feature.name === value.feature_names[index] && isFiniteNumber(feature.value))))
+          && neighbor.features.length === featureNames.length && neighbor.features.every((feature, index) => isRecord(feature)
+            && exactKeys(feature, ["name", "value"]) && feature.name === featureNames[index] && isFiniteNumber(feature.value))))
     && boundedString(failure.neighbor_distance_space, 160)
     && Array.isArray(failure.evidence) && failure.evidence.length <= 8
     && failure.evidence.every((item) => isRecord(item) && boundedString(item.kind, 64) && boundedString(item.title, 128)
