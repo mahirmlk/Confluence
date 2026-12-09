@@ -562,7 +562,7 @@ export function TokenizerLab() {
             </table>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
-            {snapshot && result && status === "complete" && <div className="w-full text-xs leading-5 text-muted-foreground sm:text-right">Saving stores this corpus, input text, and complete computed trace only in this browser's local workspace. Nothing is uploaded.</div>}
+            {snapshot && result && status === "complete" && <div className="w-full text-xs leading-5 text-muted-foreground sm:text-right">Saving stores this corpus, input text, and complete computed trace only in this browser&apos;s local workspace. Nothing is uploaded.</div>}
             {snapshot && result && status === "complete" && <SaveGuestLabArtifactButton title="Tokenizer and position" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: snapshot.runId,
               module_id: "tokenizer-position",
