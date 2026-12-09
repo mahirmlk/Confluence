@@ -116,7 +116,7 @@ async function buildAutopsySourceContext(result: ModelAutopsyResponse, uploadedC
     label: result.config.dataset_name,
     rowCount: result.config.n_samples,
     featureNames: result.feature_names,
-    classNames,
+    classNames: [...classNames],
     holdoutRowIds,
   };
 }
