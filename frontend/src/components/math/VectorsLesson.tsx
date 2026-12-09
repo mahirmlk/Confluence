@@ -110,8 +110,8 @@ function VectorPlot({ a, b, projection }: { a: [number, number]; b: [number, num
           ))}
           <line x1={toX(-5)} x2={toX(5)} y1={CENTER_Y} y2={CENTER_Y} stroke="currentColor" strokeOpacity="0.45" />
           <line x1={CENTER_X} x2={CENTER_X} y1={toY(-5)} y2={toY(5)} stroke="currentColor" strokeOpacity="0.45" />
-          <text x={WIDTH - 12} y={CENTER_Y - 8} textAnchor="end" className="fill-muted-foreground" fontSize="11">x₁</text>
-          <text x={CENTER_X + 10} y={16} className="fill-muted-foreground" fontSize="11">x₂</text>
+          <text x={WIDTH - 12} y={CENTER_Y - 8} textAnchor="end" className="fill-muted-foreground" fontSize="9">x₁ (dimensionless)</text>
+          <text x={CENTER_X + 10} y={16} className="fill-muted-foreground" fontSize="9">x₂ (dimensionless)</text>
           {projectionEnd && <line x1={projectionEnd.x} y1={projectionEnd.y} x2={aEnd.x} y2={aEnd.y} stroke="#15803d" strokeWidth="2" strokeDasharray="5 4" />}
           {projectionEnd && <line x1={CENTER_X} y1={CENTER_Y} x2={projectionEnd.x} y2={projectionEnd.y} stroke="#d97706" strokeWidth="3" markerEnd="url(#arrow-projection)" />}
           <line x1={CENTER_X} y1={CENTER_Y} x2={bEnd.x} y2={bEnd.y} stroke="#7c3aed" strokeWidth="3" markerEnd="url(#arrow-b)" />
