@@ -123,18 +123,20 @@ function compareTransformer(baseline: RunArtifactEnvelope, candidate: RunArtifac
   ]);
 }
 
-function parseDecimalBigInt(value: unknown): bigint | null {
-  if (typeof value !== "string" || !/^(0|[1-9]\d*)$/u.test(value)) return null;
-  try { return BigInt(value); } catch { return null; }
-}
-
-function scaledBigInt(value: unknown, divisor: bigint): number | null {
-  const integer = parseDecimalBigInt(value);
-  if (integer === null || divisor <= 0n) return null;
-  const whole = integer / divisor;
-  const remainder = integer % divisor;
-  if (whole > BigInt(Number.MAX_SAFE_INTEGER)) return null;
-  const output = Number(whole) + Number(remainder) / Number(divisor);
+function scaledDecimalInteger(value: unknown, divisor: number): number | null {
+  if (typeof value !== "string" || value.length > 128 || !/^(0|[1-9]\d*)$/u.test(value)
+    || !Number.isSafeInteger(divisor) || divisor <= 0) return null;
+  let remainder = 0;
+  let quotient = "";
+  for (const character of value) {
+    const partial = remainder * 10 + Number(character);
+    const digit = Math.floor(partial / divisor);
+    remainder = partial - digit * divisor;
+    quotient += String(digit);
+  }
+  const whole = Number(quotient.replace(/^0+(?=\d)/u, ""));
+  if (!Number.isSafeInteger(whole)) return null;
+  const output = whole + remainder / divisor;
   return Number.isFinite(output) ? output : null;
 }
 
@@ -157,16 +159,16 @@ function compareInferenceEfficiency(baseline: RunArtifactEnvelope, candidate: Ru
   const beforeFp16 = findPrecision(before, "fp16");
   const afterFp16 = findPrecision(after, "fp16");
   if (!beforeFp16 || !afterFp16) return result(false, "FP16 analytic storage estimates are missing from one or both runs.");
-  const million = 1_000_000n;
-  const mebibyte = 1_048_576n;
-  const tera = 1_000_000_000_000n;
+  const million = 1_000_000;
+  const mebibyte = 1_048_576;
+  const tera = 1_000_000_000_000;
   const rows: Array<[string, number | null, number | null, string]> = [
-    ["Model parameters", scaledBigInt(before.parameterCount, million), scaledBigInt(after.parameterCount, million), "million parameters"],
-    ["FP16 weight payload", scaledBigInt(beforeFp16.weightBytes, mebibyte), scaledBigInt(afterFp16.weightBytes, mebibyte), "MiB"],
-    ["FP16 KV-cache payload", scaledBigInt(beforeFp16.kvCacheBytes, mebibyte), scaledBigInt(afterFp16.kvCacheBytes, mebibyte), "MiB"],
-    ["FP16 naive attention scratch", scaledBigInt(beforeFp16.naiveAttentionScratchBytes, mebibyte), scaledBigInt(afterFp16.naiveAttentionScratchBytes, mebibyte), "MiB"],
-    ["Cache-on total operations", scaledBigInt(before.cacheOnTotalFlops, tera), scaledBigInt(after.cacheOnTotalFlops, tera), "TFLOPs"],
-    ["Uncached total operations", scaledBigInt(before.uncachedTotalFlops, tera), scaledBigInt(after.uncachedTotalFlops, tera), "TFLOPs"],
+    ["Model parameters", scaledDecimalInteger(before.parameterCount, million), scaledDecimalInteger(after.parameterCount, million), "million parameters"],
+    ["FP16 weight payload", scaledDecimalInteger(beforeFp16.weightBytes, mebibyte), scaledDecimalInteger(afterFp16.weightBytes, mebibyte), "MiB"],
+    ["FP16 KV-cache payload", scaledDecimalInteger(beforeFp16.kvCacheBytes, mebibyte), scaledDecimalInteger(afterFp16.kvCacheBytes, mebibyte), "MiB"],
+    ["FP16 naive attention scratch", scaledDecimalInteger(beforeFp16.naiveAttentionScratchBytes, mebibyte), scaledDecimalInteger(afterFp16.naiveAttentionScratchBytes, mebibyte), "MiB"],
+    ["Cache-on total operations", scaledDecimalInteger(before.cacheOnTotalFlops, tera), scaledDecimalInteger(after.cacheOnTotalFlops, tera), "TFLOPs"],
+    ["Uncached total operations", scaledDecimalInteger(before.uncachedTotalFlops, tera), scaledDecimalInteger(after.uncachedTotalFlops, tera), "TFLOPs"],
   ];
   if (rows.some(([, left, right]) => left === null || right === null)) {
     return result(false, "A saved decimal integer estimate is malformed or exceeds the comparison display range.");
