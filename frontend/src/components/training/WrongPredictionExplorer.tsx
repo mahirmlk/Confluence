@@ -141,7 +141,7 @@ function createAutopsyArtifactEnvelope(
     created_at: new Date(result.provenance.computed_at).toISOString(),
     engine_id: "PyodideEngine",
     config_field: "config",
-    provenance: context.provenance,
+    provenance: { ...context.provenance },
     payload: createModelAutopsyArtifactPayload(config, result) as unknown as Record<string, unknown>,
   }).then((envelope) => {
     if (!validateModelAutopsyArtifactEnvelope(envelope)) throw new Error("The local Autopsy runtime provenance does not match its saved evidence.");
