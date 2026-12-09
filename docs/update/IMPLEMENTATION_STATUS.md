@@ -1,6 +1,6 @@
 # Confluence implementation status
 
-**Last updated:** 2026-12-06
+**Last updated:** 2026-12-09
 **Current phase:** P1 platform work in progress; P0 evidence and all later-phase gates remain tracked. Individual merged slices do not indicate a phase exit.
 **Branch:** codex/p1-local-csv-run-input (active P1 CORE-01 / CORE-02 / ARCH-02 local classifier and CSV workspace expansion, shared regression/dimensionality-reduction/clustering cores including local Elbow analysis, bounded browser routes, offline Pyodide assets, and lab capability catalog)
 **P0 implementation commit:** `1ed1675` (`fix: establish Confluence P0 scientific and privacy baseline`)
@@ -14,6 +14,12 @@
 **User-directed execution cadence:** Consolidate related implementation into a larger phase PR; add tests alongside each slice, but defer running test suites, typecheck, and build until the phase implementation is complete. Keep the phase open until the deferred test gate and remaining acceptance evidence pass.
 
 ## Current implementation summary
+
+**Focused P1 slice (2026-12-09) — CORE-01, VIS-03, COMPUTE-01, COST-01 (in progress):**
+
+ForecastLab saves a completed, current deterministic Web Worker result into the guest IndexedDB workspace with run ID, timestamp, engine and seed provenance. Import validation recomputes the bounded forecast and rejects result or provenance mismatches. Saved-run comparison reports MAE/RMSE/sMAPE only when the exact generated series, chronological split and fixed-origin evaluator match; these are fixed baselines, not fitted model variants. Forecast and anomaly charts expose explicit axes/units plus collapsible accessible value tables. The local save control reports and retries project-library load failures.
+
+Focused artifact tests cover bounds, recomputation/tampering, provenance consistency and comparison compatibility; execution remains deferred until the P1 phase gate. git -c core.whitespace=cr-at-eol diff --check passes. No test, typecheck, build, manual browser or remote persistence evidence is claimed. This does not complete VIS-03 across all labs or CORE-01 workspace acceptance; anomaly outputs are not included in this artifact contract. Forecast persistence remains browser-local with no cloud sync.
 
 **JavaScript route update (2026-12-06):** The catalog-directed JavaScript adapter now covers existing fixed workers for diffusion, vector geometry, forecasting/anomaly scoring, reinforcement learning, text generation, vision, retrieval, and inference-efficiency. Guardrails remain a bounded in-memory lesson; it does not use arbitrary network or tool execution. The active adapter contracts and worker harness pass, but rendered browser lifecycle, Pyodide parity, and P1 infrastructure acceptance are still open.
 

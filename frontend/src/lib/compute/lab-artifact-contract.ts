@@ -1,8 +1,9 @@
 import { unwrapRunArtifactEnvelope, type RunArtifactEnvelope } from "./run-artifact-envelope.ts";
 import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_EVALUATOR_VERSION, type MetricValue, type PipelineEvaluation } from "./pipeline-evaluation.ts";
+import { runForecastExperiment, type ForecastConfig, type ForecastResult } from "../forecast/baselines.mjs";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -197,6 +198,20 @@ function validateNeural(payload: Record<string, unknown>): boolean {
       && Number.isInteger(snapshot.epoch) && ["train_loss", "validation_loss", "train_accuracy", "validation_accuracy"].every((key) => isFiniteNumber(snapshot[key]) && (key.endsWith("accuracy") ? snapshot[key] >= 0 && snapshot[key] <= 1 : snapshot[key] >= 0)));
 }
 
+function validateForecast(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
+  const config = payload.config;
+  if (!keysAre(config, ["length", "period", "trainingFraction", "seed", "level", "trendPerStep", "seasonalAmplitude", "noiseStd"])
+    || provenance.algorithm !== "forecasting" || provenance.seed !== config.seed) return false;
+  try {
+    const expected = runForecastExperiment(config as unknown as ForecastConfig);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected as ForecastResult));
+  } catch { return false; }
+}
+
 function validatePipelineEvaluationPayload(payload: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "evaluation", "summary"]) || !isRecord(payload.config) || !isRecord(payload.evaluation) || !isRecord(payload.summary)) return false;
   const config = payload.config;
@@ -272,7 +287,9 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
           ? envelope.engine_id === "SandboxAgentEngine" && envelope.execution_mode === "deterministic-simulation" && envelope.config_field === "config" && validateAgentEvaluation(payload)
           : envelope.module_id === "neural-network"
             ? envelope.engine_id === "TensorFlowEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateNeural(payload)
-            : envelope.config_field === "config" && ((envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local") || (envelope.engine_id === "ReplayEngine" && envelope.execution_mode === "recorded-replay")) && validatePipelineEvaluationPayload(payload);
+            : envelope.module_id === "forecasting"
+              ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateForecast(payload, envelope.provenance)
+              : envelope.config_field === "config" && ((envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local") || (envelope.engine_id === "ReplayEngine" && envelope.execution_mode === "recorded-replay")) && validatePipelineEvaluationPayload(payload);
   if (!valid) throw new Error("The run artifact payload does not match its module's supported recorded-result contract.");
   return envelope;
 }
@@ -300,6 +317,30 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
       ]),
     ];
     return { compatible: true, reason: "Same evaluator version and exact source/mapping/holdout contract; metrics are derived from saved per-case outcomes. Model configuration is allowed to differ.", metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left.value, candidate: right.value, delta: left.value === null || right.value === null ? null : right.value - left.value, unit })) };
+  }
+  if (baseline.module_id === "forecasting") {
+    const before = baseline.payload.result as unknown as ForecastResult;
+    const after = candidate.payload.result as unknown as ForecastResult;
+    if (before.evaluation !== after.evaluation || before.splitIndex !== after.splitIndex
+      || before.series.length !== after.series.length
+      || before.series.some((value, index) => value !== after.series[index])) {
+      return { compatible: false, reason: "Forecast comparison requires the same exact synthetic source series, chronological split, holdout observations, and fixed-origin evaluator.", metrics: [] };
+    }
+    const definitions = [
+      ["naive", "MAE", "series units"], ["naive", "RMSE", "series units"], ["naive", "sMAPE", "%"],
+      ["seasonalNaive", "MAE", "series units"], ["seasonalNaive", "RMSE", "series units"], ["seasonalNaive", "sMAPE", "%"],
+      ["linearTrend", "MAE", "series units"], ["linearTrend", "RMSE", "series units"], ["linearTrend", "sMAPE", "%"],
+    ] as const;
+    return {
+      compatible: true,
+      reason: "Exact source sequence and fixed-origin holdout match. Metrics are the recorded training-only baseline results; these fixed baselines are not competing fitted model variants.",
+      metrics: definitions.map(([method, metricName, unit]) => {
+        const key = metricName === "MAE" ? "mae" : metricName === "RMSE" ? "rmse" : "smapePercent";
+        const left = before.metrics[method][key];
+        const right = after.metrics[method][key];
+        return { name: `${method === "seasonalNaive" ? "Seasonal naive" : method === "linearTrend" ? "Linear trend" : "Naive"} ${metricName}`, baseline: left, candidate: right, delta: right - left, unit };
+      }),
+    };
   }
   if (baseline.module_id !== "agent-evaluation") return { compatible: false, reason: "This module has no reviewed saved-run comparison metric yet; the artifacts remain available for read-only inspection.", metrics: [] };
   const before = baseline.payload.result as Record<string, unknown>;

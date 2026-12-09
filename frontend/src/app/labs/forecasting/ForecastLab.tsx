@@ -6,6 +6,8 @@ import type { FormEvent } from "react";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import type { AnomalyResult, ForecastConfig, ForecastResult } from "@/lib/forecast/baselines.mjs";
 
 const DEFAULT_CONFIG: ForecastConfig = {
@@ -201,11 +203,11 @@ function pathFor(values: number[], xIndices: number[], x: (index: number) => num
 
 function ForecastChart({ result }: { result: ForecastResult }) {
   const width = 760;
-  const height = 300;
-  const left = 48;
+  const height = 312;
+  const left = 72;
   const right = 18;
   const top = 18;
-  const bottom = 34;
+  const bottom = 60;
   const all = [
     ...result.series,
     ...result.predictions.naive,
@@ -235,6 +237,7 @@ function ForecastChart({ result }: { result: ForecastResult }) {
               <text x={left - 7} y={yy + 4} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">{value.toFixed(1)}</text>
             </g>;
           })}
+          <text x={14} y={(top + height - bottom) / 2} textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.8" transform={`rotate(-90 14 ${(top + height - bottom) / 2})`}>Series value (synthetic units)</text>
           <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="#64748b" strokeDasharray="5 5" />
           <text x={splitX + 5} y={top + 12} fontSize="10" fill="currentColor">train → holdout</text>
           <path d={pathFor(result.training, trainIndices, x, y)} fill="none" stroke={SERIES_COLORS.train} strokeWidth="1.8" />
@@ -242,8 +245,9 @@ function ForecastChart({ result }: { result: ForecastResult }) {
           <path d={pathFor(result.predictions.naive, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.naive} strokeWidth="1.8" strokeDasharray="5 3" />
           <path d={pathFor(result.predictions.seasonalNaive, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.seasonalNaive} strokeWidth="1.8" strokeDasharray="5 3" />
           <path d={pathFor(result.predictions.linearTrend, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.linearTrend} strokeWidth="1.8" strokeDasharray="5 3" />
-          <text x={left} y={height - 9} fontSize="10" fill="currentColor" opacity="0.7">time step 0</text>
-          <text x={width - right} y={height - 9} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">{result.series.length - 1}</text>
+          <text x={left} y={height - 24} fontSize="10" fill="currentColor" opacity="0.7">time step 0</text>
+          <text x={width - right} y={height - 24} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">{result.series.length - 1}</text>
+          <text x={(left + width - right) / 2} y={height - 5} textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.8">Time step (observation index)</text>
         </svg>
       </div>
       <figcaption id="forecast-chart-caption" className="text-xs leading-5 text-muted-foreground">
@@ -258,17 +262,50 @@ function ForecastChart({ result }: { result: ForecastResult }) {
           ["Linear trend", SERIES_COLORS.linearTrend],
         ] as const).map(([label, color]) => <li key={label} className="flex items-center gap-2"><span className="inline-block h-0.5 w-5" style={{ backgroundColor: color }} />{label}</li>)}
       </ul>
+      <details className="rounded-lg border border-border px-3 py-2">
+        <summary className="cursor-pointer text-sm font-medium">Inspect plotted values in a table</summary>
+        <div className="mt-3 max-h-80 overflow-auto rounded-md border border-border">
+          <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+            <caption className="sr-only">Forecast chart data by observation index. Values are in synthetic series units; forecast columns are empty during training.</caption>
+            <thead className="sticky top-0 bg-muted">
+              <tr>
+                <th scope="col" className="p-2">Time step</th>
+                <th scope="col" className="p-2">Observed series (synthetic units)</th>
+                <th scope="col" className="p-2">Period</th>
+                <th scope="col" className="p-2">Naive forecast</th>
+                <th scope="col" className="p-2">Seasonal naive forecast</th>
+                <th scope="col" className="p-2">Linear trend forecast</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.series.map((value, index) => {
+                const offset = index - result.splitIndex;
+                const heldOut = offset >= 0;
+                const format = (number: number | undefined) => number === undefined ? "—" : number.toString();
+                return <tr key={index} className="border-t border-border">
+                  <th scope="row" className="p-2 font-normal tabular-nums">{index}</th>
+                  <td className="p-2 tabular-nums">{format(value)}</td>
+                  <td className="p-2">{heldOut ? "Holdout" : "Training"}</td>
+                  <td className="p-2 tabular-nums">{format(heldOut ? result.predictions.naive[offset] : undefined)}</td>
+                  <td className="p-2 tabular-nums">{format(heldOut ? result.predictions.seasonalNaive[offset] : undefined)}</td>
+                  <td className="p-2 tabular-nums">{format(heldOut ? result.predictions.linearTrend[offset] : undefined)}</td>
+                </tr>;
+              })}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </figure>
   );
 }
 
 function AnomalyTimeline({ result }: { result: AnomalyResult }) {
   const width = 760;
-  const height = 235;
-  const left = 48;
+  const height = 250;
+  const left = 72;
   const right = 18;
   const top = 18;
-  const bottom = 30;
+  const bottom = 61;
   const low = Math.min(...result.series);
   const high = Math.max(...result.series);
   const span = high - low || 1;
@@ -290,12 +327,41 @@ function AnomalyTimeline({ result }: { result: AnomalyResult }) {
           {injected && <line x1={x(injected.index)} x2={x(injected.index)} y1={top} y2={height - bottom} stroke="#d97706" strokeDasharray="3 3" opacity="0.65" />}
           {detections.map((point) => <circle key={point.index} cx={x(point.index)} cy={y(point.observed)} r={point.injected ? 6 : 4.5} fill={point.injected ? "#d97706" : "#dc2626"} stroke="var(--background)" strokeWidth="1.5"><title>{`Index ${point.index}: ${point.injected ? "injected anomaly" : "detected point"}, score ${Number.isFinite(point.score) ? point.score.toFixed(2) : "infinite (zero MAD)"}`}</title></circle>)}
           {injected && !injected.detected && <circle cx={x(injected.index)} cy={y(injected.observed)} r="6" fill="none" stroke="#d97706" strokeWidth="2"><title>{`Injected anomaly at index ${injected.index} was not detected`}</title></circle>}
-          <text x={left} y={height - 8} fontSize="10" fill="currentColor" opacity="0.7">index 0</text>
-          <text x={width - right} y={height - 8} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">index {result.series.length - 1}</text>
+          <text x={left} y={height - 20} fontSize="10" fill="currentColor" opacity="0.7">index 0</text>
+          <text x={width - right} y={height - 20} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">index {result.series.length - 1}</text>
           <text x={splitX + 4} y={top + 11} fontSize="10" fill="currentColor">train → holdout</text>
+          <text x={14} y={(top + height - bottom) / 2} textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.8" transform={`rotate(-90 14 ${(top + height - bottom) / 2})`}>Observed series (synthetic units)</text>
+          <text x={(left + width - right) / 2} y={height - 5} textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.8">Time step (observation index)</text>
         </svg>
       </div>
       <figcaption id="anomaly-timeline-caption" className="text-xs leading-5 text-muted-foreground">The amber marker is the injected positive impulse. Red markers are detector outputs; other holdout flags are false positives against this single synthetic truth label.</figcaption>
+      <details className="rounded-lg border border-border px-3 py-2">
+        <summary className="cursor-pointer text-sm font-medium">Inspect anomaly timeline values in a table</summary>
+        <div className="mt-3 max-h-80 overflow-auto rounded-md border border-border">
+          <table className="w-full min-w-[620px] border-collapse text-left text-xs">
+            <caption className="sr-only">Observed time series values in synthetic units with detector status and robust anomaly scores for holdout observations.</caption>
+            <thead className="sticky top-0 bg-muted"><tr>
+              <th scope="col" className="p-2">Time step</th>
+              <th scope="col" className="p-2">Period</th>
+              <th scope="col" className="p-2">Observed series (synthetic units)</th>
+              <th scope="col" className="p-2">Robust score (1.4826 × MAD units)</th>
+              <th scope="col" className="p-2">Threshold result</th>
+              <th scope="col" className="p-2">Known impulse</th>
+            </tr></thead>
+            <tbody>{result.series.map((value, index) => {
+              const score = result.scores.find((point) => point.index === index);
+              return <tr key={index} className="border-t border-border">
+                <th scope="row" className="p-2 font-normal tabular-nums">{index}</th>
+                <td className="p-2">{score ? "Holdout" : "Training"}</td>
+                <td className="p-2 tabular-nums">{value.toString()}</td>
+                <td className="p-2 tabular-nums">{score ? (Number.isFinite(score.score) ? score.score.toString() : "Infinity (zero MAD)") : "—"}</td>
+                <td className="p-2">{score ? (score.detected ? "Detected" : "Not detected") : "Not scored"}</td>
+                <td className="p-2">{score?.injected ? "Injected" : "—"}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </details>
     </figure>
   );
 }
@@ -314,11 +380,11 @@ function AnomalyScoreHistogram({ result }: { result: AnomalyResult }) {
   counts[bins - 1] += overflow;
   const maxCount = Math.max(1, ...counts);
   const width = 500;
-  const height = 200;
-  const left = 42;
+  const height = 232;
+  const left = 54;
   const top = 16;
-  const chartWidth = 430;
-  const chartHeight = 140;
+  const chartWidth = 414;
+  const chartHeight = 128;
   const barWidth = chartWidth / bins;
   const thresholdX = left + (result.threshold / axisMax) * chartWidth;
   return (
@@ -337,11 +403,38 @@ function AnomalyScoreHistogram({ result }: { result: AnomalyResult }) {
           })}
           <line x1={thresholdX} x2={thresholdX} y1={top} y2={top + chartHeight} stroke="#dc2626" strokeWidth="2" />
           <text x={Math.min(left + chartWidth - 45, thresholdX + 4)} y={top + 10} fontSize="9" fill="#dc2626">threshold</text>
-          <text x={left} y={height - 12} fontSize="9" fill="currentColor">score 0</text>
-          <text x={left + chartWidth} y={height - 12} textAnchor="end" fontSize="9" fill="currentColor">score ≥ {axisMax.toFixed(1)} (overflow)</text>
+          <text x={left} y={height - 22} fontSize="9" fill="currentColor">score 0</text>
+          <text x={left + chartWidth} y={height - 22} textAnchor="end" fontSize="9" fill="currentColor">score ≥ {axisMax.toFixed(1)} (overflow)</text>
+          <text x={16} y={top + chartHeight / 2} textAnchor="middle" fontSize="9" fill="currentColor" opacity="0.8" transform={`rotate(-90 16 ${top + chartHeight / 2})`}>Holdout observations (count)</text>
+          <text x={left + chartWidth / 2} y={height - 5} textAnchor="middle" fontSize="9" fill="currentColor" opacity="0.8">Absolute robust residual score (1.4826 × MAD units)</text>
         </svg>
       </div>
       <figcaption id="anomaly-histogram-caption" className="text-xs leading-5 text-muted-foreground">Histogram of the measured absolute robust residual scores. The final bin includes overflow so infinite scores remain visible when the training MAD is zero.</figcaption>
+      <details className="rounded-lg border border-border px-3 py-2">
+        <summary className="cursor-pointer text-sm font-medium">Inspect histogram bin values in a table</summary>
+        <div className="mt-3 max-h-80 overflow-auto rounded-md border border-border">
+          <table className="w-full border-collapse text-left text-xs">
+            <caption className="sr-only">Count of holdout observations per absolute robust residual score interval. The final interval includes scores at or above the chart limit and infinite zero-MAD scores.</caption>
+            <thead className="sticky top-0 bg-muted"><tr>
+              <th scope="col" className="p-2">Bin</th>
+              <th scope="col" className="p-2">Score interval (1.4826 × MAD units)</th>
+              <th scope="col" className="p-2">Holdout observations (count)</th>
+            </tr></thead>
+            <tbody>{counts.map((count, index) => {
+              const start = (index / bins) * axisMax;
+              const end = ((index + 1) / bins) * axisMax;
+              const interval = index === bins - 1
+                ? `[${start.toFixed(2)}, ${axisMax.toFixed(2)}) plus ≥${axisMax.toFixed(2)} and infinite scores`
+                : `[${start.toFixed(2)}, ${end.toFixed(2)})`;
+              return <tr key={index} className="border-t border-border">
+                <th scope="row" className="p-2 font-normal">{index + 1}</th>
+                <td className="p-2 tabular-nums">{interval}</td>
+                <td className="p-2 tabular-nums">{count}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </details>
     </figure>
   );
 }
@@ -598,6 +691,16 @@ export default function ForecastLab() {
               </table>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">The seasonal-naive forecast repeats the final training cycle for the full holdout horizon. The linear trend fit uses training observations only. Lower error on this one synthetic split does not establish that a method is generally better.</p>
+            {forecastRunMeta && !isStale && !isForecastRunning && <SaveGuestLabArtifactButton title="ForecastLab" buildEnvelope={() => createRunArtifactEnvelope({
+              run_id: forecastRunMeta.runId,
+              module_id: "forecasting",
+              execution_mode: "live-local",
+              created_at: forecastRunMeta.completedAt,
+              engine_id: "JavaScriptEngine",
+              provenance: { engine: "JavaScript Web Worker", algorithm: "forecasting", seed: result.config.seed },
+              config_field: "config",
+              payload: { config: { ...result.config }, result: result as unknown as Record<string, unknown> },
+            })} />}
             <aside className="rounded-lg border border-border bg-background p-4" aria-live="polite">
               <h3 className="text-sm font-semibold">What to notice in this run</h3>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">{bestMaeMethod.name} has the lowest measured MAE ({result.metrics[bestMaeMethod.key].mae.toFixed(3)}) on this specific holdout. The ranking can change when the trend, seasonal strength, noise, seed, or split changes.</p>
