@@ -97,7 +97,7 @@ async function buildAutopsySourceContext(result: ModelAutopsyResponse, uploadedC
     sourceSha256: uploadedCsv.sourceSha256,
     rowIds: uploadedCsv.rowIds,
     featureNames: result.feature_names,
-    classNames,
+    classNames: [...classNames],
     targetName: uploadedCsv.targetName,
   } : {
     kind,
