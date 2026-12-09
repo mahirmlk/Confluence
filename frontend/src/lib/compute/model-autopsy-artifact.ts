@@ -139,9 +139,10 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
   const caseOutcomes = new Map<number, { expected: number; predicted: number }>();
   if (Object.hasOwn(value, "cases")) {
     if (!Array.isArray(value.cases) || value.cases.length !== value.split.test_size) return false;
+    const caseItems: unknown[] = [...value.cases];
     const caseMatrix = classes.map(() => classes.map(() => 0));
-    for (let index = 0; index < value.cases.length; index += 1) {
-      const item = value.cases[index];
+    for (let index = 0; index < caseItems.length; index += 1) {
+      const item: unknown = caseItems[index];
       if (!isRecord(item) || !exactKeys(item, ["sample_id", "expected_class", "predicted_class", "probabilities"])) return false;
       const sampleId = item.sample_id;
       const expectedClass = item.expected_class;
