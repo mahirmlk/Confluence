@@ -8,9 +8,10 @@ import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tok
 import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "../retrieval/experiment.mjs";
 import { estimateEfficiency, INFERENCE_EFFICIENCY_CONTENT_VERSION, serializeEfficiencyEstimate, validateEfficiencyConfig } from "../llm/inference-efficiency.mjs";
 import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION, type VisionExperimentConfig } from "../vision/image-ops";
+import { runTransformerExperiment, TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "../transformer/experiment";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -344,6 +345,21 @@ function validateComputerVision(payload: Record<string, unknown>, provenance: Re
   } catch { return false; }
 }
 
+function validateTransformerMicroscope(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["contentVersion", "prompt", "factors"])
+    || payload.config.contentVersion !== TRANSFORMER_EXPERIMENT_CONTENT_VERSION
+    || provenance.algorithm !== "transformer-microscope" || provenance.seed !== undefined) return false;
+  try {
+    const { contentVersion: _version, ...config } = payload.config;
+    const expected = runTransformerExperiment(config);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validatePipelineEvaluationPayload(payload: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "evaluation", "summary"]) || !isRecord(payload.config) || !isRecord(payload.evaluation) || !isRecord(payload.summary)) return false;
   const config = payload.config;
@@ -435,6 +451,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                           ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateInferenceEfficiency(payload, envelope.provenance)
                           : envelope.module_id === "computer-vision"
                             ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateComputerVision(payload, envelope.provenance)
+                            : envelope.module_id === "transformer-microscope"
+                              ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTransformerMicroscope(payload, envelope.provenance)
               : envelope.config_field === "config" && ((envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local") || (envelope.engine_id === "ReplayEngine" && envelope.execution_mode === "recorded-replay")) && validatePipelineEvaluationPayload(payload);
   if (!valid) throw new Error("The run artifact payload does not match its module's supported recorded-result contract.");
   return envelope;

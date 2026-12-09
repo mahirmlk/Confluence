@@ -1,18 +1,6 @@
-import {
-  getTinyTransformerMlpInputWeights,
-  MAX_PROMPT_CHARS,
-  runTinyTransformer,
-  runTinyTransformerWithMlpInputWeights,
-  type TinyTransformerResult,
-} from "../../../lib/transformer/tiny-transformer";
-import {
-  compareProbabilities,
-  computeLoraUpdate,
-  LORA_MAX_FACTOR_ABS_VALUE,
-  LORA_MAX_RANK,
-  type LoraFactors,
-  type LoraUpdate,
-} from "../../../lib/transformer/lora-adapter";
+import { MAX_PROMPT_CHARS } from "../../../lib/transformer/tiny-transformer";
+import { LORA_MAX_FACTOR_ABS_VALUE, LORA_MAX_RANK, type LoraFactors } from "../../../lib/transformer/lora-adapter";
+import { runTransformerExperiment, type TransformerExperimentResult } from "../../../lib/transformer/experiment";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../../lib/compute/worker-contract";
 
 type RunIdentity = { request_id: number; run_id: string; attempt_id: string };
@@ -90,16 +78,7 @@ workerScope.addEventListener("message", (event) => {
   workerScope.postMessage({ ...eventBase(identity, 2), type: "started" });
   const startedAt = performance.now();
   try {
-    const base = runTinyTransformer(request.prompt);
-    const update = computeLoraUpdate(getTinyTransformerMlpInputWeights(), request.factors);
-    const adapted = runTinyTransformerWithMlpInputWeights(request.prompt, update.effectiveWeights);
-    const comparison = compareProbabilities(base.probabilities, adapted.probabilities);
-    const result = { base, adapted, update, comparison } satisfies {
-      base: TinyTransformerResult;
-      adapted: TinyTransformerResult;
-      update: LoraUpdate;
-      comparison: ReturnType<typeof compareProbabilities>;
-    };
+    const result: TransformerExperimentResult = runTransformerExperiment({ prompt: request.prompt, factors: request.factors });
     workerScope.postMessage({
       ...eventBase(identity, 3),
       type: "result",

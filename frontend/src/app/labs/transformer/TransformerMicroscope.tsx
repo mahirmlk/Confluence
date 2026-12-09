@@ -5,6 +5,9 @@ import { MAX_PROMPT_CHARS, MODEL_PROVENANCE, outputVocabulary, type TinyTransfor
 import { createDefaultLoraFactors, type LoraFactors, type LoraUpdate } from "@/lib/transformer/lora-adapter";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ExperimentEvent } from "@/lib/compute/worker-contract";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@/lib/transformer/experiment";
 
 const DEFAULT_PROMPT = "the cat sat";
 const format = (value: number) => value.toFixed(3);
@@ -400,6 +403,22 @@ export function TransformerMicroscope() {
           {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
           {snapshot && <p className="mt-2 text-[11px] text-slate-500">Run {snapshot.runId} · {snapshot.provenance.engine} · {snapshot.provenance.worker_elapsed_ms ?? "unreported"} ms worker time · {snapshot.completedAt}</p>}
           {result && !resultIsCurrent && <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900">Displayed tensors are from the last validated run and do not represent the current prompt or adapter configuration.</p>}
+          {snapshot && resultIsCurrent && status === "complete" && <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+            <p className="w-full text-xs leading-5 text-slate-500 sm:text-right">Saving stores this prompt, adapter factors, and computed tensors only in this browser&apos;s local workspace. Nothing is uploaded.</p>
+            <SaveGuestLabArtifactButton title="Transformer microscope" buildEnvelope={() => createRunArtifactEnvelope({
+              run_id: snapshot.runId,
+              module_id: "transformer-microscope",
+              execution_mode: "live-local",
+              created_at: snapshot.completedAt,
+              engine_id: "JavaScriptEngine",
+              provenance: snapshot.provenance,
+              config_field: "config",
+              payload: {
+                config: { contentVersion: TRANSFORMER_EXPERIMENT_CONTENT_VERSION, ...request },
+                result: snapshot.result as unknown as Record<string, unknown>,
+              },
+            })} />
+          </div>}
           {!result && status === "running" && <p className="mt-3 text-sm text-slate-600">The first validated tensors will appear when the local worker finishes.</p>}
           <div className="mt-4 flex flex-wrap gap-2" aria-label="Tokenized input">
             {base?.tokens.map((token, index) => <span key={`${token.start}-${index}`} className="rounded-md bg-indigo-50 px-2 py-1 font-mono text-xs text-indigo-900">{token.text} <span className="text-indigo-600">id {token.id}</span>{index > 0 && <span className="text-slate-500"> [{token.start}:{token.end}]</span>}</span>)}

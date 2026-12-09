@@ -56,7 +56,7 @@ workerScope.addEventListener("message", (message) => {
     workerScope.postMessage({
       ...eventBase(request, 3),
       type: "result",
-      result,
+      result: result as unknown as Record<string, unknown>,
       provenance: {
         engine: "JavaScript Web Worker",
         algorithm: "computer-vision",
