@@ -142,19 +142,23 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     const caseMatrix = classes.map(() => classes.map(() => 0));
     for (let index = 0; index < value.cases.length; index += 1) {
       const item = value.cases[index];
-      if (!isRecord(item) || !exactKeys(item, ["sample_id", "expected_class", "predicted_class", "probabilities"])
-        || item.sample_id !== holdoutSampleIds[index]
-        || !isInteger(item.expected_class) || item.expected_class < 0 || item.expected_class >= classes.length
-        || !isInteger(item.predicted_class) || item.predicted_class < 0 || item.predicted_class >= classes.length) return false;
-      caseMatrix[item.expected_class][item.predicted_class] += 1;
-      caseOutcomes.set(item.sample_id, { expected: item.expected_class, predicted: item.predicted_class });
-      if (item.probabilities !== null) {
-        if (!Array.isArray(item.probabilities) || item.probabilities.length !== classes.length
-          || !item.probabilities.every((probability, probabilityIndex) => isRecord(probability)
+      if (!isRecord(item) || !exactKeys(item, ["sample_id", "expected_class", "predicted_class", "probabilities"])) return false;
+      const sampleId = item.sample_id;
+      const expectedClass = item.expected_class;
+      const predictedClass = item.predicted_class;
+      const probabilities = item.probabilities;
+      if (!isInteger(sampleId) || sampleId !== holdoutSampleIds[index]
+        || !isInteger(expectedClass) || expectedClass < 0 || expectedClass >= classes.length
+        || !isInteger(predictedClass) || predictedClass < 0 || predictedClass >= classes.length) return false;
+      caseMatrix[expectedClass][predictedClass] += 1;
+      caseOutcomes.set(sampleId, { expected: expectedClass, predicted: predictedClass });
+      if (probabilities !== null) {
+        if (!Array.isArray(probabilities) || probabilities.length !== classes.length
+          || !probabilities.every((probability, probabilityIndex) => isRecord(probability)
             && exactKeys(probability, ["class_label", "probability"])
             && probability.class_label === probabilityIndex
             && isFiniteNumber(probability.probability) && probability.probability >= 0 && probability.probability <= 1)
-          || Math.abs(item.probabilities.reduce((sum, probability) => sum + (probability as RecordValue).probability as number, 0) - 1) > 5e-6) return false;
+          || Math.abs(probabilities.reduce((sum, probability) => sum + (probability as RecordValue).probability as number, 0) - 1) > 5e-6) return false;
       }
     }
     if (JSON.stringify(caseMatrix) !== JSON.stringify(matrix)) return false;

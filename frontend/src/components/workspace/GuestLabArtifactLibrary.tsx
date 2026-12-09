@@ -6,6 +6,7 @@ import { downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
 import { downloadPipelineArtifactNotebook } from "@/lib/compute/pipeline-notebook-export";
 import { deleteGuestLabArtifact, GUEST_LAB_ARTIFACTS_CHANGED_EVENT, GUEST_LAB_ARTIFACT_BYTES_LIMIT, importGuestLabArtifact, listGuestLabArtifacts, type GuestLabArtifactRecord } from "@/lib/workspace/guest-runs";
 import { SavedModelAutopsyReplay } from "./SavedModelAutopsyReplay";
+import { SavedModelAutopsyComparison } from "./SavedModelAutopsyComparison";
 
 const IMPORT_BYTES_LIMIT = GUEST_LAB_ARTIFACT_BYTES_LIMIT;
 const COMPARISON_NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
@@ -46,6 +47,7 @@ export function GuestLabArtifactLibrary({ projectId, projectName }: { projectId:
 
   const baseline = artifacts.find((item) => item.id === baselineId);
   const candidate = artifacts.find((item) => item.id === candidateId);
+  const bothModelAutopsy = baseline?.module_id === "model-autopsy" && candidate?.module_id === "model-autopsy";
   const comparison = useMemo(() => baseline && candidate
     ? compareGuestLabRunArtifacts(baseline.envelope, candidate.envelope)
     : null, [baseline, candidate]);
@@ -107,6 +109,10 @@ export function GuestLabArtifactLibrary({ projectId, projectName }: { projectId:
       </div>
       {comparison && !comparison.compatible && <p className="mt-2 text-[10px] text-muted-foreground">Comparison unavailable: {comparison.reason}</p>}
       {comparison?.compatible && <><p className="mt-2 text-[10px] text-muted-foreground">{comparison.reason}</p><div className="mt-1 grid gap-1 sm:grid-cols-2">{comparison.metrics.map((metric) => <p key={metric.name} className="rounded bg-muted/40 p-1.5 text-[10px]"><span className="font-medium">{metric.name}</span><br />Baseline {formatComparisonValue(metric.baseline, metric.unit)} {metric.unit} → candidate {formatComparisonValue(metric.candidate, metric.unit)} {metric.unit}{metric.delta === null ? "" : ` · Δ ${metric.delta >= 0 ? "+" : ""}${formatComparisonValue(metric.delta, metric.unit)} ${metric.unit}`}</p>)}</div></>}
+      {bothModelAutopsy && baseline && candidate && <SavedModelAutopsyComparison
+        baseline={{ envelope: baseline.envelope, title: baseline.title }}
+        candidate={{ envelope: candidate.envelope, title: candidate.title }}
+      />}
     </div>}
     {error && <p role="alert" className="mt-2 text-xs text-destructive">Lab artifact library: {error}</p>}
   </section>;

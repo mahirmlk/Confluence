@@ -1,13 +1,7 @@
 "use client";
 
 import { validateModelAutopsyArtifactPayload, type ModelAutopsyArtifactPayload } from "@/lib/compute/model-autopsy-artifact";
-import {
-  CLASSIFICATION_EVALUATOR_VERSION,
-  createEvaluationRun,
-  createEvaluationSuite,
-  deriveEvaluationSummary,
-  type EvaluationSummary,
-} from "@/lib/compute/evaluation-suite";
+import { adaptModelAutopsyEvaluation } from "@/lib/compute/model-autopsy-evaluation";
 
 const RATE = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
 const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
@@ -32,41 +26,6 @@ function isRecordedHoldoutCase(value: unknown): value is RecordedHoldoutCase {
 }
 
 /** Renders validated, saved Autopsy evidence. This view never invokes a compute engine. */
-function deriveAutopsyEvaluation(payload: ModelAutopsyArtifactPayload, runId: string): EvaluationSummary {
-  const { config, result } = payload;
-  const ledger = result.cases;
-  if (!ledger || ledger.length !== config.source.holdoutRowIds.length
-    || ledger.some((item, index) => item.sample_id !== result.split.holdout_sample_ids[index])) {
-    throw new Error("The saved case ledger is absent or does not match the ordered holdout split.");
-  }
-  const suite = createEvaluationSuite({
-    schema_version: 1,
-    suite_id: `model-autopsy:${config.source.fingerprint}`,
-    suite_version: 1,
-    task: "classification",
-    evaluator_version: CLASSIFICATION_EVALUATOR_VERSION,
-    dataset_version: config.source.fingerprint,
-    class_labels: config.source.classNames,
-    metrics: ["accuracy", "macro_precision", "macro_recall", "macro_f1"],
-    cases: ledger.map((item, index) => ({
-      case_id: config.source.holdoutRowIds[index],
-      expected: config.source.classNames[item.expected_class],
-    })),
-  });
-  const run = createEvaluationRun(suite, {
-    suite_id: suite.suite_id,
-    suite_version: suite.suite_version,
-    evaluator_version: suite.evaluator_version,
-    run_id: runId,
-    cases: ledger.map((item, index) => ({
-      case_id: suite.cases[index].case_id,
-      status: "evaluated",
-      actual: config.source.classNames[item.predicted_class],
-    })),
-  });
-  return deriveEvaluationSummary(suite, run);
-}
-
 function formatCoverage(value: number | null) { return value === null ? "undefined" : RATE.format(value); }
 
 export function SavedModelAutopsyReplay({ payload: value, runId }: { payload: unknown; runId: string }) {
@@ -84,13 +43,8 @@ export function SavedModelAutopsyReplay({ payload: value, runId }: { payload: un
   const caseLedgerValue = (result as ModelAutopsyArtifactPayload["result"] & { cases?: unknown }).cases;
   const caseLedger = Array.isArray(caseLedgerValue) && caseLedgerValue.every(isRecordedHoldoutCase) ? caseLedgerValue : null;
   const className = (classId: number) => labels[classId] ?? `class ${classId}`;
-  let evaluationSummary: EvaluationSummary | null = null;
-  let evaluationError = "";
-  if (caseLedgerValue !== undefined) {
-    try { evaluationSummary = deriveAutopsyEvaluation(payload, runId); }
-    catch (cause) { evaluationError = cause instanceof Error ? cause.message : "The recorded cases do not match the evaluation contract."; }
-  }
-  const summary = evaluationSummary;
+  const evaluation = caseLedgerValue === undefined ? null : adaptModelAutopsyEvaluation(payload, runId);
+  const summary = evaluation?.available ? evaluation.summary : null;
 
   return <article className="mt-2 space-y-3 rounded border border-border p-2" aria-label="Recorded Model Autopsy replay">
     <div>
@@ -121,8 +75,8 @@ export function SavedModelAutopsyReplay({ payload: value, runId }: { payload: un
       </div>
       {caseLedgerValue === undefined
         ? <p className="text-[10px] text-muted-foreground">Case-level Evaluation Studio summary unavailable: this legacy v1 artifact has no full holdout ledger. The recorded Autopsy metrics above remain available.</p>
-        : evaluationError
-          ? <p role="alert" className="text-[10px] text-muted-foreground">Case-level Evaluation Studio summary unavailable: {evaluationError} The recorded Autopsy metrics above remain available.</p>
+        : evaluation && !evaluation.available
+          ? <p role="alert" className="text-[10px] text-muted-foreground">Case-level Evaluation Studio summary unavailable: {evaluation.reason} The recorded Autopsy metrics above remain available.</p>
           : summary && <>
             <p className="text-[10px]">Status <strong>{summary.status}</strong> · coverage {formatCoverage(summary.coverage)} · evaluated {summary.evaluated_cases}/{summary.total_cases} · evaluation failures {summary.failed_cases}</p>
             {summary.status === "partial" && <p className="text-[10px] text-muted-foreground">Coverage is partial; metrics use evaluated cases only. Missing cases do not count as successes.</p>}

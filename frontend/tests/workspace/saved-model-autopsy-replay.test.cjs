@@ -5,6 +5,7 @@ const test = require("node:test");
 
 const here = __dirname;
 const replayPath = join(here, "../../src/components/workspace/SavedModelAutopsyReplay.tsx");
+const comparisonPath = join(here, "../../src/components/workspace/SavedModelAutopsyComparison.tsx");
 const libraryPath = join(here, "../../src/components/workspace/GuestLabArtifactLibrary.tsx");
 
 test("Model Autopsy replay renders bounded saved evidence without executing it", () => {
@@ -20,11 +21,7 @@ test("Model Autopsy replay renders bounded saved evidence without executing it",
   assert.match(replay, /Hypotheses · possible explanations, not causal findings/u);
   assert.match(replay, /Proposed test · not run/u);
   assert.match(replay, /Raw feature values were omitted/u);
-  assert.match(replay, /createEvaluationSuite\(/u);
-  assert.match(replay, /createEvaluationRun\(/u);
-  assert.match(replay, /deriveEvaluationSummary\(/u);
-  assert.match(replay, /dataset_version: config\.source\.fingerprint/u);
-  assert.match(replay, /case_id: config\.source\.holdoutRowIds\[index\]/u);
+  assert.match(replay, /adaptModelAutopsyEvaluation\(payload, runId\)/u);
   assert.match(replay, /evaluated \{summary\.evaluated_cases\}\/\{summary\.total_cases\} · evaluation failures \{summary\.failed_cases\}/u);
   assert.match(replay, /Requested metrics/u);
   assert.match(replay, /undefined · \$\{value\.unavailable_reason/u);
@@ -38,4 +35,26 @@ test("only the Model Autopsy inspector uses its specialized recorded replay", ()
   assert.match(library, /artifact\.module_id === "model-autopsy"\s*\? <SavedModelAutopsyReplay payload=\{artifact\.envelope\.payload\} runId=\{artifact\.envelope\.run_id\} \/>/u);
   assert.match(library, /summary derived from saved labels; no model inference/u);
   assert.match(library, /: <pre[\s\S]*JSON\.stringify\(artifact\.envelope\.payload, null, 2\)/u);
+});
+
+test("saved Autopsy comparisons use the shared evaluator and exact source holdout identities", () => {
+  const comparison = readFileSync(comparisonPath, "utf8");
+  const library = readFileSync(libraryPath, "utf8");
+
+  assert.match(comparison, /adaptModelAutopsyEvaluation\(/u);
+  assert.match(comparison, /compareModelAutopsyEvaluations\(/u);
+  assert.match(comparison, /Same-suite Evaluation Studio metric deltas/u);
+  assert.match(comparison, /comparison\.metrics\.map/u);
+  assert.match(comparison, /Comparison unavailable: \{comparison\.reason\}/u);
+  assert.match(comparison, /Compare ordered cases/u);
+  assert.match(comparison, /Source holdout row ID/u);
+  assert.match(comparison, /Baseline prediction/u);
+  assert.match(comparison, /Candidate prediction/u);
+  assert.match(comparison, /Outcome changed/u);
+  assert.match(comparison, /aria-label="Saved Model Autopsy case comparison"/u);
+  assert.doesNotMatch(comparison, /feature_names|\.features|PyodideRunCoordinator|\.post\(/u);
+  assert.match(library, /comparison\.metrics\.map/u);
+  assert.match(library, /bothModelAutopsy && baseline && candidate && <SavedModelAutopsyComparison/u);
+  assert.match(library, /baseline=\{\{ envelope: baseline\.envelope, title: baseline\.title \}\}/u);
+  assert.ok(library.indexOf("comparison.metrics.map") < library.indexOf("<SavedModelAutopsyComparison"), "preserve aggregate metrics before adding case-level details");
 });
