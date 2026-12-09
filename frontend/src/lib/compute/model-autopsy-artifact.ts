@@ -65,6 +65,8 @@ function closeEnough(actual: number, expected: number): boolean {
 }
 
 function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sanitized = false, allowLegacyCases = false): value is ModelAutopsyResponse | ModelAutopsyArtifactResult {
+  if (!isRecord(value) || !isRecord(value.config) || !isInteger(value.config.n_samples)) return false;
+  const sampleCount = value.config.n_samples;
   const responseKeys = ["schema_version", "provenance", "config", "split", "feature_names", "metrics", "cases", "failures", "failure_count", "returned_failure_count", "truncated", "limitations"];
   const legacyResponseKeys = responseKeys.filter((key) => key !== "cases");
   if (!isRecord(value) || !(exactKeys(value, responseKeys) || (allowLegacyCases && exactKeys(value, legacyResponseKeys)))
@@ -90,10 +92,10 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     || !isFiniteNumber(value.split.test_fraction) || value.split.test_fraction !== value.config.test_fraction
     || value.split.random_state !== value.config.random_state || !boundedString(value.split.note, 512)
     || !Array.isArray(value.split.train_sample_ids) || value.split.train_sample_ids.length !== value.split.train_size
-    || !value.split.train_sample_ids.every((item) => isInteger(item) && item >= 0 && item < value.config.n_samples)
+    || !value.split.train_sample_ids.every((item) => isInteger(item) && item >= 0 && item < sampleCount)
     || new Set(value.split.train_sample_ids).size !== value.split.train_sample_ids.length
     || !Array.isArray(value.split.holdout_sample_ids) || value.split.holdout_sample_ids.length !== value.split.test_size
-    || !value.split.holdout_sample_ids.every((item) => isInteger(item) && item >= 0 && item < value.config.n_samples)
+    || !value.split.holdout_sample_ids.every((item) => isInteger(item) && item >= 0 && item < sampleCount)
     || new Set(value.split.holdout_sample_ids).size !== value.split.holdout_sample_ids.length
     || value.split.train_sample_ids.some((item) => value.split.holdout_sample_ids.includes(item))
     || config.source.holdoutRowIds.length !== value.split.test_size
@@ -164,7 +166,7 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
   return failures.every((failure) => isRecord(failure)
     && (exactKeys(failure, ["sample_id", "features", "expected_class", "predicted_class", "predicted_probability", "true_class_probability", "margin", "probabilities", "neighbors", "neighbor_distance_space", "evidence", "observations", "hypotheses", "proposed_test", "proposed_test_unavailable_reason"])
       || (config.source.kind === "uploaded-csv" && exactKeys(failure, ["sample_id", "source_row_id", "features", "expected_class", "predicted_class", "predicted_probability", "true_class_probability", "margin", "probabilities", "neighbors", "neighbor_distance_space", "evidence", "observations", "hypotheses", "proposed_test", "proposed_test_unavailable_reason"])))
-    && isInteger(failure.sample_id) && failure.sample_id >= 0 && failure.sample_id < value.config.n_samples
+    && isInteger(failure.sample_id) && failure.sample_id >= 0 && failure.sample_id < sampleCount
     && !failureIds.has(failure.sample_id) && Boolean(failureIds.add(failure.sample_id))
     && value.split.holdout_sample_ids.includes(failure.sample_id)
     && (!Object.hasOwn(value, "cases") || (caseOutcomes.get(failure.sample_id)?.expected === failure.expected_class
