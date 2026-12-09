@@ -22,6 +22,8 @@ const CONFIG_KEYS = [
   "generatedTokens", "vocabularySize", "ffnMultiplier", "tileSize",
 ];
 
+export const INFERENCE_EFFICIENCY_CONTENT_VERSION = "p3-llm04-01";
+
 function boundedInteger(name, value) {
   const [minimum, maximum] = LIMITS[name];
   if (!Number.isInteger(value) || value < minimum || value > maximum) {
@@ -149,6 +151,17 @@ export function estimateEfficiency(configInput) {
     causalTileCount,
     precisions,
   };
+}
+
+/** Convert exact integer estimates into portable decimal strings for JSON artifacts. */
+export function serializeEfficiencyEstimate(estimate) {
+  const convert = (value) => {
+    if (typeof value === "bigint") return value.toString(10);
+    if (Array.isArray(value)) return value.map(convert);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, convert(item)]));
+    return value;
+  };
+  return convert(estimate);
 }
 
 export function estimateMemoryAtPrecision(estimate, precisionId) {

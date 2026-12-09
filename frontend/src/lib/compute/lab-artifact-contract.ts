@@ -6,9 +6,11 @@ import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
 import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "../retrieval/experiment.mjs";
+import { estimateEfficiency, INFERENCE_EFFICIENCY_CONTENT_VERSION, serializeEfficiencyEstimate, validateEfficiencyConfig } from "../llm/inference-efficiency.mjs";
+import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION, type VisionExperimentConfig } from "../vision/image-ops";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position", "retrieval",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -311,6 +313,37 @@ function validateRetrieval(payload: Record<string, unknown>, provenance: Record<
   } catch { return false; }
 }
 
+function validateInferenceEfficiency(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  const configKeys = ["contentVersion", "hiddenSize", "layers", "queryHeads", "kvHeads", "batchSize", "promptTokens", "generatedTokens", "vocabularySize", "ffnMultiplier", "tileSize"];
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, configKeys) || payload.config.contentVersion !== INFERENCE_EFFICIENCY_CONTENT_VERSION
+    || provenance.algorithm !== "inference-efficiency" || provenance.seed !== undefined) return false;
+  try {
+    const { contentVersion: _version, ...config } = payload.config;
+    validateEfficiencyConfig(config as unknown as Parameters<typeof estimateEfficiency>[0]);
+    const expected = serializeEfficiencyEstimate(estimateEfficiency(config as unknown as Parameters<typeof estimateEfficiency>[0]));
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
+function validateComputerVision(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["contentVersion", "operation", "kernel", "stride", "threshold"])
+    || payload.config.contentVersion !== VISION_EXPERIMENT_CONTENT_VERSION
+    || provenance.algorithm !== "computer-vision" || provenance.seed !== undefined) return false;
+  try {
+    const { contentVersion: _version, ...config } = payload.config;
+    const expected = runVisionExperiment(config as unknown as VisionExperimentConfig);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validatePipelineEvaluationPayload(payload: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "evaluation", "summary"]) || !isRecord(payload.config) || !isRecord(payload.evaluation) || !isRecord(payload.summary)) return false;
   const config = payload.config;
@@ -398,6 +431,10 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                       ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTokenizerPosition(payload, envelope.provenance)
                       : envelope.module_id === "retrieval"
                         ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateRetrieval(payload, envelope.provenance)
+                        : envelope.module_id === "inference-efficiency"
+                          ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateInferenceEfficiency(payload, envelope.provenance)
+                          : envelope.module_id === "computer-vision"
+                            ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateComputerVision(payload, envelope.provenance)
               : envelope.config_field === "config" && ((envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local") || (envelope.engine_id === "ReplayEngine" && envelope.execution_mode === "recorded-replay")) && validatePipelineEvaluationPayload(payload);
   if (!valid) throw new Error("The run artifact payload does not match its module's supported recorded-result contract.");
   return envelope;

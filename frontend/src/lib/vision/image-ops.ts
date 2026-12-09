@@ -35,6 +35,7 @@ export interface ComponentBox {
 }
 
 export type VisionKernelName = "edge-x" | "edge-y" | "blur" | "identity";
+export const VISION_EXPERIMENT_CONTENT_VERSION = "p5-cv01-01";
 export const VISION_KERNELS: Readonly<Record<VisionKernelName, { title: string; values: number[][] }>> = Object.freeze({
   "edge-x": { title: "Sobel x", values: [[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]] },
   "edge-y": { title: "Sobel y", values: [[-1, -2, -1], [0, 0, 0], [1, 2, 1]] },
@@ -264,4 +265,51 @@ export function detectComponents(mask: BinaryMask): ComponentBox[] {
     components.push({ xMin, yMin, xMaxExclusive: xMax + 1, yMaxExclusive: yMax + 1, area: queue.length });
   }
   return components.sort((left, right) => right.area - left.area || left.yMin - right.yMin || left.xMin - right.xMin);
+}
+
+export interface VisionExperimentConfig {
+  operation: "preview";
+  kernel: VisionKernelName;
+  stride: 1 | 2;
+  threshold: number;
+}
+
+export interface VisionExperimentResult {
+  image: GrayImage;
+  truth: BinaryMask;
+  rawFeature: FeatureMap;
+  activated: FeatureMap;
+  pooled: FeatureMap;
+  mask: BinaryMask;
+  metrics: SegmentationMetrics;
+  components: ComponentBox[];
+}
+
+/** Recompute the bounded fixed-fixture vision pipeline without worker transport metadata. */
+export function runVisionExperiment(config: VisionExperimentConfig): VisionExperimentResult {
+  if (!config || typeof config !== "object" || Array.isArray(config)
+    || Object.getPrototypeOf(config) !== Object.prototype
+    || Object.keys(config).length !== 4
+    || !["operation", "kernel", "stride", "threshold"].every((key) => Object.hasOwn(config, key))
+    || config.operation !== "preview" || !Object.hasOwn(VISION_KERNELS, config.kernel)
+    || (config.stride !== 1 && config.stride !== 2)
+    || !Number.isInteger(config.threshold) || config.threshold < 0 || config.threshold > 255) {
+    throw new RangeError("Vision configuration is outside the fixed fixture's kernel, stride, or threshold bounds.");
+  }
+  const image = makeSyntheticImage();
+  const truth = makeSyntheticGroundTruth();
+  const rawFeature = convolveValid(image, VISION_KERNELS[config.kernel].values, { stride: config.stride });
+  const activated = relu(rawFeature);
+  const pooled = maxPoolValid(activated, 2, 2);
+  const mask = thresholdMask(image, config.threshold);
+  return {
+    image,
+    truth,
+    rawFeature,
+    activated,
+    pooled,
+    mask,
+    metrics: compareMasks(mask, truth),
+    components: detectComponents(mask),
+  };
 }

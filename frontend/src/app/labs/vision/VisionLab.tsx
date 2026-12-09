@@ -5,9 +5,12 @@ import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinat
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import {
   makeSyntheticGroundTruth,
   makeSyntheticImage,
+  VISION_EXPERIMENT_CONTENT_VERSION,
   VISION_KERNELS,
   type BinaryMask,
   type ComponentBox,
@@ -15,18 +18,10 @@ import {
   type GrayImage,
   type SegmentationMetrics,
   type VisionKernelName,
+  type VisionExperimentResult,
 } from "@/lib/vision/image-ops";
 
-interface VisionPreviewResult {
-  image: GrayImage;
-  truth: BinaryMask;
-  rawFeature: FeatureMap;
-  activated: FeatureMap;
-  pooled: FeatureMap;
-  mask: BinaryMask;
-  metrics: SegmentationMetrics;
-  components: ComponentBox[];
-}
+type VisionPreviewResult = VisionExperimentResult;
 
 function isVisionPreviewResult(value: unknown, stride: number): value is VisionPreviewResult {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -173,10 +168,13 @@ export default function VisionLab() {
   const [provenance, setProvenance] = useState<JavaScriptRuntimeProvenance | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
-  const [completedRun, setCompletedRun] = useState<{ runId: string; completedAt: string } | null>(null);
+  const [completedRun, setCompletedRun] = useState<{ runId: string; completedAt: string; requestKey: string } | null>(null);
   const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
   const runIdRef = useRef<string | null>(null);
   const generationRef = useRef(0);
+  const requestConfig = useMemo(() => ({ operation: "preview" as const, kernel: kernelName, stride: stride as 1 | 2, threshold }), [kernelName, stride, threshold]);
+  const requestKey = JSON.stringify(requestConfig);
+  const attemptKey = JSON.stringify({ requestKey, retryCounter });
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -198,9 +196,7 @@ export default function VisionLab() {
     const coordinator = coordinatorRef.current ?? (coordinatorRef.current = new JavaScriptRunCoordinator({
       "computer-vision": () => new Worker(new URL("./vision.worker.ts", import.meta.url), { type: "module", name: "confluence-vision-lab" }),
     }));
-    const run = coordinator.start<VisionPreviewResult>("computer-vision", {
-      operation: "preview", kernel: kernelName, stride, threshold,
-    }, (event: ExperimentEvent) => {
+    const run = coordinator.start<VisionPreviewResult>("computer-vision", requestConfig, (event: ExperimentEvent) => {
       if (generation !== generationRef.current) return;
       if (event.type === "queued") setComputeStatus(event.message);
       if (event.type === "started") setComputeStatus("Convolution, activation, pooling and segmentation are running in a dedicated local worker.");
@@ -213,7 +209,7 @@ export default function VisionLab() {
       if (!isVisionPreviewResult(result, stride)) throw new Error("The vision worker returned an invalid image, feature-map, or segmentation result.");
       setPreview(result);
       setProvenance(runProvenance);
-      setCompletedRun({ runId: run.runId, completedAt });
+      setCompletedRun({ runId: run.runId, completedAt, requestKey: attemptKey });
       setComputeStatus(`Computed on the fixed 9×9 fixture${runProvenance.worker_elapsed_ms !== undefined ? ` in ${runProvenance.worker_elapsed_ms} ms` : ""}. Device-specific estimates are not measured.`);
     }).catch((error: unknown) => {
       if (generation === generationRef.current && !(error instanceof DOMException && error.name === "AbortError")) {
@@ -228,7 +224,7 @@ export default function VisionLab() {
       if (runIdRef.current === run.runId) runIdRef.current = null;
       void coordinatorRef.current?.cancel(run.runId);
     };
-  }, [kernelName, stride, threshold, retryCounter]);
+  }, [requestConfig, attemptKey]);
 
   useEffect(() => {
     if (!preview || !playing || reducedMotion) return;
@@ -325,6 +321,22 @@ export default function VisionLab() {
       <p className="small" role="status">{computeStatus} · provenance: {provenance?.engine ?? "unavailable"}, {provenance?.algorithm ?? "unavailable"}{completedRun ? ` · run ${completedRun.runId} · completed ${completedRun.completedAt}` : ""}.</p>
       {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
       <div className="provenance"><strong>Data source:</strong> generated in code as a 9×9 grayscale image. Background = 12, dim 5×5 halo = 96, bright 3×3 object = 210; ground truth marks only the bright 3×3 region. No upload, camera, external asset, model, or network request is used.</div>
+      {completedRun?.requestKey === attemptKey && preview && provenance && <section aria-label="Save this vision run" className="provenance">
+        <p className="small">Saving stores the fixed fixture’s pixel maps and this kernel, stride, and threshold result only in this browser&apos;s local workspace. Nothing is uploaded.</p>
+        <SaveGuestLabArtifactButton title="Computer vision" buildEnvelope={() => createRunArtifactEnvelope({
+          run_id: completedRun.runId,
+          module_id: "computer-vision",
+          execution_mode: "live-local",
+          created_at: completedRun.completedAt,
+          engine_id: "JavaScriptEngine",
+          provenance: provenance as unknown as Record<string, unknown>,
+          config_field: "config",
+          payload: {
+            config: { contentVersion: VISION_EXPERIMENT_CONTENT_VERSION, ...requestConfig },
+            result: preview as unknown as Record<string, unknown>,
+          },
+        })} />
+      </section>}
 
       <section className="card" aria-labelledby="convolution-title">
         <h2 id="convolution-title">1. Convolution and pooling</h2>

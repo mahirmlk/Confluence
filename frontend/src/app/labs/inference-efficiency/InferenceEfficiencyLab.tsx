@@ -4,9 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import {
   formatByteEstimate,
   formatInteger,
+  INFERENCE_EFFICIENCY_CONTENT_VERSION,
+  serializeEfficiencyEstimate,
   type EfficiencyConfig,
   type EfficiencyEstimate,
 } from "@/lib/llm/inference-efficiency.mjs";
@@ -74,7 +78,13 @@ function FlopBar({ label, value, maximum, color }: { label: string; value: bigin
 export function InferenceEfficiencyLab() {
   const [config, setConfig] = useState(INITIAL);
   const [mode, setMode] = useState<"MHA" | "GQA" | "MQA">("GQA");
-  const [estimateState, setEstimateState] = useState<{ configKey: string; estimate: EfficiencyEstimate } | null>(null);
+  const [estimateState, setEstimateState] = useState<{
+    configKey: string;
+    estimate: EfficiencyEstimate;
+    runId: string;
+    completedAt: string;
+    provenance: Record<string, unknown>;
+  } | null>(null);
   const [computeStatus, setComputeStatus] = useState("Starting the local estimate worker…");
   const [computeError, setComputeError] = useState<string | null>(null);
   const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
@@ -93,14 +103,14 @@ export function InferenceEfficiencyLab() {
     }));
     const run = coordinator.start<EfficiencyEstimate>("inference-efficiency", { config }, () => {});
     runId = run.runId;
-    void run.promise.then(({ result, provenance }) => {
+    void run.promise.then(({ result, provenance, completedAt }) => {
       if (!current) return;
       if (JSON.stringify(result.config) !== configKey) {
         setComputeError("The inference worker returned an estimate for a different configuration.");
         setComputeStatus("The local estimate is unavailable for this configuration.");
         return;
       }
-      setEstimateState({ configKey, estimate: result });
+      setEstimateState({ configKey, estimate: result, runId: run.runId, completedAt, provenance });
       setComputeStatus(`Analytic estimate calculated in a local worker · ${provenance.worker_elapsed_ms ?? "unreported"} ms worker time.`);
     }).catch((cause: unknown) => {
       if (!current || (cause instanceof DOMException && cause.name === "AbortError")) return;
@@ -336,6 +346,23 @@ export function InferenceEfficiencyLab() {
         <section className="mt-8 rounded border border-border bg-secondary/50 p-4 text-sm leading-6 text-muted-foreground">
           <strong className="text-foreground">Provenance and limits:</strong> all figures come from the visible configuration and existing closed-form formulas, computed in a same-origin browser worker. No model, external provider, model download, network request, or device-memory probe is used. This lesson compares arithmetic and raw storage assumptions only; it does not report benchmark latency, peak memory, or quantization quality.
         </section>
+
+        {estimateState?.configKey === configKey && <section aria-label="Save this estimate" className="mt-5 rounded border border-border bg-card p-4">
+          <p className="mb-3 text-xs leading-5 text-muted-foreground">Saving stores the architecture settings and exact analytic estimates in this browser&apos;s local workspace. No model, device data, or provider request is involved.</p>
+          <SaveGuestLabArtifactButton title="Inference efficiency" buildEnvelope={() => createRunArtifactEnvelope({
+            run_id: estimateState.runId,
+            module_id: "inference-efficiency",
+            execution_mode: "live-local",
+            created_at: estimateState.completedAt,
+            engine_id: "JavaScriptEngine",
+            provenance: estimateState.provenance,
+            config_field: "config",
+            payload: {
+              config: { contentVersion: INFERENCE_EFFICIENCY_CONTENT_VERSION, ...config },
+              result: serializeEfficiencyEstimate(estimateState.estimate),
+            },
+          })} />
+        </section>}
       </div>
       <Footer />
     </main>

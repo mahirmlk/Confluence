@@ -1,15 +1,4 @@
-import {
-  compareMasks,
-  convolveValid,
-  detectComponents,
-  makeSyntheticGroundTruth,
-  makeSyntheticImage,
-  maxPoolValid,
-  relu,
-  thresholdMask,
-  VISION_KERNELS,
-  type VisionKernelName,
-} from "@/lib/vision/image-ops";
+import { runVisionExperiment, VISION_KERNELS, type VisionKernelName } from "@/lib/vision/image-ops";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@/lib/compute/worker-contract";
 
 type VisionRequest = {
@@ -63,23 +52,7 @@ workerScope.addEventListener("message", (message) => {
   workerScope.postMessage({ ...eventBase(request, 2), type: "started" });
   const startedAt = performance.now();
   try {
-    const image = makeSyntheticImage();
-    const truth = makeSyntheticGroundTruth();
-    const kernel = VISION_KERNELS[request.kernel];
-    const rawFeature = convolveValid(image, kernel.values, { stride: request.stride });
-    const activated = relu(rawFeature);
-    const pooled = maxPoolValid(activated, 2, 2);
-    const mask = thresholdMask(image, request.threshold);
-    const result = {
-      image,
-      truth,
-      rawFeature,
-      activated,
-      pooled,
-      mask,
-      metrics: compareMasks(mask, truth),
-      components: detectComponents(mask),
-    };
+    const result = runVisionExperiment({ operation: request.operation, kernel: request.kernel, stride: request.stride, threshold: request.threshold });
     workerScope.postMessage({
       ...eventBase(request, 3),
       type: "result",
