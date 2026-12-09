@@ -131,7 +131,7 @@ function validateEngineProvenance(moduleId: string, engineId: string, provenance
         || (Number.isInteger(provenance.worker_elapsed_ms) && (provenance.worker_elapsed_ms as number) >= 0 && (provenance.worker_elapsed_ms as number) <= 86_400_000));
   }
   if (engineId === "JavaScriptEngine") {
-    if (!["generative-diffusion", "vectors", "forecasting", "forecast-anomaly", "reinforcement-learning", "text-generation", "computer-vision", "retrieval", "inference-efficiency"].includes(moduleId)) return false;
+    if (!["generative-diffusion", "vectors", "forecasting", "forecast-anomaly", "reinforcement-learning", "text-generation", "tokenizer-position", "computer-vision", "retrieval", "inference-efficiency"].includes(moduleId)) return false;
     const allowedKeys = moduleId === "forecast-anomaly"
       ? ["engine", "algorithm", "operation", "seed", "worker_elapsed_ms"]
       : ["engine", "algorithm", "seed", "worker_elapsed_ms"];

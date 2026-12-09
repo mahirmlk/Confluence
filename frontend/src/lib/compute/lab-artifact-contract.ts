@@ -3,9 +3,11 @@ import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_
 import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "../forecast/baselines.mjs";
 import { inspectVectors, type VectorInspection } from "../math/vector-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
+import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
+import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -268,6 +270,33 @@ function validateTextGeneration(payload: Record<string, unknown>, provenance: Re
   } catch { return false; }
 }
 
+function validateTokenizerPosition(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
+  const config = payload.config;
+  if (!keysAre(config, ["contentVersion", "corpus", "input", "mergeCount", "position", "selectedTokenId"])
+    || config.contentVersion !== TOKENIZER_EXPERIMENT_VERSION
+    || !boundedText(config.corpus, MAX_INPUT_BYTES * 4) || !boundedText(config.input, MAX_INPUT_BYTES)
+    || new TextEncoder().encode(config.corpus).byteLength > MAX_INPUT_BYTES * 4
+    || new TextEncoder().encode(config.input).byteLength > MAX_INPUT_BYTES
+    || !isInteger(config.mergeCount) || config.mergeCount < 0 || config.mergeCount > MAX_MERGES
+    || !isInteger(config.position) || config.position < 0 || config.position > 24
+    || (config.selectedTokenId !== null && (!isInteger(config.selectedTokenId) || config.selectedTokenId < 0 || config.selectedTokenId > 287))
+    || provenance.algorithm !== "tokenizer-position" || provenance.seed !== undefined) return false;
+  try {
+    const expected = runTokenizerExperiment({
+      corpus: config.corpus,
+      input: config.input,
+      mergeCount: config.mergeCount,
+      position: config.position,
+      selectedTokenId: config.selectedTokenId,
+    });
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validatePipelineEvaluationPayload(payload: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "evaluation", "summary"]) || !isRecord(payload.config) || !isRecord(payload.evaluation) || !isRecord(payload.summary)) return false;
   const config = payload.config;
@@ -351,6 +380,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateVectors(payload, envelope.provenance)
                   : envelope.module_id === "text-generation"
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
+                    : envelope.module_id === "tokenizer-position"
+                      ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTokenizerPosition(payload, envelope.provenance)
               : envelope.config_field === "config" && ((envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local") || (envelope.engine_id === "ReplayEngine" && envelope.execution_mode === "recorded-replay")) && validatePipelineEvaluationPayload(payload);
   if (!valid) throw new Error("The run artifact payload does not match its module's supported recorded-result contract.");
   return envelope;

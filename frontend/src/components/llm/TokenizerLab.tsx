@@ -5,8 +5,10 @@ import { MAX_INPUT_BYTES, MAX_MERGES, TOKENIZER_CORPUS } from "@/lib/llm/tokeniz
 import type { BpeMerge, BpeModel, BpeTraceToken, TokenRecord } from "@/lib/llm/tokenizer-core.mjs";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ExperimentEvent } from "@/lib/compute/worker-contract";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { TOKENIZER_EXPERIMENT_VERSION } from "@/lib/llm/tokenizer-experiment.mjs";
 
-const CONTENT_VERSION = "p3-llm01-01";
 const BASE_VECTOR = [0.8, -0.2, 0.1, 0.9, -0.4, 0.6, 0.5, -0.7];
 const INITIAL_TRACE_PREVIEW = 96;
 const FRAME_CHUNK_TEXT_LIMIT = 4_096;
@@ -472,7 +474,7 @@ export function TokenizerLab() {
   const exportRun = () => {
     if (!model) return;
     downloadArtifact({
-      contentVersion: CONTENT_VERSION,
+      contentVersion: TOKENIZER_EXPERIMENT_VERSION,
       mode: "deterministic local simulation",
       tokenizer: "Confluence authored byte-level BPE teaching implementation",
       corpus: { text: corpus, provenance: "Authored local teaching fixture; no pretrained vocabulary, external dataset, or model weights." },
@@ -525,7 +527,7 @@ export function TokenizerLab() {
           <div>
             <label htmlFor="bpe-corpus" className="block text-sm font-medium text-foreground">Training corpus · UTF-8 bytes {new TextEncoder().encode(corpus).length}/2,048</label>
             <textarea id="bpe-corpus" value={corpus} onChange={(event) => { setCorpus(event.target.value); setTraceIndex(0); setPlaying(false); setPrediction(null); }} maxLength={2048} rows={6} className="mt-2 w-full rounded-lg border border-border bg-background p-3 font-mono text-xs leading-5 text-foreground" aria-describedby="corpus-provenance" />
-            <p id="corpus-provenance" className="mt-2 text-xs leading-5 text-muted-foreground">Provenance: Confluence-authored teaching fixture (content {CONTENT_VERSION}); no external corpus, model vocabulary, or weights. Limit: 2,048 UTF-8 bytes.</p>
+            <p id="corpus-provenance" className="mt-2 text-xs leading-5 text-muted-foreground">Provenance: Confluence-authored teaching fixture (content {TOKENIZER_EXPERIMENT_VERSION}); no external corpus, model vocabulary, or weights. Limit: 2,048 UTF-8 bytes.</p>
           </div>
           <div>
             <label htmlFor="tokenizer-input" className="block text-sm font-medium text-foreground">Text to encode · UTF-8 bytes {byteLength}/{MAX_INPUT_BYTES}</label>
@@ -559,7 +561,20 @@ export function TokenizerLab() {
               <tbody>{tokens.map((token, index) => <tr key={`${index}-${token.id}-${token.start}`} className="border-t border-border align-top"><td className="p-3 font-mono text-muted-foreground">{index + 1}</td><td className="p-3"><button type="button" onClick={() => setSelectedId(token.id)} className="rounded border border-border px-2 py-1 font-mono text-foreground" aria-pressed={effectiveSelectedId === token.id}>ID {token.id}</button></td><td className="p-3 font-mono text-foreground">{JSON.stringify(tokenLabel(token.id, model))}</td><td className="p-3 font-mono text-muted-foreground">{hex(token.bytes)}</td><td className="p-3 font-mono text-muted-foreground">[{token.byteStart}, {token.byteEnd})</td><td className="p-3 font-mono text-muted-foreground">[{token.start}, {token.end})</td><td className="p-3 text-muted-foreground">{token.isWholeUtf8 ? "complete code point bytes" : "partial UTF-8 sequence"}</td></tr>)}</tbody>
             </table>
           </div>
-          <div className="mt-4 flex justify-end"><button type="button" disabled={!tokens.length} onClick={exportRun} className="rounded-md border border-border px-3 py-2 text-xs text-foreground disabled:opacity-50">Export this run as JSON</button></div>
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+            {snapshot && result && status === "complete" && <div className="w-full text-xs leading-5 text-muted-foreground sm:text-right">Saving stores this corpus, input text, and complete computed trace only in this browser's local workspace. Nothing is uploaded.</div>}
+            {snapshot && result && status === "complete" && <SaveGuestLabArtifactButton title="Tokenizer and position" buildEnvelope={() => createRunArtifactEnvelope({
+              run_id: snapshot.runId,
+              module_id: "tokenizer-position",
+              execution_mode: "live-local",
+              created_at: snapshot.completedAt,
+              engine_id: "JavaScriptEngine",
+              provenance: snapshot.provenance,
+              config_field: "config",
+              payload: { config: { ...request, contentVersion: TOKENIZER_EXPERIMENT_VERSION }, result: result as unknown as Record<string, unknown> },
+            })} />}
+            <button type="button" disabled={!tokens.length} onClick={exportRun} className="rounded-md border border-border px-3 py-2 text-xs text-foreground disabled:opacity-50">Export this run as JSON</button>
+          </div>
         </>}
       </section>
 
@@ -597,7 +612,7 @@ export function TokenizerLab() {
 
       <section className="mt-8 rounded-xl border border-border bg-background p-5 text-xs leading-6 text-muted-foreground">
         <h2 className="text-sm font-medium text-foreground">Method, provenance and sources</h2>
-        <p className="mt-2">Content version {CONTENT_VERSION} · reviewed 2026-11-29 · tokenizer runtime: dedicated local JavaScript worker · no network/model download · max input 512 UTF-8 bytes · max learned merges {MAX_MERGES} · fixed corpus at most 2,048 UTF-8 bytes.</p>
+        <p className="mt-2">Content version {TOKENIZER_EXPERIMENT_VERSION} · reviewed 2026-11-29 · tokenizer runtime: dedicated local JavaScript worker · no network/model download · max input 512 UTF-8 bytes · max learned merges {MAX_MERGES} · fixed corpus at most 2,048 UTF-8 bytes.</p>
         <ul className="mt-2 list-disc space-y-1 pl-5"><li>Sennrich, Haddow &amp; Birch (2016), <a className="underline" href="https://aclanthology.org/P16-1162/" target="_blank" rel="noreferrer">Neural Machine Translation of Rare Words with Subword Units</a>.</li><li>Vaswani et al. (2017), <a className="underline" href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noreferrer">Attention Is All You Need</a>, sinusoidal position functions.</li><li>Su et al. (2021), <a className="underline" href="https://arxiv.org/abs/2104.09864" target="_blank" rel="noreferrer">RoFormer: Enhanced Transformer with Rotary Position Embedding</a>.</li><li><a className="underline" href="https://developer.mozilla.org/en-US/docs/Web/API/TextEncoder" target="_blank" rel="noreferrer">MDN TextEncoder</a> documents the browser UTF-8 encoder used for byte evidence.</li></ul>
       </section>
     </div>
