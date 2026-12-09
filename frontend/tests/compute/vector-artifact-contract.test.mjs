@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
+import { compareGuestLabRunArtifacts, validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
 import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
 import { inspectVectors } from "../../src/lib/math/vector-core.mjs";
 
@@ -57,4 +57,17 @@ test("rejects seed provenance because vector geometry has no stochastic seed", a
     seed: 42,
   }, "vectors-seeded");
   await assert.rejects(validateGuestLabRunArtifact(seeded), /contract/u);
+});
+
+test("compares recomputed vector geometry and keeps undefined zero-vector deltas unavailable", async () => {
+  const baseline = await artifact();
+  const candidate = await artifact({ vectorA: [3, 4], vectorB: [4, 0] }, { vectorA: [3, 4], vectorB: [4, 0] }, undefined, "vectors-candidate");
+  const comparison = compareGuestLabRunArtifacts(baseline, candidate);
+  assert.equal(comparison.compatible, true);
+  assert.equal(comparison.metrics.length, 11);
+  const cosine = comparison.metrics.find((item) => item.name === "Cosine similarity");
+  assert.equal(cosine.baseline, null);
+  assert.equal(cosine.candidate, 0.6);
+  assert.equal(cosine.delta, null);
+  assert.ok(comparison.metrics.every((item) => item.delta === null || Number.isFinite(item.delta)));
 });

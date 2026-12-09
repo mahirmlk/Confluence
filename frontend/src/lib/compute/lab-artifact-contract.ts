@@ -1,7 +1,7 @@
 import { unwrapRunArtifactEnvelope, type RunArtifactEnvelope } from "./run-artifact-envelope.ts";
 import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_EVALUATOR_VERSION, type MetricValue, type PipelineEvaluation } from "./pipeline-evaluation.ts";
 import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "../forecast/baselines.mjs";
-import { inspectVectors } from "../math/vector-core.mjs";
+import { inspectVectors, type VectorInspection } from "../math/vector-core.mjs";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
   "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors",
@@ -384,6 +384,28 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
         const right = after.metrics[method][key];
         return { name: `${method === "seasonalNaive" ? "Seasonal naive" : method === "linearTrend" ? "Linear trend" : "Naive"} ${metricName}`, baseline: left, candidate: right, delta: right - left, unit };
       }),
+    };
+  }
+  if (baseline.module_id === "vectors") {
+    const before = baseline.payload.result as unknown as VectorInspection;
+    const after = candidate.payload.result as unknown as VectorInspection;
+    const definitions: Array<[string, number | null, number | null, string]> = [
+      ["Dot product", before.dot, after.dot, "dimensionless"],
+      ["Vector a length", before.normA, after.normA, "dimensionless"],
+      ["Vector b length", before.normB, after.normB, "dimensionless"],
+      ["Tip-to-tip distance", before.distance, after.distance, "dimensionless"],
+      ["Cosine similarity", before.cosineSimilarity, after.cosineSimilarity, "dimensionless"],
+      ["Angle", before.angleDegrees, after.angleDegrees, "degrees"],
+      ["Projection scale", before.projectionScale, after.projectionScale, "dimensionless"],
+      ["Projection component x₁", before.projectionOnB?.[0] ?? null, after.projectionOnB?.[0] ?? null, "dimensionless"],
+      ["Projection component x₂", before.projectionOnB?.[1] ?? null, after.projectionOnB?.[1] ?? null, "dimensionless"],
+      ["Rejection component x₁", before.rejectionFromB?.[0] ?? null, after.rejectionFromB?.[0] ?? null, "dimensionless"],
+      ["Rejection component x₂", before.rejectionFromB?.[1] ?? null, after.rejectionFromB?.[1] ?? null, "dimensionless"],
+    ];
+    return {
+      compatible: true,
+      reason: "Both snapshots use the same deterministic 2D dot-product, norm, distance, angle, and projection formulas. Input vectors may differ; undefined zero-vector metrics stay unavailable.",
+      metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
     };
   }
   if (baseline.module_id !== "agent-evaluation") return { compatible: false, reason: "This module has no reviewed saved-run comparison metric yet; the artifacts remain available for read-only inspection.", metrics: [] };
