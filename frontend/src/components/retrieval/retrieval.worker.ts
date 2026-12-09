@@ -1,5 +1,5 @@
-import { buildChunkIndex, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph } from "@/lib/retrieval/core.mjs";
-import { corpus, curatedGraphEdges, guidedQueries } from "@/lib/retrieval/corpus.mjs";
+import { corpus, guidedQueries } from "@/lib/retrieval/corpus.mjs";
+import { runRetrievalExperiment } from "@/lib/retrieval/experiment.mjs";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@/lib/compute/worker-contract";
 
 type Identity = { request_id: number; run_id: string; attempt_id: string };
@@ -78,23 +78,22 @@ workerScope.addEventListener("message", (message) => {
   workerScope.postMessage({ ...eventBase(identity, 2), type: "started" });
   const startedAt = performance.now();
   try {
-    const queryConfig = guidedQueries.find((item) => item.id === request.queryId) ?? null;
-    const query = queryConfig?.query ?? request.customQuery;
-    const index = buildChunkIndex(corpus, { size: request.chunkSize, overlap: request.overlap });
-    const search = searchBM25(index, query, { topK: request.topK, topic: request.topic, k1: request.k1, b: request.b });
-    const multiQuery = retrieveMultiQuery(index, query, { topK: 5, perQueryK: 5, topic: request.topic, k1: request.k1, b: request.b });
-    const graph = traverseCuratedGraph(query, curatedGraphEdges, corpus, { maxDepth: request.graphDepth, topic: request.topic });
+    const { result } = runRetrievalExperiment({
+      operation: request.operation,
+      queryId: request.queryId,
+      customQuery: request.customQuery,
+      chunkSize: request.chunkSize,
+      overlap: request.overlap,
+      topK: request.topK,
+      topic: request.topic,
+      k1: request.k1,
+      b: request.b,
+      graphDepth: request.graphDepth,
+    });
     workerScope.postMessage({
       ...eventBase(request, 3),
       type: "result",
-      result: {
-        index,
-        stats: getIndexStats(index, corpus),
-        search,
-        evaluation: queryConfig ? evaluateRetrieval(search.results, queryConfig.relevantDocumentIds, request.topK) : null,
-        multiQuery,
-        graph,
-      },
+      result,
       provenance: {
         engine: "JavaScript Web Worker",
         algorithm: "retrieval",

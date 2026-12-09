@@ -5,9 +5,10 @@ import { inspectVectors, type VectorInspection } from "../math/vector-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
+import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "../retrieval/experiment.mjs";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position", "retrieval",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -297,6 +298,19 @@ function validateTokenizerPosition(payload: Record<string, unknown>, provenance:
   } catch { return false; }
 }
 
+function validateRetrieval(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || provenance.algorithm !== "retrieval" || provenance.seed !== undefined) return false;
+  if (payload.config.contentVersion !== RETRIEVAL_EXPERIMENT_VERSION) return false;
+  try {
+    const expected = runRetrievalArtifactExperiment(payload.config);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validatePipelineEvaluationPayload(payload: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "evaluation", "summary"]) || !isRecord(payload.config) || !isRecord(payload.evaluation) || !isRecord(payload.summary)) return false;
   const config = payload.config;
@@ -382,6 +396,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
                     : envelope.module_id === "tokenizer-position"
                       ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTokenizerPosition(payload, envelope.provenance)
+                      : envelope.module_id === "retrieval"
+                        ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateRetrieval(payload, envelope.provenance)
               : envelope.config_field === "config" && ((envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local") || (envelope.engine_id === "ReplayEngine" && envelope.execution_mode === "recorded-replay")) && validatePipelineEvaluationPayload(payload);
   if (!valid) throw new Error("The run artifact payload does not match its module's supported recorded-result contract.");
   return envelope;

@@ -7,6 +7,9 @@ import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinat
 import type { ExperimentEvent } from "@/lib/compute/worker-contract";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "@/lib/retrieval/experiment.mjs";
 
 type RetrievalComputation = {
   index: ReturnType<typeof buildChunkIndex>;
@@ -75,6 +78,7 @@ export function RetrievalLab() {
   const [computeStatus, setComputeStatus] = useState("Starting the bounded local retrieval worker…");
   const [computeError, setComputeError] = useState("");
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
+  const [artifactRun, setArtifactRun] = useState<{ requestKey: string; runId: string; completedAt: string; provenance: Record<string, unknown> } | null>(null);
   const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
 
   const activeGuidedQuery = guidedQueries.find((item) => item.id === queryId) ?? null;
@@ -102,6 +106,8 @@ export function RetrievalLab() {
   }), [manualChoices]);
   const contextA = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "rank", query, compress: true }), [contextCandidates, contextBudget, includedIds, excludedIds, query]);
   const contextB = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "source", query, compress: true }), [contextCandidates, contextBudget, includedIds, excludedIds, query]);
+  const workerConfig = useMemo(() => ({ operation: "retrieve" as const, queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth }), [queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth]);
+  const requestKey = useMemo(() => JSON.stringify(workerConfig), [workerConfig]);
 
   useEffect(() => {
     let current = true;
@@ -109,15 +115,14 @@ export function RetrievalLab() {
       retrieval: () => new Worker(new URL("./retrieval.worker.ts", import.meta.url), { type: "module", name: "confluence-retrieval" }),
     }));
     setComputation(null);
+    setArtifactRun(null);
     setComputeError("");
     setComputeEstimate(null);
     setComputeStatus("Applying the latest controls to the local retrieval run…");
     let activeRunId: string | null = null;
     const timer = window.setTimeout(() => {
       if (!current) return;
-      const run = coordinator.start<RetrievalComputation>("retrieval", {
-        operation: "retrieve", queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth,
-      }, (event: ExperimentEvent) => {
+      const run = coordinator.start<RetrievalComputation>("retrieval", workerConfig, (event: ExperimentEvent) => {
         if (!current) return;
         if (event.type === "queued") setComputeStatus(event.message);
         if (event.type === "started") setComputeStatus("Chunking, BM25 scoring, evaluation, query fusion, and graph traversal are running in a dedicated local worker.");
@@ -125,9 +130,10 @@ export function RetrievalLab() {
         if (current) setComputeEstimate(estimate);
       });
       activeRunId = run.runId;
-      void run.promise.then(({ result, provenance }) => {
+      void run.promise.then(({ result, provenance, completedAt }) => {
         if (!current) return;
         setComputation(result);
+        setArtifactRun({ requestKey, runId: run.runId, completedAt, provenance });
         setComputeStatus(`Computed by the local worker${provenance.worker_elapsed_ms !== undefined ? ` in ${provenance.worker_elapsed_ms} ms` : ""}. Device-specific estimates are not measured.`);
       }).catch((error: unknown) => {
         if (!current || (error instanceof DOMException && error.name === "AbortError")) return;
@@ -140,7 +146,18 @@ export function RetrievalLab() {
       window.clearTimeout(timer);
       if (activeRunId) void coordinator.cancel(activeRunId);
     };
-  }, [queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth]);
+  }, [workerConfig, requestKey]);
+
+  const activeManualChoices = useMemo(() => Object.fromEntries(
+    Object.entries(manualChoices).filter(([id]) => contextCandidates.some((candidate) => candidate.id === id)),
+  ), [manualChoices, contextCandidates]);
+  const artifactConfig = {
+    contentVersion: RETRIEVAL_EXPERIMENT_VERSION,
+    ...workerConfig,
+    contextBudget,
+    manualChoices: activeManualChoices,
+    selectedChunkId: selected?.chunk.id ?? null,
+  };
 
   const reset = () => {
     setQueryId(DEFAULTS.queryId);
@@ -262,6 +279,23 @@ export function RetrievalLab() {
               </div>
               <button type="button" onClick={reset} className="min-h-10 rounded-full border border-border px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Reset experiment</button>
             </div>
+            {artifactRun?.requestKey === requestKey && computation && <div className="flex flex-wrap items-center justify-end gap-3">
+              <p className="w-full text-xs leading-5 text-muted-foreground sm:text-right">Saving stores this query, ranking, source evidence, context budget and evidence choices only in this browser’s local workspace. Nothing is uploaded.</p>
+              <SaveGuestLabArtifactButton title="Retrieval and context engineering" buildEnvelope={() => createRunArtifactEnvelope({
+                run_id: artifactRun.runId,
+                module_id: "retrieval",
+                execution_mode: "live-local",
+                created_at: artifactRun.completedAt,
+                engine_id: "JavaScriptEngine",
+                provenance: artifactRun.provenance,
+                config_field: "config",
+                payload: {
+                  config: artifactConfig,
+                  result: runRetrievalArtifactExperiment(artifactConfig) as unknown as Record<string, unknown>,
+                },
+              })} />
+              <span className="basis-full text-right text-[11px] text-muted-foreground">Run {artifactRun.runId} · local corpus fixture · no model or provider</span>
+            </div>}
             {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
           </div>
 
