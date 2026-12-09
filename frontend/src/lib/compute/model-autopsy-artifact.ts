@@ -38,7 +38,11 @@ type ModelAutopsyArtifactFailure = Omit<ModelAutopsyFailure, "features" | "neigh
   neighbors: Array<Omit<ModelAutopsyFailure["neighbors"][number], "features">>;
 };
 
-export type ModelAutopsyArtifactResult = Omit<ModelAutopsyResponse, "failures"> & { failures: ModelAutopsyArtifactFailure[] };
+export type ModelAutopsyArtifactResult = Omit<ModelAutopsyResponse, "failures" | "cases"> & {
+  failures: ModelAutopsyArtifactFailure[];
+  /** Older locally saved v1 artifacts predate the complete held-out case ledger. */
+  cases?: ModelAutopsyResponse["cases"];
+};
 
 export interface ModelAutopsyArtifactComparison {
   compatible: boolean;
@@ -60,8 +64,10 @@ function closeEnough(actual: number, expected: number): boolean {
   return Math.abs(actual - expected) <= 1.5e-6;
 }
 
-function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sanitized = false): value is ModelAutopsyResponse | ModelAutopsyArtifactResult {
-  if (!isRecord(value) || !exactKeys(value, ["schema_version", "provenance", "config", "split", "feature_names", "metrics", "failures", "failure_count", "returned_failure_count", "truncated", "limitations"])
+function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sanitized = false, allowLegacyCases = false): value is ModelAutopsyResponse | ModelAutopsyArtifactResult {
+  const responseKeys = ["schema_version", "provenance", "config", "split", "feature_names", "metrics", "cases", "failures", "failure_count", "returned_failure_count", "truncated", "limitations"];
+  const legacyResponseKeys = responseKeys.filter((key) => key !== "cases");
+  if (!isRecord(value) || !(exactKeys(value, responseKeys) || (allowLegacyCases && exactKeys(value, legacyResponseKeys)))
     || value.schema_version !== 1 || !isRecord(value.provenance) || !exactKeys(value.provenance, ["engine", "model_class", "python_version", "numpy_version", "scikit_learn_version", "computed_at"])
     || value.provenance.engine !== "Pyodide Web Worker" || !boundedString(value.provenance.model_class, 128)
     || !boundedString(value.provenance.python_version, 64) || !boundedString(value.provenance.numpy_version, 64)
@@ -121,6 +127,29 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     || !closeEnough(value.metrics.accuracy, diagonal / value.metrics.total)
     || value.metrics.errors !== value.metrics.total - diagonal
     || !closeEnough(value.metrics.balanced_accuracy, classes.reduce((sum, item) => sum + item.recall, 0) / classes.length)) return false;
+  const caseOutcomes = new Map<number, { expected: number; predicted: number }>();
+  if (Object.hasOwn(value, "cases")) {
+    if (!Array.isArray(value.cases) || value.cases.length !== value.split.test_size) return false;
+    const caseMatrix = classes.map(() => classes.map(() => 0));
+    for (let index = 0; index < value.cases.length; index += 1) {
+      const item = value.cases[index];
+      if (!isRecord(item) || !exactKeys(item, ["sample_id", "expected_class", "predicted_class", "probabilities"])
+        || item.sample_id !== value.split.holdout_sample_ids[index]
+        || !isInteger(item.expected_class) || item.expected_class < 0 || item.expected_class >= classes.length
+        || !isInteger(item.predicted_class) || item.predicted_class < 0 || item.predicted_class >= classes.length) return false;
+      caseMatrix[item.expected_class][item.predicted_class] += 1;
+      caseOutcomes.set(item.sample_id, { expected: item.expected_class, predicted: item.predicted_class });
+      if (item.probabilities !== null) {
+        if (!Array.isArray(item.probabilities) || item.probabilities.length !== classes.length
+          || !item.probabilities.every((probability, probabilityIndex) => isRecord(probability)
+            && exactKeys(probability, ["class_label", "probability"])
+            && probability.class_label === probabilityIndex
+            && isFiniteNumber(probability.probability) && probability.probability >= 0 && probability.probability <= 1)
+          || Math.abs(item.probabilities.reduce((sum, probability) => sum + (probability as RecordValue).probability as number, 0) - 1) > 5e-6) return false;
+      }
+    }
+    if (JSON.stringify(caseMatrix) !== JSON.stringify(matrix)) return false;
+  } else if (!allowLegacyCases) return false;
   for (let index = 0; index < classes.length; index += 1) {
     const item = classes[index];
     const tp = matrix[index][index];
@@ -138,6 +167,8 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     && isInteger(failure.sample_id) && failure.sample_id >= 0 && failure.sample_id < value.config.n_samples
     && !failureIds.has(failure.sample_id) && Boolean(failureIds.add(failure.sample_id))
     && value.split.holdout_sample_ids.includes(failure.sample_id)
+    && (!Object.hasOwn(value, "cases") || (caseOutcomes.get(failure.sample_id)?.expected === failure.expected_class
+      && caseOutcomes.get(failure.sample_id)?.predicted === failure.predicted_class))
     && (config.source.kind !== "uploaded-csv" || boundedString(failure.source_row_id, 256))
     && config.source.holdoutRowIds[value.split.holdout_sample_ids.indexOf(failure.sample_id)] === (config.source.kind === "uploaded-csv" ? failure.source_row_id : String(failure.sample_id))
     && isInteger(failure.expected_class) && failure.expected_class >= 0 && failure.expected_class < classes.length
@@ -228,7 +259,7 @@ export function createModelAutopsyArtifactPayload(config: ModelAutopsyArtifactCo
 
 export function validateModelAutopsyArtifactPayload(value: unknown): value is ModelAutopsyArtifactPayload {
   return isRecord(value) && exactKeys(value, ["config", "result"]) && validateConfig(value.config)
-    && validateResponse(value.result, value.config, true);
+    && validateResponse(value.result, value.config, true, true);
 }
 
 export function validateModelAutopsyArtifactEnvelope(envelope: RunArtifactEnvelope): boolean {

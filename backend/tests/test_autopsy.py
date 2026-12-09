@@ -65,6 +65,10 @@ def test_autopsy_uses_a_stratified_holdout_and_matches_independent_metrics():
     assert result["metrics"]["errors"] == int(np.sum(predictions != y[test_indices]))
     assert result["failure_count"] == result["metrics"]["errors"]
     assert result["failure_count"] > 0
+    assert [case["sample_id"] for case in result["cases"]] == test_indices.tolist()
+    assert all(set(case) == {"sample_id", "expected_class", "predicted_class", "probabilities"} for case in result["cases"])
+    assert sum(case["expected_class"] == case["predicted_class"] for case in result["cases"]) == round(result["metrics"]["accuracy"] * len(test_indices))
+    assert all(case["probabilities"] is None or abs(sum(row["probability"] for row in case["probabilities"]) - 1) <= 5e-6 for case in result["cases"])
 
     train_ids = set(int(index) for index in train_indices)
     test_ids = set(int(index) for index in test_indices)

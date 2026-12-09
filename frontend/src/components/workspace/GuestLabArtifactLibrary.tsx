@@ -5,6 +5,7 @@ import { compareGuestLabRunArtifacts } from "@/lib/compute/lab-artifact-contract
 import { downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
 import { downloadPipelineArtifactNotebook } from "@/lib/compute/pipeline-notebook-export";
 import { deleteGuestLabArtifact, GUEST_LAB_ARTIFACTS_CHANGED_EVENT, GUEST_LAB_ARTIFACT_BYTES_LIMIT, importGuestLabArtifact, listGuestLabArtifacts, type GuestLabArtifactRecord } from "@/lib/workspace/guest-runs";
+import { SavedModelAutopsyReplay } from "./SavedModelAutopsyReplay";
 
 const IMPORT_BYTES_LIMIT = GUEST_LAB_ARTIFACT_BYTES_LIMIT;
 const COMPARISON_NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
@@ -91,8 +92,10 @@ export function GuestLabArtifactLibrary({ projectId, projectName }: { projectId:
             </div>
           </div>
           {selectedId === artifact.id && <div className="mt-2 rounded bg-muted/40 p-2">
-            <p className="text-[10px] font-semibold">Recorded replay · no computation ran</p><p className="text-[10px] text-muted-foreground">Configuration and payload passed schema, checksum and module-contract checks. This recorded payload is unsigned data; producer identity and scientific claims are not authenticated. It is never executed.</p>
-            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-4">{JSON.stringify(artifact.envelope.payload, null, 2)}</pre>
+            <p className="text-[10px] font-semibold">{artifact.module_id === "model-autopsy" ? "Recorded replay · summary derived from saved labels; no model inference" : "Recorded replay · no computation ran"}</p><p className="text-[10px] text-muted-foreground">Configuration and payload passed schema, checksum and module-contract checks. This recorded payload is unsigned data; producer identity and scientific claims are not authenticated. It is never executed.</p>
+            {artifact.module_id === "model-autopsy"
+              ? <SavedModelAutopsyReplay payload={artifact.envelope.payload} runId={artifact.envelope.run_id} />
+              : <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-4">{JSON.stringify(artifact.envelope.payload, null, 2)}</pre>}
           </div>}
         </li>)}
       </ul>}

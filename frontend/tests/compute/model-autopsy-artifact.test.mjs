@@ -37,13 +37,18 @@ function response({ candidate = false, reverseHoldout = false, uploaded = false 
   const failure = candidate
     ? { sample_id: 39, expected_class: 1, predicted_class: 0 }
     : { sample_id: 34, expected_class: 0, predicted_class: 1 };
+  const outcomes = candidate
+    ? [[0, 0], [0, 0], [0, 0], [0, 0], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 0]]
+    : [[0, 0], [0, 0], [0, 0], [0, 0], [0, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]];
+  const holdoutIds = reverseHoldout ? Array.from({ length: 10 }, (_, index) => index + 30).reverse() : Array.from({ length: 10 }, (_, index) => index + 30);
   return {
     schema_version: 1,
     provenance: { engine: "Pyodide Web Worker", model_class: "LogisticRegression", python_version: "3.12", numpy_version: "2.2", scikit_learn_version: "1.6", computed_at: "2026-12-09T00:00:00.000Z" },
     config: { algorithm: "logistic-regression", dataset_name: "moons", hyperparameters: { C: 1 }, effective_hyperparameters: { C: 1 }, noise: 0.2, n_samples: 40, requested_n_samples: 40, test_fraction: 0.25, random_state: 42 },
-    split: { strategy: "stratified random holdout", train_size: 30, test_size: 10, test_fraction: 0.25, random_state: 42, note: "Training rows are separate from the untouched holdout.", train_sample_ids: Array.from({ length: 30 }, (_, index) => index), holdout_sample_ids: (reverseHoldout ? Array.from({ length: 10 }, (_, index) => index + 30).reverse() : Array.from({ length: 10 }, (_, index) => index + 30)) },
+    split: { strategy: "stratified random holdout", train_size: 30, test_size: 10, test_fraction: 0.25, random_state: 42, note: "Training rows are separate from the untouched holdout.", train_sample_ids: Array.from({ length: 30 }, (_, index) => index), holdout_sample_ids: holdoutIds },
     feature_names: ["Feature 1", "Feature 2"],
     metrics: { accuracy: diagonal / 10, balanced_accuracy: (perClass[0].recall + perClass[1].recall) / 2, errors: 10 - diagonal, total: 10, per_class: perClass, confusion_matrix: matrix },
+    cases: holdoutIds.map((sample_id, index) => ({ sample_id, expected_class: outcomes[index][0], predicted_class: outcomes[index][1], probabilities: [{ class_label: 0, probability: outcomes[index][1] === 0 ? 0.7 : 0.3 }, { class_label: 1, probability: outcomes[index][1] === 1 ? 0.7 : 0.3 }] })),
     failures: [{
       ...(uploaded ? { source_row_id: `source-row-${failure.sample_id}` } : {}),
       sample_id: failure.sample_id, features: [
@@ -97,9 +102,24 @@ test("artifact validation rejects inconsistent metrics, altered split identities
   const leaked = structuredClone(payload);
   leaked.result.failures[0].features[0].value = 1.25;
   assert.equal(validateModelAutopsyArtifactPayload(leaked), false);
+  const reorderedCase = structuredClone(payload);
+  [reorderedCase.result.cases[0], reorderedCase.result.cases[1]] = [reorderedCase.result.cases[1], reorderedCase.result.cases[0]];
+  assert.equal(validateModelAutopsyArtifactPayload(reorderedCase), false);
+  const changedProbability = structuredClone(payload);
+  changedProbability.result.cases[0].probabilities[0].probability = 0.2;
+  assert.equal(validateModelAutopsyArtifactPayload(changedProbability), false);
+  const changedOutcome = structuredClone(payload);
+  changedOutcome.result.cases[0].predicted_class = 1;
+  assert.equal(validateModelAutopsyArtifactPayload(changedOutcome), false);
   const extraFollowUpKey = response();
   extraFollowUpKey.failures[0].proposed_test = { id: "depth", description: "Compare depth", parameter: "max_depth", baseline_value: 5, candidate_value: 3, candidate_hyperparameters: { max_depth: 3 }, rationale: "Check tree complexity.", limitations: [], unexpected: "not in the contract" };
   assert.throws(() => createModelAutopsyArtifactPayload(config("baseline"), extraFollowUpKey), /artifact contract/u);
+});
+
+test("legacy v1 artifacts without the held-out case ledger remain readable", () => {
+  const legacy = createModelAutopsyArtifactPayload(config("baseline"), response());
+  delete legacy.result.cases;
+  assert.equal(validateModelAutopsyArtifactPayload(legacy), true);
 });
 
 test("uploaded artifacts preserve ordered source-row linkage without storing the source values", () => {

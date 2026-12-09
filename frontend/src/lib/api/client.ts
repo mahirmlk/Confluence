@@ -168,6 +168,13 @@ export interface ModelAutopsyFailure {
   proposed_test_unavailable_reason: string | null;
 }
 
+export interface ModelAutopsyCase {
+  sample_id: number;
+  expected_class: number;
+  predicted_class: number;
+  probabilities: Array<{ class_label: number; probability: number }> | null;
+}
+
 export interface ModelAutopsyResponse {
   schema_version: number;
   provenance: {
@@ -214,6 +221,7 @@ export interface ModelAutopsyResponse {
     }>;
     confusion_matrix: number[][];
   };
+  cases: ModelAutopsyCase[];
   failures: ModelAutopsyFailure[];
   failure_count: number;
   returned_failure_count: number;

@@ -621,6 +621,49 @@ def build_failure_autopsy(
     failure_count = int(len(wrong_positions))
     selected_positions = wrong_positions[:max_cases]
 
+    # Keep the full, ordered held-out ledger for case-level evaluation. This is
+    # deliberately limited to identity and observed labels/predictions; feature
+    # rows remain out of the ledger. Scores are included only when the fitted
+    # estimator exposes predict_proba and the output has the expected shape.
+    probability_matrix: np.ndarray | None = None
+    if hasattr(estimator, "predict_proba"):
+        try:
+            candidate_probabilities = np.asarray(
+                estimator.predict_proba(X_test), dtype=np.float64
+            )
+            if (
+                candidate_probabilities.shape == (len(y_test), len(classes))
+                and np.all(np.isfinite(candidate_probabilities))
+                and np.all(candidate_probabilities >= 0)
+                and np.all(candidate_probabilities <= 1)
+                and np.all(np.abs(candidate_probabilities.sum(axis=1) - 1.0) <= 5e-6)
+            ):
+                probability_matrix = candidate_probabilities
+        except Exception:
+            probability_matrix = None
+
+    cases: list[dict[str, Any]] = []
+    for position, (expected, predicted) in enumerate(zip(y_test, y_pred)):
+        probability_rows = (
+            [
+                {
+                    "class_label": int(classes[index]),
+                    "probability": _rounded(probability_matrix[position, index]),
+                }
+                for index in range(len(classes))
+            ]
+            if probability_matrix is not None
+            else None
+        )
+        cases.append(
+            {
+                "sample_id": int(test_indices[position]),
+                "expected_class": int(expected),
+                "predicted_class": int(predicted),
+                "probabilities": probability_rows or None,
+            }
+        )
+
     failures: list[dict[str, Any]] = []
     for position in selected_positions:
         position = int(position)
@@ -899,6 +942,7 @@ def build_failure_autopsy(
             "per_class": per_class,
             "confusion_matrix": [[int(value) for value in row] for row in matrix],
         },
+        "cases": cases,
         "failures": failures,
         "failure_count": failure_count,
         "returned_failure_count": len(failures),

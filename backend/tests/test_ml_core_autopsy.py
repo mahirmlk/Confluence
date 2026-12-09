@@ -3,6 +3,7 @@ import pytest
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.svm import LinearSVC
 
 from confluence_ml.algorithms.autopsy import build_failure_autopsy
 from confluence_ml.algorithms.classification import AUTOPSY_CLASSIFIER_NAMES, build_autopsy_classifier
@@ -62,6 +63,23 @@ def test_autopsy_is_a_server_independent_core_result_with_explicit_engine():
     assert result["metrics"]["total"] == result["split"]["test_size"]
     assert result["returned_failure_count"] == len(result["failures"])
     assert all(row["sample_id"] < len(X) for row in result["failures"])
+    assert [case["sample_id"] for case in result["cases"]] == result["split"]["holdout_sample_ids"]
+    assert all("features" not in case for case in result["cases"])
+    assert all(case["probabilities"] is None or len(case["probabilities"]) == 2 for case in result["cases"])
+
+
+def test_autopsy_case_ledger_keeps_native_probability_unavailable_as_null():
+    X, y = make_blobs_dataset(n_samples=120, noise=0.8)
+    result = build_failure_autopsy(
+        LinearSVC(random_state=42), X, y, ["Feature 1", "Feature 2"],
+        algorithm="linear-svm", hyperparameters={"C": 1.0},
+        dataset_name="blobs", noise=0.8, n_samples=len(X),
+        test_fraction=0.25, random_state=42, max_cases=10, neighbor_count=3,
+        engine="Pyodide Web Worker",
+    )
+
+    assert [case["sample_id"] for case in result["cases"]] == result["split"]["holdout_sample_ids"]
+    assert all(case["probabilities"] is None for case in result["cases"])
 
 
 @pytest.mark.parametrize("dataset_name,n_samples,class_count", [("blobs-3class", 12, 3), ("blobs-4class", 16, 4)])

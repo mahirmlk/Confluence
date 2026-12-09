@@ -511,6 +511,13 @@ class AutopsyMetrics(BaseModel):
     confusion_matrix: list[list[int]]
 
 
+class AutopsyCase(BaseModel):
+    sample_id: int
+    expected_class: int
+    predicted_class: int
+    probabilities: Optional[list[AutopsyProbability]] = Field(default=None, max_length=8)
+
+
 class AutopsyProvenance(BaseModel):
     engine: str
     model_class: str
@@ -550,6 +557,7 @@ class AutopsyResponse(BaseModel):
     split: AutopsySplit
     feature_names: list[str]
     metrics: AutopsyMetrics
+    cases: list[AutopsyCase] = Field(max_length=500)
     failures: list[AutopsyFailure]
     failure_count: int
     returned_failure_count: int
