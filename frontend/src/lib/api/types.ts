@@ -1020,6 +1020,10 @@ export interface components {
             train_size: number;
             /** Test Size */
             test_size: number;
+            /** Train Sample Ids */
+            train_sample_ids: number[];
+            /** Holdout Sample Ids */
+            holdout_sample_ids: number[];
             /** Test Fraction */
             test_fraction: number;
             /** Random State */

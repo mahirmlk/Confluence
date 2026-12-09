@@ -3,9 +3,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, getModelAutopsy, type ModelAutopsyResponse } from "@/lib/api/client";
 import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@/lib/compute/local-ml";
+import type { LocalRuntimeProvenance } from "@/lib/compute/worker-contract";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createModelAutopsyArtifactPayload, MODEL_AUTOPSY_ARTIFACT_VERSION, modelAutopsyEvaluatorId, validateModelAutopsyArtifactEnvelope, type ModelAutopsyArtifactConfig, type ModelAutopsyRunRole } from "@/lib/compute/model-autopsy-artifact";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { localAutopsyLimitReason, supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
 import { isLocalBuiltinClassificationDataset, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
 
@@ -16,6 +20,13 @@ interface UploadedCsvAutopsyData {
   classNames: string[];
   sourceSha256: string;
   rowIds: string[];
+  targetName: string;
+}
+
+interface LocalAutopsyArtifactContext {
+  runId: string;
+  provenance: LocalRuntimeProvenance;
+  source: ModelAutopsyArtifactConfig["source"];
 }
 
 interface WrongPredictionExplorerProps {
@@ -62,6 +73,82 @@ const percent = (value: number) => new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 }).format(value);
 
+async function buildAutopsySourceContext(result: ModelAutopsyResponse, uploadedCsv?: UploadedCsvAutopsyData): Promise<ModelAutopsyArtifactConfig["source"]> {
+  const kind = uploadedCsv ? "uploaded-csv" : result.config.dataset_name === "iris" || result.config.dataset_name === "wine" || result.config.dataset_name === "breast-cancer" ? "registered" : "builtin";
+  const classNames = uploadedCsv?.classNames ?? (isLocalBuiltinClassificationDataset(result.config.dataset_name)
+    ? localBuiltinClassificationCapability(result.config.dataset_name)?.classNames
+    : undefined) ?? result.metrics.per_class.map((item) => `Class ${item.class_label}`);
+  if (uploadedCsv && (!/^[a-f0-9]{64}$/u.test(uploadedCsv.sourceSha256)
+    || uploadedCsv.rowIds.length !== result.config.n_samples
+    || !uploadedCsv.rowIds.every((rowId) => typeof rowId === "string" && rowId.length > 0 && rowId.length <= 128)
+    || new Set(uploadedCsv.rowIds).size !== uploadedCsv.rowIds.length
+    || JSON.stringify(uploadedCsv.featureNames) !== JSON.stringify(result.feature_names)
+    || uploadedCsv.classNames.length !== result.metrics.per_class.length)) {
+    throw new Error("The local Autopsy result does not match the exact uploaded source mapping.");
+  }
+  const holdoutRowIds = result.split.holdout_sample_ids.map((sampleId) => {
+    if (!Number.isInteger(sampleId) || sampleId < 0 || sampleId >= result.config.n_samples) throw new Error("The local Autopsy holdout identity is outside the saved source rows.");
+    const rowId = uploadedCsv ? uploadedCsv.rowIds[sampleId] : String(sampleId);
+    if (typeof rowId !== "string" || rowId.length === 0 || rowId.length > 128) throw new Error("The local Autopsy holdout source row identity is invalid.");
+    return rowId;
+  });
+  const identity = uploadedCsv ? {
+    kind,
+    sourceSha256: uploadedCsv.sourceSha256,
+    rowIds: uploadedCsv.rowIds,
+    featureNames: result.feature_names,
+    classNames,
+    targetName: uploadedCsv.targetName,
+  } : {
+    kind,
+    datasetName: result.config.dataset_name,
+    noise: result.config.noise,
+    sampleCount: result.config.n_samples,
+    requestedSampleCount: result.config.requested_n_samples,
+    randomState: result.config.random_state,
+  };
+  const identityText = JSON.stringify(identity);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identityText));
+  const fingerprint = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return {
+    kind,
+    fingerprint,
+    label: result.config.dataset_name,
+    rowCount: result.config.n_samples,
+    featureNames: result.feature_names,
+    classNames,
+    holdoutRowIds,
+  };
+}
+
+function createAutopsyArtifactEnvelope(
+  result: ModelAutopsyResponse,
+  context: LocalAutopsyArtifactContext,
+  role: ModelAutopsyRunRole,
+  parentRunId: string | null,
+) {
+  const config: ModelAutopsyArtifactConfig = {
+    artifactVersion: MODEL_AUTOPSY_ARTIFACT_VERSION,
+    evaluatorId: modelAutopsyEvaluatorId(context.provenance),
+    source: context.source,
+    role,
+    parentRunId,
+  };
+  return createRunArtifactEnvelope({
+    run_id: context.runId,
+    module_id: "model-autopsy",
+    execution_mode: "live-local",
+    created_at: new Date(result.provenance.computed_at).toISOString(),
+    engine_id: "PyodideEngine",
+    config_field: "config",
+    provenance: context.provenance,
+    payload: createModelAutopsyArtifactPayload(config, result) as unknown as Record<string, unknown>,
+  }).then((envelope) => {
+    if (!validateModelAutopsyArtifactEnvelope(envelope)) throw new Error("The local Autopsy runtime provenance does not match its saved evidence.");
+    return envelope;
+  });
+}
+
 export function WrongPredictionExplorer({
   algorithm,
   datasetName,
@@ -79,6 +166,9 @@ export function WrongPredictionExplorer({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [baseline, setBaseline] = useState<ModelAutopsyResponse | null>(null);
   const [candidate, setCandidate] = useState<ModelAutopsyResponse | null>(null);
+  const [baselineArtifactContext, setBaselineArtifactContext] = useState<LocalAutopsyArtifactContext | null>(null);
+  const [candidateArtifactContext, setCandidateArtifactContext] = useState<LocalAutopsyArtifactContext | null>(null);
+  const [artifactSaveUnavailable, setArtifactSaveUnavailable] = useState<string | null>(null);
   const [autopsyError, setAutopsyError] = useState<string | null>(null);
   const [autopsyLoading, setAutopsyLoading] = useState(false);
   const [localProgress, setLocalProgress] = useState("");
@@ -205,6 +295,9 @@ export function WrongPredictionExplorer({
     }
     setBaseline(null);
     setCandidate(null);
+    setBaselineArtifactContext(null);
+    setCandidateArtifactContext(null);
+    setArtifactSaveUnavailable(null);
     setAutopsyError(null);
     setAutopsyLoading(false);
     setLocalProgress("");
@@ -230,6 +323,15 @@ export function WrongPredictionExplorer({
     controllerRef.current = controller;
     setAutopsyLoading(true);
     setAutopsyError(null);
+    setArtifactSaveUnavailable(null);
+    if (asCandidate) {
+      setCandidate(null);
+      setCandidateArtifactContext(null);
+    }
+    else {
+      setBaselineArtifactContext(null);
+      setCandidateArtifactContext(null);
+    }
     try {
       const response = await getModelAutopsy(
         { ...request, hyperparameters: parameters },
@@ -262,6 +364,15 @@ export function WrongPredictionExplorer({
     setAutopsyError(null);
     setLocalProgress("Starting local worker…");
     setComputeEstimate(null);
+    setArtifactSaveUnavailable(null);
+    if (asCandidate) {
+      setCandidate(null);
+      setCandidateArtifactContext(null);
+    }
+    else {
+      setBaselineArtifactContext(null);
+      setCandidateArtifactContext(null);
+    }
     let runId: string | null = null;
     try {
       const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
@@ -284,12 +395,24 @@ export function WrongPredictionExplorer({
       localRunIdRef.current = run.requestId;
       runId = run.requestId;
       const output = await run.promise;
+      let artifactContext: LocalAutopsyArtifactContext | null = null;
+      try {
+        artifactContext = {
+          runId: `autopsy-${crypto.randomUUID()}`,
+          provenance: output.provenance,
+          source: await buildAutopsySourceContext(output.result, uploadedCsv),
+        };
+      } catch (error) {
+        setArtifactSaveUnavailable(error instanceof Error ? error.message : "A bounded source identity could not be prepared for saving.");
+      }
       if (asCandidate) setCandidate(output.result);
       else {
         setBaseline(output.result);
         setCandidate(null);
         setCurrentIndex(0);
       }
+      if (asCandidate) setCandidateArtifactContext(artifactContext);
+      else setBaselineArtifactContext(artifactContext);
       setLocalProgress(`Local Pyodide fit completed; metrics use the untouched holdout. ${output.provenance.scikit_learn_version ? `scikit-learn ${output.provenance.scikit_learn_version}.` : ""}`);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -433,11 +556,18 @@ export function WrongPredictionExplorer({
                 {!uploadedCsv && <button onClick={() => runAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Use server fallback</button>}
               </div>}
               {localProgress && <p className={`${label} mt-2`} role="status">{localProgress}</p>}
+              {artifactSaveUnavailable && <p className={`${label} mt-2`} role="status">The held-out result is available, but local artifact saving is unavailable: {artifactSaveUnavailable}</p>}
               {autopsyLoading && <button onClick={cancelAutopsy} className={`mt-2 px-3 py-2 rounded border border-border text-xs ${focusRing}`}>Cancel run</button>}
               {autopsyLoading && baseline && <p className="text-xs text-muted-foreground mt-2" role="status">Fitting the comparison on the same seeded split…</p>}
               {autopsyError && <p className="text-xs text-destructive mt-2" role="alert">{autopsyError}</p>}
             </div>
             {baseline && displayed && <>
+              {baselineArtifactContext && <div className={card}>
+                <p className="text-xs font-medium">Save local Autopsy evidence</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">Saving records metrics, holdout IDs, and diagnostic summaries for explicit local replay/export. Raw held-out feature values and neighbor feature vectors are omitted; source row IDs remain in this browser-local artifact and are excluded from cloud sync. Imported evidence is unsigned and is not recomputed from source rows.</p>
+                <SaveGuestLabArtifactButton buildEnvelope={() => createAutopsyArtifactEnvelope(baseline, baselineArtifactContext, "baseline", null)} title="Model Autopsy baseline" />
+                {candidate && candidateArtifactContext && <SaveGuestLabArtifactButton buildEnvelope={() => createAutopsyArtifactEnvelope(candidate, candidateArtifactContext, "candidate", baselineArtifactContext.runId)} title="Model Autopsy candidate" />}
+              </div>}
               <div className="grid grid-cols-2 gap-2 text-xs">
                 {candidate ? <>
                   <Metric label="Baseline accuracy" value={percent(baseline.metrics.accuracy)} />

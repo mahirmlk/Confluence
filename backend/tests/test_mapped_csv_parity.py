@@ -124,6 +124,8 @@ def test_mapped_csv_autopsy_matches_seeded_holdout_metrics_and_source_row_identi
     assert result["split"]["test_fraction"] == test_fraction
     assert result["split"]["train_size"] == len(train_indices)
     assert result["split"]["test_size"] == len(test_indices)
+    assert result["split"]["train_sample_ids"] == train_indices.tolist()
+    assert result["split"]["holdout_sample_ids"] == test_indices.tolist()
     assert result["metrics"]["accuracy"] == round(float(accuracy_score(y[test_indices], expected_predictions)), 6)
     assert result["metrics"]["balanced_accuracy"] == round(float(balanced_accuracy_score(y[test_indices], expected_predictions)), 6)
     assert result["metrics"]["confusion_matrix"] == confusion_matrix(

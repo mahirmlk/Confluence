@@ -536,6 +536,8 @@ class AutopsySplit(BaseModel):
     strategy: str
     train_size: int
     test_size: int
+    train_sample_ids: list[int] = Field(max_length=1_000)
+    holdout_sample_ids: list[int] = Field(max_length=500)
     test_fraction: float
     random_state: int
     note: str

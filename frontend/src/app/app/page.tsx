@@ -3648,6 +3648,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             classNames: localCsvInput.classNames,
             sourceSha256: localCsvInput.sha256,
             rowIds: localCsvInput.rowIds,
+            targetName: localCsvInput.targetName,
           } : undefined}
           onClose={() => setShowWrongPredictions(false)}
         />

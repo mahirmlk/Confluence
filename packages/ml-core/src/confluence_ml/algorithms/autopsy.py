@@ -881,6 +881,8 @@ def build_failure_autopsy(
             "strategy": "stratified random holdout",
             "train_size": int(len(train_indices)),
             "test_size": int(len(test_indices)),
+            "train_sample_ids": [int(index) for index in train_indices],
+            "holdout_sample_ids": [int(index) for index in test_indices],
             "test_fraction": float(test_fraction),
             "random_state": int(random_state),
             "note": (

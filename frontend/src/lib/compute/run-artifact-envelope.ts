@@ -144,7 +144,7 @@ function validateEngineProvenance(moduleId: string, engineId: string, provenance
         || (Number.isInteger(provenance.worker_elapsed_ms) && (provenance.worker_elapsed_ms as number) >= 0 && (provenance.worker_elapsed_ms as number) <= 86_400_000));
   }
   if (engineId !== "PyodideEngine"
-    || !["classical-ml", "classical-ml-workspace", "logistic-regression", "pipeline-engineering"].includes(moduleId)) return false;
+    || !["classical-ml", "classical-ml-workspace", "logistic-regression", "pipeline-engineering", "model-autopsy"].includes(moduleId)) return false;
   if (Object.keys(provenance).some((key) => ![
     "engine", "pyodide_version", "python_version", "scikit_learn_version", "scikit_image_version",
     "numpy_version", "seed", "ml_core_sha256", "worker_elapsed_ms", "cache_hit",

@@ -54,6 +54,10 @@ def test_autopsy_uses_a_stratified_holdout_and_matches_independent_metrics():
 
     assert result["split"]["train_size"] == len(train_indices) == 135
     assert result["split"]["test_size"] == len(test_indices) == 45
+    assert result["split"]["train_sample_ids"] == train_indices.tolist()
+    assert result["split"]["holdout_sample_ids"] == test_indices.tolist()
+    assert set(result["split"]["train_sample_ids"]).isdisjoint(result["split"]["holdout_sample_ids"])
+    assert sorted(result["split"]["train_sample_ids"] + result["split"]["holdout_sample_ids"]) == list(range(len(y)))
     assert result["metrics"]["total"] == len(test_indices)
     assert result["metrics"]["accuracy"] == pytest.approx(
         accuracy_score(y[test_indices], predictions)
@@ -315,6 +319,8 @@ def test_autopsy_endpoint_returns_measured_holdout_evidence(client):
     assert result["config"]["effective_hyperparameters"]["n_neighbors"] == 1
     assert result["config"]["n_samples"] == 160
     assert result["split"]["train_size"] + result["split"]["test_size"] == 160
+    assert len(result["split"]["holdout_sample_ids"]) == result["split"]["test_size"]
+    assert set(result["split"]["holdout_sample_ids"]).isdisjoint(result["split"]["train_sample_ids"])
     assert result["metrics"]["total"] == result["split"]["test_size"]
     assert result["failure_count"] >= 1
     assert len(result["failures"]) == min(5, result["failure_count"])

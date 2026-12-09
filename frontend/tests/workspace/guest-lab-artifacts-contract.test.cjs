@@ -15,6 +15,8 @@ const queueSync = workspace.slice(queueSyncStart, queueSyncEnd);
 const library = read("components/workspace/GuestLabArtifactLibrary.tsx");
 const saveButton = read("components/workspace/SaveGuestLabArtifactButton.tsx");
 const pipelineNotebook = read("lib/compute/pipeline-notebook-export.ts");
+const autopsy = read("components/training/WrongPredictionExplorer.tsx");
+const autopsyArtifact = read("lib/compute/model-autopsy-artifact.ts");
 
 test("local lab artifacts stay bounded, project-scoped, immutable, and outside cloud sync", () => {
   assert.match(workspace, /GUEST_LAB_ARTIFACT_LIMIT = 25/u);
@@ -45,10 +47,15 @@ test("import validates digest and module semantics before read-only replay", () 
   assert.match(library, /compareGuestLabRunArtifacts\(baseline\.envelope, candidate\.envelope\)/u);
   assert.match(library, /Comparison unavailable: /u);
   assert.match(library, /function formatComparisonValue\(value: number \| null, unit: string\)/u);
-  assert.match(library, /unit === "pixels" \|\| unit === "documents"/u);
+  assert.match(library, /unit === "pixels" \|\| unit === "documents" \|\| unit === "rows"/u);
   assert.match(library, /Baseline \{formatComparisonValue\(metric\.baseline, metric\.unit\)\} \{metric\.unit\}/u);
   assert.match(contract, /pipelineEvaluationCompatibilityKey\(beforeEvaluation\) !== pipelineEvaluationCompatibilityKey\(afterEvaluation\)/u);
   assert.match(contract, /[Mm]odel configuration is allowed to differ/u);
+  assert.match(contract, /module_id === "model-autopsy"[\s\S]*?compareModelAutopsyArtifacts/u);
+  assert.match(autopsy, /SaveGuestLabArtifactButton buildEnvelope=\{\(\) => createAutopsyArtifactEnvelope\(baseline/u);
+  assert.match(autopsy, /Save local Autopsy evidence[\s\S]*?Raw held-out feature values and neighbor feature vectors are omitted/u);
+  assert.match(autopsyArtifact, /right\.parentRunId !== baseline\.run_id/u);
+  assert.match(autopsyArtifact, /not independently recomputed from source data/u);
 });
 
 test("supported artifact producers expose explicit local save controls", () => {

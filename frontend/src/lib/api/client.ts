@@ -193,6 +193,8 @@ export interface ModelAutopsyResponse {
     strategy: string;
     train_size: number;
     test_size: number;
+    train_sample_ids: number[];
+    holdout_sample_ids: number[];
     test_fraction: number;
     random_state: number;
     note: string;

@@ -11,7 +11,7 @@ const COMPARISON_NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits
 
 function formatComparisonValue(value: number | null, unit: string) {
   if (value === null) return "unavailable";
-  return unit === "pixels" || unit === "documents"
+  return unit === "pixels" || unit === "documents" || unit === "rows"
     ? new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value)
     : COMPARISON_NUMBER.format(value);
 }

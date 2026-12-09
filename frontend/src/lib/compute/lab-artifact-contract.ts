@@ -10,9 +10,10 @@ import { estimateEfficiency, INFERENCE_EFFICIENCY_CONTENT_VERSION, serializeEffi
 import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION, type VisionExperimentConfig } from "../vision/image-ops";
 import { runTransformerExperiment, TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "../transformer/experiment";
 import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts";
+import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -426,7 +427,9 @@ function validatePipelineEvaluationPayload(payload: Record<string, unknown>): bo
 export async function validateGuestLabRunArtifact(value: unknown): Promise<RunArtifactEnvelope> {
   const { envelope, payload } = await unwrapRunArtifactEnvelope(value);
   if (!(GUEST_LAB_ARTIFACT_MODULES as readonly string[]).includes(envelope.module_id)) throw new Error("This lab module is not supported by the local run library yet.");
-  const valid = envelope.module_id === "generative-diffusion"
+  const valid = envelope.module_id === "model-autopsy"
+    ? envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateModelAutopsyArtifactEnvelope(envelope)
+    : envelope.module_id === "generative-diffusion"
     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "deterministic-simulation" && envelope.config_field === "configuration" && validateDiffusionPayload(payload, envelope)
     : envelope.module_id === "reinforcement-learning"
       ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "deterministic-simulation" && envelope.config_field === "config" && validateReinforcement(payload)
@@ -461,6 +464,7 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
 
 export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candidate: RunArtifactEnvelope): GuestLabArtifactComparison {
   if (baseline.module_id !== candidate.module_id) return { compatible: false, reason: "Only artifacts from the same lab module can be compared.", metrics: [] };
+  if (baseline.module_id === "model-autopsy") return compareModelAutopsyArtifacts(baseline, candidate);
   const specializedComparison = compareSpecializedLabArtifacts(baseline, candidate);
   if (specializedComparison) return specializedComparison;
   if (baseline.module_id === "pipeline-engineering") {
