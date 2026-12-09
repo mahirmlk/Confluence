@@ -179,7 +179,7 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
       || (config.source.kind === "uploaded-csv" && exactKeys(failure, ["sample_id", "source_row_id", "features", "expected_class", "predicted_class", "predicted_probability", "true_class_probability", "margin", "probabilities", "neighbors", "neighbor_distance_space", "evidence", "observations", "hypotheses", "proposed_test", "proposed_test_unavailable_reason"])))
     && isInteger(failure.sample_id) && failure.sample_id >= 0 && failure.sample_id < sampleCount
     && !failureIds.has(failure.sample_id) && Boolean(failureIds.add(failure.sample_id))
-    && value.split.holdout_sample_ids.includes(failure.sample_id)
+    && holdoutSampleIds.includes(failure.sample_id)
     && (!Object.hasOwn(value, "cases") || (caseOutcomes.get(failure.sample_id)?.expected === failure.expected_class
       && caseOutcomes.get(failure.sample_id)?.predicted === failure.predicted_class))
     && (config.source.kind !== "uploaded-csv" || boundedString(failure.source_row_id, 256))
@@ -210,7 +210,7 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
       && closeEnough(failure.margin, failure.predicted_probability - failure.true_class_probability)))
     && (failure.probabilities.length > 0 || (failure.predicted_probability === null && failure.true_class_probability === null && failure.margin === null))
     && Array.isArray(failure.neighbors) && failure.neighbors.length <= 10
-    && failure.neighbors.every((neighbor) => isRecord(neighbor) && isInteger(neighbor.sample_id) && value.split.train_sample_ids.includes(neighbor.sample_id)
+    && failure.neighbors.every((neighbor) => isRecord(neighbor) && isInteger(neighbor.sample_id) && trainSampleIds.includes(neighbor.sample_id)
       && isInteger(neighbor.label) && neighbor.label >= 0 && neighbor.label < classes.length && isFiniteNumber(neighbor.distance) && neighbor.distance >= 0
       && (sanitized ? exactKeys(neighbor, ["sample_id", "label", "distance"])
         : exactKeys(neighbor, ["sample_id", "label", "distance", "features"]) && Array.isArray(neighbor.features)
