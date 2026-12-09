@@ -1,9 +1,9 @@
 import { unwrapRunArtifactEnvelope, type RunArtifactEnvelope } from "./run-artifact-envelope.ts";
 import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_EVALUATOR_VERSION, type MetricValue, type PipelineEvaluation } from "./pipeline-evaluation.ts";
-import { runForecastExperiment, type ForecastConfig, type ForecastResult } from "../forecast/baselines.mjs";
+import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "../forecast/baselines.mjs";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -212,6 +212,28 @@ function validateForecast(payload: Record<string, unknown>, provenance: Record<s
   } catch { return false; }
 }
 
+function validateForecastAnomaly(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
+  const config = payload.config;
+  if (!keysAre(config, ["forecast", "threshold", "impulseMagnitude"]) || !isRecord(config.forecast)
+    || !keysAre(config.forecast, ["length", "period", "trainingFraction", "seed", "level", "trendPerStep", "seasonalAmplitude", "noiseStd"])
+    || !isFiniteNumber(config.threshold) || !isFiniteNumber(config.impulseMagnitude)
+    || provenance.algorithm !== "forecast-anomaly" || provenance.seed !== config.forecast.seed) return false;
+  try {
+    const forecastConfig = config.forecast as unknown as ForecastConfig;
+    const generated = runForecastExperiment(forecastConfig);
+    const expected = runAnomalyExperiment(generated.series, forecastConfig, {
+      threshold: config.threshold,
+      impulseMagnitude: config.impulseMagnitude,
+    });
+    if (expected.scores.some((point) => !Number.isFinite(point.score))) return false;
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected as AnomalyResult));
+  } catch { return false; }
+}
+
 function validatePipelineEvaluationPayload(payload: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "evaluation", "summary"]) || !isRecord(payload.config) || !isRecord(payload.evaluation) || !isRecord(payload.summary)) return false;
   const config = payload.config;
@@ -289,6 +311,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
             ? envelope.engine_id === "TensorFlowEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateNeural(payload)
             : envelope.module_id === "forecasting"
               ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateForecast(payload, envelope.provenance)
+              : envelope.module_id === "forecast-anomaly"
+                ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateForecastAnomaly(payload, envelope.provenance)
               : envelope.config_field === "config" && ((envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local") || (envelope.engine_id === "ReplayEngine" && envelope.execution_mode === "recorded-replay")) && validatePipelineEvaluationPayload(payload);
   if (!valid) throw new Error("The run artifact payload does not match its module's supported recorded-result contract.");
   return envelope;

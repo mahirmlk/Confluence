@@ -468,6 +468,7 @@ export default function ForecastLab() {
     || anomalyResult.threshold !== anomalyThreshold
     || anomalyResult.impulseMagnitude !== impulseMagnitude
   );
+  const anomalyHasNonFiniteScores = anomalyResult !== null && anomalyResult.scores.some((point) => !Number.isFinite(point.score));
 
   const cancelForecast = useCallback(() => {
     forecastRequestRef.current += 1;
@@ -775,6 +776,21 @@ export default function ForecastLab() {
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">Training residual median: {anomalyResult.training.median.toFixed(3)} · MAD: {anomalyResult.training.mad.toFixed(3)} · robust scale: {anomalyResult.training.robustScale.toFixed(3)}</p>
               </div>
             </div>
+            {anomalyHasNonFiniteScores
+              ? <p role="status" className="text-xs text-muted-foreground">This run contains infinite robust scores because the training MAD is zero. The local artifact format accepts finite JSON numbers only, so this run cannot be saved.</p>
+              : anomalyRunMeta && !anomalyIsStale && !isAnomalyRunning && !isForecastRunning && <SaveGuestLabArtifactButton title="ForecastLab anomaly" buildEnvelope={() => createRunArtifactEnvelope({
+                run_id: anomalyRunMeta.runId,
+                module_id: "forecast-anomaly",
+                execution_mode: "live-local",
+                created_at: anomalyRunMeta.completedAt,
+                engine_id: "JavaScriptEngine",
+                provenance: { engine: "JavaScript Web Worker", algorithm: "forecast-anomaly", seed: anomalyResult.config.seed },
+                config_field: "config",
+                payload: {
+                  config: { forecast: { ...anomalyResult.config }, threshold: anomalyResult.threshold, impulseMagnitude: anomalyResult.impulseMagnitude },
+                  result: anomalyResult as unknown as Record<string, unknown>,
+                },
+              })} />}
             {anomalyIsStale && <p className="text-xs text-amber-800 dark:text-amber-200">Controls changed after this run. Run the detector again to refresh its score distribution and counts.</p>}
           </> : <p className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">Run the detector to generate a holdout anomaly, score the fixed chronological series, and inspect the measured score distribution.</p>}
         </section>

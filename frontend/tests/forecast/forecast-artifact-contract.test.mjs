@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { compareGuestLabRunArtifacts, validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
 import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
-import { runForecastExperiment } from "../../src/lib/forecast/baselines.mjs";
+import { runAnomalyExperiment, runForecastExperiment } from "../../src/lib/forecast/baselines.mjs";
 
 const forecastConfig = (overrides = {}) => ({
   length: 96,
@@ -26,6 +26,20 @@ async function artifact(config = forecastConfig(), runId = "forecast-run-1", res
     provenance: { engine: "JavaScript Web Worker", algorithm: "forecasting", seed: config.seed },
     config_field: "config",
     payload: { config, result: runForecastExperiment(resultConfig) },
+  });
+}
+
+async function anomalyArtifact(forecast = forecastConfig(), runId = "forecast-anomaly-1", options = { threshold: 4, impulseMagnitude: 12 }) {
+  const series = runForecastExperiment(forecast).series;
+  return createRunArtifactEnvelope({
+    run_id: runId,
+    module_id: "forecast-anomaly",
+    execution_mode: "live-local",
+    created_at: "2026-12-09T00:00:00.000Z",
+    engine_id: "JavaScriptEngine",
+    provenance: { engine: "JavaScript Web Worker", algorithm: "forecast-anomaly", seed: forecast.seed },
+    config_field: "config",
+    payload: { config: { forecast, ...options }, result: runAnomalyExperiment(series, forecast, options) },
   });
 }
 
@@ -86,4 +100,45 @@ test("compares baseline errors only for the same source sequence and fixed-origi
   const splitMismatch = compareGuestLabRunArtifacts(baseline, differentHoldout);
   assert.equal(splitMismatch.compatible, false);
   assert.deepEqual(splitMismatch.metrics, []);
+});
+
+test("accepts deterministic finite anomaly artifacts and rejects changed results or provenance", async () => {
+  const saved = await anomalyArtifact();
+  const validated = await validateGuestLabRunArtifact(saved);
+  assert.equal(validated.module_id, "forecast-anomaly");
+  assert.equal(validated.payload.result.injectedIndex, 84);
+
+  const changed = structuredClone(saved.payload.result);
+  changed.metrics.falsePositive += 1;
+  const forged = await createRunArtifactEnvelope({
+    run_id: "forecast-anomaly-forged",
+    module_id: "forecast-anomaly",
+    execution_mode: "live-local",
+    created_at: "2026-12-09T00:00:00.000Z",
+    engine_id: "JavaScriptEngine",
+    provenance: saved.provenance,
+    config_field: "config",
+    payload: { config: saved.payload.config, result: changed },
+  });
+  await assert.rejects(validateGuestLabRunArtifact(forged), /contract/u);
+
+  const wrongSeed = await createRunArtifactEnvelope({
+    run_id: "forecast-anomaly-wrong-seed",
+    module_id: "forecast-anomaly",
+    execution_mode: "live-local",
+    created_at: "2026-12-09T00:00:00.000Z",
+    engine_id: "JavaScriptEngine",
+    provenance: { ...saved.provenance, seed: 43 },
+    config_field: "config",
+    payload: { config: saved.payload.config, result: saved.payload.result },
+  });
+  await assert.rejects(validateGuestLabRunArtifact(wrongSeed), /contract/u);
+});
+
+test("keeps zero-MAD infinite anomaly scores out of finite-JSON artifacts", async () => {
+  const forecast = forecastConfig({ noiseStd: 0 });
+  const series = runForecastExperiment(forecast).series;
+  const result = runAnomalyExperiment(series, forecast, { threshold: 4, impulseMagnitude: 12 });
+  assert.ok(result.scores.some((point) => !Number.isFinite(point.score)));
+  await assert.rejects(anomalyArtifact(forecast, "forecast-anomaly-infinite"), /finite numeric values/u);
 });
