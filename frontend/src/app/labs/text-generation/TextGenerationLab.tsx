@@ -9,6 +9,8 @@ import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinat
 import type { ExperimentEvent } from "@/lib/compute/worker-contract";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 
 const MAX_NEW_TOKENS = 6;
 
@@ -73,9 +75,19 @@ export function TextGenerationLab() {
   const [running, setRunning] = useState(false);
   const [runStatus, setRunStatus] = useState("");
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
+  const [runMeta, setRunMeta] = useState<{
+    runId: string;
+    completedAt: string;
+    provenance: Record<string, unknown>;
+    snapshot: { prompt: string; options: SamplingOptions };
+  } | null>(null);
   const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
   const activeRunRef = useRef<string | null>(null);
   const generationRef = useRef(0);
+  const currentOptions: SamplingOptions = { mode, seed, temperature, topK, topP, repetitionPenalty, maxNewTokens };
+  const currentSnapshot = { prompt, options: currentOptions };
+  const resultMatchesCurrentControls = result !== null && runMeta !== null
+    && JSON.stringify(runMeta.snapshot) === JSON.stringify(currentSnapshot);
 
   function coordinator() {
     return coordinatorRef.current ?? (coordinatorRef.current = new JavaScriptRunCoordinator({
@@ -101,7 +113,8 @@ export function TextGenerationLab() {
     event.preventDefault();
     if (activeRunRef.current) cancelRun();
     const generation = ++generationRef.current;
-    const options: SamplingOptions = { mode, seed, temperature, topK, topP, repetitionPenalty, maxNewTokens };
+    const snapshot = { prompt, options: { ...currentOptions } };
+    const options = snapshot.options;
     setError("");
     setRunning(true);
     setRunStatus("Starting the fixed-weight local sampling worker…");
@@ -119,6 +132,7 @@ export function TextGenerationLab() {
       if (generation !== generationRef.current) return;
       const verified = validateSamplingResult(output.result, prompt, options);
       setResult(verified);
+      setRunMeta({ runId: task.runId, completedAt: output.completedAt, provenance: output.provenance, snapshot });
       setElapsedMs(output.provenance.worker_elapsed_ms ?? null);
       setRunStatus("The worker completed the requested decoding steps. No network or model provider was used.");
     } catch (runError) {
@@ -241,6 +255,7 @@ export function TextGenerationLab() {
                 <h2 id="sampling-output-heading" className="text-lg font-semibold">Decoded output</h2>
                 {result && <button type="button" onClick={exportRun} className="rounded-md border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/40">Export JSON evidence</button>}
               </div>
+              {result && !resultMatchesCurrentControls && <p role="status" className="mt-3 rounded-md border border-amber-700/30 bg-amber-500/10 p-3 text-sm">The displayed result belongs to earlier prompt or decoding settings. Rerun before saving it as the current experiment.</p>}
               {result ? <>
                 <p className="mt-3 rounded-lg bg-muted/40 p-4 font-mono text-base leading-7" aria-live="polite">{result.prompt}{result.generatedText && !result.generatedText.startsWith(".") ? " " : ""}<span className="text-primary">{result.generatedText || "(no token generated)"}</span></p>
                 <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -259,6 +274,19 @@ export function TextGenerationLab() {
                   <p className="mt-1 text-xs text-muted-foreground">Blue = prompt plus [BOS]; accent = generated tokens; gray = available positions. Prompt tokens are real tokenizer outputs; the model has 8 total positions.</p>
                 </div>
                 {result.truncatedByContext && <p role="status" className="mt-3 rounded-md border border-amber-700/30 bg-amber-500/10 p-3 text-sm">The prompt and generated tokens reached the fixed context limit. The requested token budget was capped explicitly.</p>}
+                {runMeta && resultMatchesCurrentControls && !running && <div className="mt-4 space-y-2">
+                  <p className="text-xs leading-5 text-muted-foreground">Saving stores this prompt and its complete token-distribution trace in this browser’s local workspace. Nothing is uploaded.</p>
+                  <SaveGuestLabArtifactButton title="Next-token sampling" buildEnvelope={() => createRunArtifactEnvelope({
+                    run_id: runMeta.runId,
+                    module_id: "text-generation",
+                    execution_mode: "live-local",
+                    created_at: runMeta.completedAt,
+                    engine_id: "JavaScriptEngine",
+                    provenance: runMeta.provenance,
+                    config_field: "config",
+                    payload: { config: { prompt: runMeta.snapshot.prompt, options: { ...runMeta.snapshot.options } }, result: result as unknown as Record<string, unknown> },
+                  })} />
+                </div>}
               </> : <p className="mt-3 rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">Run decoding to see each exact choice and the distribution that produced it.</p>}
             </div>
 

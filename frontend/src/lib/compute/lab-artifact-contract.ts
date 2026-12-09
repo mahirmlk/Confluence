@@ -2,9 +2,10 @@ import { unwrapRunArtifactEnvelope, type RunArtifactEnvelope } from "./run-artif
 import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_EVALUATOR_VERSION, type MetricValue, type PipelineEvaluation } from "./pipeline-evaluation.ts";
 import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "../forecast/baselines.mjs";
 import { inspectVectors, type VectorInspection } from "../math/vector-core.mjs";
+import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -252,6 +253,21 @@ function validateVectors(payload: Record<string, unknown>, provenance: Record<st
   } catch { return false; }
 }
 
+function validateTextGeneration(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
+  const config = payload.config;
+  if (!keysAre(config, ["prompt", "options"]) || !boundedText(config.prompt, 120) || !config.prompt.trim()
+    || !isRecord(config.options) || !keysAre(config.options, ["mode", "seed", "temperature", "topK", "topP", "repetitionPenalty", "maxNewTokens"])
+    || provenance.algorithm !== "text-generation" || provenance.seed !== config.options.seed) return false;
+  try {
+    const expected = runSamplingExperiment(config.prompt, config.options as unknown as SamplingOptions);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected as SamplingResult));
+  } catch { return false; }
+}
+
 function validatePipelineEvaluationPayload(payload: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "evaluation", "summary"]) || !isRecord(payload.config) || !isRecord(payload.evaluation) || !isRecord(payload.summary)) return false;
   const config = payload.config;
@@ -333,6 +349,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                 ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateForecastAnomaly(payload, envelope.provenance)
                 : envelope.module_id === "vectors"
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateVectors(payload, envelope.provenance)
+                  : envelope.module_id === "text-generation"
+                    ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
               : envelope.config_field === "config" && ((envelope.engine_id === "PyodideEngine" && envelope.execution_mode === "live-local") || (envelope.engine_id === "ReplayEngine" && envelope.execution_mode === "recorded-replay")) && validatePipelineEvaluationPayload(payload);
   if (!valid) throw new Error("The run artifact payload does not match its module's supported recorded-result contract.");
   return envelope;
