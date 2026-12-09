@@ -73,19 +73,21 @@ function compareVision(baseline: RunArtifactEnvelope, candidate: RunArtifactEnve
     || !isRecord(before.metrics) || !isRecord(after.metrics)) {
     return result(false, "Vision comparison requires results from the same fixed, versioned synthetic-image fixture.");
   }
+  const beforeMetrics = before.metrics as JsonRecord;
+  const afterMetrics = after.metrics as JsonRecord;
   const counts = ["truePositive", "falsePositive", "falseNegative", "trueNegative"] as const;
   const countRows = counts.map((key): [string, number | null, number | null, string] => [
     key === "truePositive" ? "True-positive pixels" : key === "falsePositive" ? "False-positive pixels" : key === "falseNegative" ? "False-negative pixels" : "True-negative pixels",
-    readNumber(before.metrics[key]),
-    readNumber(after.metrics[key]),
+    readNumber(beforeMetrics[key]),
+    readNumber(afterMetrics[key]),
     "pixels",
   ]);
-  const tpBefore = readNumber(before.metrics.truePositive);
-  const fpBefore = readNumber(before.metrics.falsePositive);
-  const fnBefore = readNumber(before.metrics.falseNegative);
-  const tpAfter = readNumber(after.metrics.truePositive);
-  const fpAfter = readNumber(after.metrics.falsePositive);
-  const fnAfter = readNumber(after.metrics.falseNegative);
+  const tpBefore = readNumber(beforeMetrics.truePositive);
+  const fpBefore = readNumber(beforeMetrics.falsePositive);
+  const fnBefore = readNumber(beforeMetrics.falseNegative);
+  const tpAfter = readNumber(afterMetrics.truePositive);
+  const fpAfter = readNumber(afterMetrics.falsePositive);
+  const fnAfter = readNumber(afterMetrics.falseNegative);
   if ([...countRows, ["", tpBefore, tpAfter, ""], ["", fpBefore, fpAfter, ""], ["", fnBefore, fnAfter, ""]]
     .some(([, left, right]) => left === null || right === null || !Number.isInteger(left) || !Number.isInteger(right))) {
     return result(false, "A saved vision confusion count is incomplete or invalid.");
@@ -93,9 +95,9 @@ function compareVision(baseline: RunArtifactEnvelope, candidate: RunArtifactEnve
   const precision = (tp: number, fp: number) => tp + fp === 0 ? null : tp / (tp + fp);
   const recall = (tp: number, fn: number) => tp + fn === 0 ? null : tp / (tp + fn);
   const rows: Array<[string, number | null, number | null, string]> = [
-    ["Pixel accuracy", readNumber(before.metrics.pixelAccuracy), readNumber(after.metrics.pixelAccuracy), "fraction"],
-    ["Intersection over union", readNumber(before.metrics.iou), readNumber(after.metrics.iou), "fraction"],
-    ["Dice coefficient", readNumber(before.metrics.dice), readNumber(after.metrics.dice), "fraction"],
+    ["Pixel accuracy", readNumber(beforeMetrics.pixelAccuracy), readNumber(afterMetrics.pixelAccuracy), "fraction"],
+    ["Intersection over union", readNumber(beforeMetrics.iou), readNumber(afterMetrics.iou), "fraction"],
+    ["Dice coefficient", readNumber(beforeMetrics.dice), readNumber(afterMetrics.dice), "fraction"],
     ["Precision", precision(tpBefore!, fpBefore!), precision(tpAfter!, fpAfter!), "fraction"],
     ["Recall", recall(tpBefore!, fnBefore!), recall(tpAfter!, fnAfter!), "fraction"],
     ...countRows,
