@@ -66,7 +66,10 @@ function closeEnough(actual: number, expected: number): boolean {
 
 function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sanitized = false, allowLegacyCases = false): value is ModelAutopsyResponse | ModelAutopsyArtifactResult {
   if (!isRecord(value) || !isRecord(value.config) || !isInteger(value.config.n_samples)) return false;
+  if (!isRecord(value.split) || !Array.isArray(value.split.train_sample_ids) || !Array.isArray(value.split.holdout_sample_ids)) return false;
   const sampleCount = value.config.n_samples;
+  const trainSampleIds = value.split.train_sample_ids;
+  const holdoutSampleIds = value.split.holdout_sample_ids;
   const responseKeys = ["schema_version", "provenance", "config", "split", "feature_names", "metrics", "cases", "failures", "failure_count", "returned_failure_count", "truncated", "limitations"];
   const legacyResponseKeys = responseKeys.filter((key) => key !== "cases");
   if (!isRecord(value) || !(exactKeys(value, responseKeys) || (allowLegacyCases && exactKeys(value, legacyResponseKeys)))
@@ -92,14 +95,14 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     || !isFiniteNumber(value.split.test_fraction) || value.split.test_fraction !== value.config.test_fraction
     || value.split.random_state !== value.config.random_state || !boundedString(value.split.note, 512)
     || !Array.isArray(value.split.train_sample_ids) || value.split.train_sample_ids.length !== value.split.train_size
-    || !value.split.train_sample_ids.every((item) => isInteger(item) && item >= 0 && item < sampleCount)
+    || !trainSampleIds.every((item) => isInteger(item) && item >= 0 && item < sampleCount)
     || new Set(value.split.train_sample_ids).size !== value.split.train_sample_ids.length
     || !Array.isArray(value.split.holdout_sample_ids) || value.split.holdout_sample_ids.length !== value.split.test_size
-    || !value.split.holdout_sample_ids.every((item) => isInteger(item) && item >= 0 && item < sampleCount)
+    || !holdoutSampleIds.every((item) => isInteger(item) && item >= 0 && item < sampleCount)
     || new Set(value.split.holdout_sample_ids).size !== value.split.holdout_sample_ids.length
-    || value.split.train_sample_ids.some((item) => value.split.holdout_sample_ids.includes(item))
+    || trainSampleIds.some((item) => holdoutSampleIds.includes(item))
     || config.source.holdoutRowIds.length !== value.split.test_size
-    || (config.source.kind !== "uploaded-csv" && config.source.holdoutRowIds.some((rowId, index) => rowId !== String(value.split.holdout_sample_ids[index])))
+    || (config.source.kind !== "uploaded-csv" && config.source.holdoutRowIds.some((rowId, index) => rowId !== String(holdoutSampleIds[index])))
     || !Array.isArray(value.feature_names) || value.feature_names.length < 1 || value.feature_names.length > 32
     || !value.feature_names.every((item) => boundedString(item, 128)) || JSON.stringify(value.feature_names) !== JSON.stringify(config.source.featureNames)
     || !isRecord(value.metrics) || !exactKeys(value.metrics, ["accuracy", "balanced_accuracy", "errors", "total", "per_class", "confusion_matrix"])
@@ -136,7 +139,7 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     for (let index = 0; index < value.cases.length; index += 1) {
       const item = value.cases[index];
       if (!isRecord(item) || !exactKeys(item, ["sample_id", "expected_class", "predicted_class", "probabilities"])
-        || item.sample_id !== value.split.holdout_sample_ids[index]
+        || item.sample_id !== holdoutSampleIds[index]
         || !isInteger(item.expected_class) || item.expected_class < 0 || item.expected_class >= classes.length
         || !isInteger(item.predicted_class) || item.predicted_class < 0 || item.predicted_class >= classes.length) return false;
       caseMatrix[item.expected_class][item.predicted_class] += 1;
@@ -172,7 +175,7 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     && (!Object.hasOwn(value, "cases") || (caseOutcomes.get(failure.sample_id)?.expected === failure.expected_class
       && caseOutcomes.get(failure.sample_id)?.predicted === failure.predicted_class))
     && (config.source.kind !== "uploaded-csv" || boundedString(failure.source_row_id, 256))
-    && config.source.holdoutRowIds[value.split.holdout_sample_ids.indexOf(failure.sample_id)] === (config.source.kind === "uploaded-csv" ? failure.source_row_id : String(failure.sample_id))
+    && config.source.holdoutRowIds[holdoutSampleIds.indexOf(failure.sample_id)] === (config.source.kind === "uploaded-csv" ? failure.source_row_id : String(failure.sample_id))
     && isInteger(failure.expected_class) && failure.expected_class >= 0 && failure.expected_class < classes.length
     && isInteger(failure.predicted_class) && failure.predicted_class >= 0 && failure.predicted_class < classes.length
     && failure.expected_class !== failure.predicted_class
