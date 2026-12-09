@@ -132,9 +132,13 @@ function validateEngineProvenance(moduleId: string, engineId: string, provenance
   }
   if (engineId === "JavaScriptEngine") {
     if (!["generative-diffusion", "vectors", "forecasting", "forecast-anomaly", "reinforcement-learning", "text-generation", "computer-vision", "retrieval", "inference-efficiency"].includes(moduleId)) return false;
-    if (Object.keys(provenance).some((key) => !["engine", "algorithm", "seed", "worker_elapsed_ms"].includes(key))) return false;
+    const allowedKeys = moduleId === "forecast-anomaly"
+      ? ["engine", "algorithm", "operation", "seed", "worker_elapsed_ms"]
+      : ["engine", "algorithm", "seed", "worker_elapsed_ms"];
+    if (Object.keys(provenance).some((key) => !allowedKeys.includes(key))) return false;
     return provenance.engine === "JavaScript Web Worker"
-      && provenance.algorithm === moduleId
+      && provenance.algorithm === (moduleId === "forecast-anomaly" ? "forecasting" : moduleId)
+      && (moduleId !== "forecast-anomaly" || provenance.operation === "anomaly")
       && (provenance.seed === undefined || (Number.isInteger(provenance.seed) && (provenance.seed as number) >= 0 && (provenance.seed as number) <= 2147483647))
       && (provenance.worker_elapsed_ms === undefined
         || (Number.isInteger(provenance.worker_elapsed_ms) && (provenance.worker_elapsed_ms as number) >= 0 && (provenance.worker_elapsed_ms as number) <= 86_400_000));

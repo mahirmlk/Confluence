@@ -784,7 +784,7 @@ export default function ForecastLab() {
                 execution_mode: "live-local",
                 created_at: anomalyRunMeta.completedAt,
                 engine_id: "JavaScriptEngine",
-                provenance: { engine: "JavaScript Web Worker", algorithm: "forecast-anomaly", seed: anomalyResult.config.seed },
+                provenance: { engine: "JavaScript Web Worker", algorithm: "forecasting", operation: "anomaly", seed: anomalyResult.config.seed },
                 config_field: "config",
                 payload: {
                   config: { forecast: { ...anomalyResult.config }, threshold: anomalyResult.threshold, impulseMagnitude: anomalyResult.impulseMagnitude },

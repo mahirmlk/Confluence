@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { formatVector, VECTOR_LIMITS, type VectorInspection } from "@/lib/math/vector-core.mjs";
 
 type Preset = "projection" | "orthogonal" | "opposite";
@@ -295,6 +297,16 @@ export function VectorsLesson() {
                 </tbody>
               </table>
             </div>
+            {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Vectors" buildEnvelope={() => createRunArtifactEnvelope({
+              run_id: runMeta.runId,
+              module_id: "vectors",
+              execution_mode: "live-local",
+              created_at: runMeta.completedAt,
+              engine_id: "JavaScriptEngine",
+              provenance: { engine: runMeta.source, algorithm: "vectors" },
+              config_field: "config",
+              payload: { config: { vectorA: [...a], vectorB: [...b] }, result: result as unknown as Record<string, unknown> },
+            })} />}
             </> : <p role={computeError ? "alert" : "status"} className="mt-4 text-sm text-muted-foreground">
               {isComputing ? "Computing the current coordinates in a local browser worker…" : computeError || "Waiting for a local result."}
             </p>}

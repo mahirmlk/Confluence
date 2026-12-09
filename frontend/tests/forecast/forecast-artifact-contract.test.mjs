@@ -37,7 +37,7 @@ async function anomalyArtifact(forecast = forecastConfig(), runId = "forecast-an
     execution_mode: "live-local",
     created_at: "2026-12-09T00:00:00.000Z",
     engine_id: "JavaScriptEngine",
-    provenance: { engine: "JavaScript Web Worker", algorithm: "forecast-anomaly", seed: forecast.seed },
+    provenance: { engine: "JavaScript Web Worker", algorithm: "forecasting", operation: "anomaly", seed: forecast.seed },
     config_field: "config",
     payload: { config: { forecast, ...options }, result: runAnomalyExperiment(series, forecast, options) },
   });
