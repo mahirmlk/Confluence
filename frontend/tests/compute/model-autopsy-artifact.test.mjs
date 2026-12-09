@@ -138,6 +138,50 @@ test("uploaded artifacts preserve ordered source-row linkage without storing the
   assert.equal(validateModelAutopsyArtifactPayload(changedRow), false);
 });
 
+test("uploaded Pyodide source identity binds the complete ordered holdout to its CSV digest", () => {
+  const sourceSha256 = "d".repeat(64);
+  const sourceRows = Array.from({ length: 10 }, (_, index) => `${sourceSha256}:${index + 30}`);
+  const uploadedSource = {
+    ...structuredClone(source),
+    kind: "uploaded-csv",
+    fingerprint: "b".repeat(64),
+    label: "uploaded-csv",
+    holdoutRowIds: sourceRows,
+  };
+  const measured = response({ uploaded: true });
+  measured.failures[0].source_row_id = sourceRows[4];
+  measured.local_source_identity = {
+    kind: "uploaded-csv",
+    source_sha256: sourceSha256,
+    row_count: 40,
+    holdout_source_row_ids: [...sourceRows],
+  };
+  const payload = createModelAutopsyArtifactPayload(config("baseline", null, { source: uploadedSource }), measured);
+  assert.equal(validateModelAutopsyArtifactPayload(payload), true);
+  assert.deepEqual(payload.result.local_source_identity.holdout_source_row_ids, sourceRows);
+
+  const reordered = structuredClone(payload);
+  reordered.result.local_source_identity.holdout_source_row_ids.reverse();
+  assert.equal(validateModelAutopsyArtifactPayload(reordered), false);
+  const wrongDigest = structuredClone(payload);
+  wrongDigest.result.local_source_identity.source_sha256 = "e".repeat(64);
+  assert.equal(validateModelAutopsyArtifactPayload(wrongDigest), false);
+  const foreignSource = createModelAutopsyArtifactPayload(config("baseline"), response());
+  foreignSource.result.local_source_identity = structuredClone(measured.local_source_identity);
+  assert.equal(validateModelAutopsyArtifactPayload(foreignSource), false);
+
+  const uppercaseSourceRows = sourceRows.map((rowId) => `${sourceSha256.toUpperCase()}:${rowId.split(":")[1]}`);
+  const uppercaseSource = { ...uploadedSource, holdoutRowIds: uppercaseSourceRows };
+  const uppercaseResult = response({ uploaded: true });
+  uppercaseResult.failures[0].source_row_id = uppercaseSourceRows[4];
+  uppercaseResult.local_source_identity = {
+    ...structuredClone(measured.local_source_identity),
+    holdout_source_row_ids: uppercaseSourceRows,
+  };
+  const uppercasePayload = createModelAutopsyArtifactPayload(config("baseline", null, { source: uppercaseSource }), uppercaseResult);
+  assert.equal(validateModelAutopsyArtifactPayload(uppercasePayload), true);
+});
+
 test("comparison requires exact ordered source/split identity and explicit candidate linkage", () => {
   const baseline = envelope("autopsy-baseline", createModelAutopsyArtifactPayload(config("baseline"), response()));
   const candidatePayload = createModelAutopsyArtifactPayload(config("candidate", "autopsy-baseline"), response({ candidate: true }));

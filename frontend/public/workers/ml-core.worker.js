@@ -837,6 +837,22 @@ result = build_failure_autopsy(
 )
 for failure in result["failures"]:
     failure["source_row_id"] = request["row_ids"][failure["sample_id"]]
+holdout_sample_ids = result["split"]["holdout_sample_ids"]
+if (len(holdout_sample_ids) != result["split"]["test_size"] or any(
+    not isinstance(sample_id, int) or sample_id < 0 or sample_id >= len(request["row_ids"])
+    for sample_id in holdout_sample_ids
+)):
+    raise ValueError("Local Autopsy returned an invalid ordered holdout identity.")
+holdout_source_row_ids = [request["row_ids"][sample_id] for sample_id in holdout_sample_ids]
+source_prefix = request["source_sha256"].lower() + ":"
+if any(not row_id.lower().startswith(source_prefix) for row_id in holdout_source_row_ids):
+    raise ValueError("Local Autopsy holdout rows do not match the uploaded CSV fingerprint.")
+result["local_source_identity"] = {
+    "kind": "uploaded-csv",
+    "source_sha256": request["source_sha256"].lower(),
+    "row_count": len(request["row_ids"]),
+    "holdout_source_row_ids": holdout_source_row_ids,
+}
 result["provenance"]["scikit_learn_version"] = sklearn.__version__
 json.dumps(result)
 `);

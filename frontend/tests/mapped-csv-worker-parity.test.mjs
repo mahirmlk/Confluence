@@ -54,6 +54,10 @@ test("mapped CSV fixture matches the fixed Pyodide worker source contract", asyn
   assert.match(worker, /test_fraction=request\["test_fraction"\]/u);
   assert.match(worker, /random_state=request\["random_state"\]/u);
   assert.match(worker, /failure\["source_row_id"\] = request\["row_ids"\]\[failure\["sample_id"\]\]/u);
+  assert.match(worker, /holdout_sample_ids = result\["split"\]\["holdout_sample_ids"\]/u);
+  assert.match(worker, /holdout_source_row_ids = \[request\["row_ids"\]\[sample_id\] for sample_id in holdout_sample_ids\]/u);
+  assert.match(worker, /result\["local_source_identity"\] = \{[\s\S]*?"source_sha256": request\["source_sha256"\]\.lower\(\),[\s\S]*?"row_count": len\(request\["row_ids"\]\),[\s\S]*?"holdout_source_row_ids": holdout_source_row_ids/u);
+  assert.match(worker, /holdout rows do not match the uploaded CSV fingerprint/u);
 
   assert.match(ui, /operation: "uploaded-classification"/u);
   assert.match(ui, /operation: "uploaded-autopsy"/u);

@@ -227,6 +227,13 @@ export interface ModelAutopsyResponse {
   returned_failure_count: number;
   truncated: boolean;
   limitations: string[];
+  /** Added only by local uploaded-CSV Pyodide runs; API responses omit this private source linkage. */
+  local_source_identity?: {
+    kind: "uploaded-csv";
+    source_sha256: string;
+    row_count: number;
+    holdout_source_row_ids: string[];
+  };
 }
 
 export async function getModelAutopsy(

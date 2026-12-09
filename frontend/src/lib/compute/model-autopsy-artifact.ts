@@ -76,7 +76,13 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
   const failures = value.failures;
   const responseKeys = ["schema_version", "provenance", "config", "split", "feature_names", "metrics", "cases", "failures", "failure_count", "returned_failure_count", "truncated", "limitations"];
   const legacyResponseKeys = responseKeys.filter((key) => key !== "cases");
-  if (!isRecord(value) || !(exactKeys(value, responseKeys) || (allowLegacyCases && exactKeys(value, legacyResponseKeys)))
+  const hasLocalSourceIdentity = Object.hasOwn(value, "local_source_identity");
+  const responseKeysWithSourceIdentity = [...responseKeys, "local_source_identity"];
+  const legacyResponseKeysWithSourceIdentity = [...legacyResponseKeys, "local_source_identity"];
+  if (!isRecord(value) || !(exactKeys(value, responseKeys)
+    || (allowLegacyCases && exactKeys(value, legacyResponseKeys))
+    || (hasLocalSourceIdentity && config.source.kind === "uploaded-csv" && exactKeys(value, responseKeysWithSourceIdentity))
+    || (hasLocalSourceIdentity && allowLegacyCases && config.source.kind === "uploaded-csv" && exactKeys(value, legacyResponseKeysWithSourceIdentity)))
     || value.schema_version !== 1 || !isRecord(value.provenance) || !exactKeys(value.provenance, ["engine", "model_class", "python_version", "numpy_version", "scikit_learn_version", "computed_at"])
     || value.provenance.engine !== "Pyodide Web Worker" || !boundedString(value.provenance.model_class, 128)
     || !boundedString(value.provenance.python_version, 64) || !boundedString(value.provenance.numpy_version, 64)
@@ -121,6 +127,18 @@ function validateResponse(value: unknown, config: ModelAutopsyArtifactConfig, sa
     || value.failure_count !== value.metrics.errors || value.returned_failure_count !== failures.length
     || value.returned_failure_count !== Math.min(value.failure_count, failures.length) || value.truncated !== (value.failure_count > value.returned_failure_count)
     || !Array.isArray(value.limitations) || value.limitations.length > 32 || !value.limitations.every((item) => boundedString(item, 512))) return false;
+
+  if (hasLocalSourceIdentity) {
+    const identity = value.local_source_identity;
+    if (config.source.kind !== "uploaded-csv" || !isRecord(identity)
+      || !exactKeys(identity, ["kind", "source_sha256", "row_count", "holdout_source_row_ids"])
+      || identity.kind !== "uploaded-csv" || typeof identity.source_sha256 !== "string" || !/^[a-f0-9]{64}$/u.test(identity.source_sha256)
+      || !isInteger(identity.row_count) || identity.row_count !== config.source.rowCount
+      || !Array.isArray(identity.holdout_source_row_ids) || identity.holdout_source_row_ids.length !== holdoutSampleIds.length
+      || !identity.holdout_source_row_ids.every((rowId, index) => boundedString(rowId, 256)
+        && rowId === config.source.holdoutRowIds[index]
+        && rowId.toLowerCase().startsWith(`${identity.source_sha256}:`))) return false;
+  }
 
   const featureNames = value.feature_names as string[];
   const classes = perClass;
