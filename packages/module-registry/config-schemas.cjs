@@ -224,6 +224,12 @@ const CONFIG_SCHEMAS = Object.freeze({
       vector: array(number(-5, 5), 2, 2),
     }),
   }),
+  "matrix-svd": Object.freeze({
+    version: 1,
+    schema: object({
+      matrix: array(array(number(-3, 3), 2, 2), 2, 2),
+    }),
+  }),
   forecasting: Object.freeze({
     version: 1,
     schema: alternatives(

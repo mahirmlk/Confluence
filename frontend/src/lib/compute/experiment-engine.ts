@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -435,6 +435,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded vector-geometry worker is available; results use the existing double-precision formulas."
         : experiment.moduleId === "matrices"
           ? "The bounded matrix-transform worker is available; results use the existing double-precision 2×2 formulas."
+        : experiment.moduleId === "matrix-svd"
+          ? "The bounded matrix-SVD worker is available; results use the existing double-precision 2×2 formulas with verified reconstruction."
           : experiment.moduleId === "forecasting"
             ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
             : experiment.moduleId === "reinforcement-learning"
@@ -475,6 +477,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the vector lesson's declared two-dimensional input bound; execution time and memory are not estimated for this device."
         : labModule.id === "matrices"
           ? "This is the matrix lesson's declared 2×2 entry and vector bounds; execution time and memory are not estimated for this device."
+        : labModule.id === "matrix-svd"
+          ? "This is the SVD lesson's declared 2×2 entry bound; execution time and memory are not estimated for this device."
           : labModule.id === "forecasting"
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
             : labModule.id === "reinforcement-learning"
@@ -557,6 +561,14 @@ export class JavaScriptEngine implements ComputeEngine {
           attempt_id: experiment.attemptId,
           matrix: experiment.request.matrix,
           vector: experiment.request.vector,
+          }
+        : moduleId === "matrix-svd"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          matrix: experiment.request.matrix,
           }
           : {
             type: "run",
@@ -643,6 +655,15 @@ export class JavaScriptEngine implements ComputeEngine {
       return [request.vectorA, request.vectorB].every((vector) => Array.isArray(vector) && Object.getPrototypeOf(vector) === Array.prototype
         && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.length === 2
         && vector.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 5));
+    }
+    if (moduleId === "matrix-svd") {
+      if (Object.keys(request).length !== 1 || !Object.hasOwn(request, "matrix")) return false;
+      const boundedPair = (value: unknown) => Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype
+        && Object.keys(value).length === 2 && Object.keys(value).every((key, index) => key === String(index)) && value.length === 2
+        && value.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 3);
+      return Array.isArray(request.matrix) && Object.getPrototypeOf(request.matrix) === Array.prototype
+        && Object.keys(request.matrix).length === 2 && Object.keys(request.matrix).every((key, index) => key === String(index))
+        && request.matrix.length === 2 && request.matrix.every((row) => boundedPair(row));
     }
     if (moduleId === "matrices") {
       if (Object.keys(request).length !== 2 || !Object.hasOwn(request, "matrix") || !Object.hasOwn(request, "vector")) return false;
