@@ -21,6 +21,14 @@ const diffusionOptions = object({
   seed: integer(0, 2_147_483_647),
 });
 
+const flowMatchingOptions = object({
+  targetId: enumeration("two-blobs", "shifted-blob"),
+  particleCount: integer(32, 512),
+  steps: integer(8, 64),
+  method: enumeration("euler", "midpoint"),
+  seed: integer(0, 9_999),
+  });
+
 const forecastConfig = object({
   length: integer(48, 240),
   period: integer(2, 24),
@@ -197,6 +205,10 @@ const CONFIG_SCHEMAS = Object.freeze({
   "generative-diffusion": Object.freeze({
     version: 1,
     schema: object({ options: diffusionOptions }),
+  }),
+  "flow-matching": Object.freeze({
+    version: 1,
+    schema: object({ options: flowMatchingOptions }),
   }),
   vectors: Object.freeze({
     version: 1,

@@ -71,6 +71,7 @@
     "test:mapped-csv-worker-parity": "node --test tests/mapped-csv-worker-parity.test.mjs",
     "test:recommendation-worker-route": "node --test tests/recommendation-worker-route.test.mjs",
     "test:diffusion": "node --test tests/generative/diffusion-core.test.mjs",
+    "test:flow-core": "node --test tests/generative/flow-core.test.mjs",
     "test:text-generation": "node --test tests/transformer/sampling.test.mjs tests/llm/sampling-controls.test.mjs",
     "test:text-generation-route": "node --test tests/text-generation/worker-route.test.mjs",
     "test:forecast": "node --test tests/forecast/baselines.test.mjs tests/forecast/route-ui.test.mjs",
