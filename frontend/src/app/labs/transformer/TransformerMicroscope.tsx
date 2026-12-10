@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MAX_PROMPT_CHARS, MODEL_PROVENANCE, outputVocabulary, type TinyTransformerResult } from "@/lib/transformer/tiny-transformer";
 import { createDefaultLoraFactors, type LoraFactors, type LoraUpdate } from "@/lib/transformer/lora-adapter";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import type { ExperimentEvent } from "@/lib/compute/worker-contract";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@/lib/transformer/experiment";
@@ -288,6 +290,7 @@ export function TransformerMicroscope() {
     result: TransformerWorkerResult;
   } | null>(null);
   const [status, setStatus] = useState<TransformerStatus>("idle");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [progress, setProgress] = useState("Preparing the bounded transformer worker…");
   const [error, setError] = useState("");
   const [head, setHead] = useState(0);
@@ -322,6 +325,8 @@ export function TransformerMicroscope() {
       if (generation !== generationRef.current) return;
       if (event.type === "queued" || event.type === "progress") setProgress(event.message);
       else if (event.type === "started") setProgress("Computing base and adapted causal forward passes locally…");
+    }, (estimate) => {
+      if (generation === generationRef.current) setComputeEstimate(estimate);
     });
     activeRunRef.current = runHandle.runId;
     void runHandle.promise.then(({ result: computed, provenance, completedAt }) => {
@@ -399,6 +404,7 @@ export function TransformerMicroscope() {
             <div className="flex gap-2"><button type="button" onClick={run} disabled={status === "running"} className="rounded-lg bg-indigo-700 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50">Run forward pass</button><button type="button" onClick={cancelRun} disabled={status !== "running"} className="rounded-lg border border-indigo-300 px-4 py-2 text-sm disabled:opacity-50">Cancel</button></div>
           </div>
           <p id="prompt-hint" className="mt-2 text-xs text-slate-500">Tiny vocabulary: the, cat, sat, on, mat, period. Unknown words map to [UNK]. Up to 7 text tokens; token IDs and source offsets are shown below.</p>
+          {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
           <p className="mt-2 text-xs text-slate-600" role="status" aria-live="polite">{progress}</p>
           {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
           {snapshot && <p className="mt-2 text-[11px] text-slate-500">Run {snapshot.runId} · {snapshot.provenance.engine} · {snapshot.provenance.worker_elapsed_ms ?? "unreported"} ms worker time · {snapshot.completedAt}</p>}

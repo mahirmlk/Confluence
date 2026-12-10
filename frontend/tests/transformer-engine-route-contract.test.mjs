@@ -19,6 +19,9 @@ test("Transformer Microscope routes the authored forward pass and LoRA kernels t
   ]);
 
   assert.match(component, /new JavaScriptRunCoordinator\(/u);
+  assert.match(component, /ComputeEstimateNote estimate=\{computeEstimate\}/u);
+  assert.match(component, /if \(generation === generationRef\.current\) setComputeEstimate\(estimate\)/u);
+  assert.match(component, /ComputeEstimateNote/u);
   assert.match(component, /new Worker\(new URL\("\.\/transformer\.worker\.ts"/u);
   assert.match(component, /onClick=\{cancelRun\}/u);
   assert.match(component, /role="status" aria-live="polite"/u);
