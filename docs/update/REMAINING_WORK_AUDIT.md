@@ -15,7 +15,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #42 | `codex/p5-flow-matching` | GEN-01, VIS-01–04, ARCH-02 | Flow-matching section on `/labs/generative`: exact analytic velocity field for Gaussian-mixture targets, Euler vs midpoint, reduced-motion playback, JSON evidence. Tests: flow 7/7, diffusion regressions green. |
 | #44 | `codex/p1-grounded-copilot-refresh` | COPILOT-01 | Integrated the dangling grounded-copilot commit onto the merged P1 tip; deterministic provider-off explainer at `/labs/copilot`, palette-wired. Copilot 6/6, workspace 61/61. |
 | #45 | `codex/p5-paper-attention` | PAPER-01 | First interactive paper page `/research/attention` with live masked-attention demo from the tiny-transformer fixture. Tests 4/4. |
-| — | `codex/p5-svd-foundations` | MATH-01 | `/labs/foundations/svd`: 2×2 SVD kernel (singular values/vectors, verified reconstruction, Eckart–Young rank-1 error, condition number), worker + registry + artifact wiring (catalog 19 → 20). Tests: svd 7/7, engine 12/12, api 70/70. |
+| #46 | `codex/p5-svd-foundations` | MATH-01 | `/labs/foundations/svd`: 2×2 SVD kernel (singular values/vectors, verified reconstruction, Eckart–Young rank-1 error, condition number), worker + registry + artifact wiring (catalog 19 → 20). Tests: svd 7/7, engine 12/12, api 70/70. |
+| — | `codex/p2-info-theory` | MATH-01 | `/labs/foundations/information-theory`: entropy/cross-entropy/KL/JS for two editable 4-outcome distributions with honest infinite-support handling (catalog 20 → 21). Tests: info 7/7, engine 12/12, api 70/70. |
 
 ## Requirement-by-requirement gaps
 
@@ -62,10 +63,10 @@ Gaps: license/redistribution rights unresolved (see P0); no time-series/image/te
 Evidence: train-only fitting in pipeline/Autopsy/diagnostics; chronological forecasting split; held-out sensitivity (no training fallback); corrected recommendation semantics.
 Gaps: multiclass calibration, regression intervals, grouped/time splits beyond forecasting, PCA-projection labeling consistency across all result types.
 
-### MATH-01 Foundations · `partial` (3 of 11 modules)
-Evidence: `/labs/foundations/vectors` (dot/cosine/projection); `/labs/foundations/matrices` (#41: transform, det, rank, inverse check, eigensystem incl. complex); `/labs/foundations/svd` (singular values/vectors, ellipse image, verified full reconstruction, Eckart–Young rank-1 error = σ₂, condition number, energy fractions; zero/singular cases report undefined honestly).
-Gaps (UPDATE.md §6.1 rows): span/bases, editable non-2×2 multiplication/image decomposition, derivatives/Jacobian/Hessian, chain rule/autodiff graph, probability/distributions, Bayes, statistics/sampling/CI, optimization (GD/momentum/Adam contours — partially in neural lab), information theory (entropy/KL/MI). Progression links exist (vectors→retrieval; matrices→classical ML; SVD→PCA/LoRA via lesson links) but entropy→LLM-loss link not yet built.
-Next PRs: `codex/p2-info-theory`, `codex/p2-bayes-foundation`, `codex/p2-discrete-probability`.
+### MATH-01 Foundations · `partial` (4 of 11 modules)
+Evidence: `/labs/foundations/vectors` (dot/cosine/projection); `/labs/foundations/matrices` (#41: transform, det, rank, inverse check, eigensystem incl. complex); `/labs/foundations/svd` (#46: singular values/vectors, ellipse image, verified full reconstruction, Eckart–Young rank-1 error = σ₂, condition number, energy fractions; zero/singular cases report undefined honestly); `/labs/foundations/information-theory` (entropy nats/bits, cross-entropy decomposition H+KL, asymmetric KL both directions, JS divergence; support mismatch reports infinite honestly).
+Gaps (UPDATE.md §6.1 rows): span/bases, editable non-2×2 multiplication/image decomposition, derivatives/Jacobian/Hessian, chain rule/autodiff graph, probability/distributions, Bayes, statistics/sampling/CI, optimization (GD/momentum/Adam contours — partially in neural lab), mutual information (discrete entropy/KL/JS shipped; MI/joint-distribution module remains). Progression links exist (vectors→retrieval; matrices→classical ML; SVD→PCA/LoRA; entropy→logistic-regression loss lesson link).
+Next PRs: `codex/p2-bayes-foundation`, `codex/p2-discrete-probability`, `codex/p2-chain-rule-autodiff`.
 
 ### ML-01 Pipelines · `partial`
 Evidence: PR #37 pipeline lab (ColumnTransformer, train-only transforms, selection/PCA, transformed samples, leakage lesson, code export); CSV mapping in `/app`.

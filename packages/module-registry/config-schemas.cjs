@@ -62,6 +62,12 @@ const validateGridworldLayout = (value) => {
     && config.obstacles.every((cell) => cell < cellCount && cell !== config.start && cell !== config.goal);
 };
 
+const validateInfoTheoryWeights = (value) => {
+  const hasPositive = (weights) => Array.isArray(weights)
+    && weights.some((weight) => typeof weight === "number" && weight > 0);
+  return hasPositive(value?.p) && hasPositive(value?.q);
+};
+
 const trainingOptions = object({
   interactionBudget: integer(0, 5000),
   alpha: number(0.01, 1),
@@ -228,6 +234,14 @@ const CONFIG_SCHEMAS = Object.freeze({
     version: 1,
     schema: object({
       matrix: array(array(number(-3, 3), 2, 2), 2, 2),
+    }),
+  }),
+  "info-theory": Object.freeze({
+    version: 1,
+    validate: validateInfoTheoryWeights,
+    schema: object({
+      p: array(number(0, 10), 4, 4),
+      q: array(number(0, 10), 4, 4),
     }),
   }),
   forecasting: Object.freeze({

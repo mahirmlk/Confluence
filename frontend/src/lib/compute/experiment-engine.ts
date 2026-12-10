@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -437,6 +437,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded matrix-transform worker is available; results use the existing double-precision 2×2 formulas."
         : experiment.moduleId === "matrix-svd"
           ? "The bounded matrix-SVD worker is available; results use the existing double-precision 2×2 formulas with verified reconstruction."
+        : experiment.moduleId === "info-theory"
+          ? "The bounded information-theory worker is available; results use exact discrete entropy/KL formulas with infinite values reported honestly."
           : experiment.moduleId === "forecasting"
             ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
             : experiment.moduleId === "reinforcement-learning"
@@ -479,6 +481,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the matrix lesson's declared 2×2 entry and vector bounds; execution time and memory are not estimated for this device."
         : labModule.id === "matrix-svd"
           ? "This is the SVD lesson's declared 2×2 entry bound; execution time and memory are not estimated for this device."
+        : labModule.id === "info-theory"
+          ? "This is the information-theory lesson's declared four-outcome weight bounds; execution time and memory are not estimated for this device."
           : labModule.id === "forecasting"
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
             : labModule.id === "reinforcement-learning"
@@ -570,6 +574,15 @@ export class JavaScriptEngine implements ComputeEngine {
           attempt_id: experiment.attemptId,
           matrix: experiment.request.matrix,
           }
+        : moduleId === "info-theory"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          p: experiment.request.p,
+          q: experiment.request.q,
+          }
           : {
             type: "run",
             request_id: requestId,
@@ -655,6 +668,14 @@ export class JavaScriptEngine implements ComputeEngine {
       return [request.vectorA, request.vectorB].every((vector) => Array.isArray(vector) && Object.getPrototypeOf(vector) === Array.prototype
         && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.length === 2
         && vector.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 5));
+    }
+    if (moduleId === "info-theory") {
+      if (Object.keys(request).length !== 2 || !Object.hasOwn(request, "p") || !Object.hasOwn(request, "q")) return false;
+      const boundedWeights = (value: unknown) => Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype
+        && Object.keys(value).length === 4 && Object.keys(value).every((key, index) => key === String(index)) && value.length === 4
+        && value.every((weight) => typeof weight === "number" && Number.isFinite(weight) && weight >= 0 && weight <= 10)
+        && value.some((weight) => (weight as number) > 0);
+      return boundedWeights(request.p) && boundedWeights(request.q);
     }
     if (moduleId === "matrix-svd") {
       if (Object.keys(request).length !== 1 || !Object.hasOwn(request, "matrix")) return false;

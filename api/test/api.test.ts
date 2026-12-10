@@ -48,7 +48,7 @@ test("public module catalog is sourced from the shared registry and preserves it
   const executableSchemaModules = body.modules.filter(({ capabilities }) => capabilities?.configSchema !== undefined).map(({ id }) => id).sort();
   assert.deepEqual(executableSchemaModules, [
     "agent-evaluation", "agent-guardrails", "agent-workflow", "classical-ml-workspace", "computer-vision", "flow-matching", "forecasting", "generative-diffusion",
-    "inference-efficiency", "logistic-regression", "matrices", "matrix-svd", "neural-network", "pipeline-engineering",
+    "inference-efficiency", "info-theory", "logistic-regression", "matrices", "matrix-svd", "neural-network", "pipeline-engineering",
     "reinforcement-learning", "retrieval", "text-generation", "tokenizer-position", "transformer-microscope", "vectors",
   ]);
 });
