@@ -3,6 +3,7 @@ import { LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget as getLocalClassifie
 import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalBuiltinClassificationDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "../compute/local-dataset-capabilities.ts";
 import { validateGuestLabRunArtifact, type GuestLabArtifactModule } from "../compute/lab-artifact-contract.ts";
 import type { RunArtifactEnvelope } from "../compute/run-artifact-envelope.ts";
+import { clearCsvHandoff } from "../datasets/csv-handoff.ts";
 import { actionableGuestStorageError, actionableGuestTransactionError } from "./storage-errors";
 
 export const GUEST_RUN_SCHEMA_VERSION = 1;
@@ -1183,6 +1184,60 @@ export function guestRunRowsCsv(run: GuestRunSnapshot): string {
   return [
     "feature_1,feature_2,target",
     ...run.result.points.X.map((point, index) => `${point[0]},${point[1]},${run.result.points.y[index]}`),
+    "",
+  ].join("\n");
+}
+
+/** Export only numeric diagnostics already recorded by the local worker.
+ * An empty value means that the saved run did not record a defined value; it
+ * is never replaced with a recomputed score or a fabricated zero.
+ */
+export function guestRunMetricsCsv(run: GuestRunSnapshot): string {
+  validateSavedRunForExport(run);
+  const csvCell = safeCsvCell;
+  const rows: [string, string, string][] = [];
+
+  if (run.config.family === "clustering") {
+    const metrics = run.result.metrics;
+    const entries: [string, string, number | undefined][] = [
+      ["Silhouette coefficient", "unitless", metrics.silhouette],
+      ["Davies–Bouldin index", "unitless", metrics.davies_bouldin],
+      ["Calinski–Harabasz index", "unitless", metrics.calinski_harabasz],
+    ];
+    // The shared K-Means implementation is the only local clusterer that
+    // records inertia; its feature-space sum of squared distances is not a
+    // unitless quality score.
+    if (run.config.algorithm === "kmeans") {
+      entries.push(["K-Means inertia", "squared clustering-space units", metrics.inertia]);
+    }
+    for (const [name, unit, value] of entries) {
+      rows.push([name, unit, value === undefined ? "" : String(value)]);
+    }
+  } else if (run.config.family === "dim-reduction") {
+    const info = run.result.info;
+    const variance = info.explained_variance;
+    if (Array.isArray(variance)) {
+      variance.forEach((value, index) => {
+        if (typeof value === "number" && Number.isFinite(value)) {
+          const metricName = run.config.algorithm === "lda" ? "LDA discriminant variance ratio" : "PCA explained variance ratio";
+          rows.push([`${metricName} · component ${index + 1}`, "proportion", String(value)]);
+        }
+      });
+    }
+    if (run.config.algorithm === "tsne" && typeof info.kl_divergence === "number" && Number.isFinite(info.kl_divergence)) {
+      rows.push(["t-SNE KL divergence", "unitless", String(info.kl_divergence)]);
+    }
+    if (run.config.algorithm === "isomap" && typeof info.reconstruction_error === "number" && Number.isFinite(info.reconstruction_error)) {
+      rows.push(["Isomap reconstruction error", "scikit-learn native diagnostic", String(info.reconstruction_error)]);
+    }
+  }
+  if (rows.length === 0) {
+    rows.push(["No measured metrics recorded for this run", "", ""]);
+  }
+
+  return [
+    "metric,unit,value",
+    ...rows.map((row) => row.map(csvCell).join(",")),
     "",
   ].join("\n");
 }
@@ -3097,6 +3152,9 @@ export async function clearGuestRuns(): Promise<void> {
 }
 
 export async function clearGuestWorkspace(): Promise<void> {
+  // The user-requested dataset handoff lives in its own IndexedDB database.
+  // Clear it only for the permanent all-local-data reset, not clearGuestRuns().
+  await clearCsvHandoff();
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([

@@ -597,6 +597,11 @@ async function accountIsDeleting(env: AuthEnvironment & { DB: D1Binding }, owner
   return state?.status === "deleting";
 }
 
+/** Keep private workspace reads closed after account deletion has been requested. */
+async function assertAccountNotDeleting(env: AuthEnvironment & { DB: D1Binding }, ownerId: string): Promise<void> {
+  if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+}
+
 function accountDeletionConflict(): WorkspaceError {
   return new WorkspaceError(409, "ACCOUNT_DELETION_IN_PROGRESS", "Private workspace deletion is in progress. Retry account deletion to finish removing stored data.");
 }
@@ -715,6 +720,7 @@ export async function syncBatch(env: AuthEnvironment, ownerId: string, batch: Sy
 
 export async function listRuns(env: AuthEnvironment, ownerId: string, url: URL): Promise<{ runs: RunManifest[]; nextCursor: string | null }> {
   assertStorage(env);
+  await assertAccountNotDeleting(env, ownerId);
   const allowedQueryKeys = new Set(["projectId", "limit", "cursor"]);
   for (const key of url.searchParams.keys()) {
     if (!allowedQueryKeys.has(key) || url.searchParams.getAll(key).length !== 1) {
@@ -771,6 +777,7 @@ export async function listRuns(env: AuthEnvironment, ownerId: string, url: URL):
 
 export async function listProjects(env: AuthEnvironment, ownerId: string): Promise<z.infer<typeof WorkspaceProjectListSchema>> {
   assertStorage(env);
+  await assertAccountNotDeleting(env, ownerId);
   const rows = await workspaceDb(env.DB).select({
     id: workspaceProjects.id,
     name: workspaceProjects.name,
@@ -893,6 +900,7 @@ async function findRun(env: AuthEnvironment & { DB: D1Binding }, ownerId: string
 
 export async function getRun(env: AuthEnvironment, ownerId: string, runId: string): Promise<WorkspaceRun> {
   assertStorage(env);
+  await assertAccountNotDeleting(env, ownerId);
   const row = await findRun(env, ownerId, runId);
   if (row.status !== "ready" || row.deletedAt !== null) throw new WorkspaceError(404, "RUN_NOT_FOUND", "No accessible run exists.");
   const object = await env.WORKSPACE_RUNS.get(row.objectKey);

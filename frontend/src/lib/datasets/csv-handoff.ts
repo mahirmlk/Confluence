@@ -5,6 +5,7 @@ const HANDOFF_TTL_MS = 15 * 60 * 1000;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain", "text/tab-separated-values", "application/json", "text/json"]);
 const ACCEPTED_EXTENSIONS = new Set(["csv", "tsv", "txt", "json"]);
+let expiryCleanupTimer: number | null = null;
 
 interface HandoffRecord {
   key: typeof HANDOFF_KEY;
@@ -21,10 +22,53 @@ function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE_NAME, { keyPath: "key" });
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const database = request.result;
+      pruneExpiredHandoff(database).then(() => resolve(database), (error: unknown) => {
+        database.close();
+        reject(error instanceof Error ? error : new Error("Could not clean up an expired local dataset handoff."));
+      });
+    };
     request.onerror = () => reject(request.error ?? new Error("Could not open local handoff storage."));
     request.onblocked = () => reject(new Error("Local handoff storage is blocked by another open database connection."));
   });
+}
+
+/** Prune expired or unversioned pending blobs whenever this local store is opened. */
+function pruneExpiredHandoff(database: IDBDatabase): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readwrite");
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.get(HANDOFF_KEY);
+    request.onsuccess = () => {
+      const record = request.result as Partial<HandoffRecord> | undefined;
+      if (record !== undefined && (!record || typeof record !== "object" || Array.isArray(record)
+        || !Number.isFinite(record.expiresAt) || (record.expiresAt as number) <= Date.now())) {
+        store.delete(HANDOFF_KEY);
+      } else if (record && typeof record.expiresAt === "number") {
+        scheduleExpiryCleanup(record.expiresAt);
+      }
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not inspect the local dataset handoff expiry."));
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error("Could not clean up an expired local dataset handoff."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("The local dataset handoff cleanup was canceled."));
+  });
+}
+
+/** Clean this one handoff once it expires; store-open cleanup covers closed/suspended tabs. */
+function scheduleExpiryCleanup(expiresAt: number): void {
+  if (typeof window === "undefined" || typeof window.setTimeout !== "function") return;
+  if (expiryCleanupTimer !== null) window.clearTimeout(expiryCleanupTimer);
+  expiryCleanupTimer = window.setTimeout(() => {
+    expiryCleanupTimer = null;
+    void openDatabase().then((database) => database.close()).catch(() => undefined);
+  }, Math.max(0, expiresAt - Date.now()));
+}
+
+function cancelExpiryCleanup(): void {
+  if (typeof window !== "undefined" && expiryCleanupTimer !== null) window.clearTimeout(expiryCleanupTimer);
+  expiryCleanupTimer = null;
 }
 
 function validateFile(file: File) {
@@ -45,6 +89,7 @@ export async function saveCsvHandoff(file: File, targetName: string, featureName
     throw new Error("Choose 2–10 distinct numeric feature columns that do not include the target.");
   }
   const database = await openDatabase();
+  const expiresAt = Date.now() + HANDOFF_TTL_MS;
   try {
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, "readwrite");
@@ -55,12 +100,13 @@ export async function saveCsvHandoff(file: File, targetName: string, featureName
         mimeType: file.type,
         targetName,
         featureNames: [...featureNames],
-        expiresAt: Date.now() + HANDOFF_TTL_MS,
+        expiresAt,
       } satisfies HandoffRecord);
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error("Could not save the local CSV handoff."));
       transaction.onabort = () => reject(transaction.error ?? new Error("The local CSV handoff was canceled."));
     });
+    scheduleExpiryCleanup(expiresAt);
   } finally {
     database.close();
   }
@@ -77,6 +123,7 @@ export async function clearCsvHandoff(): Promise<void> {
       transaction.onerror = () => reject(transaction.error ?? new Error("Could not clear the local CSV handoff."));
       transaction.onabort = () => reject(transaction.error ?? new Error("The local CSV handoff clear was canceled."));
     });
+    cancelExpiryCleanup();
   } finally {
     database.close();
   }
@@ -99,6 +146,7 @@ export async function consumeCsvHandoff(): Promise<{ file: File; targetName: str
       transaction.onerror = () => reject(transaction.error ?? new Error("Could not read the local CSV handoff."));
       transaction.onabort = () => reject(transaction.error ?? new Error("The local CSV handoff could not be consumed."));
     });
+    cancelExpiryCleanup();
     if (!record || !Number.isFinite(record.expiresAt) || record.expiresAt < Date.now() || !(record.blob instanceof Blob)
       || record.blob.size < 1 || record.blob.size > MAX_FILE_BYTES
       || typeof record.fileName !== "string" || !ACCEPTED_EXTENSIONS.has(record.fileName.toLowerCase().split(".").at(-1) ?? "")

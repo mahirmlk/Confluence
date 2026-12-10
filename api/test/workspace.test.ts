@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AuthEnvironment, D1Binding, D1PreparedStatement } from "../src/auth.js";
-import { createProject, deletePrivateAccount, deleteProject, deleteRun, getRun, parseSyncBatch, renameProject, syncBatch, WorkspaceError } from "../src/workspace.js";
+import { createProject, deletePrivateAccount, deleteProject, deleteRun, getRun, listProjects, listRuns, parseSyncBatch, renameProject, syncBatch, WorkspaceError } from "../src/workspace.js";
 
 const runId = "d73cb2f2-46bf-4af4-8f21-a26a3c778e01";
 const parentId = "8ef2444e-44cc-4d87-b934-0e58886ee100";
@@ -668,6 +668,21 @@ test("account deletion locks new syncs and stays retryable when R2 cleanup is pa
   await assert.rejects(syncBatch(env, "user-a", batch(makeRun("b92e1cf2-8a77-48c8-95e2-ea2026ed5117"))), (error: unknown) => error instanceof WorkspaceError && error.code === "ACCOUNT_DELETION_IN_PROGRESS");
   assert.deepEqual(await deletePrivateAccount(env, "user-a"), { accountDeleted: true, cleanupPending: 0, syncsInFlight: 0 });
   assert.equal(DB.accountDeleted, true);
+});
+
+test("account deletion pending blocks private run and project listings", async () => {
+  const { env, DB } = memoryEnv();
+  DB.accountStates.set("user-a", "deleting");
+  const isConflict = (error: unknown) => error instanceof WorkspaceError && error.code === "ACCOUNT_DELETION_IN_PROGRESS";
+  await assert.rejects(listRuns(env, "user-a", new URL("https://confluence.test/v1/runs")), isConflict);
+  await assert.rejects(listProjects(env, "user-a"), isConflict);
+});
+
+test("account deletion pending blocks private artifact downloads", async () => {
+  const { env, DB } = memoryEnv();
+  DB.accountStates.set("user-a", "deleting");
+  await assert.rejects(getRun(env, "user-a", runId),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "ACCOUNT_DELETION_IN_PROGRESS");
 });
 
 test("account cleanup waits for a live sync lease before deleting R2 objects", async () => {

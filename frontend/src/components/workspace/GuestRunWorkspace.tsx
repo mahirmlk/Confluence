@@ -20,6 +20,7 @@ import {
   DEFAULT_GUEST_PROJECT_ID,
   GUEST_PROJECT_LIMIT,
   guestRunGridCsv,
+  guestRunMetricsCsv,
   guestRunNotebook,
   guestRunPythonSource,
   guestRunRequirements,
@@ -1145,6 +1146,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
                       <button type="button" onClick={() => downloadText(guestRunPythonSource(run), `confluence-run-${run.id.slice(0, 8)}.py`, "text/x-python")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as Python`}>.py</button>
                       <button type="button" onClick={() => downloadText(guestRunNotebook(run), `confluence-run-${run.id.slice(0, 8)}.ipynb`, "application/x-ipynb+json")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} as a Python notebook`}>.ipynb</button>
                       <button type="button" onClick={() => downloadText(guestRunRowsCsv(run), `confluence-run-${run.id.slice(0, 8)}-rows.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} sample rows as CSV`}>Rows CSV</button>
+                      <button type="button" onClick={() => downloadText(guestRunMetricsCsv(run), `confluence-run-${run.id.slice(0, 8)}-metrics.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} recorded metrics as CSV`}>Metrics CSV</button>
                       <button type="button" onClick={() => downloadText(guestRunGridCsv(run), `confluence-run-${run.id.slice(0, 8)}-${run.config.family === "dim-reduction" ? "embedding" : run.config.family === "clustering" ? "cluster-labels" : "grid"}.csv`, "text/csv")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} ${run.config.family === "dim-reduction" ? "embedding coordinates" : run.config.family === "clustering" ? "cluster labels" : "grid"} as CSV`}>{run.config.family === "dim-reduction" ? "Embedding CSV" : run.config.family === "clustering" ? "Cluster CSV" : "Grid CSV"}</button>
                       <button type="button" onClick={() => downloadText(guestRunRequirements(run), `confluence-run-${run.id.slice(0, 8)}.requirements.txt`, "text/plain")} className="rounded border border-border px-2 py-1 hover:bg-accent" aria-label={`Export ${run.title} dependencies`}>Deps</button>
                     </div>
