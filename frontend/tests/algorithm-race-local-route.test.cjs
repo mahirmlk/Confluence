@@ -21,7 +21,17 @@ test("Algorithm Race shares its seeded holdout core and prefers bounded local Py
   assert.match(worker, /importScripts\("\/workers\/classical-ml-workspace-validator\.js"\)/u);
   assert.match(worker, /const request = validate\(rawRequest\)/u);
   assert.match(validator, /operation === "algorithm-race"[\s\S]*?request\.n_samples > 400[\s\S]*?work > 200_000_000/u);
+  assert.match(validator, /const algorithms = \[[^\]]*"mlp"\]/u, "the race allowlist includes the existing shared MLP estimator");
+  assert.match(validator, /algorithm === "mlp" \? \{ rows: 250, resolution: 40, classes: 10 \}/u,
+    "the shared classifier budget keeps MLP at 250 rows and a 40×40 grid");
+  assert.match(core, /MLPClassifier\(hidden_layer_sizes=\(int\(values\.get\("hidden_layer_sizes", 100\)\),\), max_iter=500, random_state=42\)/u,
+    "the local race must reuse the existing 100-unit, 500-iteration seeded MLP");
+  assert.match(validator, /const mlpFitPredictionWork = request\.algorithms\.includes\("mlp"\)[\s\S]*?request\.n_samples \* 500[\s\S]*?request\.resolution \*\* 2[\s\S]*?\* 4[\s\S]*?work > 200_000_000/u,
+    "MLP training and grid prediction are included in the pre-runtime aggregate work guard");
   assert.match(component, /operation: "algorithm-race"/u);
+  assert.match(component, /selected as LocalAlgorithmRaceClassifier\[\]/u);
+  assert.match(component, /LOCAL_ALGORITHMS = new Set\([^\n]*"mlp"\)/u);
+  assert.match(component, /mlpSelected && nSamples > 250/u);
   assert.match(component, /createRunArtifactEnvelope/u);
   assert.match(component, /provenance: output\.artifactProvenance/u);
   assert.match(component, /Export local run JSON/u);

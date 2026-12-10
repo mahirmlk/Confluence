@@ -723,21 +723,29 @@ function validate(request) {
   }
   if (operation === "algorithm-race") {
     const datasets = Object.keys(LOCAL_SYNTHETIC_CLASS_COUNTS);
-    const algorithms = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"];
+    const algorithms = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron", "mlp"];
     const classCount = LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name];
     if (!classCount || !datasets.includes(request.dataset_name) || !Array.isArray(request.algorithms)
       || request.algorithms.length < 2 || request.algorithms.length > 6
       || new Set(request.algorithms).size !== request.algorithms.length
       || Array.from(request.algorithms).some((algorithm) => !algorithms.includes(algorithm))) {
-      throw new Error("Local Algorithm Race supports two to six distinct bounded classifiers on nine seeded datasets; Gaussian Process and MLP remain excluded by the fit budget.");
+      throw new Error("Local Algorithm Race supports two to six distinct bounded classifiers on nine seeded datasets; Gaussian Process remains excluded by the fit budget.");
     }
     if (!Number.isInteger(request.n_samples) || request.n_samples < Math.max(20, classCount * 5) || request.n_samples > 400
       || !Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5
       || !Number.isInteger(request.resolution) || request.resolution < 10 || request.resolution > 48) {
       throw new Error(`Local Algorithm Race supports ${Math.max(20, classCount * 5)}–400 rows, noise from 0 to 5, and a 10–48 grid resolution.`);
     }
+    // Conservative pre-runtime proxy for the existing 100-unit, 500-iteration
+    // sklearn MLP: forward/backward fitting over every requested row plus grid
+    // inference, with a 4x operation factor. This is not a measured FLOP/time claim.
+    const mlpNetworkWorkPerRow = 2 * 100 + classCount * 100 + 100 + classCount;
+    const mlpFitPredictionWork = request.algorithms.includes("mlp")
+      ? (request.n_samples * 500 + request.resolution ** 2) * mlpNetworkWorkPerRow * 4
+      : 0;
     const work = request.algorithms.length * (request.n_samples ** 2 + request.resolution ** 2 * request.n_samples * 4)
-      + request.algorithms.filter((algorithm) => ["rbf-svm", "linear-svm", "poly-svm"].includes(algorithm)).length * request.n_samples ** 3 * 5;
+      + request.algorithms.filter((algorithm) => ["rbf-svm", "linear-svm", "poly-svm"].includes(algorithm)).length * request.n_samples ** 3 * 5
+      + mlpFitPredictionWork;
     if (work > 200_000_000) throw new Error("This Algorithm Race exceeds the local fit and surface budget; reduce rows, grid resolution, or selected algorithms.");
     for (const algorithm of request.algorithms) {
       validateUploadedClassifierBudget({ algorithm, hyperparameters: {}, n_samples: request.n_samples, resolution: request.resolution }, classCount);

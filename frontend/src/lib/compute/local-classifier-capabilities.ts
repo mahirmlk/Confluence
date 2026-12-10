@@ -38,6 +38,9 @@ export type LocalAutopsyClassifier = {
   [Algorithm in LocalClassifierAlgorithm]: typeof LOCAL_CLASSIFIER_CAPABILITIES[Algorithm]["autopsy"] extends true ? Algorithm : never
 }[LocalClassifierAlgorithm];
 
+/** Classifiers whose shared implementation is supported by the bounded local race path. */
+export type LocalAlgorithmRaceClassifier = LocalAutopsyClassifier | "mlp";
+
 export const LOCAL_CLASSIFIER_ALGORITHMS = Object.freeze(
   Object.keys(LOCAL_CLASSIFIER_CAPABILITIES) as LocalClassifierAlgorithm[],
 );

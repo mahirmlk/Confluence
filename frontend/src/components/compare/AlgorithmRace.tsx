@@ -5,7 +5,7 @@ import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import { ALL_CLASSIFICATION_ALGORITHMS } from "./shared";
 import { WS_URL } from "@/lib/config";
 import type { LocalAlgorithmRaceRequest, LocalAlgorithmRaceResult } from "@/lib/compute/local-ml";
-import type { LocalAutopsyClassifier } from "@/lib/compute/local-classifier-capabilities";
+import type { LocalAlgorithmRaceClassifier } from "@/lib/compute/local-classifier-capabilities";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 import { CLASS_COLOR_HEX } from "@/lib/visualization/colors";
 import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
@@ -40,7 +40,7 @@ const ALGO_LABELS: Record<string, string> = {
 };
 
 const LOCAL_DATASETS = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]);
-const LOCAL_ALGORITHMS = new Set(["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"]);
+const LOCAL_ALGORITHMS = new Set(["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron", "mlp"]);
 
 export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = false, runLocalExperiment, cancelLocalExperiment }: AlgorithmRaceProps) {
   const [selected, setSelected] = useState<string[]>(["logistic-regression", "decision-tree", "random-forest", "rbf-svm"]);
@@ -91,9 +91,14 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
   }, [selected, datasetName, noise, nSamples, cancelLocalExperiment]);
 
   const startLocalRace = useCallback(async () => {
+    const mlpSelected = selected.includes("mlp");
     if (!LOCAL_DATASETS.has(datasetName) || selected.length < 2 || selected.length > 6
       || selected.some((algorithm) => !LOCAL_ALGORITHMS.has(algorithm)) || nSamples < 20 || nSamples > 400) {
-      setError("Local Algorithm Race supports two to six bounded classifiers, nine seeded datasets and 20–400 rows. MLP and unsupported inputs require the explicit server fallback.");
+      setError("Local Algorithm Race supports two to six bounded classifiers, nine seeded datasets and 20–400 rows. Unsupported inputs require the explicit server fallback.");
+      return;
+    }
+    if (mlpSelected && nSamples > 250) {
+      setError("Local MLP Algorithm Race is limited to 250 rows and a 40×40 grid; the worker also enforces a combined fit and prediction budget. Choose fewer rows or use the explicit server fallback.");
       return;
     }
     wsRef.current?.close();
@@ -105,7 +110,7 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
     let requestId: number | string | null = null;
     try {
       const request: LocalAlgorithmRaceRequest = {
-        operation: "algorithm-race", algorithms: selected as LocalAutopsyClassifier[],
+        operation: "algorithm-race", algorithms: selected as LocalAlgorithmRaceClassifier[],
         dataset_name: datasetName as LocalAlgorithmRaceRequest["dataset_name"],
         noise, n_samples: nSamples, resolution: 40,
       };
@@ -209,6 +214,7 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
         {running && localRequestRef.current !== null && <button type="button" onClick={cancelLocalRace} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel local race</button>}
       </div>
       {localMessage && <p className="text-[10px] text-muted-foreground" role="status">{localMessage}</p>}
+      {localFirstMode && <p className="text-[10px] text-muted-foreground">Local MLP reuses the shared 100-hidden-unit, 500-iteration estimator. It is bounded to 250 rows and a 40×40 grid, with an aggregate fit and prediction budget enforced before Pyodide loads.</p>}
       {localMessage && <p className="text-[10px] text-muted-foreground">Accuracy is one seeded holdout estimate, not a statistically stable ranking. Compare repeated cross-validation runs for stronger evidence.</p>}
       {error && <div className="text-xs text-destructive" role="alert">{error}</div>}
 

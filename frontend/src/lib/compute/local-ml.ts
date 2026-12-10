@@ -1,5 +1,5 @@
 import type { ClassificationCrossValidationResponse, ClassificationMetrics, ClusteringResponse, CoefficientResponse, DimReductionResponse, ModelAutopsyRequest, ModelAutopsyResponse, PermutationImportanceResponse, PredictionResponse, RegressionMetricsResponse, RegressionResponse } from "@/lib/api/client";
-import type { LocalAutopsyClassifier, LocalClassifierAlgorithm } from "./local-classifier-capabilities.ts";
+import type { LocalAlgorithmRaceClassifier, LocalAutopsyClassifier, LocalClassifierAlgorithm } from "./local-classifier-capabilities.ts";
 import type { LocalBinarySyntheticClassificationDataset, LocalBuiltinClassificationDataset, LocalDimReductionDataset, LocalSyntheticClassificationDataset } from "./local-dataset-capabilities.ts";
 import { probeLocalRuntime } from "./local-runtime-probe.ts";
 import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
@@ -210,7 +210,7 @@ export interface LocalTrainingPlaygroundResult {
 
 export interface LocalAlgorithmRaceRequest {
   operation: "algorithm-race";
-  algorithms: LocalAutopsyClassifier[];
+  algorithms: LocalAlgorithmRaceClassifier[];
   dataset_name: LocalSyntheticClassificationDataset;
   noise: number;
   n_samples: number;
@@ -291,7 +291,7 @@ export interface LocalDatasetGeneratorResult {
 
 export interface LocalAlgorithmRaceResult {
   results: Array<{
-    algorithm: LocalAutopsyClassifier;
+    algorithm: LocalAlgorithmRaceClassifier;
     grid: number[][];
     grid_kind: "probability" | "predicted-class";
     class_count: number;

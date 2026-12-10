@@ -404,10 +404,30 @@ test("local Algorithm Race delegates seeded holdout models and surfaces to ml-co
   assertSharedBuiltinDatasetGenerator(computeCode);
 });
 
-test("Algorithm Race rejects unsupported models and oversized requests before runtime initialization", async () => {
+test("local MLP Algorithm Race reuses the shared seeded estimator within its work budget", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 211, request: {
+    operation: "algorithm-race", algorithms: ["logistic-regression", "mlp"],
+    dataset_name: "blobs", noise: 0.3, n_samples: 80, resolution: 40,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 211 && message.type === "result");
+  assert.ok(result, JSON.stringify(harness.messages));
+  assert.deepEqual(result.result.results.map((item) => item.algorithm), ["logistic-regression", "mlp"]);
+  assert.equal(result.result.results[1].n_train, 64);
+  assert.equal(result.result.results[1].n_test, 16);
+  assert.equal(result.result.results[1].random_state, 42);
+  assert.equal(result.provenance.scikit_image_version, null);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("iter_classification_race_from_data"));
+  assert.ok(computeCode, "MLP race dispatches through the existing shared classifier race core");
+  assert.match(computeCode, /iter_classification_race_from_data\(X, y, request\["algorithms"\], request\["resolution"\]\)/u);
+  assertSharedBuiltinDatasetGenerator(computeCode);
+});
+
+test("Algorithm Race rejects unsupported models and oversized work before runtime initialization", async () => {
   for (const request of [
     { algorithms: ["decision-tree"] },
-    { algorithms: ["decision-tree", "mlp"] },
+    { algorithms: ["decision-tree", "gp-classifier"] },
     { algorithms: ["decision-tree", "random-forest"], resolution: 49 },
     { algorithms: ["decision-tree", "random-forest"], n_samples: 401 },
   ]) {
@@ -420,6 +440,18 @@ test("Algorithm Race rejects unsupported models and oversized requests before ru
     assert.equal(harness.computationCount, 0);
     assert.equal(harness.fetchCount, 0);
   }
+});
+
+test("Algorithm Race rejects an MLP plus SVM set above the combined fit and surface budget", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 221, request: {
+    operation: "algorithm-race",
+    algorithms: ["mlp", "rbf-svm", "linear-svm", "poly-svm", "logistic-regression", "decision-tree"],
+    dataset_name: "blobs", noise: 0.3, n_samples: 200, resolution: 40,
+  } });
+  assert.ok(harness.messages.some((message) => message.request_id === 221 && message.type === "error"));
+  assert.equal(harness.computationCount, 0, "over-budget MLP+SVM work is rejected before entering shared Python computation");
+  assert.equal(harness.fetchCount, 0, "over-budget work is rejected before Pyodide or the shared wheel loads");
 });
 
 test("local decision path delegates fit and trace to the shared classifier core", async () => {
