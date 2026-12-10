@@ -839,7 +839,7 @@ export function GaussianProcessDiagram() {
       <text x={440} y={65} fontSize={9} fontFamily="var(--font-geist-mono), monospace" fill={BLUE}>
         σ wide
       </text>
-      <InsightBox text="GP regression provides a full posterior distribution — predictions come with calibrated uncertainty estimates." y={220} />
+      <InsightBox text="Illustration: a Gaussian Process gives a posterior distribution over functions; its uncertainty reflects model assumptions and is not a calibrated coverage guarantee by itself." y={220} />
     </svg>
   );
 }

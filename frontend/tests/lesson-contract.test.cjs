@@ -284,11 +284,45 @@ test("logistic lesson is wired to the existing fixed Pyodide worker and shared P
 test("Gaussian Process uncertainty lesson describes and displays measured posterior standard deviation", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
   const help = fs.readFileSync(path.join(__dirname, "../src/components/controls/HelpPanel.tsx"), "utf8");
+  const diagrams = fs.readFileSync(path.join(__dirname, "../src/components/algorithms/diagrams.tsx"), "utf8");
   assert.match(page, /grid=\{result\.uncertainty_grid\}/u);
   assert.match(page, /Measured standard deviation range/u);
   assert.match(page, /not a calibrated coverage guarantee or observation-noise interval/u);
   assert.match(help, /latent-function standard deviation/u);
   assert.match(help, /not a calibrated coverage guarantee/u);
+  assert.match(diagrams, /Illustration: a Gaussian Process gives a posterior distribution over functions; its uncertainty reflects model assumptions and is not a calibrated coverage guarantee by itself/u);
+  assert.doesNotMatch(diagrams, /calibrated uncertainty estimates/u);
+});
+
+test("algorithm encyclopedia distinguishes model probability estimates and neighbor vote share from calibration or confidence", () => {
+  const algorithms = fs.readFileSync(path.join(__dirname, "../src/app/algorithms/page.tsx"), "utf8");
+  assert.match(algorithms, /Maps linear scores to model-estimated class probabilities; calibration must be checked on held-out data/u);
+  assert.match(algorithms, /That estimate is not necessarily calibrated/u);
+  assert.match(algorithms, /learned associations in this model, not causal effects/u);
+  assert.match(algorithms, /A small set of key settings, including regularization strength C, can be tuned/u);
+  assert.doesNotMatch(algorithms, /Outputs calibrated probabilities/u);
+  assert.doesNotMatch(algorithms, /No tuning hyperparameters/u);
+  assert.match(algorithms, /80% neighbor vote share—not necessarily an 80% probability/u);
+  assert.doesNotMatch(algorithms, /80% confidence/u);
+  assert.match(algorithms, /Calibration is not guaranteed: check it by comparing predicted probabilities with observed frequencies on held-out data/u);
+});
+
+test("kernel, boosting, Naive Bayes, and linear-regression lessons state their scientific limits", () => {
+  const algorithms = fs.readFileSync(path.join(__dirname, "../src/app/algorithms/page.tsx"), "utf8");
+  assert.match(algorithms, /Small moves to non-support points that keep them outside the margin do not change that boundary/u);
+  assert.doesNotMatch(algorithms, /All other points can be moved freely/u);
+  assert.match(algorithms, /A separating boundary is not guaranteed when duplicate inputs have conflicting labels/u);
+  assert.match(algorithms, /does not guarantee separation or clinical validity/u);
+  assert.match(algorithms, /its training objective is convex and has a mathematical global optimum; this does not guarantee a numerical solver reaches the exact optimum/u);
+  assert.match(algorithms, /not a calibrated confidence or probability/u);
+  assert.match(algorithms, /feature-space dimension grows combinatorially with the original feature count and degree; it is not simply d/u);
+  assert.match(algorithms, /does not guarantee detection of unseen poses or occlusions/u);
+  assert.match(algorithms, /Each learner's vote weight is derived from its training error/u);
+  assert.match(algorithms, /good class ranking is not guaranteed/u);
+  assert.match(algorithms, /Gaussian errors are not required for BLUE/u);
+  assert.match(algorithms, /does not show that adding a bedroom causes a \$20K increase/u);
+  assert.match(algorithms, /if XᵀX is invertible: w\* = \(XᵀX\)⁻¹Xᵀy; otherwise solve by least squares/u);
+  assert.doesNotMatch(algorithms, /Statistical inference \(confidence intervals, p-values\)/u);
 });
 
 test("MLP regression lesson exposes the existing seeded estimator and local caps", () => {
