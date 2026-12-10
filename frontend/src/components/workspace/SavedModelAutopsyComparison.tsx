@@ -13,6 +13,7 @@ const PERCENT = new Intl.NumberFormat("en-US", { style: "percent", maximumFracti
 
 function formatMetric(value: number | null) { return value === null ? "undefined" : new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 }).format(value); }
 function formatDelta(value: number | null) { return value === null ? "undefined" : PERCENT.format(value); }
+function formatCoverage(value: number | null) { return value === null ? "undefined" : new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 }).format(value); }
 
 function adapt(reference: SavedAutopsyReference): ModelAutopsyEvaluation {
   const payload = reference.envelope.payload;
@@ -31,7 +32,17 @@ export function SavedModelAutopsyComparison({ baseline, candidate }: { baseline:
       { envelope: baseline.envelope },
       { envelope: candidate.envelope },
     )
-    : { compatible: false, reason: !before.available ? `Baseline: ${before.reason}` : `Candidate: ${after.available ? "evaluation unavailable" : after.reason}`, metrics: [] };
+    : {
+      compatible: false,
+      comparable: false,
+      reason: !before.available ? `Baseline: ${before.reason}` : `Candidate: ${after.available ? "evaluation unavailable" : after.reason}`,
+      baseline_coverage: null,
+      candidate_coverage: null,
+      baseline_measured_cases: 0,
+      candidate_measured_cases: 0,
+      paired_measured_cases: 0,
+      metrics: [],
+    };
 
   return <section className="mt-3 rounded border border-border p-2" aria-label="Saved Model Autopsy case comparison">
     <h3 className="text-xs font-semibold">Evaluation case comparison</h3>
@@ -45,11 +56,14 @@ export function SavedModelAutopsyComparison({ baseline, candidate }: { baseline:
             <p>Status {evaluation.summary.status} · coverage {evaluation.summary.coverage === null ? "undefined" : formatMetric(evaluation.summary.coverage)} · evaluated {evaluation.summary.evaluated_cases}/{evaluation.summary.total_cases} · evaluation failures {evaluation.summary.failed_cases}</p>
           </div>)}
         </div>
+        {comparison.compatible && !comparison.comparable && <p className="mt-2 rounded bg-muted/40 p-2 text-[10px] text-muted-foreground" role="status">
+          {comparison.reason} Paired evaluated cases: {comparison.paired_measured_cases}. Baseline measured {comparison.baseline_measured_cases}/{before.summary.total_cases} ({formatCoverage(comparison.baseline_coverage)} coverage); candidate measured {comparison.candidate_measured_cases}/{after.summary.total_cases} ({formatCoverage(comparison.candidate_coverage)} coverage). Aggregate values remain separate; no Δ is reported for unpaired cases.
+        </p>}
         {(before.summary.status === "partial" || after.summary.status === "partial") && <p className="mt-2 text-[10px] text-muted-foreground">Coverage is partial; each metric uses evaluated cases only. Missing outcomes are not counted as successes.</p>}
         <div className="mt-2">
           <h4 className="text-[10px] font-semibold">Same-suite Evaluation Studio metric deltas</h4>
           <div className="mt-1 grid gap-1 sm:grid-cols-2">{comparison.metrics.map((metric) => <p key={metric.name} className="rounded bg-muted/40 p-1.5 text-[10px]">
-            <span className="font-medium">{metric.name.replaceAll("_", " ")}</span><br />Baseline {formatMetric(metric.baseline)} → candidate {formatMetric(metric.candidate)} · Δ {formatDelta(metric.delta)}
+            <span className="font-medium">{metric.name.replaceAll("_", " ")}</span><br />Baseline {formatMetric(metric.baseline)} → candidate {formatMetric(metric.candidate)} · Δ {comparison.comparable ? formatDelta(metric.delta) : "withheld / not comparable"}
             {(metric.baseline === null || metric.candidate === null) && <span className="block text-muted-foreground">Undefined metrics stay unavailable; no missing value is treated as zero.</span>}
           </p>)}</div>
         </div>

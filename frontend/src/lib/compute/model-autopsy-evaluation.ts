@@ -22,6 +22,24 @@ export type ModelAutopsyEvaluationReference = Readonly<{
   envelope: RunArtifactEnvelope;
 }>;
 
+function incompatibleComparison(
+  reason: string,
+  baseline?: ModelAutopsyEvaluation,
+  candidate?: ModelAutopsyEvaluation,
+): EvaluationRunComparison {
+  return {
+    compatible: false,
+    comparable: false,
+    reason,
+    baseline_coverage: baseline?.available ? baseline.summary.coverage : null,
+    candidate_coverage: candidate?.available ? candidate.summary.coverage : null,
+    baseline_measured_cases: baseline?.available ? baseline.summary.evaluated_cases : 0,
+    candidate_measured_cases: candidate?.available ? candidate.summary.evaluated_cases : 0,
+    paired_measured_cases: 0,
+    metrics: [],
+  };
+}
+
 /** Adapt validated Autopsy holdout outcomes without including any feature values. */
 export function adaptModelAutopsyEvaluation(payload: ModelAutopsyArtifactPayload, runId: string): ModelAutopsyEvaluation {
   if (!validateModelAutopsyArtifactPayload(payload)) return { available: false, reason: "Model Autopsy payload is not valid saved evidence." };
@@ -74,7 +92,7 @@ export function compareModelAutopsyEvaluations(
   candidate: ModelAutopsyEvaluationReference,
 ): EvaluationRunComparison {
   if (!validateModelAutopsyArtifactEnvelope(baseline.envelope) || !validateModelAutopsyArtifactEnvelope(candidate.envelope)) {
-    return { compatible: false, reason: "Both files must contain valid Model Autopsy envelopes whose evaluator IDs match their saved runtime provenance.", metrics: [] };
+    return incompatibleComparison("Both files must contain valid Model Autopsy envelopes whose evaluator IDs match their saved runtime provenance.");
   }
   const baselinePayload = baseline.envelope.payload as unknown as ModelAutopsyArtifactPayload;
   const candidatePayload = candidate.envelope.payload as unknown as ModelAutopsyArtifactPayload;
@@ -83,17 +101,17 @@ export function compareModelAutopsyEvaluations(
   if (baselineConfig && candidateConfig
     && (baselineConfig.evaluatorId !== candidateConfig.evaluatorId
       || baselineConfig.artifactVersion !== candidateConfig.artifactVersion)) {
-    return { compatible: false, reason: "Model Autopsy artifacts use different prediction evaluator runtimes or artifact schema versions.", metrics: [] };
+    return incompatibleComparison("Model Autopsy artifacts use different prediction evaluator runtimes or artifact schema versions.");
   }
   const before = adaptModelAutopsyEvaluation(baselinePayload, baseline.envelope.run_id);
-  if (!before.available) return { compatible: false, reason: `Baseline evaluation unavailable: ${before.reason}`, metrics: [] };
+  if (!before.available) return incompatibleComparison(`Baseline evaluation unavailable: ${before.reason}`, before);
   const after = adaptModelAutopsyEvaluation(candidatePayload, candidate.envelope.run_id);
-  if (!after.available) return { compatible: false, reason: `Candidate evaluation unavailable: ${after.reason}`, metrics: [] };
+  if (!after.available) return incompatibleComparison(`Candidate evaluation unavailable: ${after.reason}`, before, after);
   if (baselinePayload.config.role !== "baseline" || candidatePayload.config.role !== "candidate") {
-    return { compatible: false, reason: "Model Autopsy comparison requires a baseline artifact followed by a candidate artifact.", metrics: [] };
+    return incompatibleComparison("Model Autopsy comparison requires a baseline artifact followed by a candidate artifact.", before, after);
   }
   if (candidatePayload.config.parentRunId !== baseline.envelope.run_id) {
-    return { compatible: false, reason: "The Model Autopsy candidate is not explicitly linked to this baseline run.", metrics: [] };
+    return incompatibleComparison("The Model Autopsy candidate is not explicitly linked to this baseline run.", before, after);
   }
   if (before.suite.suite_id !== after.suite.suite_id
     || before.suite.dataset_version !== after.suite.dataset_version
@@ -109,7 +127,7 @@ export function compareModelAutopsyEvaluations(
     || baselinePayload.result.config.test_fraction !== candidatePayload.result.config.test_fraction
     || baselinePayload.result.config.random_state !== candidatePayload.result.config.random_state
     || baselinePayload.result.config.dataset_name !== candidatePayload.result.config.dataset_name) {
-    return { compatible: false, reason: "Model Autopsy evaluations require the exact same source fingerprint, ordered train/holdout split, and split configuration.", metrics: [] };
+    return incompatibleComparison("Model Autopsy evaluations require the exact same source fingerprint, ordered train/holdout split, and split configuration.", before, after);
   }
   return compareEvaluationRuns(before.suite, before.run, after.suite, after.run);
 }

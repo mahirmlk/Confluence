@@ -120,6 +120,9 @@ test("comparison requires the same versioned suite and exact ordered IDs", () =>
   const after = makeRun(suite, "after", perfect);
   const same = compareEvaluationRuns(suite, before, suite, after);
   assert.equal(same.compatible, true);
+  assert.equal(same.comparable, true);
+  assert.equal(same.baseline_coverage, 1);
+  assert.equal(same.paired_measured_cases, 4);
   assert.ok(same.metrics.every(({ delta }) => delta === 0));
 
   const differentVersion = makeSuite({ suite_version: 2 });
@@ -129,6 +132,62 @@ test("comparison requires the same versioned suite and exact ordered IDs", () =>
   const reordered = makeSuite({ cases: [...suite.cases].reverse() });
   const reversedRun = makeRun(reordered, "reordered", [...perfect].reverse());
   assert.equal(compareEvaluationRuns(suite, before, reordered, reversedRun).compatible, false);
+});
+
+test("same suite comparisons suppress deltas for unpaired measured case IDs", () => {
+  const suite = makeSuite();
+  const baseline = makeRun(suite, "baseline-partial", [
+    { status: "evaluated", actual: "cat" },
+    { status: "evaluated", actual: "dog" },
+    { status: "skipped", reason: "not measured" },
+    { status: "failed", reason: "worker error" },
+  ]);
+  const candidate = makeRun(suite, "candidate-partial", [
+    { status: "skipped", reason: "not measured" },
+    { status: "evaluated", actual: "dog" },
+    { status: "evaluated", actual: "dog" },
+    { status: "failed", reason: "worker error" },
+  ]);
+
+  const comparison = compareEvaluationRuns(suite, baseline, suite, candidate);
+  assert.equal(comparison.compatible, true, "the immutable suite contract remains compatible");
+  assert.equal(comparison.comparable, false, "different measured rows cannot support a paired delta");
+  assert.equal(comparison.baseline_coverage, 0.5);
+  assert.equal(comparison.candidate_coverage, 0.5);
+  assert.equal(comparison.baseline_measured_cases, 2);
+  assert.equal(comparison.candidate_measured_cases, 2);
+  assert.equal(comparison.paired_measured_cases, 1);
+  assert.match(comparison.reason, /measured different case IDs/u);
+  const accuracy = comparison.metrics.find(({ name }) => name === "accuracy");
+  assert.equal(accuracy.baseline, 1);
+  assert.equal(accuracy.candidate, 0.5);
+  assert.equal(accuracy.delta, null, "unpaired aggregate accuracy must not be presented as a change");
+  assert.ok(comparison.metrics.every(({ delta }) => delta === null));
+});
+
+test("same partial measured rows remain comparable even when suite coverage is incomplete", () => {
+  const suite = makeSuite();
+  const baseline = makeRun(suite, "baseline-partial", [
+    { status: "evaluated", actual: "cat" },
+    { status: "skipped", reason: "not measured" },
+    { status: "evaluated", actual: "cat" },
+    { status: "failed", reason: "worker error" },
+  ]);
+  const candidate = makeRun(suite, "candidate-partial", [
+    { status: "evaluated", actual: "cat" },
+    { status: "failed", reason: "worker error" },
+    { status: "evaluated", actual: "dog" },
+    { status: "skipped", reason: "not measured" },
+  ]);
+
+  const comparison = compareEvaluationRuns(suite, baseline, suite, candidate);
+  assert.equal(comparison.compatible, true);
+  assert.equal(comparison.comparable, true);
+  assert.equal(comparison.baseline_coverage, 0.5);
+  assert.equal(comparison.candidate_coverage, 0.5);
+  assert.equal(comparison.paired_measured_cases, 2);
+  assert.equal(comparison.reason, null);
+  assert.equal(comparison.metrics.find(({ name }) => name === "accuracy")?.delta, -0.5);
 });
 
 test("regression gates fail only measured regressions and return insufficient-data for weak coverage", () => {

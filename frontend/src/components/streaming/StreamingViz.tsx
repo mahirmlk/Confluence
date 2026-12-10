@@ -228,9 +228,9 @@ export function StreamingViz({
 
   const startLocalStream = useCallback(async () => {
     const datasets = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]);
-    const algorithms = new Set(["sgd", "mlp", "decision-tree", "adaboost", "gradient-boosting", "random-forest"]);
+    const algorithms = new Set(["sgd", "mlp", "decision-tree", "knn", "adaboost", "gradient-boosting", "random-forest"]);
     if (!algorithms.has(algorithm) || !datasets.has(datasetName) || nSamples < 20 || nSamples > 250) {
-      setStreamError("Local playback supports the six existing algorithms on nine seeded datasets, with 20–250 rows. Choose the explicit server fallback for this configuration.");
+      setStreamError("Local playback supports the seven listed algorithms on nine seeded datasets, with 20–250 rows. Choose the explicit server fallback for this configuration.");
       return;
     }
     if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
@@ -248,11 +248,16 @@ export function StreamingViz({
       const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
       const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
       const localAlgorithm = algorithm === "sgd" ? "logistic-regression" : algorithm;
+      const requestedK = hyperparameters.n_neighbors ?? 15;
+      const boundedMaxK = Number.isFinite(requestedK)
+        ? Math.max(1, Math.min(Math.trunc(requestedK), 30, nSamples))
+        : Math.min(15, nSamples);
       const modelParameters: Record<string, number> = algorithm === "sgd"
         ? { n_epochs: Math.min(hyperparameters.n_epochs ?? 20, 100) }
         : localAlgorithm === "mlp"
         ? { max_epochs: Math.min(hyperparameters.max_epochs ?? 50, 100), hidden_layer_sizes: Math.min(hyperparameters.hidden_layer_sizes ?? 100, 100) }
         : localAlgorithm === "decision-tree" ? { max_depth: Math.min(hyperparameters.max_depth ?? 10, 20) }
+          : localAlgorithm === "knn" ? { max_k: boundedMaxK }
           : { n_estimators: Math.min(hyperparameters.n_estimators ?? 50, 100) };
       const request: LocalTrainingPlaygroundRequest = {
         operation: "training-playground", algorithm: localAlgorithm as LocalTrainingPlaygroundRequest["algorithm"],
@@ -361,7 +366,7 @@ export function StreamingViz({
         </div>
       )}
       <div className="text-[10px] text-muted-foreground">
-        Supported: AdaBoost, Gradient Boosting, Random Forest, SGD, Decision Tree, MLP
+        Supported: AdaBoost, Gradient Boosting, Random Forest, SGD, Decision Tree, KNN, MLP
       </div>
       <canvas
         ref={canvasRef}

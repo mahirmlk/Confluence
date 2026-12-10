@@ -59,8 +59,16 @@ export type EvaluationSummary = Readonly<{
 }>;
 
 export type EvaluationRunComparison = Readonly<{
+  /** The run results use the same immutable suite contract, independent of measured coverage. */
   compatible: boolean;
+  /** Metric deltas are meaningful only when both runs measured the same case IDs. */
+  comparable: boolean;
   reason: string | null;
+  baseline_coverage: number | null;
+  candidate_coverage: number | null;
+  baseline_measured_cases: number;
+  candidate_measured_cases: number;
+  paired_measured_cases: number;
   metrics: readonly Readonly<{
     name: ClassificationMetric;
     baseline: number | null;
@@ -234,19 +242,40 @@ export function deriveEvaluationSummary(suite: EvaluationSuite, run: EvaluationR
 export function compareEvaluationRuns(baselineSuite: EvaluationSuite, baseline: EvaluationRun, candidateSuite: EvaluationSuite, candidate: EvaluationRun): EvaluationRunComparison {
   assertRunMatchesSuite(baselineSuite, baseline);
   assertRunMatchesSuite(candidateSuite, candidate);
+  const beforeSummary = deriveEvaluationSummary(baselineSuite, baseline);
+  const afterSummary = deriveEvaluationSummary(candidateSuite, candidate);
+  const baselineMeasured = new Set(baseline.cases.filter(({ status }) => status === "evaluated").map(({ case_id }) => case_id));
+  const candidateMeasured = new Set(candidate.cases.filter(({ status }) => status === "evaluated").map(({ case_id }) => case_id));
   if (evaluationSuiteCompatibilityKey(baselineSuite) !== evaluationSuiteCompatibilityKey(candidateSuite)
-    || baseline.evaluator_version !== candidate.evaluator_version
-    || baseline.cases.map(({ case_id }) => case_id).join("\u0000") !== candidate.cases.map(({ case_id }) => case_id).join("\u0000")) {
-    return { compatible: false, reason: "Evaluation suite version, evaluator, or exact ordered case IDs differ.", metrics: [] };
+    || baseline.evaluator_version !== candidate.evaluator_version) {
+    return {
+      compatible: false, comparable: false,
+      reason: "Evaluation suite version, evaluator, or exact ordered case IDs differ.",
+      baseline_coverage: beforeSummary.coverage, candidate_coverage: afterSummary.coverage,
+      baseline_measured_cases: baselineMeasured.size, candidate_measured_cases: candidateMeasured.size, paired_measured_cases: 0,
+      metrics: [],
+    };
   }
-  const before = deriveEvaluationSummary(baselineSuite, baseline).metrics;
-  const after = deriveEvaluationSummary(candidateSuite, candidate).metrics;
+  const before = beforeSummary.metrics;
+  const after = afterSummary.metrics;
+  const pairedMeasured = [...baselineMeasured].filter((caseId) => candidateMeasured.has(caseId)).length;
+  const sameMeasuredCases = baselineMeasured.size === candidateMeasured.size && pairedMeasured === baselineMeasured.size;
   const metrics = baselineSuite.metrics.map((name) => {
     const left = before[name].value;
     const right = after[name].value;
-    return { name, baseline: left, candidate: right, delta: left !== null && right !== null ? right - left : null };
+    return { name, baseline: left, candidate: right, delta: sameMeasuredCases && left !== null && right !== null ? right - left : null };
   });
-  return { compatible: true, reason: null, metrics };
+  return {
+    compatible: true,
+    comparable: sameMeasuredCases,
+    reason: sameMeasuredCases ? null : "Runs use the same suite but measured different case IDs; metric values are shown separately and deltas are unavailable.",
+    baseline_coverage: beforeSummary.coverage,
+    candidate_coverage: afterSummary.coverage,
+    baseline_measured_cases: baselineMeasured.size,
+    candidate_measured_cases: candidateMeasured.size,
+    paired_measured_cases: pairedMeasured,
+    metrics,
+  };
 }
 
 export function evaluateRegressionGate(suite: EvaluationSuite, baseline: EvaluationRun, candidate: EvaluationRun, gate: RegressionGate): RegressionGateResult {

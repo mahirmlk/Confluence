@@ -34,6 +34,16 @@ test("training playback reuses shared measured frames in Pyodide and retains the
   assert.match(streaming, /operation: "training-playground"/u);
   assert.match(streaming, /new PyodideRunCoordinator\(client\)/u);
   assert.match(streaming, /coordinator\.start<LocalTrainingPlaygroundResult>/u);
+  assert.match(streaming, /new Set\(\["sgd", "mlp", "decision-tree", "knn"/u,
+    "local-first streaming must permit the existing bounded KNN training-playground operation");
+  assert.match(streaming, /localAlgorithm === "knn" \? \{ max_k: boundedMaxK \}/u,
+    "KNN playback must map the selected n_neighbors hyperparameter to the extracted Python max_k frame limit");
+  assert.match(streaming, /Math\.min\(Math\.trunc\(requestedK\), 30, nSamples\)/u,
+    "KNN frame count must stay integral, at most 30, and no greater than the training rows");
+  assert.match(streaming, /20–250 rows/u,
+    "the existing local row bound must remain visible");
+  assert.match(streaming, /KNN, MLP/u,
+    "the visible supported-algorithm list must include KNN");
   assert.match(streaming, /Use server fallback/u);
   assert.match(streaming, /localCoordinatorRef\.current\?\.cancel/u);
   assert.match(backend, /iter_training_playground_frames/u);
