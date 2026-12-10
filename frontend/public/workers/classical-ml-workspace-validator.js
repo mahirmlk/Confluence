@@ -754,19 +754,30 @@ function validate(request) {
   }
   if (operation === "benchmark-suite") {
     const datasets = ["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"];
-    const algorithms = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"];
+    const algorithms = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron", "mlp"];
     if (!Array.isArray(request.datasets) || request.datasets.length < 1 || request.datasets.length > 4
       || new Set(request.datasets).size !== request.datasets.length || request.datasets.some((dataset) => !datasets.includes(dataset))
       || !Array.isArray(request.algorithms) || request.algorithms.length < 2 || request.algorithms.length > 6
       || new Set(request.algorithms).size !== request.algorithms.length || request.algorithms.some((algorithm) => !algorithms.includes(algorithm))) {
-      throw new Error("Local Benchmark supports one to four bundled datasets and two to six bounded classifiers; Gaussian Process and MLP require explicit server fallback.");
+      throw new Error("Local Benchmark supports one to four bundled datasets and two to six bounded classifiers; Gaussian Process requires the explicit server fallback.");
     }
     if (!Number.isInteger(request.n_samples) || request.n_samples < 60 || request.n_samples > 400
       || !Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) {
       throw new Error("Local Benchmark supports 60–400 samples and noise from 0 to 5.");
     }
+    if (request.algorithms.includes("mlp") && request.n_samples > 250) {
+      throw new Error("Local Benchmark MLP is limited to 250 rows per dataset; reduce the sample count or remove MLP.");
+    }
     const svmCount = request.algorithms.filter((algorithm) => ["rbf-svm", "linear-svm", "poly-svm"].includes(algorithm)).length;
-    const work = request.datasets.length * (request.algorithms.length * request.n_samples ** 2 + svmCount * request.n_samples ** 3 * 5);
+    const mlpFitPredictionWork = request.algorithms.includes("mlp")
+      ? request.datasets.reduce((total, dataset) => {
+        const classCount = LOCAL_SYNTHETIC_CLASS_COUNTS[dataset] ?? LOCAL_BUILTIN_CLASSIFICATION_DATASETS[dataset]?.classCount;
+        if (!classCount) throw new Error("The local benchmark dataset has no reviewed class-count bound.");
+        return total + request.n_samples * 500 * 4 * (2 * 100 + classCount * 100 + 100 + classCount);
+      }, 0)
+      : 0;
+    const work = request.datasets.length * (request.algorithms.length * request.n_samples ** 2 + svmCount * request.n_samples ** 3 * 5)
+      + mlpFitPredictionWork;
     if (work > 600_000_000) throw new Error("This Benchmark selection exceeds the local fit budget; reduce datasets, rows, or selected algorithms.");
     return { ...request, operation, algorithms: [...request.algorithms], datasets: [...request.datasets] };
   }

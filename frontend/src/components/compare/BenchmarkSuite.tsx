@@ -12,7 +12,7 @@ interface BenchmarkSuiteProps {
 }
 
 const LOCAL_DATASETS = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"]);
-const LOCAL_ALGORITHMS = new Set(["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "random-forest", "gradient-boosting", "gaussian-nb"]);
+const LOCAL_ALGORITHMS = new Set(["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "random-forest", "gradient-boosting", "gaussian-nb", "mlp"]);
 type DisplayBenchmarkResult = Omit<BenchmarkResult, "accuracy" | "train_time" | "pred_time" | "peak_memory_kb" | "error"> & {
   accuracy: number | null;
   train_time: number | null;
@@ -27,6 +27,7 @@ type DisplayBenchmarkResult = Omit<BenchmarkResult, "accuracy" | "train_time" | 
 export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: BenchmarkSuiteProps) {
   const [selectedAlgos, setSelectedAlgos] = useState<string[]>(["logistic-regression", "decision-tree", "random-forest", "rbf-svm"]);
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(["blobs", "moons", "iris"]);
+  const [nSamples, setNSamples] = useState(300);
   const [results, setResults] = useState<DisplayBenchmarkResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,8 +52,13 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
   };
 
   const startBenchmark = useCallback(async () => {
+    if (selectedAlgos.includes("mlp") && nSamples > 250) {
+      setError("MLP local runs are limited to 250 rows per dataset. Lower the sample count or remove MLP.");
+      return;
+    }
     if (selectedAlgos.length < 2 || selectedAlgos.length > 6 || selectedDatasets.length < 1 || selectedDatasets.length > 4
-      || selectedAlgos.some((algo) => !LOCAL_ALGORITHMS.has(algo)) || selectedDatasets.some((dataset) => !LOCAL_DATASETS.has(dataset))) {
+      || selectedAlgos.some((algo) => !LOCAL_ALGORITHMS.has(algo)) || selectedDatasets.some((dataset) => !LOCAL_DATASETS.has(dataset))
+      || !Number.isInteger(nSamples) || nSamples < 60 || nSamples > 400) {
       setError("Local Benchmark supports two to six bounded classifiers across one to four bundled datasets. Select the legacy FastAPI option explicitly for other selections.");
       return;
     }
@@ -67,7 +73,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
         operation: "benchmark-suite",
         algorithms: selectedAlgos,
         datasets: selectedDatasets,
-        n_samples: 300,
+        n_samples: nSamples,
         noise: 0.5,
       };
       const run = runLocalExperiment<LocalBenchmarkSuiteResult>(request as unknown as Record<string, unknown>, setLocalMessage);
@@ -88,7 +94,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
           operation: "benchmark-suite",
           algorithms: [...selectedAlgos],
           datasets: [...selectedDatasets],
-          n_samples: 300,
+          n_samples: nSamples,
           noise: 0.5,
         },
         provenance: output.artifactProvenance,
@@ -98,14 +104,14 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
       });
       setLocalMessage(output.executionMode === "recorded-replay"
         ? `Exact benchmark result replayed from ${output.artifactProvenance.source_run_id} · original seed ${output.provenance.seed}. No fit ran.`
-        : `One stratified 80/20 holdout per dataset · seed ${output.provenance.seed} · measured on this device · memory is not measured in Pyodide.`);
+        : `One stratified 80/20 holdout per dataset · ${nSamples} requested rows per dataset · seed ${output.provenance.seed} · measured on this device · memory is not measured in Pyodide.`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Benchmark failed");
     } finally {
       if (activeId !== null) setRunHandle(null);
       setLoading(false);
     }
-  }, [selectedAlgos, selectedDatasets, runLocalExperiment, runHandle]);
+  }, [selectedAlgos, selectedDatasets, nSamples, runLocalExperiment, runHandle]);
 
   const startServerBenchmark = useCallback(async () => {
     setLoading(true);
@@ -114,13 +120,13 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
     setArtifactContext(null);
     setLocalMessage("Running the explicitly selected legacy FastAPI benchmark…");
     try {
-      const data = await runServerBenchmark({ algorithms: selectedAlgos, datasets: selectedDatasets, n_samples: 300, noise: 0.5 });
+      const data = await runServerBenchmark({ algorithms: selectedAlgos, datasets: selectedDatasets, n_samples: nSamples, noise: 0.5 });
       setResults(data.results);
       setLocalMessage("Existing FastAPI benchmark path selected explicitly.");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Server benchmark failed");
     } finally { setLoading(false); }
-  }, [selectedAlgos, selectedDatasets]);
+  }, [selectedAlgos, selectedDatasets, nSamples]);
 
   const exportRun = useCallback(async () => {
     if (!artifactContext) return;
@@ -194,6 +200,25 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="max-w-xs space-y-1">
+        <label htmlFor="benchmark-sample-count" className="text-[10px] text-muted-foreground">Rows per dataset</label>
+        <input
+          id="benchmark-sample-count"
+          type="number"
+          min={60}
+          max={selectedAlgos.includes("mlp") ? 250 : 400}
+          step={10}
+          value={nSamples}
+          onChange={(event) => setNSamples(Number(event.target.value))}
+          disabled={loading}
+          aria-describedby="benchmark-sample-help"
+          className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+        />
+        <p id="benchmark-sample-help" className="text-[10px] leading-4 text-muted-foreground">
+          Every selected model uses the same seeded dataset rows. Local runs allow 60–400 rows; selecting MLP limits the count to 250 rows per dataset. Its existing 500-iteration estimator may also require fewer datasets or models to stay within the worker budget.
+        </p>
       </div>
 
       <div className="flex flex-wrap gap-2">

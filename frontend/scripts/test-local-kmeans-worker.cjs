@@ -59,6 +59,12 @@ function createHarness() {
           grid_bounds: { x_min: -1, x_max: 1, y_min: -1, y_max: 1 }, n_train: Math.floor(request.n_samples * 0.8), n_test: Math.ceil(request.n_samples * 0.2), random_state: 42,
         })),
         dataset_name: request.dataset_name, n_samples: request.n_samples, resolution: request.resolution, seed: 42,
+      } : request.operation === "benchmark-suite" ? {
+        results: request.datasets.flatMap((dataset) => request.algorithms.map((algorithm) => ({
+          dataset, algorithm, accuracy: 0.8, train_time: 0.001, pred_time: 0.0001,
+          peak_memory_kb: null, n_train: Math.floor(request.n_samples * 0.8), n_test: Math.ceil(request.n_samples * 0.2), random_state: 42,
+        }))),
+        datasets: request.datasets, n_samples: request.n_samples, seed: 42,
       } : request.operation === "recommendations" ? { recommendations: [
           { name: "knn", label: "K-Nearest Neighbors", confidence: null, reason: "Small dataset — KNN is a simple baseline to compare" },
           { name: "gaussian-nb", label: "Gaussian Naive Bayes", confidence: null, reason: "Small dataset — Naive Bayes is a lightweight baseline" },
@@ -422,6 +428,52 @@ test("local MLP Algorithm Race reuses the shared seeded estimator within its wor
   assert.ok(computeCode, "MLP race dispatches through the existing shared classifier race core");
   assert.match(computeCode, /iter_classification_race_from_data\(X, y, request\["algorithms"\], request\["resolution"\]\)/u);
   assertSharedBuiltinDatasetGenerator(computeCode);
+});
+
+test("local Benchmark Suite reuses the shared MLP benchmark estimator and records the requested sample count", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 212, request: {
+    operation: "benchmark-suite", algorithms: ["logistic-regression", "mlp"],
+    datasets: ["blobs"], noise: 0.3, n_samples: 80,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 212 && message.type === "result");
+  assert.ok(result, JSON.stringify(harness.messages));
+  assert.deepEqual(result.result.results.map((item) => item.algorithm), ["logistic-regression", "mlp"]);
+  assert.deepEqual(result.result.datasets, ["blobs"]);
+  assert.equal(result.result.n_samples, 80);
+  assert.equal(result.result.results[1].n_train, 64);
+  assert.equal(result.result.results[1].n_test, 16);
+  assert.equal(result.result.results[1].random_state, 42);
+  assert.equal(result.provenance.scikit_image_version, null);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("run_classification_benchmark"));
+  assert.ok(computeCode, "Benchmark Suite dispatches through the existing shared classifier benchmark core");
+  assert.match(computeCode, /run_classification_benchmark\(X, y, request\["algorithms"\]\)/u);
+  assertSharedBuiltinDatasetGenerator(computeCode);
+});
+
+test("Benchmark Suite rejects over-budget MLP dataset work before runtime initialization", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 213, request: {
+    operation: "benchmark-suite", algorithms: ["mlp", "logistic-regression"],
+    datasets: ["blobs-4class", "blobs"], noise: 0.3, n_samples: 400,
+  } });
+  assert.ok(harness.messages.some((message) => message.request_id === 213 && message.type === "error"));
+  assert.equal(harness.computationCount, 0, "over-budget MLP dataset work is rejected before entering shared Python computation");
+  assert.equal(harness.fetchCount, 0, "over-budget work is rejected before Pyodide or the shared wheel loads");
+});
+
+test("Benchmark Suite enforces the MLP row ceiling before runtime initialization", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 214, request: {
+    operation: "benchmark-suite", algorithms: ["mlp", "logistic-regression"],
+    datasets: ["blobs"], noise: 0.3, n_samples: 251,
+  } });
+  const error = harness.messages.find((message) => message.request_id === 214 && message.type === "error");
+  assert.ok(error, JSON.stringify(harness.messages));
+  assert.match(error.message, /MLP is limited to 250 rows per dataset/u);
+  assert.equal(harness.computationCount, 0, "MLP over-cap work is rejected before entering shared Python computation");
+  assert.equal(harness.fetchCount, 0, "MLP over-cap work is rejected before Pyodide or the shared wheel loads");
 });
 
 test("Algorithm Race rejects unsupported models and oversized work before runtime initialization", async () => {
