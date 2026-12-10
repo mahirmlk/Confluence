@@ -13,6 +13,9 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #40 | `codex/ux01-mobile-inspector` | UX-01, VIS-03 | Mobile analysis-inspector bottom sheet with focus management, Escape-to-close, `aria-expanded/controls` on all triggers; fixed `winW` use-before-declaration (typecheck was red on the WIP). Tests 6/6, typecheck 0. |
 | #41 | `codex/p5-matrix-foundations` | MATH-01, VIS-01–04, ARCH-02, CORE-01 | `/labs/foundations/matrices`: bounded 2×2 kernel (transform, det/trace/rank, verified inverse, distinct/repeated/complex eigensystem) in a local worker; registry #17→18; guest save/replay + comparison. Tests: matrix 7/7, engine 12/12, api 70/70. |
 | #42 | `codex/p5-flow-matching` | GEN-01, VIS-01–04, ARCH-02 | Flow-matching section on `/labs/generative`: exact analytic velocity field for Gaussian-mixture targets, Euler vs midpoint, reduced-motion playback, JSON evidence. Tests: flow 7/7, diffusion regressions green. |
+| #44 | `codex/p1-grounded-copilot-refresh` | COPILOT-01 | Integrated the dangling grounded-copilot commit onto the merged P1 tip; deterministic provider-off explainer at `/labs/copilot`, palette-wired. Copilot 6/6, workspace 61/61. |
+| #45 | `codex/p5-paper-attention` | PAPER-01 | First interactive paper page `/research/attention` with live masked-attention demo from the tiny-transformer fixture. Tests 4/4. |
+| — | `codex/p5-svd-foundations` | MATH-01 | `/labs/foundations/svd`: 2×2 SVD kernel (singular values/vectors, verified reconstruction, Eckart–Young rank-1 error, condition number), worker + registry + artifact wiring (catalog 19 → 20). Tests: svd 7/7, engine 12/12, api 70/70. |
 
 ## Requirement-by-requirement gaps
 
@@ -59,10 +62,10 @@ Gaps: license/redistribution rights unresolved (see P0); no time-series/image/te
 Evidence: train-only fitting in pipeline/Autopsy/diagnostics; chronological forecasting split; held-out sensitivity (no training fallback); corrected recommendation semantics.
 Gaps: multiclass calibration, regression intervals, grouped/time splits beyond forecasting, PCA-projection labeling consistency across all result types.
 
-### MATH-01 Foundations · `partial` (2 of 11 modules)
-Evidence: `/labs/foundations/vectors` (dot/cosine/projection); `/labs/foundations/matrices` (#41: transform, det, rank, inverse check, eigensystem incl. complex).
-Gaps (UPDATE.md §6.1 rows): span/bases, matrix multiplication as editable non-2×2 + SVD/reconstruction, derivatives/Jacobian/Hessian, chain rule/autodiff graph, probability/distributions, Bayes, statistics/sampling/CI, optimization (GD/momentum/Adam contours — partially in neural lab), information theory (entropy/KL/MI). Progression links exist (vectors→retrieval; matrices→classical ML) but SVD→PCA/LoRA and entropy→LLM-loss links not yet built.
-Next PRs: `codex/p5-svd-pca-bridge`, `codex/p2-bayes-foundation`, `codex/p2-info-theory`, `codex/p2-discrete-probability`.
+### MATH-01 Foundations · `partial` (3 of 11 modules)
+Evidence: `/labs/foundations/vectors` (dot/cosine/projection); `/labs/foundations/matrices` (#41: transform, det, rank, inverse check, eigensystem incl. complex); `/labs/foundations/svd` (singular values/vectors, ellipse image, verified full reconstruction, Eckart–Young rank-1 error = σ₂, condition number, energy fractions; zero/singular cases report undefined honestly).
+Gaps (UPDATE.md §6.1 rows): span/bases, editable non-2×2 multiplication/image decomposition, derivatives/Jacobian/Hessian, chain rule/autodiff graph, probability/distributions, Bayes, statistics/sampling/CI, optimization (GD/momentum/Adam contours — partially in neural lab), information theory (entropy/KL/MI). Progression links exist (vectors→retrieval; matrices→classical ML; SVD→PCA/LoRA via lesson links) but entropy→LLM-loss link not yet built.
+Next PRs: `codex/p2-info-theory`, `codex/p2-bayes-foundation`, `codex/p2-discrete-probability`.
 
 ### ML-01 Pipelines · `partial`
 Evidence: PR #37 pipeline lab (ColumnTransformer, train-only transforms, selection/PCA, transformed samples, leakage lesson, code export); CSV mapping in `/app`.
@@ -120,13 +123,13 @@ Gaps: `/evals` route absent; suite editor/import, per-case drilldown UI across d
 Evidence: held-out Autopsy in `/app` (synthetic + mapped CSV, 13-classifier API set), saved-artifact linkage, replay without inference; Wrong Prediction Explorer retained.
 Gaps: DL/LLM/RAG/agent/vision/RL/generative investigation panels; hypothesis-vs-evidence framing UI; branch-and-rerun loop across domains.
 
-### COPILOT-01 · `absent on baseline`
-Evidence: branch `codex/p1-grounded-copilot` exists but is **not** an ancestor of HEAD and `/labs/copilot` route is absent (verified), so the deterministic grounded-explainer slice was never integrated.
-Next: rebase/review that branch onto current head (`codex/p1-grounded-copilot-refresh`) before adding any provider path; deterministic explanations first per §7.3.
+### COPILOT-01 · `partial`
+Evidence: `/labs/copilot` deterministic provider-off explainer integrated via #44 (snapshot re-validation at the read boundary, template answers only from recorded fields, refusal to invent metrics, 240-char bound, surface comparison labeled non-metric). Palette discoverable.
+Gaps: logistic-regression blobs snapshots only; no workspace-wide context (eval/autopsy links), no confirm-and-run actions, no optional provider/BYOK path (correctly gated), no Navbar/Footer on the page.
 
-### PAPER-01 · `deferred/absent`
-Evidence: no `/research/[slug]` route (verified absent).
-Next: `codex/p5-paper-attention` — Attention paper page with computed causal-mask/softmax demo linked to `/labs/transformer` preset, primary citation, explicit limitations. Then ResNet/LoRA/FlashAttention/DDPM/DPO/MoE/flow-matching pages one per PR.
+### PAPER-01 · `partial` (1 of 8 planned pages)
+Evidence: `/research/attention` (#45) — primary citation (arXiv:1706.03762), Table-1 complexity values, live causal-mask demo from the tiny-transformer fixture, computed challenge, explicit non-replication limitations.
+Next: ResNet, LoRA, FlashAttention, DDPM, DPO, MoE and flow-matching pages, one per PR, each linked to its lab preset.
 
 ### LEARN-01 · `partial`
 Evidence: `/learn` with sigmoid lesson + graded challenge + local progress (integrated via PR #1); `/resources` curated links.
