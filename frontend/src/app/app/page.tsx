@@ -3461,6 +3461,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           {!show3D && result && isClass(result) && (
             <ErrorBoundary>
               <HeatmapCanvas
+                inspectable
                 ref={canvasRef}
                 grid={result.grid}
                 contourLines={result.contour_lines}
@@ -3476,6 +3477,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           {!show3D && result && isReg(result) && (
             <ErrorBoundary>
               <HeatmapCanvas
+                inspectable
                 ref={canvasRef}
                 grid={result.grid}
                 points={result.points}
@@ -3493,6 +3495,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               <p className="mt-1 text-xs text-muted-foreground">Color runs from lower to higher measured latent-function standard deviation within this grid. The numeric range is in target units; this is posterior uncertainty, not a calibrated coverage guarantee or observation-noise interval.</p>
               <ErrorBoundary>
                 <HeatmapCanvas
+                  inspectable
                   grid={result.uncertainty_grid}
                   points={result.points}
                   gridBounds={result.grid_bounds}

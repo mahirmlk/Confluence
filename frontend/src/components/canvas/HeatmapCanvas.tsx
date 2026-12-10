@@ -15,6 +15,17 @@ interface VizMetadata {
   class_names?: string[];
 }
 
+interface GridCell {
+  row: number;
+  column: number;
+}
+
+interface CanvasPointEvent {
+  currentTarget: HTMLCanvasElement;
+  clientX: number;
+  clientY: number;
+}
+
 interface HeatmapCanvasProps {
   grid: number[][];
   contourLines?: number[][][];
@@ -25,6 +36,8 @@ interface HeatmapCanvasProps {
   colormap?: (value: number) => [number, number, number];
   vizMetadata?: VizMetadata | null;
   ariaLabel?: string;
+  /** Enable bounded numeric cell inspection on primary-sized views only. */
+  inspectable?: boolean;
 }
 
 const defaultColormap = (value: number): [number, number, number] => {
@@ -73,16 +86,56 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     colormap = defaultColormap,
     vizMetadata,
     ariaLabel,
+    inspectable = false,
   },
   ref
 ) {
   const internalRef = useRef<HTMLCanvasElement>(null);
+  const inspectorId = React.useId();
+  const selectedCellDescriptionId = `${inspectorId}-selected-cell-description`;
   const canvasRef = (ref as React.RefObject<HTMLCanvasElement>) || internalRef;
   const prevGridRef = useRef<number[][] | null>(null);
   const animRef = useRef<number | null>(null);
+  const [selectedCell, setSelectedCell] = React.useState<GridCell>({ row: 0, column: 0 });
+  const [hoveredCell, setHoveredCell] = React.useState<GridCell | null>(null);
+  const [announcedDescription, setAnnouncedDescription] = React.useState("");
 
   const plotW = width - PAD_LEFT - PAD_RIGHT;
   const plotH = height - PAD_TOP - PAD_BOTTOM;
+  const gridRows = grid.length;
+  const gridColumns = grid[0]?.length ?? 0;
+
+  const clampCell = useCallback((cell: GridCell): GridCell => ({
+    row: Math.max(0, Math.min(gridRows - 1, cell.row)),
+    column: Math.max(0, Math.min(gridColumns - 1, cell.column)),
+  }), [gridRows, gridColumns]);
+
+  const selected = clampCell(selectedCell);
+  const inspectedCell = hoveredCell ? clampCell(hoveredCell) : selected;
+  const getCellDescription = useCallback((cell: GridCell): string => {
+    if (gridRows === 0 || gridColumns === 0) return "No plotted grid values are available.";
+    const bounded = clampCell(cell);
+    const value = grid[bounded.row]?.[bounded.column];
+    if (typeof value !== "number" || !Number.isFinite(value)) return `Grid row ${bounded.row + 1}, column ${bounded.column + 1}: value unavailable.`;
+    const coordinates = gridBounds
+      ? `; x ${String(gridBounds.x_min + ((bounded.column + 0.5) / gridColumns) * (gridBounds.x_max - gridBounds.x_min)}, y ${String(gridBounds.y_min + ((bounded.row + 0.5) / gridRows) * (gridBounds.y_max - gridBounds.y_min))}`
+      : "";
+    return `Grid row ${bounded.row + 1}, column ${bounded.column + 1}${coordinates}; plotted value ${String(value)}.`;
+  }, [clampCell, grid, gridBounds, gridColumns, gridRows]);
+
+  const getCellFromPointer = useCallback((event: CanvasPointEvent): GridCell | null => {
+    if (gridRows === 0 || gridColumns === 0 || plotW <= 0 || plotH <= 0) return null;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const canvas = event.currentTarget;
+    if (canvas.clientWidth <= 0 || canvas.clientHeight <= 0) return null;
+    const x = (event.clientX - rect.left - canvas.clientLeft) * (canvas.width / canvas.clientWidth);
+    const y = (event.clientY - rect.top - canvas.clientTop) * (canvas.height / canvas.clientHeight);
+    if (x < PAD_LEFT || x >= PAD_LEFT + plotW || y < PAD_TOP || y >= PAD_TOP + plotH) return null;
+    const column = Math.min(gridColumns - 1, Math.floor(((x - PAD_LEFT) / plotW) * gridColumns));
+    const displayedRow = Math.min(gridRows - 1, Math.floor(((y - PAD_TOP) / plotH) * gridRows));
+    // The rendered ImageData flips rows vertically; map the inspected pixel back to its source grid row.
+    return { row: gridRows - 1 - displayedRow, column };
+  }, [gridColumns, gridRows, plotH, plotW]);
 
   const drawGrid = useCallback((ctx: CanvasRenderingContext2D, g: number[][], alpha: number) => {
     if (!g.length) return;
@@ -300,12 +353,27 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
 
     const prevGrid = prevGridRef.current;
     prevGridRef.current = grid;
+    const motionQuery = typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+    const cancelAnimation = () => {
+      if (animRef.current !== null) {
+        cancelAnimationFrame(animRef.current);
+        animRef.current = null;
+      }
+    };
+    const drawCurrentGrid = () => {
+      cancelAnimation();
+      ctx.clearRect(0, 0, width, height);
+      drawGrid(ctx, grid, 1);
+      drawOverlays(ctx);
+    };
 
-    if (prevGrid && prevGrid.length === grid.length && prevGrid[0].length === grid[0].length) {
+    if (!motionQuery?.matches && prevGrid && prevGrid.length === grid.length && prevGrid[0].length === grid[0].length) {
       const duration = 300;
       const startTime = performance.now();
 
-      if (animRef.current) cancelAnimationFrame(animRef.current);
+      cancelAnimation();
 
       const animate = (now: number) => {
         const elapsed = now - startTime;
@@ -319,21 +387,46 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
 
         if (t < 1) {
           animRef.current = requestAnimationFrame(animate);
+        } else {
+          animRef.current = null;
         }
       };
       animRef.current = requestAnimationFrame(animate);
     } else {
-      ctx.clearRect(0, 0, width, height);
-      drawGrid(ctx, grid, 1);
-      drawOverlays(ctx);
+      drawCurrentGrid();
     }
 
+    const handleMotionPreferenceChange = (event: MediaQueryListEvent) => {
+      if (event.matches) drawCurrentGrid();
+    };
+    motionQuery?.addEventListener("change", handleMotionPreferenceChange);
+
     return () => {
-      if (animRef.current) cancelAnimationFrame(animRef.current);
+      motionQuery?.removeEventListener("change", handleMotionPreferenceChange);
+      cancelAnimation();
     };
   }, [grid, drawGrid, drawOverlays, width, height, canvasRef]);
 
+  const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const next = getCellFromPointer(event);
+    setHoveredCell((current) => current?.row === next?.row && current?.column === next?.column ? current : next);
+  };
+  const handlePointerLeave = () => setHoveredCell(null);
+  const handlePointerClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    const cell = getCellFromPointer(event);
+    if (!cell) return;
+    setSelectedCell(cell);
+    setAnnouncedDescription(getCellDescription(cell));
+  };
+  const handleCellSelector = (axis: "row" | "column", value: number) => {
+    const next = clampCell({ ...selected, [axis]: value });
+    setSelectedCell(next);
+    setHoveredCell(null);
+    setAnnouncedDescription(getCellDescription(next));
+  };
+
   return (
+    <>
     <canvas
       ref={canvasRef}
       width={width}
@@ -344,8 +437,32 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
         : vizMetadata?.feature_names?.length === 2
           ? `Scientific heatmap using scaled ${vizMetadata.feature_names[0]} horizontally and scaled ${vizMetadata.feature_names[1]} vertically.`
           : "Scientific heatmap visualization; see nearby explanation for meaning.")}
-      className="rounded-lg border border-border block"
+      onPointerMove={inspectable ? handlePointerMove : undefined}
+      onPointerLeave={inspectable ? handlePointerLeave : undefined}
+      onClick={inspectable ? handlePointerClick : undefined}
+      className={`rounded-lg border border-border block${inspectable ? " cursor-crosshair" : ""}`}
       style={{ imageRendering: "auto" }}
     />
+    {inspectable && gridRows > 0 && gridColumns > 0 && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" role="group" aria-label="Numeric heatmap inspector">
+      <span className="font-medium">Inspect grid values</span>
+      <label className="flex items-center gap-2">Row
+        <input type="range" min={1} max={gridRows} step={1} value={selected.row + 1}
+          aria-label={`Grid row, ${selected.row + 1} of ${gridRows}`}
+          aria-describedby={selectedCellDescriptionId}
+          onChange={(event) => handleCellSelector("row", Number(event.target.value) - 1)} />
+        <span className="font-mono">{selected.row + 1}/{gridRows}</span>
+      </label>
+      <label className="flex items-center gap-2">Column
+        <input type="range" min={1} max={gridColumns} step={1} value={selected.column + 1}
+          aria-label={`Grid column, ${selected.column + 1} of ${gridColumns}`}
+          aria-describedby={selectedCellDescriptionId}
+          onChange={(event) => handleCellSelector("column", Number(event.target.value) - 1)} />
+        <span className="font-mono">{selected.column + 1}/{gridColumns}</span>
+      </label>
+      <output className="min-w-48" aria-label="Inspected heatmap value">{getCellDescription(inspectedCell)}</output>
+      <span id={selectedCellDescriptionId} className="sr-only">Selected cell: {getCellDescription(selected)}</span>
+      <span className="sr-only" aria-live="polite" aria-atomic="true">{announcedDescription}</span>
+    </div>}
+    </>
   );
 });

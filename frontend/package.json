@@ -45,6 +45,7 @@
     "test:lab-route-capability": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/lab-route-capability.test.mjs",
     "test:run-artifact-envelope": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/run-artifact-envelope.test.mjs",
     "test:p1-verification-slices": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/pipeline-evaluation.test.mjs tests/visualization/accessible-data-table.test.mjs tests/workspace/guest-lab-artifacts-contract.test.cjs",
+    "test:heatmap-inspector": "node --test tests/visualization/heatmap-inspector.test.mjs",
     "test:local-kmeans-worker": "node --test scripts/test-local-kmeans-worker.cjs",
     "test:local-runtime-cache": "node --test tests/local-runtime-cache.test.cjs",
     "test:local-result-cache": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/local-result-cache.test.mjs",
