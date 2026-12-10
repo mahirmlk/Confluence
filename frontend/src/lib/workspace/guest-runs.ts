@@ -229,6 +229,7 @@ export interface GuestExperiment {
   schema_version: 1;
   id: string;
   project_id: string;
+  module_id: typeof GUEST_RUN_CONFIG_MODULE_ID;
   title: string;
   notes: string;
   tags: string[];
@@ -236,6 +237,31 @@ export interface GuestExperiment {
   parent_experiment_id: string | null;
   created_at: string;
   updated_at: string;
+  /** Last server revision confirmed; preserve it on edits for optimistic updates. */
+  cloud_revision?: number;
+  /** Local updated_at acknowledged by cloud_revision; a mismatch means local metadata has pending edits. */
+  cloud_synced_updated_at?: string;
+}
+
+/** Bounded metadata returned by the optional account workspace sync API. It never includes run payloads. */
+export interface RemoteGuestExperiment {
+  schema_version: 1;
+  id: string;
+  project_id: string;
+  module_id: typeof GUEST_RUN_CONFIG_MODULE_ID;
+  title: string;
+  notes: string;
+  tags: string[];
+  baseline_run_id: string | null;
+  parent_experiment_id: string | null;
+  created_at: string;
+  updated_at: string;
+  revision: number;
+}
+
+export interface GuestExperimentImportResult {
+  status: "imported" | "updated" | "unchanged";
+  experiment: GuestExperiment;
 }
 
 export interface GuestExperimentManifest {
@@ -1994,6 +2020,59 @@ export async function saveGuestProject(name: string): Promise<GuestProject> {
   });
 }
 
+/** Import explicit cloud project metadata by its stable ID; no run or artifact payload is fetched. */
+export async function importRemoteGuestProject(value: unknown): Promise<GuestProject> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("The remote project metadata is invalid.");
+  const input = value as Record<string, unknown>;
+  const allowed = new Set(["schema_version", "id", "name", "created_at"]);
+  if (Object.keys(input).some((key) => !allowed.has(key))) throw new Error("The remote project contains unsupported metadata fields.");
+  if (input.schema_version !== 1 || typeof input.id !== "string" || !/^[0-9a-f-]{36}$/i.test(input.id)
+    || input.id === DEFAULT_GUEST_PROJECT_ID || typeof input.name !== "string" || !input.name.trim()
+    || input.name.trim() !== input.name || input.name.length > 60 || /[\u0000-\u001F\u007F]/.test(input.name)
+    || typeof input.created_at !== "string" || input.created_at.length > 40 || !Number.isFinite(Date.parse(input.created_at))) {
+    throw new Error("The remote project metadata failed its local schema or resource bounds.");
+  }
+  const project: GuestProject = { schema_version: 1, id: input.id as string, name: input.name as string, created_at: input.created_at as string };
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(PROJECT_STORE_NAME, "readwrite");
+    const store = tx.objectStore(PROJECT_STORE_NAME);
+    const existingRequest = store.getAll();
+    let failure: Error | null = null;
+    let result: GuestProject | null = null;
+    existingRequest.onsuccess = () => {
+      const existing = existingRequest.result as GuestProject[];
+      const sameId = existing.find((item) => item?.id === project.id);
+      if (sameId) {
+        if (sameId.schema_version !== 1 || sameId.name !== project.name || sameId.created_at !== project.created_at) {
+          failure = new Error("A local project already uses this cloud project ID with different metadata. The local project was preserved.");
+          tx.abort();
+          return;
+        }
+        result = sameId;
+        return;
+      }
+      if (existing.length >= GUEST_PROJECT_LIMIT) {
+        failure = new Error(`Guest workspace supports up to ${GUEST_PROJECT_LIMIT} named projects.`);
+        tx.abort();
+        return;
+      }
+      const nameKey = project.name.toLocaleLowerCase();
+      if (nameKey === "my experiments" || existing.some((item) => typeof item?.name === "string" && item.name.toLocaleLowerCase() === nameKey)) {
+        failure = new Error("A local project with that name already exists under a different ID. Rename it before importing cloud metadata.");
+        tx.abort();
+        return;
+      }
+      store.add(project);
+      result = project;
+    };
+    existingRequest.onerror = () => { failure = existingRequest.error ?? new Error("Could not inspect local projects before importing cloud metadata."); tx.abort(); };
+    tx.oncomplete = () => { db.close(); if (result) resolve(result); else reject(new Error("Could not import the cloud project metadata.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not import the cloud project metadata.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not import the cloud project metadata.")); };
+  });
+}
+
 /** Rename a named local project without touching run snapshots; null means the browser has no matching local project. */
 export async function renameGuestProject(projectId: string, name: string): Promise<GuestProject | null> {
   const normalizedName = typeof name === "string" ? name.trim() : "";
@@ -2064,19 +2143,236 @@ export async function listGuestExperiments(): Promise<GuestExperiment[]> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(EXPERIMENT_STORE_NAME, "readonly");
     const request = tx.objectStore(EXPERIMENT_STORE_NAME).getAll();
-    request.onsuccess = () => resolve((request.result as GuestExperiment[])
-      .filter((item) => item?.schema_version === 1 && /^[0-9a-f-]{36}$/i.test(item.id)
-        && (item.project_id === DEFAULT_GUEST_PROJECT_ID || /^[0-9a-f-]{36}$/i.test(item.project_id))
-        && typeof item.title === "string" && item.title.trim().length > 0 && item.title.length <= 80
-        && typeof item.notes === "string" && item.notes.length <= 2000
-        && Array.isArray(item.tags) && item.tags.length <= 10 && item.tags.every((tag) => typeof tag === "string" && tag.trim().length > 0 && tag.trim().length <= 30)
-        && (item.baseline_run_id === null || /^[0-9a-f-]{36}$/i.test(item.baseline_run_id))
-        && (item.parent_experiment_id === null || (/^[0-9a-f-]{36}$/i.test(item.parent_experiment_id) && item.parent_experiment_id !== item.id))
-        && Number.isFinite(Date.parse(item.created_at)) && Number.isFinite(Date.parse(item.updated_at)))
+    request.onsuccess = () => resolve((request.result as unknown[])
+      .map(normalizeStoredGuestExperiment)
+      .filter((item): item is GuestExperiment => item !== null)
       .sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
     request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read guest experiments."), "Could not read guest experiments."));
     tx.oncomplete = () => db.close();
     tx.onerror = () => reject(actionableGuestTransactionError(null, tx.error, "Could not read guest experiments."));
+  });
+}
+
+/** Legacy local experiment records predate module_id and safely belong to the only local experiment module. */
+function normalizeStoredGuestExperiment(value: unknown): GuestExperiment | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const item = value as Record<string, unknown>;
+  if (item.schema_version !== 1 || (item.module_id !== undefined && item.module_id !== GUEST_RUN_CONFIG_MODULE_ID)
+    || typeof item.id !== "string" || !/^[0-9a-f-]{36}$/i.test(item.id)
+    || typeof item.project_id !== "string" || (item.project_id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(item.project_id))
+    || typeof item.title !== "string" || item.title.trim().length === 0 || item.title.length > 80
+    || typeof item.notes !== "string" || item.notes.length > 2000
+    || !Array.isArray(item.tags) || item.tags.length > 10 || !item.tags.every((tag) => typeof tag === "string" && tag.trim().length > 0 && tag.trim().length <= 30)
+    || (item.baseline_run_id !== null && (typeof item.baseline_run_id !== "string" || !/^[0-9a-f-]{36}$/i.test(item.baseline_run_id)))
+    || (item.parent_experiment_id !== null && (typeof item.parent_experiment_id !== "string" || !/^[0-9a-f-]{36}$/i.test(item.parent_experiment_id) || item.parent_experiment_id === item.id))
+    || (item.cloud_revision !== undefined && (!Number.isSafeInteger(item.cloud_revision) || (item.cloud_revision as number) < 1 || (item.cloud_revision as number) > 2_147_483_647))
+    || (item.cloud_synced_updated_at !== undefined && item.cloud_revision === undefined)
+    || (item.cloud_synced_updated_at !== undefined && (typeof item.cloud_synced_updated_at !== "string" || !Number.isFinite(Date.parse(item.cloud_synced_updated_at))))
+    || typeof item.created_at !== "string" || !Number.isFinite(Date.parse(item.created_at))
+    || typeof item.updated_at !== "string" || !Number.isFinite(Date.parse(item.updated_at))) return null;
+  return { ...item, module_id: GUEST_RUN_CONFIG_MODULE_ID } as unknown as GuestExperiment;
+}
+
+function parseRemoteGuestExperiment(value: unknown): RemoteGuestExperiment {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("The remote experiment metadata is invalid.");
+  const input = value as Record<string, unknown>;
+  const allowed = new Set(["schema_version", "id", "project_id", "module_id", "title", "notes", "tags", "baseline_run_id", "parent_experiment_id", "created_at", "updated_at", "revision"]);
+  if (Object.keys(input).some((key) => !allowed.has(key))) throw new Error("The remote experiment contains unsupported metadata fields.");
+  const uuid = (candidate: unknown) => typeof candidate === "string" && /^[0-9a-f-]{36}$/i.test(candidate);
+  const safeText = (candidate: unknown, max: number) => typeof candidate === "string" && candidate.length <= max
+    && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(candidate);
+  if (input.schema_version !== 1 || !uuid(input.id) || input.module_id !== GUEST_RUN_CONFIG_MODULE_ID
+    || (input.project_id !== DEFAULT_GUEST_PROJECT_ID && !uuid(input.project_id))
+    || !safeText(input.title, 80) || !(input.title as string).trim() || (input.title as string).trim() !== input.title
+    || !safeText(input.notes, 2000)
+    || !Array.isArray(input.tags) || input.tags.length > 10
+    || input.tags.some((tag) => !safeText(tag, 30) || !(tag as string).trim() || (tag as string).trim() !== tag)
+    || new Set((input.tags as string[]).map((tag) => tag.toLocaleLowerCase())).size !== (input.tags as string[]).length
+    || (input.baseline_run_id !== null && !uuid(input.baseline_run_id))
+    || (input.parent_experiment_id !== null && (!uuid(input.parent_experiment_id) || input.parent_experiment_id === input.id))
+    || !safeText(input.created_at, 40) || !Number.isFinite(Date.parse(input.created_at as string))
+    || !safeText(input.updated_at, 40) || !Number.isFinite(Date.parse(input.updated_at as string))
+    || !Number.isSafeInteger(input.revision) || (input.revision as number) < 1 || (input.revision as number) > 2_147_483_647) {
+    throw new Error("The remote experiment metadata failed its local schema or resource bounds.");
+  }
+  return {
+    schema_version: 1,
+    id: input.id as string,
+    project_id: input.project_id as string,
+    module_id: GUEST_RUN_CONFIG_MODULE_ID,
+    title: input.title as string,
+    notes: input.notes as string,
+    tags: [...input.tags] as string[],
+    baseline_run_id: input.baseline_run_id as string | null,
+    parent_experiment_id: input.parent_experiment_id as string | null,
+    created_at: input.created_at as string,
+    updated_at: input.updated_at as string,
+    revision: input.revision as number,
+  };
+}
+
+function sameGuestExperimentMetadata(left: GuestExperiment, right: RemoteGuestExperiment): boolean {
+  return left.id === right.id && left.project_id === right.project_id && left.module_id === right.module_id && left.title === right.title
+    && left.notes === right.notes && JSON.stringify(left.tags) === JSON.stringify(right.tags)
+    && left.baseline_run_id === right.baseline_run_id && left.parent_experiment_id === right.parent_experiment_id
+    && left.created_at === right.created_at && left.updated_at === right.updated_at;
+}
+
+function hasValidGuestExperimentParentChain(experiment: GuestExperiment, experiments: GuestExperiment[]): boolean {
+  const byId = new Map(experiments.map((item) => [item.id, item]));
+  const visited = new Set<string>();
+  let current: GuestExperiment | undefined = experiment;
+  for (let depth = 0; depth <= 50; depth++) {
+    if (!current || current.project_id !== experiment.project_id || visited.has(current.id)) return false;
+    visited.add(current.id);
+    if (current.parent_experiment_id === null) return true;
+    current = byId.get(current.parent_experiment_id);
+  }
+  return false;
+}
+
+/** Mark only the exact local metadata version sent to the cloud as clean. A concurrent edit stays pending. */
+export async function markGuestExperimentCloudSynced(experimentId: string, expectedUpdatedAt: string, cloudRevision: number): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/i.test(experimentId) || !Number.isSafeInteger(cloudRevision) || cloudRevision < 1 || cloudRevision > 2_147_483_647
+    || typeof expectedUpdatedAt !== "string" || !Number.isFinite(Date.parse(expectedUpdatedAt))) {
+    throw new Error("The experiment sync acknowledgement is invalid.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([EXPERIMENT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
+    const experimentsStore = tx.objectStore(EXPERIMENT_STORE_NAME);
+    const selectedRequest = experimentsStore.get(experimentId);
+    const allExperimentsRequest = experimentsStore.getAll();
+    const runsRequest = tx.objectStore(STORE_NAME).getAll();
+    const annotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const lineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const draftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const artifactsRequest = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
+    let selected: GuestExperiment | null = null;
+    let allExperiments: GuestExperiment[] | null = null;
+    let runs: GuestRunSnapshot[] | null = null;
+    let annotations: GuestRunAnnotation[] | null = null;
+    let lineage: GuestRunLineage[] | null = null;
+    let drafts: GuestRunDraft[] | null = null;
+    let artifacts: GuestLabArtifactRecord[] | null = null;
+    let marked = false;
+    let failure: Error | null = null;
+    const commit = () => {
+      if (!selected || !allExperiments || !runs || !annotations || !lineage || !drafts || !artifacts) return;
+      const exactCurrentVersion = selected.updated_at === expectedUpdatedAt;
+      const normalized = normalizeStoredGuestExperiment(selected);
+      if (!normalized) { failure = new Error("The local experiment record is invalid and could not accept a cloud revision."); tx.abort(); return; }
+      const updated: GuestExperiment = { ...normalized, cloud_revision: cloudRevision };
+      if (exactCurrentVersion) updated.cloud_synced_updated_at = expectedUpdatedAt;
+      else delete updated.cloud_synced_updated_at;
+      if (estimateGuestWorkspaceBytes(runs, annotations, lineage, drafts, allExperiments.filter((item) => item.id !== experimentId).concat(updated), artifacts) > GUEST_WORKSPACE_BYTES_LIMIT) {
+        failure = new Error("Guest history reached its 10 MB storage budget. Export data or clear local workspace data before recording sync metadata."); tx.abort(); return;
+      }
+      experimentsStore.put(updated);
+      selected = updated;
+      marked = exactCurrentVersion;
+    };
+    selectedRequest.onsuccess = () => { selected = selectedRequest.result as GuestExperiment | undefined ?? null; commit(); };
+    selectedRequest.onerror = () => { failure = selectedRequest.error ?? new Error("Could not read the local experiment sync state."); tx.abort(); };
+    allExperimentsRequest.onsuccess = () => { allExperiments = allExperimentsRequest.result as GuestExperiment[]; commit(); };
+    allExperimentsRequest.onerror = () => { failure = allExperimentsRequest.error ?? new Error("Could not inspect local experiment metadata."); tx.abort(); };
+    runsRequest.onsuccess = () => { runs = runsRequest.result as GuestRunSnapshot[]; commit(); };
+    runsRequest.onerror = () => { failure = runsRequest.error ?? new Error("Could not inspect saved runs for storage accounting."); tx.abort(); };
+    annotationsRequest.onsuccess = () => { annotations = annotationsRequest.result as GuestRunAnnotation[]; commit(); };
+    annotationsRequest.onerror = () => { failure = annotationsRequest.error ?? new Error("Could not inspect run annotations for storage accounting."); tx.abort(); };
+    lineageRequest.onsuccess = () => { lineage = lineageRequest.result as GuestRunLineage[]; commit(); };
+    lineageRequest.onerror = () => { failure = lineageRequest.error ?? new Error("Could not inspect run lineage for storage accounting."); tx.abort(); };
+    draftsRequest.onsuccess = () => { drafts = draftsRequest.result as GuestRunDraft[]; commit(); };
+    draftsRequest.onerror = () => { failure = draftsRequest.error ?? new Error("Could not inspect saved drafts for storage accounting."); tx.abort(); };
+    artifactsRequest.onsuccess = () => { artifacts = artifactsRequest.result as GuestLabArtifactRecord[]; commit(); };
+    artifactsRequest.onerror = () => { failure = artifactsRequest.error ?? new Error("Could not inspect local artifacts for storage accounting."); tx.abort(); };
+    tx.oncomplete = () => { db.close(); resolve(marked); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not record the experiment sync acknowledgement.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not record the experiment sync acknowledgement.")); };
+  });
+}
+
+/** Import metadata only. Baseline run IDs remain references and never trigger a run/artifact download. */
+export async function importRemoteGuestExperiment(value: unknown): Promise<GuestExperimentImportResult> {
+  const remote = parseRemoteGuestExperiment(value);
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([EXPERIMENT_STORE_NAME, PROJECT_STORE_NAME, STORE_NAME, ANNOTATION_STORE_NAME, LINEAGE_STORE_NAME, DRAFT_STORE_NAME, LAB_ARTIFACT_STORE_NAME], "readwrite");
+    const experimentsStore = tx.objectStore(EXPERIMENT_STORE_NAME);
+    const allExperimentsRequest = experimentsStore.getAll();
+    const projectRequest = remote.project_id === DEFAULT_GUEST_PROJECT_ID ? null : tx.objectStore(PROJECT_STORE_NAME).get(remote.project_id);
+    const runsRequest = tx.objectStore(STORE_NAME).getAll();
+    const annotationsRequest = tx.objectStore(ANNOTATION_STORE_NAME).getAll();
+    const lineageRequest = tx.objectStore(LINEAGE_STORE_NAME).getAll();
+    const draftsRequest = tx.objectStore(DRAFT_STORE_NAME).getAll();
+    const artifactsRequest = tx.objectStore(LAB_ARTIFACT_STORE_NAME).getAll();
+    let allExperiments: GuestExperiment[] | null = null;
+    let runs: GuestRunSnapshot[] | null = null;
+    let annotations: GuestRunAnnotation[] | null = null;
+    let lineage: GuestRunLineage[] | null = null;
+    let drafts: GuestRunDraft[] | null = null;
+    let artifacts: GuestLabArtifactRecord[] | null = null;
+    let projectExists: boolean | null = remote.project_id === DEFAULT_GUEST_PROJECT_ID;
+    let failure: Error | null = null;
+    let output: GuestExperimentImportResult | null = null;
+    const commit = () => {
+      if (allExperiments === null || runs === null || annotations === null || lineage === null || drafts === null || artifacts === null || projectExists === null) return;
+      if (!projectExists) { failure = new Error("Sync the matching local project before importing its experiment metadata."); tx.abort(); return; }
+      const normalizedExperiments = allExperiments.map(normalizeStoredGuestExperiment).filter((item): item is GuestExperiment => item !== null);
+      const matchingRaw = allExperiments.find((item) => item?.id === remote.id);
+      const current = normalizedExperiments.find((item) => item.id === remote.id);
+      if (matchingRaw && !current) { failure = new Error("A local record with this experiment ID is invalid or belongs to an unsupported module; it was preserved."); tx.abort(); return; }
+      if (current) {
+        if (current.schema_version !== 1 || current.project_id !== remote.project_id
+          || !Number.isSafeInteger(current.cloud_revision) || current.cloud_revision! < 1
+          || current.cloud_synced_updated_at !== current.updated_at) {
+          failure = new Error("This experiment has local changes that are not confirmed in cloud. Keep both versions and resolve the sync conflict before importing."); tx.abort(); return;
+        }
+        if (remote.revision < current.cloud_revision!) { failure = new Error("The remote experiment revision is older than the confirmed local revision."); tx.abort(); return; }
+        if (remote.revision === current.cloud_revision) {
+          if (!sameGuestExperimentMetadata(current, remote)) { failure = new Error("The remote experiment changed without a new revision. The local record was preserved."); tx.abort(); return; }
+          output = { status: "unchanged", experiment: current };
+          return;
+        }
+      }
+      const imported: GuestExperiment = {
+        schema_version: 1, id: remote.id, project_id: remote.project_id, module_id: remote.module_id, title: remote.title, notes: remote.notes,
+        tags: [...remote.tags], baseline_run_id: remote.baseline_run_id, parent_experiment_id: remote.parent_experiment_id,
+        created_at: remote.created_at, updated_at: remote.updated_at, cloud_revision: remote.revision,
+        cloud_synced_updated_at: remote.updated_at,
+      };
+      const nextExperiments = normalizedExperiments.filter((item) => item.id !== remote.id).concat(imported);
+      const projectExperiments = allExperiments.filter((item) => item?.project_id === remote.project_id && item?.id !== remote.id).concat(imported);
+      if (projectExperiments.length > 50) { failure = new Error("This project already has the maximum of 50 local experiments."); tx.abort(); return; }
+      if (projectExperiments.some((item) => item.id !== remote.id && typeof item.title === "string" && item.title.toLocaleLowerCase() === remote.title.toLocaleLowerCase())) {
+        failure = new Error("An experiment with that name already exists locally. Rename or reconcile it before importing cloud metadata."); tx.abort(); return;
+      }
+      if (!hasValidGuestExperimentParentChain(imported, nextExperiments)) { failure = new Error("Import the matching parent experiment in this project before importing this branch."); tx.abort(); return; }
+      if (!canAddGuestExperimentWithinBudget(runs, annotations, lineage, drafts, allExperiments.filter((item) => item.id !== remote.id), imported, artifacts)) {
+        failure = new Error("Guest history reached its 10 MB storage budget. Export or clear local workspace data before importing experiment metadata."); tx.abort(); return;
+      }
+      experimentsStore.put(imported);
+      output = { status: current ? "updated" : "imported", experiment: imported };
+    };
+    allExperimentsRequest.onsuccess = () => { allExperiments = allExperimentsRequest.result as GuestExperiment[]; commit(); };
+    allExperimentsRequest.onerror = () => { failure = allExperimentsRequest.error ?? new Error("Could not inspect local experiment metadata."); tx.abort(); };
+    runsRequest.onsuccess = () => { runs = runsRequest.result as GuestRunSnapshot[]; commit(); };
+    runsRequest.onerror = () => { failure = runsRequest.error ?? new Error("Could not inspect saved runs for storage accounting."); tx.abort(); };
+    annotationsRequest.onsuccess = () => { annotations = annotationsRequest.result as GuestRunAnnotation[]; commit(); };
+    annotationsRequest.onerror = () => { failure = annotationsRequest.error ?? new Error("Could not inspect run annotations for storage accounting."); tx.abort(); };
+    lineageRequest.onsuccess = () => { lineage = lineageRequest.result as GuestRunLineage[]; commit(); };
+    lineageRequest.onerror = () => { failure = lineageRequest.error ?? new Error("Could not inspect run lineage for storage accounting."); tx.abort(); };
+    draftsRequest.onsuccess = () => { drafts = draftsRequest.result as GuestRunDraft[]; commit(); };
+    draftsRequest.onerror = () => { failure = draftsRequest.error ?? new Error("Could not inspect saved drafts for storage accounting."); tx.abort(); };
+    artifactsRequest.onsuccess = () => { artifacts = artifactsRequest.result as GuestLabArtifactRecord[]; commit(); };
+    artifactsRequest.onerror = () => { failure = artifactsRequest.error ?? new Error("Could not inspect local artifacts for storage accounting."); tx.abort(); };
+    if (projectRequest) {
+      projectRequest.onsuccess = () => { projectExists = Boolean(projectRequest.result); commit(); };
+      projectRequest.onerror = () => { failure = projectRequest.error ?? new Error("Could not verify the local project for imported experiment metadata."); tx.abort(); };
+    }
+    tx.oncomplete = () => { db.close(); if (output) resolve(output); else reject(new Error("Could not import the remote experiment metadata.")); };
+    tx.onabort = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not import remote experiment metadata.")); };
+    tx.onerror = () => { db.close(); reject(actionableGuestTransactionError(failure, tx.error, "Could not import remote experiment metadata.")); };
   });
 }
 
@@ -2089,10 +2385,18 @@ export function createGuestExperiment(projectId: string, title: string, parentEx
   }
   const now = new Date().toISOString();
   return {
-    schema_version: 1, id: crypto.randomUUID(), project_id: projectId, title: normalizedTitle,
+    schema_version: 1, id: crypto.randomUUID(), project_id: projectId, module_id: GUEST_RUN_CONFIG_MODULE_ID, title: normalizedTitle,
     notes: "", tags: [], baseline_run_id: null, parent_experiment_id: parentExperimentId,
     created_at: now, updated_at: now,
   };
+}
+
+function markGuestExperimentLocallyEdited(experiment: GuestExperiment, changes: Partial<Pick<GuestExperiment, "title" | "notes" | "tags" | "baseline_run_id">>): GuestExperiment {
+  const normalized = normalizeStoredGuestExperiment(experiment);
+  if (!normalized) throw new Error("The local experiment record is invalid and cannot be edited.");
+  const updated: GuestExperiment = { ...normalized, ...changes, updated_at: new Date().toISOString() };
+  delete updated.cloud_synced_updated_at;
+  return updated;
 }
 
 /** Export experiment structure without free-text titles, notes/tags, sample rows, or result tensors. */
@@ -2242,7 +2546,7 @@ export async function saveGuestExperimentNotes(experimentId: string, notes: stri
     let failure: Error | null = null;
     const commit = () => {
       if (!selected || !existingExperiments || !runs || !annotations || !lineage || !drafts || !labArtifacts) return;
-      const updated = { ...selected, notes, tags: uniqueTags, updated_at: new Date().toISOString() };
+      const updated = markGuestExperimentLocallyEdited(selected, { notes, tags: uniqueTags });
       if (estimateGuestWorkspaceBytes(runs, annotations, lineage, drafts, existingExperiments.filter((item) => item.id !== experimentId), labArtifacts) + estimateBytes(updated) > GUEST_WORKSPACE_BYTES_LIMIT) {
         failure = new Error("Guest history reached its 10 MB storage budget. Export a run or clear local workspace data before saving experiment notes."); tx.abort(); return;
       }
@@ -2308,7 +2612,7 @@ export async function setGuestRunExperiment(runId: string, experimentId: string 
         output = createGuestRunAnnotation(runId, { notes: annotation?.notes ?? "", tags: annotation?.tags ?? [], project_id: projectId,
           ...(experimentId ? { experiment_id: experimentId } : {}) });
         const nextExperiments = previousExperiment?.baseline_run_id === runId
-          ? allExperiments.map((item) => item.id === previousExperiment!.id ? { ...previousExperiment!, baseline_run_id: null, updated_at: new Date().toISOString() } : item)
+          ? allExperiments.map((item) => item.id === previousExperiment!.id ? markGuestExperimentLocallyEdited(previousExperiment!, { baseline_run_id: null }) : item)
           : allExperiments;
         const usedBytes = estimateGuestWorkspaceBytes(allRuns, allAnnotations.filter((item) => item.run_id !== runId), allLineage, allDrafts, nextExperiments, allLabArtifacts);
         if (usedBytes + estimateBytes(output) > GUEST_WORKSPACE_BYTES_LIMIT) {
@@ -2361,7 +2665,7 @@ export async function setGuestExperimentBaseline(experimentId: string, runId: st
       if (runId && (!run || annotation?.experiment_id !== experimentId || annotation.project_id !== experiment.project_id)) {
         failure = new Error("The baseline must be a saved run assigned to this experiment."); tx.abort(); return;
       }
-      const updated = { ...experiment, baseline_run_id: runId, updated_at: new Date().toISOString() };
+      const updated = markGuestExperimentLocallyEdited(experiment, { baseline_run_id: runId });
       tx.objectStore(EXPERIMENT_STORE_NAME).put(updated); experiment = updated;
     };
     experimentRequest.onsuccess = () => { experiment = experimentRequest.result as GuestExperiment | undefined ?? null; experimentReady = true; commit(); };

@@ -2,18 +2,23 @@ import { z } from "zod";
 import { and, count, desc, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { AuthEnvironment, D1Binding } from "./auth.js";
 import { workspaceDb } from "./db/client.js";
-import { workspaceProjects, workspaceRuns } from "./db/schema.js";
+import { workspaceExperiments, workspaceProjects, workspaceRuns } from "./db/schema.js";
+import { LAB_MODULES } from "../../packages/module-registry/index.cjs";
 
 export const MAX_SYNC_BATCH_RUNS = 25;
 export const MAX_SYNC_BATCH_BYTES = 12 * 1024 * 1024;
 export const MAX_SYNC_RUN_BYTES = 2 * 1024 * 1024;
 export const MAX_ACCOUNT_RUN_BYTES = 10 * 1024 * 1024;
 export const MAX_ACCOUNT_RUNS = 25;
+export const MAX_EXPERIMENTS_PER_PROJECT = 50;
+export const MAX_EXPERIMENT_HISTORY_PER_PROJECT = 5_000;
 const SYNC_LEASE_TTL_MS = 30 * 60 * 1000;
 const MAX_ACTIVE_SYNC_LEASES = 2;
 
 const Finite = z.number().finite();
 const Uuid = z.uuid();
+const REGISTERED_MODULE_IDS = new Set<string>((LAB_MODULES as Array<{ id: string }>).map(({ id }) => id));
+const ModuleId = z.string().min(1).max(80).refine((id) => REGISTERED_MODULE_IDS.has(id));
 const Point = z.tuple([Finite, Finite]);
 const Grid = z.array(z.array(Finite).max(120)).max(120);
 const UPLOADED_CLASSIFIERS = ["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest", "rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "gradient-boosting", "qda", "gp-classifier", "perceptron", "mlp"] as const;
@@ -176,6 +181,48 @@ export const WorkspaceProjectListSchema = z.strictObject({
     id: z.union([z.literal("default"), Uuid]), name: z.string().min(1).max(60), revision: z.number().int().positive(), createdAt: z.iso.datetime(),
     runCount: z.number().int().nonnegative(),
   })).max(11),
+});
+
+const ExperimentTitle = z.string().trim().min(1).max(80).refine((value) => !/[\u0000-\u001f\u007f]/.test(value));
+const ExperimentNotes = z.string().max(2000).refine((value) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value));
+const ExperimentTags = z.array(z.string().trim().min(1).max(30).refine((tag) => !/[\u0000-\u001f\u007f,]/.test(tag))).max(10)
+  .refine((tags) => new Set(tags.map((tag) => tag.toLowerCase())).size === tags.length);
+export const WorkspaceExperimentUpsertSchema = z.strictObject({
+  schema_version: z.literal(1),
+  project_id: Uuid,
+  module_id: ModuleId,
+  title: ExperimentTitle,
+  notes: ExperimentNotes,
+  tags: ExperimentTags,
+  baseline_run_id: Uuid.nullable(),
+  parent_experiment_id: Uuid.nullable(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+  expected_revision: z.number().int().positive().nullable(),
+}).refine((value) => Date.parse(value.updated_at) >= Date.parse(value.created_at));
+export const WorkspaceExperimentManifestSchema = z.strictObject({
+  schema_version: z.literal(1),
+  id: Uuid,
+  project_id: Uuid,
+  module_id: ModuleId,
+  title: z.string().min(1).max(80),
+  notes: z.string().max(2000),
+  tags: ExperimentTags,
+  baseline_run_id: Uuid.nullable(),
+  parent_experiment_id: Uuid.nullable(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+  revision: z.number().int().positive(),
+  deleted_at: z.iso.datetime().nullable(),
+});
+export const WorkspaceExperimentListSchema = z.strictObject({
+  experiments: z.array(WorkspaceExperimentManifestSchema).max(50),
+  nextCursor: z.string().nullable(),
+});
+export const WorkspaceExperimentUpsertResultSchema = z.strictObject({ experiment: WorkspaceExperimentManifestSchema });
+export const WorkspaceExperimentDeleteSchema = z.strictObject({ expectedRevision: z.number().int().positive() });
+export const WorkspaceExperimentDeleteResultSchema = z.strictObject({
+  deleted: z.literal(true), revision: z.number().int().positive(), deleted_at: z.iso.datetime(),
 });
 
 export type WorkspaceRun = z.infer<typeof Snapshot>;
@@ -776,7 +823,7 @@ export async function listRuns(env: AuthEnvironment, ownerId: string, url: URL):
 }
 
 export async function listProjects(env: AuthEnvironment, ownerId: string): Promise<z.infer<typeof WorkspaceProjectListSchema>> {
-  assertStorage(env);
+  assertMetadataStorage(env);
   await assertAccountNotDeleting(env, ownerId);
   const rows = await workspaceDb(env.DB).select({
     id: workspaceProjects.id,
@@ -810,7 +857,7 @@ function projectLimitError(error: unknown): WorkspaceError | null {
 }
 
 export async function createProject(env: AuthEnvironment, ownerId: string, input: unknown): Promise<z.infer<typeof WorkspaceProjectCreateResultSchema>> {
-  assertStorage(env);
+  assertMetadataStorage(env);
   const parsed = WorkspaceProjectCreateSchema.safeParse(input);
   if (!parsed.success) throw new WorkspaceError(422, "INVALID_PROJECT", "Project ID or name is invalid.");
   await ensureAccountActive(env, ownerId);
@@ -840,7 +887,7 @@ export async function createProject(env: AuthEnvironment, ownerId: string, input
 }
 
 export async function renameProject(env: AuthEnvironment, ownerId: string, projectId: string, input: unknown): Promise<z.infer<typeof WorkspaceProjectRenameResultSchema>> {
-  assertStorage(env);
+  assertMetadataStorage(env);
   const parsed = WorkspaceProjectRenameSchema.safeParse(input);
   if (!parsed.success) throw new WorkspaceError(422, "INVALID_PROJECT", "Project name or expected revision is invalid.");
   if (projectId === "default") throw new WorkspaceError(409, "DEFAULT_PROJECT_IMMUTABLE", "The default project cannot be renamed or deleted.");
@@ -867,7 +914,7 @@ export async function renameProject(env: AuthEnvironment, ownerId: string, proje
 }
 
 export async function deleteProject(env: AuthEnvironment, ownerId: string, projectId: string, input: unknown): Promise<z.infer<typeof WorkspaceProjectDeleteResultSchema>> {
-  assertStorage(env);
+  assertMetadataStorage(env);
   const parsed = WorkspaceProjectDeleteSchema.safeParse(input);
   if (!parsed.success) throw new WorkspaceError(422, "INVALID_PROJECT_REVISION", "A positive expected revision is required.");
   if (projectId === "default") throw new WorkspaceError(409, "DEFAULT_PROJECT_IMMUTABLE", "The default project cannot be renamed or deleted.");
@@ -877,17 +924,229 @@ export async function deleteProject(env: AuthEnvironment, ownerId: string, proje
   const changed = await env.DB.prepare(`UPDATE workspace_projects SET deletedAt = ?, revision = revision + 1, updatedAt = ?
     WHERE ownerId = ? AND id = ? AND deletedAt IS NULL AND revision = ?
       AND EXISTS (SELECT 1 FROM workspace_account_state WHERE ownerId = ? AND status = 'active')
-      AND NOT EXISTS (SELECT 1 FROM workspace_runs WHERE ownerId = ? AND projectId = ? AND status != 'deleted')`)
-    .bind(now, now, ownerId, projectId, parsed.data.expectedRevision, ownerId, ownerId, projectId).run();
+      AND NOT EXISTS (SELECT 1 FROM workspace_runs WHERE ownerId = ? AND projectId = ? AND status != 'deleted')
+      AND NOT EXISTS (SELECT 1 FROM workspace_experiments WHERE ownerId = ? AND projectId = ? AND deletedAt IS NULL)`)
+    .bind(now, now, ownerId, projectId, parsed.data.expectedRevision, ownerId, ownerId, projectId, ownerId, projectId).run();
   if (changed.meta.changes !== 1) {
     if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
     const current = await env.DB.prepare("SELECT id, name, revision, createdAt, updatedAt, deletedAt FROM workspace_projects WHERE ownerId = ? AND id = ?")
       .bind(ownerId, projectId).first<WorkspaceProjectRecord>();
     if (!current || current.deletedAt !== null) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
     if (current.revision !== parsed.data.expectedRevision) throw projectConflict();
-    throw new WorkspaceError(409, "PROJECT_NOT_EMPTY", "Move or delete the project's cloud runs before deleting it.");
+    throw new WorkspaceError(409, "PROJECT_NOT_EMPTY", "Delete the project's cloud runs and experiments before deleting it.");
   }
   return WorkspaceProjectDeleteResultSchema.parse({ deleted: true, revision: parsed.data.expectedRevision + 1 });
+}
+
+type DbExperiment = {
+  id: string; projectId: string; moduleId: string; title: string; notes: string; tagsJson: string; baselineRunId: string | null;
+  parentExperimentId: string | null; revision: number; createdAt: number; updatedAt: number; deletedAt: number | null;
+};
+
+function assertMetadataStorage(env: AuthEnvironment): asserts env is AuthEnvironment & { DB: D1Binding } {
+  if (!env.DB) throw new WorkspaceError(503, "PERSISTENCE_NOT_CONFIGURED", "Private experiment metadata is not configured for this environment.", true);
+}
+
+function experimentManifest(row: DbExperiment, projectId: string): z.infer<typeof WorkspaceExperimentManifestSchema> {
+  let tags: unknown;
+  try { tags = JSON.parse(row.tagsJson); } catch { throw new WorkspaceError(503, "EXPERIMENT_METADATA_INVALID", "Stored experiment metadata could not be read safely."); }
+  return WorkspaceExperimentManifestSchema.parse({
+    schema_version: 1, id: row.id, project_id: projectId, module_id: row.moduleId, title: row.title, notes: row.notes, tags,
+    baseline_run_id: row.baselineRunId, parent_experiment_id: row.parentExperimentId,
+    created_at: new Date(row.createdAt).toISOString(), updated_at: new Date(row.updatedAt).toISOString(),
+    revision: row.revision, deleted_at: row.deletedAt === null ? null : new Date(row.deletedAt).toISOString(),
+  });
+}
+
+function sameExperiment(row: DbExperiment, input: z.infer<typeof WorkspaceExperimentUpsertSchema>): boolean {
+  return row.projectId === input.project_id && row.moduleId === input.module_id && row.title === input.title && row.notes === input.notes
+    && row.tagsJson === JSON.stringify(input.tags) && row.baselineRunId === input.baseline_run_id
+    && row.parentExperimentId === input.parent_experiment_id && row.createdAt === Date.parse(input.created_at)
+    && row.updatedAt === Date.parse(input.updated_at);
+}
+
+async function validateExperimentReferences(
+  env: AuthEnvironment & { DB: D1Binding }, ownerId: string, input: z.infer<typeof WorkspaceExperimentUpsertSchema>,
+): Promise<void> {
+  const project = await env.DB.prepare("SELECT id FROM workspace_projects WHERE ownerId = ? AND id = ? AND deletedAt IS NULL")
+    .bind(ownerId, input.project_id).first<{ id: string }>();
+  if (!project) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
+  if (input.baseline_run_id) {
+    const baseline = await env.DB.prepare("SELECT projectId, status FROM workspace_runs WHERE ownerId = ? AND id = ?")
+      .bind(ownerId, input.baseline_run_id).first<{ projectId: string; status: string }>();
+    if (!baseline || baseline.projectId !== input.project_id || baseline.status !== "ready") {
+      throw new WorkspaceError(409, "BASELINE_RUN_NOT_SYNCED", "The baseline must reference a ready cloud run in the same project.");
+    }
+  }
+  if (input.parent_experiment_id) {
+    const parent = await env.DB.prepare("SELECT projectId, deletedAt FROM workspace_experiments WHERE ownerId = ? AND id = ?")
+      .bind(ownerId, input.parent_experiment_id).first<{ projectId: string; deletedAt: number | null }>();
+    if (!parent || parent.projectId !== input.project_id || parent.deletedAt !== null) {
+      throw new WorkspaceError(409, "PARENT_EXPERIMENT_NOT_SYNCED", "The parent experiment must be active in the same cloud project before syncing a branch.");
+    }
+  }
+}
+
+export async function listExperiments(env: AuthEnvironment, ownerId: string, url: URL): Promise<z.infer<typeof WorkspaceExperimentListSchema>> {
+  assertMetadataStorage(env);
+  await assertAccountNotDeleting(env, ownerId);
+  const allowedQueryKeys = new Set(["projectId", "limit", "cursor"]);
+  for (const key of url.searchParams.keys()) {
+    if (!allowedQueryKeys.has(key) || url.searchParams.getAll(key).length !== 1) {
+      throw new WorkspaceError(400, "INVALID_QUERY", "Experiment listing accepts one projectId, limit, and cursor value at most.");
+    }
+  }
+  const projectId = url.searchParams.get("projectId");
+  if (!projectId || !Uuid.safeParse(projectId).success) throw new WorkspaceError(400, "INVALID_PROJECT_ID", "A cloud project ID is required.");
+  const rawLimit = url.searchParams.get("limit") ?? "50";
+  if (!/^\d{1,2}$/.test(rawLimit) || Number(rawLimit) < 1 || Number(rawLimit) > 50) throw new WorkspaceError(400, "INVALID_PAGE_SIZE", "Experiment page size must be from 1 to 50.");
+  const limit = Number(rawLimit);
+  const rawCursor = url.searchParams.get("cursor");
+  let cursorDate: number | null = null;
+  let cursorId: string | null = null;
+  if (rawCursor) {
+    const match = /^([0-9]{1,16}):([0-9a-f-]{36})$/i.exec(rawCursor);
+    if (!match) throw new WorkspaceError(400, "INVALID_CURSOR", "The experiment page cursor is invalid.");
+    cursorDate = Number(match[1]); cursorId = match[2];
+  }
+  const project = await env.DB.prepare("SELECT id FROM workspace_projects WHERE ownerId = ? AND id = ? AND deletedAt IS NULL")
+    .bind(ownerId, projectId).first<{ id: string }>();
+  if (!project) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
+  const rows = await workspaceDb(env.DB).select().from(workspaceExperiments).where(and(
+    eq(workspaceExperiments.ownerId, ownerId), eq(workspaceExperiments.projectId, projectId),
+    cursorDate === null || cursorId === null ? undefined : or(
+      lt(workspaceExperiments.updatedAt, cursorDate),
+      and(eq(workspaceExperiments.updatedAt, cursorDate), lt(workspaceExperiments.id, cursorId)),
+    ),
+  )).orderBy(desc(workspaceExperiments.updatedAt), desc(workspaceExperiments.id)).limit(limit + 1);
+  const more = rows.length > limit;
+  const selected = rows.slice(0, limit).map((row) => experimentManifest(row, projectId));
+  const last = selected.at(-1);
+  return WorkspaceExperimentListSchema.parse({ experiments: selected, nextCursor: more && last ? `${Date.parse(last.updated_at)}:${last.id}` : null });
+}
+
+export async function upsertExperiment(
+  env: AuthEnvironment, ownerId: string, experimentId: string, input: unknown,
+): Promise<{ result: z.infer<typeof WorkspaceExperimentUpsertResultSchema>; created: boolean }> {
+  assertMetadataStorage(env);
+  if (!Uuid.safeParse(experimentId).success) throw new WorkspaceError(422, "INVALID_EXPERIMENT", "The experiment ID is invalid.");
+  const parsed = WorkspaceExperimentUpsertSchema.safeParse(input);
+  if (!parsed.success) throw new WorkspaceError(422, "INVALID_EXPERIMENT", "Experiment metadata or expected revision is invalid.");
+  const value = parsed.data;
+  await ensureAccountActive(env, ownerId);
+  await validateExperimentReferences(env, ownerId, value);
+  const now = Date.now();
+  const current = await env.DB.prepare("SELECT * FROM workspace_experiments WHERE ownerId = ? AND id = ?")
+    .bind(ownerId, experimentId).first<DbExperiment>();
+  let created = false;
+  if (!current) {
+    if (value.expected_revision !== null) throw new WorkspaceError(409, "EXPERIMENT_REVISION_CONFLICT", "The experiment does not exist at the expected revision. Refresh cloud metadata before retrying.");
+    try {
+      const inserted = await env.DB.prepare(`INSERT INTO workspace_experiments
+        (ownerId, id, projectId, moduleId, title, notes, tagsJson, baselineRunId, parentExperimentId, revision, createdAt, updatedAt)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ? WHERE EXISTS (
+          SELECT 1 FROM workspace_projects WHERE ownerId = ? AND id = ? AND deletedAt IS NULL
+        ) AND EXISTS (SELECT 1 FROM workspace_account_state WHERE ownerId = ? AND status = 'active')
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM workspace_runs WHERE ownerId = ? AND id = ? AND projectId = ? AND status = 'ready'))
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM workspace_experiments WHERE ownerId = ? AND id = ? AND projectId = ? AND deletedAt IS NULL))
+        ON CONFLICT(ownerId, id) DO NOTHING`)
+        .bind(ownerId, experimentId, value.project_id, value.module_id, value.title, value.notes, JSON.stringify(value.tags), value.baseline_run_id,
+          value.parent_experiment_id, Date.parse(value.created_at), Date.parse(value.updated_at), ownerId, value.project_id, ownerId,
+          value.baseline_run_id, ownerId, value.baseline_run_id, value.project_id,
+          value.parent_experiment_id, ownerId, value.parent_experiment_id, value.project_id).run();
+      created = inserted.meta.changes === 1;
+    } catch (error) {
+      if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+      if (error instanceof Error && error.message.includes("workspace experiment quota exceeded")) throw new WorkspaceError(409, "EXPERIMENT_LIMIT_REACHED", "A project can contain at most 50 active experiments.");
+      if (error instanceof Error && error.message.includes("workspace experiment history limit exceeded")) throw new WorkspaceError(409, "EXPERIMENT_HISTORY_LIMIT_REACHED", "This project reached the 5,000-record experiment metadata history limit. Cloud tombstones are retained until account deletion so offline devices cannot restore deleted metadata.");
+      if (error instanceof Error && (error.message.includes("workspace_experiments_project_title_uq") || error.message.includes("workspace_experiments.ownerId, workspace_experiments.projectId"))) throw new WorkspaceError(409, "EXPERIMENT_TITLE_CONFLICT", "An experiment with this title already exists in the project.");
+      throw error;
+    }
+  } else {
+    if (current.deletedAt !== null) throw new WorkspaceError(410, "EXPERIMENT_DELETED", "A deleted cloud experiment ID cannot be reused.");
+    if (current.projectId !== value.project_id || current.moduleId !== value.module_id) throw new WorkspaceError(409, "EXPERIMENT_PROJECT_CONFLICT", "An experiment cannot move between cloud projects or modules.");
+    if (current.createdAt !== Date.parse(value.created_at) || current.parentExperimentId !== value.parent_experiment_id) {
+      throw new WorkspaceError(409, "EXPERIMENT_LINEAGE_IMMUTABLE", "An experiment's creation time and parent branch cannot be changed after creation.");
+    }
+    if (Date.parse(value.updated_at) < current.updatedAt) throw new WorkspaceError(409, "EXPERIMENT_REVISION_CONFLICT", "The experiment timestamp is older than its current cloud revision.");
+    if (sameExperiment(current, value)) return { result: WorkspaceExperimentUpsertResultSchema.parse({ experiment: experimentManifest(current, current.projectId) }), created: false };
+    if (value.expected_revision === null) {
+      throw new WorkspaceError(409, "EXPERIMENT_REVISION_CONFLICT", "The experiment already exists. Refresh cloud metadata before updating it.");
+    }
+    let changed: { meta: { changes: number } };
+    try {
+      changed = await env.DB.prepare(`UPDATE workspace_experiments SET title = ?, notes = ?, tagsJson = ?, baselineRunId = ?,
+      parentExperimentId = ?, updatedAt = ?, revision = revision + 1
+      WHERE ownerId = ? AND id = ? AND projectId = ? AND revision = ? AND deletedAt IS NULL
+      AND EXISTS (SELECT 1 FROM workspace_projects WHERE ownerId = ? AND id = ? AND deletedAt IS NULL)
+      AND EXISTS (SELECT 1 FROM workspace_account_state WHERE ownerId = ? AND status = 'active')
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM workspace_runs WHERE ownerId = ? AND id = ? AND projectId = ? AND status = 'ready'))
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM workspace_experiments WHERE ownerId = ? AND id = ? AND projectId = ? AND deletedAt IS NULL))`)
+      .bind(value.title, value.notes, JSON.stringify(value.tags), value.baseline_run_id, value.parent_experiment_id,
+        Date.parse(value.updated_at), ownerId, experimentId, value.project_id, value.expected_revision, ownerId, value.project_id, ownerId,
+        value.baseline_run_id, ownerId, value.baseline_run_id, value.project_id,
+        value.parent_experiment_id, ownerId, value.parent_experiment_id, value.project_id).run();
+    } catch (error) {
+      if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+      if (error instanceof Error && (error.message.includes("workspace_experiments_project_title_uq") || error.message.includes("workspace_experiments.ownerId, workspace_experiments.projectId"))) throw new WorkspaceError(409, "EXPERIMENT_TITLE_CONFLICT", "An experiment with this title already exists in the project.");
+      throw error;
+    }
+    if (changed.meta.changes !== 1) {
+      if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+      const latest = await env.DB.prepare("SELECT * FROM workspace_experiments WHERE ownerId = ? AND id = ?")
+        .bind(ownerId, experimentId).first<DbExperiment>();
+      if (latest && latest.deletedAt === null && sameExperiment(latest, value)) {
+        return { result: WorkspaceExperimentUpsertResultSchema.parse({ experiment: experimentManifest(latest, latest.projectId) }), created: false };
+      }
+      if (!latest || latest.deletedAt !== null) throw new WorkspaceError(404, "EXPERIMENT_NOT_FOUND", "No active cloud experiment exists.");
+      throw new WorkspaceError(409, "EXPERIMENT_REVISION_CONFLICT", "The experiment changed on another device. Refresh cloud metadata and resolve the conflict before retrying.");
+    }
+  }
+  if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+  const row = await env.DB.prepare("SELECT * FROM workspace_experiments WHERE ownerId = ? AND id = ?")
+    .bind(ownerId, experimentId).first<DbExperiment>();
+  if (!row && value.expected_revision === null) {
+    const titleOwner = await env.DB.prepare("SELECT id FROM workspace_experiments WHERE ownerId = ? AND projectId = ? AND lower(title) = lower(?) AND deletedAt IS NULL")
+      .bind(ownerId, value.project_id, value.title).first<{ id: string }>();
+    if (titleOwner) throw new WorkspaceError(409, "EXPERIMENT_TITLE_CONFLICT", "An experiment with this title already exists in the project.");
+    const project = await env.DB.prepare("SELECT id FROM workspace_projects WHERE ownerId = ? AND id = ? AND deletedAt IS NULL")
+      .bind(ownerId, value.project_id).first<{ id: string }>();
+    if (!project) throw new WorkspaceError(404, "PROJECT_NOT_FOUND", "No accessible project exists.");
+    throw new WorkspaceError(409, "EXPERIMENT_SYNC_RACE", "Another device changed this experiment during sync. Refresh cloud metadata before retrying.");
+  }
+  if (!row) throw new WorkspaceError(503, "EXPERIMENT_METADATA_UNAVAILABLE", "The experiment metadata could not be confirmed; retry this sync.", true);
+  if (row.deletedAt !== null) throw new WorkspaceError(410, "EXPERIMENT_DELETED", "A deleted cloud experiment ID cannot be reused.");
+  if (!sameExperiment(row, value)) throw new WorkspaceError(409, "EXPERIMENT_REVISION_CONFLICT", "The experiment changed while sync was in progress. Refresh cloud metadata before retrying.");
+  return { result: WorkspaceExperimentUpsertResultSchema.parse({ experiment: experimentManifest(row, row.projectId) }), created };
+}
+
+export async function deleteExperiment(
+  env: AuthEnvironment, ownerId: string, experimentId: string, input: unknown,
+): Promise<z.infer<typeof WorkspaceExperimentDeleteResultSchema>> {
+  assertMetadataStorage(env);
+  if (!Uuid.safeParse(experimentId).success) throw new WorkspaceError(404, "EXPERIMENT_NOT_FOUND", "No accessible experiment exists.");
+  const parsed = WorkspaceExperimentDeleteSchema.safeParse(input);
+  if (!parsed.success) throw new WorkspaceError(422, "INVALID_EXPERIMENT_REVISION", "A positive expected revision is required.");
+  await ensureAccountActive(env, ownerId);
+  const now = Date.now();
+  const changed = await env.DB.prepare(`UPDATE workspace_experiments SET deletedAt = ?, updatedAt = ?, revision = revision + 1
+    WHERE ownerId = ? AND id = ? AND deletedAt IS NULL AND revision = ?
+      AND EXISTS (SELECT 1 FROM workspace_account_state WHERE ownerId = ? AND status = 'active')
+      AND NOT EXISTS (SELECT 1 FROM workspace_experiments WHERE ownerId = ? AND parentExperimentId = ? AND deletedAt IS NULL)`)
+    .bind(now, now, ownerId, experimentId, parsed.data.expectedRevision, ownerId, ownerId, experimentId).run();
+  if (changed.meta.changes !== 1) {
+    if (await accountIsDeleting(env, ownerId)) throw accountDeletionConflict();
+    const current = await env.DB.prepare("SELECT revision, deletedAt FROM workspace_experiments WHERE ownerId = ? AND id = ?")
+      .bind(ownerId, experimentId).first<{ revision: number; deletedAt: number | null }>();
+    if (!current) throw new WorkspaceError(404, "EXPERIMENT_NOT_FOUND", "No accessible experiment exists.");
+    if (current.deletedAt !== null && current.revision === parsed.data.expectedRevision + 1) {
+      return WorkspaceExperimentDeleteResultSchema.parse({ deleted: true, revision: current.revision, deleted_at: new Date(current.deletedAt).toISOString() });
+    }
+    if (current.deletedAt !== null) throw new WorkspaceError(410, "EXPERIMENT_DELETED", "The cloud experiment was already deleted at a different revision.");
+    if (current.revision !== parsed.data.expectedRevision) throw new WorkspaceError(409, "EXPERIMENT_REVISION_CONFLICT", "The experiment changed on another device. Refresh cloud metadata before retrying.");
+    throw new WorkspaceError(409, "EXPERIMENT_HAS_BRANCHES", "Delete or reparent active child experiments before deleting this experiment.");
+  }
+  return WorkspaceExperimentDeleteResultSchema.parse({ deleted: true, revision: parsed.data.expectedRevision + 1, deleted_at: new Date(now).toISOString() });
 }
 
 async function findRun(env: AuthEnvironment & { DB: D1Binding }, ownerId: string, runId: string): Promise<DbRun> {
@@ -933,7 +1192,16 @@ export async function deleteRun(env: AuthEnvironment, ownerId: string, runId: st
 }
 
 export async function deletePrivateAccount(env: AuthEnvironment, ownerId: string): Promise<{ accountDeleted: boolean; cleanupPending: number; syncsInFlight: number }> {
-  assertStorage(env);
+  assertMetadataStorage(env);
+  if (!env.WORKSPACE_RUNS) {
+    const remaining = await env.DB.prepare("SELECT id FROM workspace_runs WHERE ownerId = ? AND status != 'deleted'")
+      .bind(ownerId).all<{ id: string }>();
+    if (remaining.results.length > 0) {
+      throw new WorkspaceError(503, "RUN_STORAGE_NOT_CONFIGURED", "Run storage must be available to safely remove existing private run objects before deleting this account.", true);
+    }
+    await env.DB.prepare('DELETE FROM "user" WHERE id = ?').bind(ownerId).run();
+    return { accountDeleted: true, cleanupPending: 0, syncsInFlight: 0 };
+  }
   const now = Date.now();
   await env.DB.prepare(`INSERT INTO workspace_account_state (ownerId, status, updatedAt) VALUES (?, 'deleting', ?)
     ON CONFLICT(ownerId) DO UPDATE SET status = 'deleting', updatedAt = excluded.updatedAt`).bind(ownerId, now).run();

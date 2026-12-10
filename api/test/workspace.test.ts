@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AuthEnvironment, D1Binding, D1PreparedStatement } from "../src/auth.js";
-import { createProject, deletePrivateAccount, deleteProject, deleteRun, getRun, listProjects, listRuns, parseSyncBatch, renameProject, syncBatch, WorkspaceError } from "../src/workspace.js";
+import { createProject, deleteExperiment, deletePrivateAccount, deleteProject, deleteRun, getRun, listProjects, listRuns, parseSyncBatch, renameProject, syncBatch, upsertExperiment, WorkspaceError } from "../src/workspace.js";
 
 const runId = "d73cb2f2-46bf-4af4-8f21-a26a3c778e01";
 const parentId = "8ef2444e-44cc-4d87-b934-0e58886ee100";
@@ -65,9 +65,11 @@ function makeClusteringRun() {
 
 class MemoryD1 implements D1Binding {
   readonly projects = new Map<string, { ownerId: string; id: string; name: string; revision: number; createdAt: number; updatedAt: number; deletedAt: number | null }>();
+  readonly experiments = new Map<string, { ownerId: string; id: string; projectId: string; moduleId: string; title: string; notes: string; tagsJson: string; baselineRunId: string | null; parentExperimentId: string | null; revision: number; createdAt: number; updatedAt: number; deletedAt: number | null }>();
   readonly runs = new Map<string, Record<string, unknown>>();
   readonly accountStates = new Map<string, string>();
   readonly leases = new Map<string, { ownerId: string; expiresAt: number }>();
+  readonly deletedAccounts = new Set<string>();
   accountDeleted = false;
 
   prepare(query: string): D1PreparedStatement {
@@ -76,6 +78,10 @@ class MemoryD1 implements D1Binding {
     const statement = {
       bind: (...bound: unknown[]) => { values = bound; return statement as unknown as D1PreparedStatement; },
       first: async <T>() => {
+        if (sql.startsWith("SELECT id FROM workspace_projects WHERE ownerId = ? AND id = ? AND deletedAt IS NULL")) {
+          const project = this.projects.get(`${String(values[0])}:${String(values[1])}`);
+          return (project && project.deletedAt === null ? { id: project.id } : null) as T | null;
+        }
         if (sql.startsWith("SELECT name, deletedAt, revision FROM workspace_projects")) return (this.projects.get(`${String(values[0])}:${String(values[1])}`) ?? null) as T | null;
         if (sql.startsWith("SELECT name, deletedAt FROM workspace_projects")) return (this.projects.get(`${String(values[0])}:${String(values[1])}`) ?? null) as T | null;
         if (sql.startsWith("SELECT count(*) AS count FROM workspace_projects")) return { count: [...this.projects.values()].filter((project) => project.ownerId === values[0] && project.deletedAt === null).length } as T;
@@ -85,6 +91,22 @@ class MemoryD1 implements D1Binding {
         if (sql.startsWith("SELECT projectId, status FROM workspace_runs")) {
           const row = this.runs.get(String(values[1]));
           return row && row.ownerId === values[0] ? { projectId: row.projectId, status: row.status } as T : null;
+        }
+        if (sql.startsWith("SELECT projectId, deletedAt FROM workspace_experiments")) {
+          const row = this.experiments.get(`${String(values[0])}:${String(values[1])}`);
+          return row ? { projectId: row.projectId, deletedAt: row.deletedAt } as T : null;
+        }
+        if (sql.startsWith("SELECT id FROM workspace_experiments WHERE ownerId = ? AND projectId = ? AND lower(title) = lower(?)")) {
+          const row = [...this.experiments.values()].find((item) => item.ownerId === values[0] && item.projectId === values[1]
+            && item.title.toLowerCase() === String(values[2]).toLowerCase() && item.deletedAt === null);
+          return (row ? { id: row.id } : null) as T | null;
+        }
+        if (sql.startsWith("SELECT revision, deletedAt FROM workspace_experiments")) {
+          const row = this.experiments.get(`${String(values[0])}:${String(values[1])}`);
+          return (row ? { revision: row.revision, deletedAt: row.deletedAt } : null) as T | null;
+        }
+        if (sql.startsWith("SELECT * FROM workspace_experiments")) {
+          return (this.experiments.get(`${String(values[0])}:${String(values[1])}`) ?? null) as T | null;
         }
         if (sql.startsWith("SELECT status FROM workspace_runs")) {
           const row = this.runs.get(String(values[1]));
@@ -117,7 +139,56 @@ class MemoryD1 implements D1Binding {
       },
       run: async <T>() => {
         let changes = 0;
-        if (sql.startsWith("INSERT INTO workspace_projects")) {
+        if (sql.startsWith("INSERT INTO workspace_experiments")) {
+          const ownerId = String(values[0]);
+          const id = String(values[1]);
+          const projectId = String(values[2]);
+          const rowKey = `${ownerId}:${id}`;
+          const project = this.projects.get(`${ownerId}:${projectId}`);
+          const baselineRunId = values[7] === null ? null : String(values[7]);
+          const parentExperimentId = values[8] === null ? null : String(values[8]);
+          const baseline = baselineRunId === null ? null : this.runs.get(baselineRunId);
+          const parent = parentExperimentId === null ? null : this.experiments.get(`${ownerId}:${parentExperimentId}`);
+          const duplicateTitle = [...this.experiments.values()].some((item) => item.ownerId === ownerId && item.projectId === projectId
+            && item.title.toLowerCase() === String(values[4]).toLowerCase() && item.deletedAt === null);
+          if (this.accountStates.get(ownerId) === "active" && project?.deletedAt === null && !this.experiments.has(rowKey)
+            && !duplicateTitle && (baselineRunId === null || (baseline?.ownerId === ownerId && baseline.projectId === projectId && baseline.status === "ready"))
+            && (parentExperimentId === null || (parent?.projectId === projectId && parent.deletedAt === null))) {
+            this.experiments.set(rowKey, {
+              ownerId, id, projectId, moduleId: String(values[3]), title: String(values[4]), notes: String(values[5]), tagsJson: String(values[6]),
+              baselineRunId, parentExperimentId, revision: 1, createdAt: Number(values[9]), updatedAt: Number(values[10]), deletedAt: null,
+            });
+            changes = 1;
+          }
+        } else if (sql.startsWith("UPDATE workspace_experiments SET title =")) {
+          const ownerId = String(values[6]);
+          const experimentId = String(values[7]);
+          const projectId = String(values[8]);
+          const row = this.experiments.get(`${ownerId}:${experimentId}`);
+          const project = this.projects.get(`${ownerId}:${projectId}`);
+          const baselineRunId = values[3] === null ? null : String(values[3]);
+          const parentExperimentId = values[4] === null ? null : String(values[4]);
+          const baseline = baselineRunId === null ? null : this.runs.get(baselineRunId);
+          const parent = parentExperimentId === null ? null : this.experiments.get(`${ownerId}:${parentExperimentId}`);
+          const duplicateTitle = [...this.experiments.values()].some((item) => item.ownerId === ownerId && item.projectId === projectId
+            && item.id !== experimentId && item.title.toLowerCase() === String(values[0]).toLowerCase() && item.deletedAt === null);
+          if (this.accountStates.get(ownerId) === "active" && row && row.projectId === projectId && row.deletedAt === null
+            && row.revision === Number(values[9]) && project?.deletedAt === null && !duplicateTitle
+            && (baselineRunId === null || (baseline?.ownerId === ownerId && baseline.projectId === projectId && baseline.status === "ready"))
+            && (parentExperimentId === null || (parent?.projectId === projectId && parent.deletedAt === null))) {
+            row.title = String(values[0]); row.notes = String(values[1]); row.tagsJson = String(values[2]);
+            row.baselineRunId = baselineRunId; row.parentExperimentId = parentExperimentId;
+            row.updatedAt = Number(values[5]); row.revision++; changes = 1;
+          }
+        } else if (sql.startsWith("UPDATE workspace_experiments SET deletedAt =")) {
+          const ownerId = String(values[2]);
+          const experimentId = String(values[3]);
+          const row = this.experiments.get(`${ownerId}:${experimentId}`);
+          const hasChildren = [...this.experiments.values()].some((item) => item.ownerId === ownerId && item.parentExperimentId === experimentId && item.deletedAt === null);
+          if (this.accountStates.get(ownerId) === "active" && row && row.deletedAt === null && row.revision === Number(values[4]) && !hasChildren) {
+            row.deletedAt = Number(values[0]); row.updatedAt = Number(values[1]); row.revision++; changes = 1;
+          }
+        } else if (sql.startsWith("INSERT INTO workspace_projects")) {
           const ownerId = String(values[0]);
           const id = String(values[1]);
           const key = `${ownerId}:${id}`;
@@ -131,9 +202,10 @@ class MemoryD1 implements D1Binding {
           const projectId = String(values[2]);
           const project = this.projects.get(`${ownerId}:${projectId}`);
           const hasRuns = [...this.runs.values()].some((row) => row.ownerId === ownerId && row.projectId === projectId && row.status !== "deleted");
+          const hasExperiments = [...this.experiments.values()].some((row) => row.ownerId === ownerId && row.projectId === projectId && row.deletedAt === null);
           const activeProjects = [...this.projects.values()].filter((item) => item.ownerId === ownerId && item.deletedAt === null).length;
           if (this.accountStates.get(ownerId) === "active" && project && project.name === values[3] && project.deletedAt !== null
-            && project.revision === Number(values[4]) && !hasRuns && activeProjects < 11) {
+            && project.revision === Number(values[4]) && !hasRuns && !hasExperiments && activeProjects < 11) {
             project.deletedAt = null; project.revision++; project.updatedAt = Number(values[0]); changes = 1;
           }
         } else if (sql.startsWith("UPDATE workspace_projects SET name =")) {
@@ -146,7 +218,8 @@ class MemoryD1 implements D1Binding {
           const projectId = String(values[3]);
           const project = this.projects.get(`${ownerId}:${projectId}`);
           const hasRuns = [...this.runs.values()].some((row) => row.ownerId === ownerId && row.projectId === projectId && row.status !== "deleted");
-          if (this.accountStates.get(ownerId) === "active" && project && project.deletedAt === null && project.revision === Number(values[4]) && !hasRuns) {
+          const hasExperiments = [...this.experiments.values()].some((row) => row.ownerId === ownerId && row.projectId === projectId && row.deletedAt === null);
+          if (this.accountStates.get(ownerId) === "active" && project && project.deletedAt === null && project.revision === Number(values[4]) && !hasRuns && !hasExperiments) {
             project.deletedAt = Number(values[0]); project.revision++; project.updatedAt = Number(values[1]); changes = 1;
           }
         } else if (sql.startsWith("INSERT INTO workspace_runs")) {
@@ -192,7 +265,14 @@ class MemoryD1 implements D1Binding {
           const row = this.runs.get(String(values[2]));
           if (row && row.ownerId === values[1]) { row.status = "deleted"; row.syncedAt = values[0]; changes = 1; }
         } else if (sql.startsWith('DELETE FROM "user"')) {
+          const ownerId = String(values[0]);
           this.accountDeleted = true;
+          this.deletedAccounts.add(ownerId);
+          for (const [key, project] of this.projects) if (project.ownerId === ownerId) this.projects.delete(key);
+          for (const [key, experiment] of this.experiments) if (experiment.ownerId === ownerId) this.experiments.delete(key);
+          for (const [key, run] of this.runs) if (run.ownerId === ownerId) this.runs.delete(key);
+          for (const [key, lease] of this.leases) if (lease.ownerId === ownerId) this.leases.delete(key);
+          this.accountStates.delete(ownerId);
           changes = 1;
         }
         return { success: true, results: [] as T[], meta: { changes, last_row_id: 0 } };
@@ -234,6 +314,23 @@ function batch(
   project: { id: string; name: string } = { id: "default", name: "My experiments" },
 ) {
   return parseSyncBatch({ project, runs: [{ run, parentRunId }] });
+}
+
+function experimentInput(overrides: Record<string, unknown> = {}) {
+  return {
+    schema_version: 1,
+    project_id: secondProjectId,
+    module_id: "classical-ml-workspace",
+    title: "Baseline",
+    notes: "First local experiment",
+    tags: ["baseline"],
+    baseline_run_id: null,
+    parent_experiment_id: null,
+    created_at: "2026-12-10T12:00:00.000Z",
+    updated_at: "2026-12-10T12:01:00.000Z",
+    expected_revision: null,
+    ...overrides,
+  };
 }
 
 function makeUploadedRun(algorithm: string = "logistic-regression", hyperparameters: Record<string, number> = { C: 1 }) {
@@ -670,6 +767,42 @@ test("account deletion locks new syncs and stays retryable when R2 cleanup is pa
   assert.equal(DB.accountDeleted, true);
 });
 
+test("metadata-only account deletion cascades D1 data when no live runs exist", async () => {
+  const { env, DB } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research A" });
+  await createProject(env, "user-b", { id: secondProjectId, name: "Research B" });
+  await upsertExperiment(env, "user-a", runId, experimentInput());
+  await upsertExperiment(env, "user-b", runId, experimentInput());
+  DB.runs.set("a8ff90a6-398a-431b-8891-238fef0a0306", {
+    ownerId: "user-a", id: "a8ff90a6-398a-431b-8891-238fef0a0306", status: "deleted", objectKey: "private/user-a/deleted.json",
+  });
+
+  const metadataOnlyEnv = { DB } as AuthEnvironment & { DB: MemoryD1 };
+  assert.deepEqual(await deletePrivateAccount(metadataOnlyEnv, "user-a"), {
+    accountDeleted: true, cleanupPending: 0, syncsInFlight: 0,
+  });
+  assert.equal(DB.deletedAccounts.has("user-a"), true);
+  assert.equal([...DB.projects.values()].some((project) => project.ownerId === "user-a"), false);
+  assert.equal([...DB.experiments.values()].some((experiment) => experiment.ownerId === "user-a"), false);
+  assert.equal([...DB.runs.values()].some((run) => run.ownerId === "user-a"), false);
+  assert.equal(DB.accountStates.has("user-a"), false);
+  assert.equal([...DB.experiments.values()].some((experiment) => experiment.ownerId === "user-b"), true);
+  assert.equal([...DB.projects.values()].some((project) => project.ownerId === "user-b"), true);
+});
+
+test("metadata-only account deletion refuses live runs without marking the account deleting", async () => {
+  const { env, DB } = memoryEnv();
+  await syncBatch(env, "user-a", batch(makeRun()));
+  const metadataOnlyEnv = { DB } as AuthEnvironment & { DB: MemoryD1 };
+
+  await assert.rejects(deletePrivateAccount(metadataOnlyEnv, "user-a"),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "RUN_STORAGE_NOT_CONFIGURED");
+  assert.equal(DB.accountDeleted, false);
+  assert.equal(DB.deletedAccounts.has("user-a"), false);
+  assert.equal(DB.accountStates.get("user-a"), "active");
+  assert.equal(DB.runs.get(runId)?.status, "ready");
+});
+
 test("account deletion pending blocks private run and project listings", async () => {
   const { env, DB } = memoryEnv();
   DB.accountStates.set("user-a", "deleting");
@@ -812,4 +945,71 @@ test("project mutations are rejected while account deletion is active", async ()
     (error: unknown) => error instanceof WorkspaceError && error.code === "ACCOUNT_DELETION_IN_PROGRESS");
   await assert.rejects(deleteProject(env, "user-a", secondProjectId, { expectedRevision: project.project.revision }),
     (error: unknown) => error instanceof WorkspaceError && error.code === "ACCOUNT_DELETION_IN_PROGRESS");
+});
+
+test("project metadata management needs D1 but does not require the R2 run bucket", async () => {
+  const { DB } = memoryEnv();
+  const env = { DB } as AuthEnvironment & { DB: MemoryD1 };
+  const created = await createProject(env, "user-a", { id: secondProjectId, name: "Metadata only" });
+  assert.equal(created.created, true);
+  assert.equal(DB.projects.get(`user-a:${secondProjectId}`)?.name, "Metadata only");
+});
+
+test("experiment metadata create and exact retries are idempotent; revision updates reject stale writers", async () => {
+  const { env, DB } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research" });
+  const input = experimentInput();
+  const created = await upsertExperiment(env, "user-a", runId, input);
+  assert.equal(created.created, true);
+  assert.equal(created.result.experiment.revision, 1);
+
+  const retried = await upsertExperiment(env, "user-a", runId, input);
+  assert.equal(retried.created, false);
+  assert.equal(retried.result.experiment.revision, 1);
+
+  const update = experimentInput({ title: "Candidate", notes: "Changed notes", updated_at: "2026-12-10T12:02:00.000Z", expected_revision: 1 });
+  const updated = await upsertExperiment(env, "user-a", runId, update);
+  assert.equal(updated.result.experiment.title, "Candidate");
+  assert.equal(updated.result.experiment.revision, 2);
+
+  await assert.rejects(upsertExperiment(env, "user-a", runId,
+    experimentInput({ title: "Stale", updated_at: "2026-12-10T12:03:00.000Z", expected_revision: 1 })),
+  (error: unknown) => error instanceof WorkspaceError && error.code === "EXPERIMENT_REVISION_CONFLICT");
+  assert.equal(DB.experiments.get(`user-a:${runId}`)?.title, "Candidate");
+});
+
+test("experiment tombstones are revisioned and exact delete retries converge", async () => {
+  const { env, DB } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research" });
+  await upsertExperiment(env, "user-a", runId, experimentInput());
+  const deleted = await deleteExperiment(env, "user-a", runId, { expectedRevision: 1 });
+  assert.equal(deleted.deleted, true);
+  assert.equal(deleted.revision, 2);
+  assert.ok(deleted.deleted_at);
+
+  const retried = await deleteExperiment(env, "user-a", runId, { expectedRevision: 1 });
+  assert.equal(retried.revision, 2);
+  assert.equal(retried.deleted_at, deleted.deleted_at);
+  assert.notEqual(DB.experiments.get(`user-a:${runId}`)?.deletedAt, null);
+});
+
+test("experiment IDs are owner-scoped and foreign baseline or parent references are rejected", async () => {
+  const { env, DB } = memoryEnv();
+  await createProject(env, "user-a", { id: secondProjectId, name: "Research A" });
+  await createProject(env, "user-b", { id: secondProjectId, name: "Research B" });
+
+  const ownerA = await upsertExperiment(env, "user-a", runId, experimentInput());
+  const ownerB = await upsertExperiment(env, "user-b", runId, experimentInput());
+  await upsertExperiment(env, "user-b", parentId, experimentInput({ title: "Owner B parent" }));
+  assert.equal(ownerA.result.experiment.title, "Baseline");
+  assert.equal(ownerB.result.experiment.title, "Baseline");
+  assert.equal(DB.experiments.size, 3);
+
+  DB.runs.set(parentId, { ownerId: "user-b", id: parentId, projectId: secondProjectId, status: "ready" });
+  await assert.rejects(upsertExperiment(env, "user-a", "a12f3b43-f765-44e0-a251-796e287a2f61",
+    experimentInput({ baseline_run_id: parentId })),
+  (error: unknown) => error instanceof WorkspaceError && error.code === "BASELINE_RUN_NOT_SYNCED");
+  await assert.rejects(upsertExperiment(env, "user-a", "a12f3b43-f765-44e0-a251-796e287a2f61",
+    experimentInput({ parent_experiment_id: parentId })),
+  (error: unknown) => error instanceof WorkspaceError && error.code === "PARENT_EXPERIMENT_NOT_SYNCED");
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RunListSchema, RunManifestSchema, SyncBatchResultSchema, SyncBatchSchema, WorkspaceProjectCreateResultSchema, WorkspaceProjectCreateSchema, WorkspaceProjectDeleteResultSchema, WorkspaceProjectDeleteSchema, WorkspaceProjectListSchema, WorkspaceProjectRenameResultSchema, WorkspaceProjectRenameSchema } from "./workspace.js";
+import { RunListSchema, RunManifestSchema, SyncBatchResultSchema, SyncBatchSchema, WorkspaceExperimentDeleteResultSchema, WorkspaceExperimentListSchema, WorkspaceExperimentUpsertResultSchema, WorkspaceExperimentUpsertSchema, WorkspaceProjectCreateResultSchema, WorkspaceProjectCreateSchema, WorkspaceProjectDeleteResultSchema, WorkspaceProjectDeleteSchema, WorkspaceProjectListSchema, WorkspaceProjectRenameResultSchema, WorkspaceProjectRenameSchema } from "./workspace.js";
 import { LAB_MODULES } from "../../packages/module-registry/index.cjs";
 
 export const RequestIdSchema = z.uuid();
@@ -20,6 +20,7 @@ export const CapabilitiesSchema = z.object({
   identity: z.enum(["configured", "not-configured"]),
   signInProviders: z.array(z.literal("github")),
   persistence: z.enum(["configured-private-runs", "not-configured"]),
+  experimentMetadata: z.enum(["configured-private-metadata", "not-configured"]),
   hostedAI: z.literal("disabled"),
   rateLimiting: z.enum(["configured-approximate", "not-configured"]),
   availableOperations: z.array(z.string()),
@@ -95,7 +96,7 @@ export const OPENAPI_DOCUMENT = {
     title: "Confluence Cloud API",
     version: "0.1.0",
     description:
-      "Cloud API. Scientific work remains in the browser. Optional private workspace sync requires authenticated GitHub identity and D1/R2 bindings; local guest mode remains available.",
+      "Cloud API. Scientific work remains in the browser. Private run sync requires authenticated GitHub identity and D1/R2 bindings; lightweight experiment metadata sync requires authenticated identity and D1. Local guest mode remains available.",
   },
   servers: [{ url: "/v1" }],
   components: {
@@ -117,6 +118,10 @@ export const OPENAPI_DOCUMENT = {
       WorkspaceProjectRenameResult: z.toJSONSchema(WorkspaceProjectRenameResultSchema),
       WorkspaceProjectDelete: z.toJSONSchema(WorkspaceProjectDeleteSchema),
       WorkspaceProjectDeleteResult: z.toJSONSchema(WorkspaceProjectDeleteResultSchema),
+      WorkspaceExperimentList: z.toJSONSchema(WorkspaceExperimentListSchema),
+      WorkspaceExperimentUpsert: z.toJSONSchema(WorkspaceExperimentUpsertSchema),
+      WorkspaceExperimentUpsertResult: z.toJSONSchema(WorkspaceExperimentUpsertResultSchema),
+      WorkspaceExperimentDeleteResult: z.toJSONSchema(WorkspaceExperimentDeleteResultSchema),
     },
   },
   paths: {
@@ -236,6 +241,42 @@ export const OPENAPI_DOCUMENT = {
         },
       },
     },
+    "/workspace/experiments": {
+      get: {
+        operationId: "listPrivateExperiments",
+        parameters: [
+          { name: "projectId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 50, default: 50 } },
+          { name: "cursor", in: "query", schema: { type: "string" } },
+        ],
+        responses: {
+          "200": { description: "A paginated list of the authenticated user's experiment metadata, including tombstones.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceExperimentList" } } } },
+          default: { description: "A safe API error.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        },
+      },
+    },
+    "/workspace/experiments/{experimentId}": {
+      parameters: [{ name: "experimentId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+      put: {
+        operationId: "upsertPrivateExperimentMetadata",
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceExperimentUpsert" } } } },
+        responses: {
+          "201": { description: "New metadata record created.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceExperimentUpsertResult" } } } },
+          "200": { description: "Metadata updated or identical idempotent retry accepted.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceExperimentUpsertResult" } } } },
+          "409": { description: "Revision, title, project, baseline, or branch reference conflicts with current cloud metadata.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+          default: { description: "A safe API error.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        },
+      },
+      delete: {
+        operationId: "deletePrivateExperimentMetadata",
+        parameters: [{ name: "expectedRevision", in: "query", required: true, schema: { type: "integer", minimum: 1 } }],
+        responses: {
+          "200": { description: "Experiment metadata soft-deleted with a revisioned tombstone.", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkspaceExperimentDeleteResult" } } } },
+          "409": { description: "The revision is stale or active branch experiments remain.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+          default: { description: "A safe API error.", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        },
+      },
+    },
     "/workspace/runs": {
       get: {
         operationId: "listPrivateRuns",
@@ -255,7 +296,7 @@ export const OPENAPI_DOCUMENT = {
     "/account": {
       delete: {
         operationId: "deletePrivateAccount",
-        description: "Locks new sync writes, waits for live sync leases, deletes the authenticated user's private run objects, then removes the Better Auth account and cascaded workspace metadata. Incomplete cleanup is retryable; account metadata remains until all private objects are deleted.",
+        description: "Locks new sync writes, waits for live sync leases, deletes the authenticated user's private run objects when run storage is configured, then removes the Better Auth account and cascaded workspace metadata. D1-only accounts are deleted directly when no live run objects remain; if run objects remain while R2 is unavailable, deletion fails safely until storage is restored.",
         responses: {
           "200": { description: "Private objects and account metadata were deleted.", content: { "application/json": { schema: { $ref: "#/components/schemas/AccountDeletion" } } } },
           "202": { description: "Private object cleanup remains; retry account deletion to continue.", content: { "application/json": { schema: { $ref: "#/components/schemas/AccountDeletion" } } } },

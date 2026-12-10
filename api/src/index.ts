@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { AccountDeletionSchema, ApiErrorSchema, CapabilitiesSchema, HealthSchema, MODULE_CATALOG, OPENAPI_DOCUMENT, RequestIdSchema, SessionSchema } from "./contracts.js";
 import { createAuth, isAuthConfigured, type AuthEnvironment } from "./auth.js";
-import { createProject, deletePrivateAccount, deleteProject, deleteRun, getRun, listProjects, listRuns, MAX_SYNC_BATCH_BYTES, parseSyncBatch, renameProject, syncBatch, WorkspaceError } from "./workspace.js";
+import { createProject, deleteExperiment, deletePrivateAccount, deleteProject, deleteRun, getRun, listExperiments, listProjects, listRuns, MAX_SYNC_BATCH_BYTES, parseSyncBatch, renameProject, syncBatch, upsertExperiment, WorkspaceError } from "./workspace.js";
 
 export type Bindings = AuthEnvironment & {
   /** Comma-separated exact origins. Wildcards are deliberately unsupported. */
@@ -17,6 +17,7 @@ const MAX_URL_LENGTH = 2_048;
 const MAX_AUTH_BODY_BYTES = 64 * 1024;
 const MAX_WORKSPACE_BODY_BYTES = MAX_SYNC_BATCH_BYTES;
 const MAX_PROJECT_BODY_BYTES = 4 * 1024;
+const MAX_EXPERIMENT_BODY_BYTES = 16 * 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const READ_METHODS = "GET, HEAD, OPTIONS";
 const AUTH_METHODS = "GET, HEAD, POST, OPTIONS";
@@ -67,6 +68,8 @@ function methodsForPath(pathname: string): string {
   if (pathname === `${WORKSPACE_PATH}/sync`) return "POST, OPTIONS";
   if (pathname === `${WORKSPACE_PATH}/projects`) return "GET, POST, OPTIONS";
   if (/^\/v1\/workspace\/projects\/[0-9a-f-]{36}$/i.test(pathname)) return "PATCH, DELETE, OPTIONS";
+  if (pathname === `${WORKSPACE_PATH}/experiments`) return "GET, OPTIONS";
+  if (/^\/v1\/workspace\/experiments\/[0-9a-f-]{36}$/i.test(pathname)) return "PUT, DELETE, OPTIONS";
   if (pathname === `${WORKSPACE_PATH}/runs`) return "GET, OPTIONS";
   if (/^\/v1\/workspace\/runs\/[0-9a-f-]{36}$/i.test(pathname)) return "GET, DELETE, OPTIONS";
   return READ_METHODS;
@@ -232,9 +235,10 @@ app.use("*", async (c, next) => {
     await c.req.raw.body?.cancel().catch(() => undefined);
     return errorResponse(c.get("requestId"), "BODY_NOT_ALLOWED", "Workspace DELETE requests do not accept a body.", 400, false, c.req.header("origin"));
   }
-  if ((authPath && c.req.method === "POST" || workspacePath && ["POST", "PATCH"].includes(c.req.method)) && hasBody) {
+  if ((authPath && c.req.method === "POST" || workspacePath && ["POST", "PATCH", "PUT"].includes(c.req.method)) && hasBody) {
     const projectPath = pathname === `${WORKSPACE_PATH}/projects` || pathname.startsWith(`${WORKSPACE_PATH}/projects/`);
-    const maxBodyBytes = authPath ? MAX_AUTH_BODY_BYTES : projectPath ? MAX_PROJECT_BODY_BYTES : MAX_WORKSPACE_BODY_BYTES;
+    const experimentPath = pathname === `${WORKSPACE_PATH}/experiments` || pathname.startsWith(`${WORKSPACE_PATH}/experiments/`);
+    const maxBodyBytes = authPath ? MAX_AUTH_BODY_BYTES : projectPath ? MAX_PROJECT_BODY_BYTES : experimentPath ? MAX_EXPERIMENT_BODY_BYTES : MAX_WORKSPACE_BODY_BYTES;
     if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > maxBodyBytes)) {
       await c.req.raw.body?.cancel().catch(() => undefined);
       return errorResponse(c.get("requestId"), "REQUEST_TOO_LARGE", "Request body exceeds the allowed size.", 413, false, c.req.header("origin"));
@@ -250,7 +254,8 @@ app.use("*", async (c, next) => {
     catch { return errorResponse(c.get("requestId"), "INVALID_BODY", "Request body could not be reconstructed safely.", 400, false, c.req.header("origin")); }
   }
   const projectDeletePath = c.req.method === "DELETE" && /^\/v1\/workspace\/projects\/[0-9a-f-]{36}$/i.test(pathname);
-  const queryAllowed = authPath || pathname === `${WORKSPACE_PATH}/runs` || projectDeletePath;
+  const experimentDeletePath = c.req.method === "DELETE" && /^\/v1\/workspace\/experiments\/[0-9a-f-]{36}$/i.test(pathname);
+  const queryAllowed = authPath || pathname === `${WORKSPACE_PATH}/runs` || pathname === `${WORKSPACE_PATH}/experiments` || projectDeletePath || experimentDeletePath;
   if (!queryAllowed && [...new URL(c.req.url).searchParams.keys()].length > 0) {
     return errorResponse(c.get("requestId"), "UNSUPPORTED_QUERY", "This endpoint does not accept query parameters.", 400, false, c.req.header("origin"));
   }
@@ -261,7 +266,8 @@ app.get("/v1/health", (c) => c.json(HealthSchema.parse({ status: "ok", requestId
 
 app.get("/v1/capabilities", (c) => {
   const identityConfigured = isAuthConfigured(c.env);
-  const persistenceConfigured = Boolean(identityConfigured && c.env.WORKSPACE_RUNS);
+  const persistenceConfigured = Boolean(identityConfigured && c.env.DB && c.env.WORKSPACE_RUNS);
+  const experimentMetadataConfigured = Boolean(identityConfigured && c.env.DB);
   const capabilities = CapabilitiesSchema.parse({
     apiVersion: "v1",
     mode: "foundation",
@@ -269,9 +275,10 @@ app.get("/v1/capabilities", (c) => {
     identity: identityConfigured ? "configured" : "not-configured",
     signInProviders: identityConfigured ? ["github"] : [],
     persistence: persistenceConfigured ? "configured-private-runs" : "not-configured",
+    experimentMetadata: experimentMetadataConfigured ? "configured-private-metadata" : "not-configured",
     hostedAI: "disabled",
     rateLimiting: c.env.RATE_LIMITER ? "configured-approximate" : "not-configured",
-    availableOperations: ["health", "capabilities", "modules", "openapi", "session", ...(identityConfigured ? ["auth"] : []), ...(persistenceConfigured ? ["private-run-sync", "private-account-delete"] : [])],
+    availableOperations: ["health", "capabilities", "modules", "openapi", "session", ...(identityConfigured ? ["auth"] : []), ...(experimentMetadataConfigured ? ["private-project-management", "private-experiment-metadata", "private-account-delete"] : []), ...(persistenceConfigured ? ["private-run-sync"] : [])],
   });
   return c.json(capabilities);
 });
@@ -331,6 +338,17 @@ app.get("/v1/workspace/projects", async (c) => {
   }
 });
 
+app.get("/v1/workspace/experiments", async (c) => {
+  const userId = await requireUser(c);
+  if (userId instanceof Response) return userId;
+  try {
+    return c.json(await listExperiments(c.env, userId, new URL(c.req.url)));
+  } catch (error) {
+    if (error instanceof WorkspaceError) return errorResponse(c.get("requestId"), error.code, error.message, error.status, error.retryable, c.req.header("origin"));
+    throw error;
+  }
+});
+
 app.post("/v1/workspace/projects", async (c) => {
   const userId = await requireUser(c);
   if (userId instanceof Response) return userId;
@@ -356,6 +374,36 @@ app.patch("/v1/workspace/projects/:projectId", async (c) => {
     try { body = await c.req.json(); }
     catch { return errorResponse(c.get("requestId"), "INVALID_JSON", "Project body must be valid JSON.", 400, false, c.req.header("origin")); }
     return c.json(await renameProject(c.env, userId, c.req.param("projectId"), body));
+  } catch (error) {
+    if (error instanceof WorkspaceError) return errorResponse(c.get("requestId"), error.code, error.message, error.status, error.retryable, c.req.header("origin"));
+    throw error;
+  }
+});
+
+app.put("/v1/workspace/experiments/:experimentId", async (c) => {
+  const userId = await requireUser(c);
+  if (userId instanceof Response) return userId;
+  if (!/^application\/json(?:\s*;|$)/i.test(c.req.header("content-type") ?? "")) return errorResponse(c.get("requestId"), "UNSUPPORTED_MEDIA_TYPE", "Experiment metadata accepts JSON only.", 415, false, c.req.header("origin"));
+  try {
+    let body: unknown;
+    try { body = await c.req.json(); }
+    catch { return errorResponse(c.get("requestId"), "INVALID_JSON", "Experiment body must be valid JSON.", 400, false, c.req.header("origin")); }
+    const saved = await upsertExperiment(c.env, userId, c.req.param("experimentId"), body);
+    return c.json(saved.result, saved.created ? 201 : 200);
+  } catch (error) {
+    if (error instanceof WorkspaceError) return errorResponse(c.get("requestId"), error.code, error.message, error.status, error.retryable, c.req.header("origin"));
+    throw error;
+  }
+});
+
+app.delete("/v1/workspace/experiments/:experimentId", async (c) => {
+  const userId = await requireUser(c);
+  if (userId instanceof Response) return userId;
+  try {
+    const query = new URL(c.req.url).searchParams;
+    const values = query.getAll("expectedRevision");
+    if ([...query.keys()].some((key) => key !== "expectedRevision") || values.length !== 1 || !/^\d{1,9}$/.test(values[0])) return errorResponse(c.get("requestId"), "INVALID_EXPERIMENT_REVISION", "Supply one positive expectedRevision query value.", 400, false, c.req.header("origin"));
+    return c.json(await deleteExperiment(c.env, userId, c.req.param("experimentId"), { expectedRevision: Number(values[0]) }));
   } catch (error) {
     if (error instanceof WorkspaceError) return errorResponse(c.get("requestId"), error.code, error.message, error.status, error.retryable, c.req.header("origin"));
     throw error;

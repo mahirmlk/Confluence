@@ -30,7 +30,10 @@ const {
   createGuestRunAnnotation,
   createGuestWorkspaceSettings,
   createGuestProject,
+  importRemoteGuestProject,
   createGuestExperiment,
+  markGuestExperimentCloudSynced,
+  importRemoteGuestExperiment,
   createGuestExperimentManifest,
   canAddGuestExperimentWithinBudget,
   createGuestRunLineage,
@@ -980,6 +983,59 @@ test("local experiment records are bounded, project-scoped, branchable, and incl
   assert.throws(() => createGuestExperiment("default", "bad\nname"), /readable characters/u);
 });
 
+test("cloud experiment metadata sync preserves optimistic revisions and refuses local clobbering", () => {
+  const experiment = createGuestExperiment("default", "Baseline");
+  assert.equal(experiment.module_id, GUEST_RUN_CONFIG_MODULE_ID);
+  assert.equal(experiment.cloud_revision, undefined);
+  assert.match(source, /cloud_revision\?: number/u);
+  assert.match(source, /cloud_synced_updated_at\?: string/u);
+  assert.match(source, /function markGuestExperimentLocallyEdited[\s\S]*?delete updated\.cloud_synced_updated_at/u);
+  assert.doesNotMatch(source.slice(source.indexOf("function markGuestExperimentLocallyEdited"), source.indexOf("export function createGuestExperimentManifest")), /delete updated\.cloud_revision/u);
+  assert.match(source, /export async function markGuestExperimentCloudSynced\(experimentId: string, expectedUpdatedAt: string, cloudRevision: number\): Promise<boolean>/u);
+  assert.match(source, /export async function importRemoteGuestExperiment\(value: unknown\)/u);
+  assert.match(source, /current\.cloud_synced_updated_at !== current\.updated_at/u);
+  assert.match(source, /const exactCurrentVersion = selected\.updated_at === expectedUpdatedAt/u);
+  assert.match(source, /cloud_revision: cloudRevision/u);
+  assert.match(source, /marked = exactCurrentVersion/u);
+  assert.match(source, /remote\.revision < current\.cloud_revision/u);
+  assert.match(source, /hasValidGuestExperimentParentChain\(imported, nextExperiments\)/u);
+  assert.match(source, /Sync the matching local project before importing its experiment metadata/u);
+  assert.match(source, /baseline_run_id: remote\.baseline_run_id/u);
+  assert.match(source, /module_id: remote\.module_id/u);
+  assert.match(source, /does not include run payloads/u);
+  assert.doesNotMatch(source.slice(source.indexOf("export async function importRemoteGuestExperiment"), source.indexOf("export function createGuestExperiment(")), /\.put\(run|importGuestRunSnapshot|LAB_ARTIFACT_STORE_NAME\)\.put/u);
+  assert.equal(typeof markGuestExperimentCloudSynced, "function");
+  assert.equal(typeof importRemoteGuestExperiment, "function");
+});
+
+test("experiment metadata keeps the known module identity and normalizes only safe legacy records", () => {
+  assert.match(source, /function normalizeStoredGuestExperiment\(value: unknown\): GuestExperiment \| null/u);
+  assert.match(source, /item\.module_id !== undefined && item\.module_id !== GUEST_RUN_CONFIG_MODULE_ID/u);
+  assert.match(source, /return \{ \.\.\.item, module_id: GUEST_RUN_CONFIG_MODULE_ID \}/u);
+  assert.match(source, /input\.module_id !== GUEST_RUN_CONFIG_MODULE_ID/u,
+    "remote metadata with an unknown module must be rejected");
+  assert.match(source, /map\(normalizeStoredGuestExperiment\)/u,
+    "list normalization adds the current classical workspace ID to valid legacy records");
+  assert.match(source, /export interface RemoteGuestExperiment[\s\S]*?module_id: typeof GUEST_RUN_CONFIG_MODULE_ID/u);
+  assert.match(source, /export interface GuestExperiment[\s\S]*?module_id: typeof GUEST_RUN_CONFIG_MODULE_ID/u);
+});
+
+test("cloud project metadata imports by stable ID without downloading run or artifact payloads", () => {
+  assert.equal(typeof importRemoteGuestProject, "function");
+  assert.match(source, /export async function importRemoteGuestProject\(value: unknown\): Promise<GuestProject>/u);
+  const implementation = source.slice(source.indexOf("export async function importRemoteGuestProject"), source.indexOf("export async function renameGuestProject"));
+  assert.match(implementation, /const allowed = new Set\(\["schema_version", "id", "name", "created_at"\]\)/u);
+  assert.match(implementation, /!\/\^\[0-9a-f-\]\{36\}\$\/i\.test\(input\.id\)/u);
+  assert.match(implementation, /input\.name\.length > 60/u);
+  assert.match(implementation, /Date\.parse\(input\.created_at\)/u);
+  assert.match(implementation, /sameId\.name !== project\.name \|\| sameId\.created_at !== project\.created_at/u);
+  assert.match(implementation, /existing\.length >= GUEST_PROJECT_LIMIT/u);
+  assert.match(implementation, /nameKey === "my experiments"/u);
+  assert.match(implementation, /store\.add\(project\)/u);
+  assert.match(implementation, /db\.transaction\(PROJECT_STORE_NAME, "readwrite"\)/u);
+  assert.doesNotMatch(implementation, /objectStore\(STORE_NAME\)|LAB_ARTIFACT_STORE_NAME/u);
+});
+
 test("experiment manifests preserve scientific metadata while excluding local notes, sample values, and result tensors", () => {
   const experiment = createGuestExperiment("default", "private experiment title");
   const run = makeRun({ title: "private run title" });
@@ -992,6 +1048,7 @@ test("experiment manifests preserve scientific metadata while excluding local no
     [run], { [run.id]: annotation }, { [run.id]: createGuestRunLineage(run.id, parentId) },
   );
   assert.equal(manifest.artifact_type, "confluence-experiment-manifest");
+  assert.equal(Object.hasOwn(manifest.experiment, "module_id"), false, "local module sync metadata does not change the established export manifest");
   assert.equal(manifest.experiment.baseline_run_id, run.id);
   assert.equal(manifest.runs.length, 1);
   assert.equal(manifest.runs[0].config.algorithm, run.config.algorithm);

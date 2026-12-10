@@ -1,5 +1,5 @@
 import type { components, operations } from "../api/cloud-types";
-import type { GuestProject, GuestRunSnapshot } from "./guest-runs";
+import type { GuestExperiment, GuestProject, GuestRunSnapshot } from "./guest-runs";
 
 export type CloudSession =
   | { status: "not-configured" | "signed-out"; session: null }
@@ -16,6 +16,15 @@ export interface CloudRunManifest {
   createdAt: string;
   syncedAt: string;
   status: "pending" | "ready" | "deleting";
+}
+
+/** Account-scoped experiment metadata; scientific runs and artifact payloads are synced separately. */
+export interface CloudExperimentManifest extends Pick<GuestExperiment,
+  "id" | "project_id" | "title" | "notes" | "tags" | "baseline_run_id" | "parent_experiment_id" | "created_at" | "updated_at"> {
+  schema_version: 1;
+  module_id: "classical-ml-workspace";
+  revision: number;
+  deleted_at: string | null;
 }
 
 export type CloudProjectManifest = components["schemas"]["WorkspaceProjects"]["projects"][number];
@@ -77,9 +86,60 @@ function parseCloudProjectDelete(value: unknown): CloudProjectDeleteResponse {
   return value as CloudProjectDeleteResponse;
 }
 
+const CLOUD_EXPERIMENT_KEYS = ["schema_version", "id", "project_id", "module_id", "title", "notes", "tags", "baseline_run_id", "parent_experiment_id", "created_at", "updated_at", "revision", "deleted_at"] as const;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isCanonicalDate(value: unknown): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+}
+
+function isCloudExperimentManifest(value: unknown): value is CloudExperimentManifest {
+  if (!isRecord(value) || !hasOnlyKeys(value, CLOUD_EXPERIMENT_KEYS)) return false;
+  const tags = value.tags;
+  return value.schema_version === 1
+    && typeof value.id === "string" && UUID_PATTERN.test(value.id)
+    && typeof value.project_id === "string" && UUID_PATTERN.test(value.project_id)
+    && value.module_id === "classical-ml-workspace"
+    && typeof value.title === "string" && value.title.length >= 1 && value.title.length <= 80 && value.title.trim() === value.title
+    && typeof value.notes === "string" && value.notes.length <= 2000 && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value.notes)
+    && Array.isArray(tags) && tags.length <= 10 && tags.every((tag) => typeof tag === "string" && tag.length >= 1 && tag.length <= 30
+      && tag.trim() === tag && !/[\u0000-\u001F\u007F,]/.test(tag))
+    && new Set(tags.map((tag) => tag.toLocaleLowerCase())).size === tags.length
+    && (value.baseline_run_id === null || typeof value.baseline_run_id === "string" && UUID_PATTERN.test(value.baseline_run_id))
+    && (value.parent_experiment_id === null || typeof value.parent_experiment_id === "string" && UUID_PATTERN.test(value.parent_experiment_id))
+    && isCanonicalDate(value.created_at) && isCanonicalDate(value.updated_at)
+    && typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision > 0
+    && (value.deleted_at === null || isCanonicalDate(value.deleted_at));
+}
+
+function parseCloudExperimentList(value: unknown): { experiments: CloudExperimentManifest[]; nextCursor: string | null } {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["experiments", "nextCursor"]) || !Array.isArray(value.experiments)
+    || value.experiments.length > 50 || !(value.nextCursor === null || typeof value.nextCursor === "string" && value.nextCursor.length >= 1 && value.nextCursor.length <= 128)
+    || !value.experiments.every(isCloudExperimentManifest)) {
+    throw new Error("The cloud service returned an invalid private-experiment page.");
+  }
+  return value as { experiments: CloudExperimentManifest[]; nextCursor: string | null };
+}
+
+function parseCloudExperiment(value: unknown): CloudExperimentManifest {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["experiment"]) || !isCloudExperimentManifest(value.experiment)) {
+    throw new Error("The cloud service returned an invalid experiment-metadata response.");
+  }
+  return value.experiment;
+}
+
+function parseCloudExperimentDelete(value: unknown): { deleted: true; revision: number; deleted_at: string } {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["deleted", "revision", "deleted_at"]) || value.deleted !== true
+    || typeof value.revision !== "number" || !Number.isSafeInteger(value.revision) || value.revision < 1 || !isCanonicalDate(value.deleted_at)) {
+    throw new Error("The cloud service returned an invalid experiment-delete response.");
+  }
+  return value as { deleted: true; revision: number; deleted_at: string };
+}
+
 export interface CloudCapabilities {
   identity: "configured" | "not-configured";
   persistence: "configured-private-runs" | "not-configured";
+  experimentMetadata: "configured-private-metadata" | "not-configured";
   signInProviders: Array<"github">;
 }
 
@@ -180,6 +240,67 @@ export async function renameCloudProjectMetadata(projectId: string, expectedRevi
 export async function deleteCloudProjectMetadata(projectId: string, expectedRevision: number): Promise<void> {
   const query = new URLSearchParams({ expectedRevision: String(expectedRevision) });
   parseCloudProjectDelete(await cloudRequest<unknown>(`/workspace/projects/${encodeURIComponent(projectId)}?${query}`, { method: "DELETE" }));
+}
+
+const MAX_CLOUD_EXPERIMENT_PAGES = 100;
+const MAX_CLOUD_EXPERIMENTS = 5000;
+
+export async function listCloudExperiments(projectId: string): Promise<CloudExperimentManifest[]> {
+  if (!UUID_PATTERN.test(projectId)) throw new Error("Select a valid cloud project before loading experiments.");
+  const experiments: CloudExperimentManifest[] = [];
+  const ids = new Set<string>();
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  for (let pageNumber = 0; pageNumber < MAX_CLOUD_EXPERIMENT_PAGES; pageNumber += 1) {
+    const query = new URLSearchParams({ projectId, limit: "50" });
+    if (cursor) query.set("cursor", cursor);
+    const page = parseCloudExperimentList(await cloudRequest<unknown>(`/workspace/experiments?${query}`));
+    for (const experiment of page.experiments) {
+      if (experiment.project_id !== projectId || ids.has(experiment.id)) throw new Error("The cloud service returned duplicate or cross-project experiment metadata.");
+      ids.add(experiment.id);
+      experiments.push(experiment);
+      if (experiments.length > MAX_CLOUD_EXPERIMENTS) throw new Error("This project has too much experiment history to load in one sync. Contact support before retrying.");
+    }
+    if (page.nextCursor === null) return experiments;
+    if (cursors.has(page.nextCursor)) throw new Error("The cloud service returned a repeated experiment cursor.");
+    cursors.add(page.nextCursor);
+    cursor = page.nextCursor;
+  }
+  throw new Error("The cloud experiment history exceeded its safe pagination limit.");
+}
+
+export async function syncCloudExperimentMetadata(
+  experiment: GuestExperiment,
+  expectedRevision: number | null,
+): Promise<CloudExperimentManifest> {
+  if (expectedRevision !== null && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
+    throw new Error("The cloud experiment revision is invalid; reload the account workspace before syncing.");
+  }
+  const payload = {
+    schema_version: experiment.schema_version,
+    project_id: experiment.project_id,
+    module_id: "classical-ml-workspace",
+    title: experiment.title,
+    notes: experiment.notes,
+    tags: experiment.tags,
+    baseline_run_id: experiment.baseline_run_id,
+    parent_experiment_id: experiment.parent_experiment_id,
+    created_at: experiment.created_at,
+    updated_at: experiment.updated_at,
+    expected_revision: expectedRevision,
+  };
+  return parseCloudExperiment(await cloudRequest<unknown>(`/workspace/experiments/${encodeURIComponent(experiment.id)}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  }));
+}
+
+export async function deleteCloudExperimentMetadata(experimentId: string, expectedRevision: number): Promise<{ deleted: true; revision: number; deleted_at: string }> {
+  if (!UUID_PATTERN.test(experimentId) || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+    throw new Error("Select a valid cloud experiment revision before deleting.");
+  }
+  const query = new URLSearchParams({ expectedRevision: String(expectedRevision) });
+  return parseCloudExperimentDelete(await cloudRequest<unknown>(`/workspace/experiments/${encodeURIComponent(experimentId)}?${query}`, { method: "DELETE" }));
 }
 
 export async function syncCloudRuns(project: GuestProject, items: Array<{ run: GuestRunSnapshot; parentRunId: string | null }>): Promise<void> {

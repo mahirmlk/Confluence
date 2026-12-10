@@ -121,10 +121,37 @@ export const workspaceRuns = sqliteTable("workspace_runs", {
   check("workspace_runs_status_valid", sql`${table.status} IN ('pending', 'ready', 'deleting', 'deleted')`),
 ]);
 
+export const workspaceExperiments = sqliteTable("workspace_experiments", {
+  ownerId: text("ownerId").notNull().references(() => user.id, { onDelete: "cascade" }),
+  id: text("id").notNull(),
+  projectId: text("projectId").notNull(),
+  moduleId: text("moduleId").notNull(),
+  title: text("title").notNull(),
+  notes: text("notes").notNull().default(""),
+  tagsJson: text("tagsJson").notNull().default("[]"),
+  baselineRunId: text("baselineRunId"),
+  parentExperimentId: text("parentExperimentId"),
+  revision: integer("revision").notNull().default(1),
+  createdAt: integer("createdAt").notNull(),
+  updatedAt: integer("updatedAt").notNull(),
+  deletedAt: integer("deletedAt"),
+}, (table) => [
+  primaryKey({ columns: [table.ownerId, table.id] }),
+  foreignKey({ columns: [table.ownerId, table.projectId], foreignColumns: [workspaceProjects.ownerId, workspaceProjects.id] }),
+  foreignKey({ columns: [table.ownerId, table.baselineRunId], foreignColumns: [workspaceRuns.ownerId, workspaceRuns.id] }),
+  foreignKey({ columns: [table.ownerId, table.parentExperimentId], foreignColumns: [table.ownerId, table.id] }),
+  index("workspace_experiments_owner_project_updated_idx").on(table.ownerId, table.projectId, desc(table.updatedAt)),
+  uniqueIndex("workspace_experiments_project_title_uq").on(table.ownerId, table.projectId, sql`lower(${table.title})`).where(sql`${table.deletedAt} IS NULL`),
+  check("workspace_experiments_revision_positive", sql`${table.revision} > 0`),
+  check("workspace_experiments_notes_bounds", sql`length(${table.notes}) <= 2000`),
+  check("workspace_experiments_tags_json", sql`json_valid(${table.tagsJson})`),
+]);
+
 export const authSchema = { user, session, account, verification };
 export const workspaceSchema = {
   workspaceProjects,
   workspaceAccountState,
   workspaceSyncLeases,
   workspaceRuns,
+  workspaceExperiments,
 };

@@ -31,6 +31,7 @@ test("capabilities truthfully report disabled cloud operations", async () => {
     identity: "not-configured",
     signInProviders: [],
     persistence: "not-configured",
+    experimentMetadata: "not-configured",
     hostedAI: "disabled",
     rateLimiting: "not-configured",
     availableOperations: ["health", "capabilities", "modules", "openapi", "session"],
@@ -66,11 +67,20 @@ test("OpenAPI paths match all advertised routes and reference Zod schemas", asyn
     paths: Record<string, unknown>;
     components: { schemas: Record<string, { type?: string }> };
   };
-  assert.deepEqual(Object.keys(spec.paths).sort(), ["/account", "/auth/sign-in/social", "/auth/sign-out", "/capabilities", "/health", "/modules", "/openapi.json", "/session", "/workspace/projects", "/workspace/projects/{projectId}", "/workspace/runs", "/workspace/runs/{runId}", "/workspace/sync"]);
+  assert.deepEqual(Object.keys(spec.paths).sort(), ["/account", "/auth/sign-in/social", "/auth/sign-out", "/capabilities", "/health", "/modules", "/openapi.json", "/session", "/workspace/experiments", "/workspace/experiments/{experimentId}", "/workspace/projects", "/workspace/projects/{projectId}", "/workspace/runs", "/workspace/runs/{runId}", "/workspace/sync"]);
   assert.equal(spec.components.schemas.Capabilities.type, "object");
   assert.equal(spec.components.schemas.Health.type, "object");
   assert.equal(spec.components.schemas.ApiError.type, "object");
   assert.equal(spec.components.schemas.ModuleCatalog.type, "object");
+  assert.equal(spec.components.schemas.WorkspaceExperimentList.type, "object");
+  assert.equal(spec.components.schemas.WorkspaceExperimentUpsert.type, "object");
+});
+
+test("experiment metadata routes require the authenticated workspace and reject unsupported methods", async () => {
+  const list = await request("/v1/workspace/experiments?projectId=50c711f8-e3f7-4c6a-a4b0-d0a90f59b419");
+  assert.equal(list.status, 503);
+  const unsupported = await request("/v1/workspace/experiments", { method: "POST" });
+  assert.equal(unsupported.status, 405);
 });
 
 test("echoes only a well-formed request UUID", async () => {
