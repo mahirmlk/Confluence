@@ -1,0 +1,175 @@
+# Remaining-work audit — UPDATE.md vs codebase
+
+**Date:** 2026-12-10 · **Baseline:** `codex/p1-local-csv-run-input` @ `a46899d` (PR #38 head, 363 commits ahead of `main`)
+**Integration branch (history):** `feature/frontend-work` — PRs #1–#39 merged there in small, reviewed, single-concern slices (`codex/p*` branches). PR #38 is the open mega-branch carrying P1; new work stacks on it and retargets after it merges.
+**Companion:** [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) remains the live ledger (50 in-progress / 2 planned / 2 deferred / 0 verified at last update). This file is the gap cross-check: every UPDATE.md requirement ID → code evidence → remaining slice. Keep the two in sync at each phase gate.
+
+Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken from the working tree; ancestry checked with `git merge-base --is-ancestor`; PR history from `gh pr list`. "Evidence" below names real files/routes verified present on the baseline unless marked absent.
+
+## Sessions slices landed on top of the baseline
+
+| PR | Branch | Requirement IDs | What it added |
+|---|---|---|---|
+| #40 | `codex/ux01-mobile-inspector` | UX-01, VIS-03 | Mobile analysis-inspector bottom sheet with focus management, Escape-to-close, `aria-expanded/controls` on all triggers; fixed `winW` use-before-declaration (typecheck was red on the WIP). Tests 6/6, typecheck 0. |
+| #41 | `codex/p5-matrix-foundations` | MATH-01, VIS-01–04, ARCH-02, CORE-01 | `/labs/foundations/matrices`: bounded 2×2 kernel (transform, det/trace/rank, verified inverse, distinct/repeated/complex eigensystem) in a local worker; registry #17→18; guest save/replay + comparison. Tests: matrix 7/7, engine 12/12, api 70/70. |
+| #42 | `codex/p5-flow-matching` | GEN-01, VIS-01–04, ARCH-02 | Flow-matching section on `/labs/generative`: exact analytic velocity field for Gaussian-mixture targets, Euler vs midpoint, reduced-motion playback, JSON evidence. Tests: flow 7/7, diffusion regressions green. |
+
+## Requirement-by-requirement gaps
+
+Status key: `partial` = real slice exists, named gaps remain · `absent` = no code found · `blocked` = needs owner/remote evidence.
+
+### P0 — Discovery gate · `partial`
+Evidence: `docs/update/BASELINE.md`, `ADR-001`, security/license audits; sensitivity validation (`0a7706e`, PR #3); ASGI body cap; LRU rate-limit bounds.
+Gaps: browser screenshots/traces (loopback unavailable in authoring env); exact upstream dataset rights for all 25 registry IDs (`DATASET_LICENSE_EVIDENCE_P0.md` — nothing cleared for redistribution); production ingress confirmation. No status claim beyond these artifacts.
+
+### UX-01 Workspace shell · `partial`
+Evidence: collapsible sidebar, command palette, resizable panels, `/labs` catalog (17 routes at baseline → 18/19 with #41/#42), audience-mode plumbing, PR #40 mobile inspector sheet.
+Gaps: no `/workspace`, `/experiments/[id]`, `/evals`, `/docs` routes (verified absent); rendered keyboard/screen-reader/mobile review still open; resizable/fullscreen preferences only partially shared across labs; search covers labs/algorithms but not datasets/lessons/papers uniformly.
+Next: `codex/ux-workspace-route` (history/tree UI over existing guest store), then browser a11y pass.
+
+### UX-02 Audience modes · `partial`
+Evidence: Learn/Explore/Research mode state in `/app` + lab switchers; mode preference tests.
+Gaps: Learn mode is a prompt, not guided lessons, in most labs; Research raw-value views uneven; mode-switch preservation unverified in browser.
+
+### VIS-01 Learning contract · `partial`
+Evidence: full contract in vectors lesson, matrices (#41), flow section (#42), logistic lesson, forecasting/retrieval/transformer sections (authored context+limitations, not all manifest-typed).
+Gaps: most modules lack one or more of prediction prompt / step-by-step / expandable derivation / guided challenge / references with content version; KaTeX usage inconsistent. Audit each catalog route against §4.1 checklist; add missing sections per lab (`codex/vis01-*` series, one lab per PR).
+
+### VIS-02 Truthful provenance · `partial`
+Evidence: `/app` three-mode labels (PR #8); worker provenance (engine/algorithm/elapsed) on Pyodide + JS workers; `ProvenanceBadge`-style copy in lessons.
+Gaps: cross-lab provenance contract not unified; API results lack server run-id/revision stamps; replay-vs-live labeling uneven in older labs (agents, RL).
+
+### VIS-03 Interaction/motion · `partial`
+Evidence: reduced-motion buffering in `/app` streaming; PR #40 focus-managed sheet; flow playback honors reduced motion (#42).
+Gaps: linked selection (confusion cell ↔ sample ↔ attribution ↔ inspector) exists only in Autopsy path; stale-job cancellation coverage varies by lab; accessible data tables missing on several charts.
+
+### VIS-04 Visualization primitives · `partial`
+Evidence: validated line-series contract + learning-curve chart; `ComputeEstimateNote`; shared worker-event parser.
+Gaps: no visual-regression gallery; heatmap/tensor/network/tree/timeline primitives mostly lab-local; chart-library decision (D3/Plotly/ECharts/React Flow) not yet recorded as ADR.
+
+### CORE-01 Workspace/Time Machine · `partial`
+Evidence: IndexedDB guest store v2–v7 (runs, annotations, baselines, projects, lineage, drafts, outbox), immutable snapshots, replay/compare/export incl. notebook; Hono sync with revision/idempotency (api tests 70/70).
+Gaps: browser upgrade/quota/eviction evidence; distinct Experiment entity UI (API exists, `/workspace` route absent); cross-device conflict UX; OPFS not used (IndexedDB only); storage-eviction recovery messaging present but unverified in browser.
+
+### CORE-02 Dataset Studio · `partial`
+Evidence: `/datasets` registry + local CSV/TSV/TXT/JSON profiling (PR #39), SHA-256 fingerprints, stable row IDs, handoff to pipeline (PR #37/#38).
+Gaps: license/redistribution rights unresolved (see P0); no time-series/image/text/RL modalities beyond tabular; schema/domain validation and indirect proxy-leakage checks basic; PDF ingestion absent (correctly gated).
+
+### CORE-03 Scientific integrity · `partial`
+Evidence: train-only fitting in pipeline/Autopsy/diagnostics; chronological forecasting split; held-out sensitivity (no training fallback); corrected recommendation semantics.
+Gaps: multiclass calibration, regression intervals, grouped/time splits beyond forecasting, PCA-projection labeling consistency across all result types.
+
+### MATH-01 Foundations · `partial` (2 of 11 modules)
+Evidence: `/labs/foundations/vectors` (dot/cosine/projection); `/labs/foundations/matrices` (#41: transform, det, rank, inverse check, eigensystem incl. complex).
+Gaps (UPDATE.md §6.1 rows): span/bases, matrix multiplication as editable non-2×2 + SVD/reconstruction, derivatives/Jacobian/Hessian, chain rule/autodiff graph, probability/distributions, Bayes, statistics/sampling/CI, optimization (GD/momentum/Adam contours — partially in neural lab), information theory (entropy/KL/MI). Progression links exist (vectors→retrieval; matrices→classical ML) but SVD→PCA/LoRA and entropy→LLM-loss links not yet built.
+Next PRs: `codex/p5-svd-pca-bridge`, `codex/p2-bayes-foundation`, `codex/p2-info-theory`, `codex/p2-discrete-probability`.
+
+### ML-01 Pipelines · `partial`
+Evidence: PR #37 pipeline lab (ColumnTransformer, train-only transforms, selection/PCA, transformed samples, leakage lesson, code export); CSV mapping in `/app`.
+Gaps: visual DAG editor with node schema/fit-state (current UI is form-based); graph-to-code mapping partial; categorical scope limits.
+
+### ML-02 Diagnostics/Explainability · `partial`
+Evidence merged: permutation importance (PR #33), calibration (PR #34), subgroup diagnostics (PR #35), shift diagnostics (PR #36), Autopsy (PRs #6/#7).
+Gaps: SHAP (must be verified-compatible or labeled teaching attribution — do not fake), PDP/ICE, counterfactuals, fitted calibration (Platt/isotonic) vs current raw-score reporting, fairness beyond exploratory slices, drift methods beyond PSI-on-bins. Browser parity for all diagnostics unverified.
+Next: `codex/p1-ml02-counterfactuals`, `codex/p1-ml02-pdp-ice` (Python core + worker + UI, following PR #33–36 pattern).
+
+### ML-03 Training/evaluation extensions · `partial`
+Evidence: leakage toggle (PR #37); CV/learning curves on held-out data.
+Gaps: class-imbalance controls (prevalence/resampling/threshold + cost matrix), bounded hyperparameter search with parallel-coordinates/trace (Optuna export-only reference), bias/variance decomposition, advanced-metrics formula/units matrix.
+
+### ML-04 Applied ML · `partial`
+Evidence: `/labs/forecasting` (naive/seasonal/OLS baselines, chronological holdout, train-only MAD detector, PRs via #1 integration); anomaly slice in same lab.
+Gaps: walk-forward validation, forecast intervals, imported series; Isolation Forest/LOF/One-Class SVM detectors; semi-supervised/active learning entirely absent.
+
+### DL-01…DL-04 Deep learning · `partial` (tiny fixed network only)
+Evidence: `/labs/neural` bounded TF.js XOR worker training, activation substitution (tanh/ReLU/Leaky/sigmoid on measured preactivations), representation debugger, PyTorch export.
+Gaps: general network builder (add/remove/reorder layers, shape propagation, param/memory estimates), live gradient norms per layer in builder context, optimizer race (SGD/momentum/RMSProp/Adam/AdamW matched conditions), LR schedules, clipping, normalization/dropout-mask lessons, init comparisons, sequence models (RNN/LSTM/GRU). Hand-verified 2-H-1 checks exist; browser worker/device evidence open.
+Next: `codex/p2-optimizer-race`, `codex/p2-nn-builder` (extend, don't rewrite).
+
+### LLM-01…LLM-05 · `partial` (teaching fixtures, no pretrained model)
+Evidence: `/labs/tokenizer` byte-BPE + positions; `/labs/transformer` fixed-weight 1-block causal pass; `/labs/text-generation` seeded sampling on tiny-transformer logits; `/labs/inference-efficiency` analytic KV/precision calculator; LoRA ΔW=(α/r)AB controls on the toy MLP.
+Gaps: embedding explorer with real sentence vectors + nearest neighbours; pretrained small model via Transformers.js/ONNX with pinned revision/license and honest unavailable-internals labeling; live KV-cache on/off measurements; mechanistic interpretability (logit lens, patching, ablation); SFT/DPO/GRPO lessons beyond toy math; WebGPU probe/fallback reporting.
+Next: `codex/p3-embedding-explorer` (local typed-array search over authored vectors first), `codex/p3-sft-dpo-math` (bounded real runs on the tiny transformer).
+
+### RAG-01…RAG-04 · `partial` (fixed authored corpus, BM25 only)
+Evidence: `/labs/retrieval` deterministic chunking with source offsets, BM25 + term contributions, multi-query fusion, byte-budget packing, curated graph, Recall@k/P@k/MRR/nDCG on labeled queries.
+Gaps: user document ingestion (safe parsing, consent, deletion→index invalidation), dense embeddings + hybrid RRF comparison, reranker (real cross-encoder or labeled lexical), HNSW/IVF (local bounded or labeled simulation), query rewriting, generation + citation mapping + faithfulness eval, prompt-injection sandbox cases.
+Next: `codex/p3-rag-ingestion` (local text/MD upload → chunks → BM25, deletion lifecycle), then dense-embedding slice.
+
+### AGENT-01…AGENT-04 · `partial` (fixed workflow + guardrails lesson)
+Evidence: `/labs/agents` bounded lookup workflow with trace/replay/cancel; `/labs/agents/guardrails` in-memory MCP-shaped policy lesson (explicitly non-wire-compatible); `/labs/agent-evaluation` fixed 4-case suite + regression gate.
+Gaps: editable typed graph builder + templates (router, plan-execute, evaluator-retry), span waterfall/redaction persistence, wire-compatible MCP sandbox server (pinned protocol version), fault injection breadth (timeouts, malformed tool output, missing tools, rate limits), CI exit/report export for gates.
+
+### CV-01 Vision · `partial` (9×9 synthetic fixture)
+Evidence: `/labs/vision` correlation/pooling/masks/segmentation metrics/connected components on fixed fixture.
+Gaps: editable kernel over user-scale pixels, learned CNN inspector, Grad-CAM/occlusion, detection boxes/IoU/NMS, segmentation models, ViT patches, multimodal dual-encoder retrieval, uploads with EXIF-safety.
+
+### RL-01 · `partial` (tabular gridworld)
+Evidence: `/labs/reinforcement` seeded MDP, value iteration, Q-learning/SARSA, 4-seed equal-budget comparison, Q-table + replay.
+Gaps: MDP builder editing beyond presets, reward-shaping misspecification lesson, DQN (replay buffer/target network), policy gradients/actor-critic/PPO, post-training bridge toy.
+
+### GEN-01 · `partial`
+Evidence: 1D analytic diffusion (exact posteriors, honest non-trained labeling); flow-matching section (#42: analytic 2D transport, Euler/midpoint).
+Gaps: autoencoder/VAE (reparameterization, ELBO), GAN alternating training + mode-collapse signals, diffusion on images (2D toy distributions beyond 1D mixture), conditioning/guidance, sampler/NFE comparison, authentic pretrained replay with provenance. Flow ≠ diffusion ≠ normalizing-flow distinctions documented in #42; VAE/GAN remain the largest GEN gaps.
+
+### EVAL-01 Evaluation Studio · `partial`
+Evidence: classification suite/run contracts (`evaluation-suite.ts`), Autopsy case-ledger adapter, agent regression gate, CSV/JSON reports.
+Gaps: `/evals` route absent; suite editor/import, per-case drilldown UI across domains, retrieval/generation/agent adapters beyond agent suite, judge-with-rubric (pinned model/prompt, agreement reporting), Pareto speed/quality/cost views, CI exit codes.
+
+### AUTOPSY-01 · `partial` (ML domain only)
+Evidence: held-out Autopsy in `/app` (synthetic + mapped CSV, 13-classifier API set), saved-artifact linkage, replay without inference; Wrong Prediction Explorer retained.
+Gaps: DL/LLM/RAG/agent/vision/RL/generative investigation panels; hypothesis-vs-evidence framing UI; branch-and-rerun loop across domains.
+
+### COPILOT-01 · `absent on baseline`
+Evidence: branch `codex/p1-grounded-copilot` exists but is **not** an ancestor of HEAD and `/labs/copilot` route is absent (verified), so the deterministic grounded-explainer slice was never integrated.
+Next: rebase/review that branch onto current head (`codex/p1-grounded-copilot-refresh`) before adding any provider path; deterministic explanations first per §7.3.
+
+### PAPER-01 · `deferred/absent`
+Evidence: no `/research/[slug]` route (verified absent).
+Next: `codex/p5-paper-attention` — Attention paper page with computed causal-mask/softmax demo linked to `/labs/transformer` preset, primary citation, explicit limitations. Then ResNet/LoRA/FlashAttention/DDPM/DPO/MoE/flow-matching pages one per PR.
+
+### LEARN-01 · `partial`
+Evidence: `/learn` with sigmoid lesson + graded challenge + local progress (integrated via PR #1); `/resources` curated links.
+Gaps: full paths (ML-from-scratch, NN, LLM, RAG, agents, evaluation), concept graph, challenge set from §7.5 table (only sigmoid shipped), progress journeys in browser.
+
+### GALLERY-01 · `deferred` (correctly gated)
+No publishing code; §7.6 requires private-run security review first. Do not start before CORE-01 browser evidence + moderation design review.
+
+### ARCH-01…05, MIG-01, COMPUTE-01 · `partial`; production retirement `blocked`
+Evidence: ADR-001; `packages/ml-core` extracted (v0.1.61+ wheel lineage in PR #38 body, FastAPI delegates to shared core); `packages/module-registry` single catalog consumed by frontend + Hono; Pyodide worker with pinned wheel + same-origin runtime cache; TF.js/J S-engine registry (`experiment-engine.ts`, `javascript-run-coordinator.ts`); Hono API (`api/`: auth, capabilities, modules, workspace projects/experiments/runs/sync, account delete, OpenAPI; D1/Drizzle + R2 wiring, tests 70/70).
+Gaps: §8.2 target packages (`compute`, `schemas`, `storage`, `database`, `visualization`, `ui`, domain cores) do not exist as packages — functionality lives in `frontend/src/lib/*` and `api/src/*`; monorepo/pnpm migration not started (deliberate per §8.2 "introduce boundaries gradually"); several labs still call workers directly rather than through the registry; Pyodide parity evidence is fixture-level, not rendered-browser; remote D1/R2/OAuth evidence absent (local emulation only); **FastAPI/Redis retirement is blocked** on (a) full legacy parity incl. remaining callers, (b) browser/offline/a11y gates, (c) explicit owner approval with rollback — §12 PR #8 must not be started early.
+
+### SEC-01 · `partial`
+Evidence: ASGI/upload caps, Hono exact-origin + session ownership, Zod bounds, D1 quota triggers/leases, account-deletion cleanup, synthetic-only agent tools.
+Gaps: rendered IDOR/CSRF/SSRF/upload-abuse test evidence against real D1/R2; dependency/secret scanning in CI; complete threat model doc for gallery/providers (not yet built — correctly absent).
+
+### OPS-01 · `planned`
+Docker/health exist for legacy stack; no serverless runbooks, rollback drills, or cost dashboards. Needed before any production cutover.
+
+### COST-01 · `partial`
+Evidence: lazy Pyodide/JS workers, debounced local runs, cancellation/stale-result guards, bounded sync (25 runs/10 MiB), no slider→cloud calls by design, analytic (not measured) estimates labeled as such.
+Gaps: network-trace proof, cold/warm measurement distributions, D1 row/R2 byte accounting from real bindings, hosted-AI budget/kill-switch (no provider path exists yet — correctly disabled by absence).
+
+### QA-01 · `partial`
+Evidence at baseline: backend pytest, 54 frontend `test:*` scripts, api 70 tests, worker harnesses. This session ran the suites it touched (all green, commands in PR bodies).
+Gaps: consolidated P1 phase gate (full lint/typecheck/build + all suites + browser journeys J01–J17) not yet executed on one revision; Playwright E2E absent; visual-regression gallery absent; a11y automation absent.
+
+### WORK-01 / PRODUCT-01 · `partial`/`planned`
+Evidence: PR template used (#38–#42), conventional commits, status ledger. Gaps: consolidated phase PR process still deferred-test based in #38 era — new slices (#40–#42) ran their gates before commit; keep that. No billing/telemetry work (correctly out of scope without owner approval).
+
+## Acceptance journeys (UPDATE.md §15) — honest status
+
+J01 (learner/KNN/wrong-point) `partial` — works in `/app`, browser evidence open · J02 (GD→MLP XOR) `partial` — pieces exist, linked journey untested · J03 (pipeline→notebook) `partial` — PR #37 path, notebook parity fixture-level · J04 (LLM inspect/decode/cache) `partial` — toy fixture only · J05 (RAG chunk/rank/eval) `partial` — BM25 fixed corpus · J06 (agent fail→fix→rerun) `partial` — fixed cases only · J07 (CNN/RL/diffusion inspect) `partial` — fixtures only · J08 (save/fork/compare/publish) `partial` — publish/gallery absent · J09 (modes/themes/mobile/motion) `partial` — PR #40 helps, unverified in browser · J10 (disconnect/cancel/budget) `partial` — local paths designed, fault drills absent · J11 (Copilot) `absent` — branch unintegrated · J12 (paper→challenge) `absent` — PAPER-01 missing · J13 (offline after cache) `partial` — design + SW cache, no rendered proof · J14 (low-device fallback) `partial` — bounds exist, profiles not surfaced · J15 (budget exhaustion) `absent` — no provider path yet · J16 (sync conflict/delete) `partial` — local-emulation tests only · J17 (native vs Pyodide parity + cancel) `partial` — fixture parity, browser cancel unverified.
+
+## Recommended subsequent PR sequence (one testable slice each, stacked on PR #38 head until it merges)
+
+1. `codex/p1-grounded-copilot-refresh` — land deterministic Copilot slice (COPILOT-01/J11).
+2. `codex/p5-paper-attention` — first PAPER-01 page reusing transformer preset (J12).
+3. `codex/p1-ml02-counterfactuals` — ML-02 gap with Python-core parity pattern.
+4. `codex/p3-rag-ingestion` — local document upload lifecycle (RAG-01/J05).
+5. `codex/p2-nn-builder-minimal` — layer add/remove with shape validation (DL-01).
+6. `codex/p5-svd-pca-bridge` — SVD module linking matrices→PCA/LoRA (MATH-01).
+7. `codex/ux-workspace-route` — `/workspace` history/tree over existing store (UX-01/CORE-01, enables GALLERY-01 prerequisites).
+8. P1 phase gate branch: full suites + Playwright smoke (J01/J09/J13) + wheel repeat-build + status sync — **before** any FastAPI-retirement discussion (ARCH gate, owner-approved only).
+
+No slice above requires paid resources, GPU, accounts, or provider keys. Gallery, hosted AI, and FastAPI retirement remain explicitly gated.
