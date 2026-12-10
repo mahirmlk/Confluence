@@ -447,6 +447,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     : "Local custom-point classification supports classification experiments only.";
   const localCustomPointsRunEligible = dataSource === "custom" && family === "classification" && localCustomPointsRunReason === null;
   const [activePanel, setActivePanel] = useState<AnalysisPanel | null>(null);
+  const analysisPanelCloseRef = useRef<HTMLButtonElement | null>(null);
+  const analysisPanelFocusReturnRef = useRef<HTMLElement | null>(null);
+  const analysisPanelWasOpenRef = useRef(false);
+  const analysisPanelWasMobileRef = useRef(false);
   useEffect(() => {
     if (activePanel !== "metrics" && legacyMetricsControllerRef.current) {
       legacyMetricsControllerRef.current.abort();
@@ -496,6 +500,34 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const [canvasViewport, setCanvasViewport] = useState({ width: 0, height: 0 });
   const { width: winW, height: winH } = useWindowSize();
+  useEffect(() => {
+    const isMobile = winW < 768;
+    const wasOpen = analysisPanelWasOpenRef.current;
+    if (activePanel && isMobile && (!wasOpen || !analysisPanelWasMobileRef.current)) {
+      if (!wasOpen || !analysisPanelWasMobileRef.current) {
+        analysisPanelFocusReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
+      requestAnimationFrame(() => analysisPanelCloseRef.current?.focus());
+    } else if (!activePanel && wasOpen && analysisPanelWasMobileRef.current) {
+      const returnTarget = analysisPanelFocusReturnRef.current;
+      if (returnTarget?.isConnected && !returnTarget.hasAttribute("disabled")) returnTarget.focus();
+      else canvasContainerRef.current?.focus();
+      analysisPanelFocusReturnRef.current = null;
+    }
+    analysisPanelWasOpenRef.current = activePanel !== null;
+    analysisPanelWasMobileRef.current = isMobile;
+  }, [activePanel, winW]);
+  useEffect(() => {
+    if (!activePanel || winW >= 768) return;
+    const handleMobileInspectorKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setActivePanel(null);
+      }
+    };
+    document.addEventListener("keydown", handleMobileInspectorKeyDown);
+    return () => document.removeEventListener("keydown", handleMobileInspectorKeyDown);
+  }, [activePanel, winW]);
 
   useEffect(() => {
     const container = canvasContainerRef.current;
@@ -3212,6 +3244,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               else if (family === "regression") fetchRegMetrics();
               else fetchClustMetrics();
             }}
+            aria-expanded={activePanel === "metrics"}
+            aria-controls="analysis-inspector"
             className="px-2.5 md:px-3 py-1.5 rounded-md border border-border text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors"
           >
             Metrics
@@ -3220,17 +3254,17 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
         {family === "classification" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (
           <>
-            <button onClick={fetchLocalPermutationImportance} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out permutation importance locally">
+            <button onClick={fetchLocalPermutationImportance} aria-expanded={activePanel === "importance"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out permutation importance locally">
               Importance
             </button>
-            <button onClick={fetchLocalCalibration} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out reliability and calibration diagnostics locally">
+            <button onClick={fetchLocalCalibration} aria-expanded={activePanel === "calibration"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out reliability and calibration diagnostics locally">
               Reliability
             </button>
-            <button onClick={fetchLocalFairness} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compare held-out classifier metrics for user-selected exploratory feature slices locally">
+            <button onClick={fetchLocalFairness} aria-expanded={activePanel === "fairness"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compare held-out classifier metrics for user-selected exploratory feature slices locally">
               Groups
             </button>
             {(guestRunConfig.dataset_name !== "uploaded-csv" || hasMappedLocalCsv) &&
-              <button onClick={fetchLocalRobustness} className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Measure classification performance before and after a controlled local distribution shift">
+              <button onClick={fetchLocalRobustness} aria-expanded={activePanel === "robustness"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Measure classification performance before and after a controlled local distribution shift">
                 Shift
               </button>
             }
@@ -3240,16 +3274,16 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         {family === "classification" && (
           <>
             {!(dataSource === "upload" && localCsvInput) && <>
-              <button onClick={fetchCV} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">CV</button>
-              <button onClick={fetchCoef} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Coef</button>
-              <button onClick={fetchLC} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">LC</button>
+              <button onClick={fetchCV} aria-expanded={activePanel === "cv"} aria-controls="analysis-inspector" className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">CV</button>
+              <button onClick={fetchCoef} aria-expanded={activePanel === "coefficients"} aria-controls="analysis-inspector" className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Coef</button>
+              <button onClick={fetchLC} aria-expanded={activePanel === "learning"} aria-controls="analysis-inspector" className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">LC</button>
               <LearningModeToggle
               enabled={learningMode}
               onToggle={setLearningMode}
               />
             </>}
             {algorithm === "decision-tree" && !(dataSource === "upload" && localCsvInput) && (
-              <button onClick={() => setActivePanel("tree-build")} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Tree</button>
+              <button onClick={() => setActivePanel("tree-build")} aria-expanded={activePanel === "tree-build"} aria-controls="analysis-inspector" className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Tree</button>
             )}
             <button onClick={() => setShowWrongPredictions(true)} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Wrong</button>
           </>
@@ -3257,13 +3291,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
         {family === "regression" && (
           <>
-            <button onClick={fetchRegCV} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">CV</button>
-            <button onClick={fetchRegLC} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">LC</button>
+          <button onClick={fetchRegCV} aria-expanded={activePanel === "cv"} aria-controls="analysis-inspector" className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">CV</button>
+            <button onClick={fetchRegLC} aria-expanded={activePanel === "learning"} aria-controls="analysis-inspector" className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">LC</button>
           </>
         )}
 
         {family === "clustering" && (
-          <button onClick={fetchElbow} className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Elbow</button>
+          <button onClick={fetchElbow} aria-expanded={activePanel === "elbow"} aria-controls="analysis-inspector" className="px-1.5 md:px-2 py-1.5 rounded-md border border-border text-foreground text-[9px] md:text-[10px] font-medium hover:bg-accent transition-colors hidden sm:inline-flex">Elbow</button>
         )}
 
         {(family === "classification" || family === "regression") && result && isClass(result) && (
@@ -3354,24 +3388,24 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           {family === "classification" && (
             <>
               {!hasMappedLocalCsv && <>
-                <button onClick={() => { fetchCV(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Cross-Val</button>
-                <button onClick={() => { fetchCoef(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Coefficients</button>
-                <button onClick={() => { fetchLC(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Learn Curve</button>
+                <button onClick={() => { fetchCV(); setShowMore(false); }} aria-expanded={activePanel === "cv"} aria-controls="analysis-inspector" className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Cross-Val</button>
+                <button onClick={() => { fetchCoef(); setShowMore(false); }} aria-expanded={activePanel === "coefficients"} aria-controls="analysis-inspector" className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Coefficients</button>
+                <button onClick={() => { fetchLC(); setShowMore(false); }} aria-expanded={activePanel === "learning"} aria-controls="analysis-inspector" className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Learn Curve</button>
               </>}
               {algorithm === "decision-tree" && !hasMappedLocalCsv && (
-                <button onClick={() => { setActivePanel("tree-build"); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Tree</button>
+                <button onClick={() => { setActivePanel("tree-build"); setShowMore(false); }} aria-expanded={activePanel === "tree-build"} aria-controls="analysis-inspector" className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Tree</button>
               )}
               <button onClick={() => { setShowWrongPredictions(true); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Wrong Preds</button>
             </>
           )}
           {family === "regression" && (
             <>
-              <button onClick={() => { fetchRegCV(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Cross-Val</button>
-              <button onClick={() => { fetchRegLC(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Learn Curve</button>
+              <button onClick={() => { fetchRegCV(); setShowMore(false); }} aria-expanded={activePanel === "cv"} aria-controls="analysis-inspector" className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Cross-Val</button>
+              <button onClick={() => { fetchRegLC(); setShowMore(false); }} aria-expanded={activePanel === "learning"} aria-controls="analysis-inspector" className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Learn Curve</button>
             </>
           )}
           {family === "clustering" && (
-            <button onClick={() => { fetchElbow(); setShowMore(false); }} className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Elbow</button>
+            <button onClick={() => { fetchElbow(); setShowMore(false); }} aria-expanded={activePanel === "elbow"} aria-controls="analysis-inspector" className="px-3 py-2 rounded-md border border-border text-foreground text-[11px] font-medium hover:bg-accent min-h-[40px]">Elbow</button>
           )}
         </div>
       )}
@@ -3449,6 +3483,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         {/* Main canvas area */}
         <div
           ref={canvasContainerRef}
+          tabIndex={-1}
+          aria-label="Experiment visualization"
           className="flex-1 flex items-center justify-center p-3 max-md:p-2 md:p-6 relative overflow-hidden min-h-0 mobile-canvas-wrap"
           onClick={handleCanvasClick}
         >
@@ -3572,13 +3608,28 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
           {/* Analysis panels overlay */}
           {activePanel && (
-            <div className="absolute top-2 left-2 md:top-4 md:left-4 w-[calc(100%-16px)] md:w-72 bg-card border border-border rounded-lg p-3 md:p-4 max-h-[70vh] md:max-h-[80vh] overflow-y-auto z-20 shadow-lg max-md:mobile-sheet">
+            <>
+            <button
+              type="button"
+              aria-label="Dismiss analysis inspector"
+              tabIndex={0}
+              onClick={(event) => { event.stopPropagation(); setActivePanel(null); }}
+              className="absolute inset-0 z-10 hidden bg-black/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-md:block"
+            />
+            <div
+              id="analysis-inspector"
+              role="region"
+              aria-labelledby="analysis-inspector-title"
+              tabIndex={-1}
+              onClick={(event) => event.stopPropagation()}
+              className="absolute top-2 left-2 md:top-4 md:left-4 w-[calc(100%-16px)] md:w-72 bg-card border border-border rounded-lg p-3 md:p-4 max-h-[70vh] md:max-h-[80vh] overflow-y-auto z-20 shadow-lg mobile-analysis-inspector"
+            >
               <div className="max-md:mx-auto max-md:mb-2 max-md:h-1 max-md:w-10 max-md:rounded-full max-md:bg-border md:hidden" aria-hidden="true" />
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
+                <span id="analysis-inspector-title" className="text-xs font-semibold text-foreground uppercase tracking-wide">
                   {activePanel === "metrics" ? "Metrics" : activePanel === "importance" ? "Permutation Importance" : activePanel === "calibration" ? "Reliability" : activePanel === "fairness" ? "Group Metrics" : activePanel === "robustness" ? "Robustness & Shift" : activePanel === "cv" ? "Cross-Validation" : activePanel === "coefficients" ? "Coefficients" : activePanel === "learning" ? "Learning Curve" : activePanel === "decision" ? "Decision Path" : activePanel === "elbow" ? "Elbow Plot" : activePanel === "explain" ? "Prediction Explanation" : activePanel === "tree-build" ? "Tree Builder" : "Recommend"}
                 </span>
-                <button onClick={() => setActivePanel(null)} className="text-xs text-muted-foreground hover:text-foreground max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center">x</button>
+                <button ref={analysisPanelCloseRef} type="button" aria-label="Close analysis inspector" onClick={() => setActivePanel(null)} className="text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center">Close</button>
               </div>
               {activePanel === "metrics" && classMetrics && <MetricsDashboard metrics={classMetrics} local={classMetricsLocal} datasetName={datasetName} />}
               {activePanel === "metrics" && family === "classification" && localMetricsLoading && <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{localMetricsProgress || "Running classification evaluation…"}</p>}
@@ -3641,6 +3692,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               )}
               {activePanel === "recommend" && <RecommendPanel onAlgorithmSelect={(name) => { setAlgorithm(name); setActivePanel(null); }} />}
             </div>
+            </>
           )}
         </div>
 
