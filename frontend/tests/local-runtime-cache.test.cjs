@@ -7,10 +7,12 @@ const crypto = require("node:crypto");
 const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
 const serviceWorker = read("../public/runtime-cache-sw.js");
 const worker = read("../public/workers/ml-core.worker.js");
+const workerBytes = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"));
 const client = read("../src/lib/compute/local-ml.ts");
 const cacheHelper = read("../src/lib/compute/runtime-asset-cache.ts");
 const validator = fs.readFileSync(path.join(__dirname, "../../packages/module-registry/classical-ml-workspace-validator.cjs"));
 const validatorHash = crypto.createHash("sha256").update(validator).digest("hex");
+const computeWorkerHash = crypto.createHash("sha256").update(workerBytes).digest("hex");
 
 test("runtime asset cache is pinned to Pyodide and the versioned shared core wheel", () => {
   assert.match(serviceWorker, /PYODIDE_VERSION = "0\.27\.7"/);
@@ -19,6 +21,17 @@ test("runtime asset cache is pinned to Pyodide and the versioned shared core whe
   assert.match(worker, /readBoundedResponse\(wheelResponse, MAX_CORE_WHEEL_BYTES\)/u);
   assert.match(serviceWorker, /CLASSICAL_ML_VALIDATOR_PATH = "\/workers\/classical-ml-workspace-validator\.js"/);
   assert.ok(serviceWorker.includes(`const VALIDATOR_CACHE_VERSION = "${validatorHash}";`));
+  assert.match(serviceWorker, /COMPUTE_WORKER_PATH = "\/workers\/ml-core\.worker\.js"/);
+  assert.ok(serviceWorker.includes(`const COMPUTE_WORKER_SHA256 = "${computeWorkerHash}";`),
+    "the offline worker cache pin must match the exact worker entry bytes");
+  assert.match(serviceWorker, /await cachePinnedComputeWorker\(computeWorkerCache\)/);
+  assert.match(serviceWorker, /crypto\.subtle\.digest\("SHA-256"/);
+  assert.match(serviceWorker, /async function verifyPinnedComputeWorker\(response\)/);
+  assert.match(serviceWorker, /MAX_COMPUTE_WORKER_BYTES = 256 \* 1024/);
+  assert.match(serviceWorker, /actualHash !== COMPUTE_WORKER_SHA256/);
+  assert.match(serviceWorker, /response = await verifyPinnedComputeWorker\(response\)/);
+  assert.match(serviceWorker, /failed its pinned integrity check/);
+  assert.match(serviceWorker, /await cache\.put\(COMPUTE_WORKER_PATH, response\)/);
   assert.match(serviceWorker, /await validatorCache\.add\(CLASSICAL_ML_VALIDATOR_PATH\)/);
   assert.match(serviceWorker, /Do not activate this cache worker unless that offline dependency is stored/);
   assert.match(serviceWorker, /requestUrl\.origin !== self\.location\.origin/);
@@ -30,12 +43,15 @@ test("runtime asset cache is pinned to Pyodide and the versioned shared core whe
   assert.match(serviceWorker, /Cache Storage can be denied or exhausted/);
   assert.match(serviceWorker, /if \(cache\) await cache\.put/);
   assert.match(serviceWorker, /confluence-local-runtime-pyodide-\$\{PYODIDE_VERSION\}-core-0\.1\.65/);
-  assert.match(serviceWorker, /name\.startsWith\("confluence-local-runtime-"\)/);
+  assert.match(serviceWorker, /name\.startsWith\("confluence-local-runtime-pyodide-"\)/);
   assert.match(serviceWorker, /const CACHE_NAME = `confluence-local-runtime-pyodide-\$\{PYODIDE_VERSION\}-core-0\.1\.65`/);
+  assert.match(serviceWorker, /const COMPUTE_WORKER_CACHE_NAME = `confluence-local-runtime-worker-\$\{COMPUTE_WORKER_SHA256\}`/);
   assert.match(serviceWorker, /const VALIDATOR_CACHE_NAME = `confluence-local-validator-\$\{VALIDATOR_CACHE_VERSION\}`/);
-  assert.match(serviceWorker, /caches\.open\(isValidator \? VALIDATOR_CACHE_NAME : CACHE_NAME\)/);
+  assert.match(serviceWorker, /name\.startsWith\("confluence-local-runtime-worker-"\) && name !== COMPUTE_WORKER_CACHE_NAME/);
+  assert.match(serviceWorker, /caches\.open\(isComputeWorker \? COMPUTE_WORKER_CACHE_NAME : isValidator \? VALIDATOR_CACHE_NAME : CACHE_NAME\)/);
+  assert.match(serviceWorker, /requestUrl\.pathname !== COMPUTE_WORKER_PATH/);
   assert.match(serviceWorker, /response\.type === "opaque"/);
-  assert.match(serviceWorker, /isCoreWheel \|\| isValidator\s*\? await fetch\(upstreamUrl, \{ credentials: "same-origin", cache: "force-cache" \}\)/);
+  assert.match(serviceWorker, /isPinnedSameOriginAsset\s*\? await fetch\(upstreamUrl, \{ credentials: "same-origin", cache: "force-cache" \}\)/);
 });
 
 test("local compute waits briefly for the cache controller and retains an online fallback", () => {

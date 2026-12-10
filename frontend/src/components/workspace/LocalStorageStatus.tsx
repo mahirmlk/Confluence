@@ -121,7 +121,7 @@ export function LocalStorageStatus() {
       <button type="button" onClick={() => void removeRuntimeAssets()} disabled={clearingRuntime || checking || requesting} className="mt-2 rounded border border-border px-2 py-1 text-[10px] hover:bg-accent disabled:opacity-50">
         {clearingRuntime ? "Removing cached runtime…" : "Remove cached local Python runtime"}
       </button>
-      <p className="mt-1 text-[10px] leading-4 text-muted-foreground">This clears only Confluence’s versioned Pyodide asset cache. It does not clear saved runs or drafts.</p>
+      <p className="mt-1 text-[10px] leading-4 text-muted-foreground">This clears Confluence’s versioned Pyodide assets and local compute worker entry cache. It does not clear saved runs or drafts.</p>
       {message && <p role="status" className="mt-2 text-[10px] text-muted-foreground">{message}</p>}
     </section>
   );

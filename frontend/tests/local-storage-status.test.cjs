@@ -36,6 +36,7 @@ test("runtime cache removal is scoped to Confluence Pyodide assets and preserves
   assert.doesNotMatch(runtimeCache, /caches\.delete\(\s*\)/u);
   assert.match(component, /clearRuntimeAssetCache/u);
   assert.match(component, /Remove cached local Python runtime/u);
+  assert.match(component, /versioned Pyodide assets and local compute worker entry cache/u);
   assert.match(component, /does not clear saved runs or drafts/u);
   assert.match(component, /next local run may need to download pinned assets again/u);
   assert.doesNotMatch(component, /indexedDB\.deleteDatabase|fetch\(|sendBeacon/u);
