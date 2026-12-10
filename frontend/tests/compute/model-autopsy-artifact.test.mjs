@@ -25,7 +25,7 @@ const source = {
 };
 
 function response({ candidate = false, reverseHoldout = false, uploaded = false } = {}) {
-  const matrix = candidate ? [[4, 0], [1, 5]] : [[4, 1], [0, 5]];
+  const matrix = candidate ? [[5, 0], [1, 4]] : [[4, 1], [0, 5]];
   const diagonal = matrix[0][0] + matrix[1][1];
   const supports = matrix.map((row) => row.reduce((sum, count) => sum + count, 0));
   const predicted = matrix.map((_, column) => matrix.reduce((sum, row) => sum + row[column], 0));
@@ -38,17 +38,18 @@ function response({ candidate = false, reverseHoldout = false, uploaded = false 
     ? { sample_id: 39, expected_class: 1, predicted_class: 0 }
     : { sample_id: 34, expected_class: 0, predicted_class: 1 };
   const outcomes = candidate
-    ? [[0, 0], [0, 0], [0, 0], [0, 0], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 0]]
+    ? [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [1, 1], [1, 1], [1, 1], [1, 1], [1, 0]]
     : [[0, 0], [0, 0], [0, 0], [0, 0], [0, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]];
   const holdoutIds = reverseHoldout ? Array.from({ length: 10 }, (_, index) => index + 30).reverse() : Array.from({ length: 10 }, (_, index) => index + 30);
+  const orderedOutcomes = reverseHoldout ? [...outcomes].reverse() : outcomes;
   return {
     schema_version: 1,
     provenance: { engine: "Pyodide Web Worker", model_class: "LogisticRegression", python_version: "3.12", numpy_version: "2.2", scikit_learn_version: "1.6", computed_at: "2026-12-09T00:00:00.000Z" },
-    config: { algorithm: "logistic-regression", dataset_name: "moons", hyperparameters: { C: 1 }, effective_hyperparameters: { C: 1 }, noise: 0.2, n_samples: 40, requested_n_samples: 40, test_fraction: 0.25, random_state: 42 },
+    config: { algorithm: "logistic-regression", dataset_name: uploaded ? "uploaded-csv" : "moons", hyperparameters: { C: 1 }, effective_hyperparameters: { C: 1 }, noise: 0.2, n_samples: 40, requested_n_samples: 40, test_fraction: 0.25, random_state: 42 },
     split: { strategy: "stratified random holdout", train_size: 30, test_size: 10, test_fraction: 0.25, random_state: 42, note: "Training rows are separate from the untouched holdout.", train_sample_ids: Array.from({ length: 30 }, (_, index) => index), holdout_sample_ids: holdoutIds },
     feature_names: ["Feature 1", "Feature 2"],
     metrics: { accuracy: diagonal / 10, balanced_accuracy: (perClass[0].recall + perClass[1].recall) / 2, errors: 10 - diagonal, total: 10, per_class: perClass, confusion_matrix: matrix },
-    cases: holdoutIds.map((sample_id, index) => ({ sample_id, expected_class: outcomes[index][0], predicted_class: outcomes[index][1], probabilities: [{ class_label: 0, probability: outcomes[index][1] === 0 ? 0.7 : 0.3 }, { class_label: 1, probability: outcomes[index][1] === 1 ? 0.7 : 0.3 }] })),
+    cases: holdoutIds.map((sample_id, index) => ({ sample_id, expected_class: orderedOutcomes[index][0], predicted_class: orderedOutcomes[index][1], probabilities: [{ class_label: 0, probability: orderedOutcomes[index][1] === 0 ? 0.7 : 0.3 }, { class_label: 1, probability: orderedOutcomes[index][1] === 1 ? 0.7 : 0.3 }] })),
     failures: [{
       ...(uploaded ? { source_row_id: `source-row-${failure.sample_id}` } : {}),
       sample_id: failure.sample_id, features: [

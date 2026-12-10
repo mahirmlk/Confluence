@@ -262,14 +262,20 @@ export function evaluateRegressionGate(suite: EvaluationSuite, baseline: Evaluat
   const after = deriveEvaluationSummary(suite, candidate);
   const baselineValue = before.metrics[gate.metric].value;
   const candidateValue = after.metrics[gate.metric].value;
-  const delta = baselineValue !== null && candidateValue !== null ? candidateValue - baselineValue : null;
-  const regression = delta === null ? null : gate.direction === "higher-is-better" ? -delta : delta;
   const coverageEnough = before.coverage !== null && after.coverage !== null
     && before.coverage >= gate.minimum_coverage && after.coverage >= gate.minimum_coverage;
+  const sameMeasuredCases = baseline.cases.every((item, index) =>
+    (item.status === "evaluated") === (candidate.cases[index].status === "evaluated"));
+  // Do not present a comparative delta as gate evidence when either run fails
+  // the configured coverage threshold or the runs measured different rows.
+  const comparable = coverageEnough && sameMeasuredCases;
+  const delta = comparable && baselineValue !== null && candidateValue !== null ? candidateValue - baselineValue : null;
+  const regression = delta === null ? null : gate.direction === "higher-is-better" ? -delta : delta;
   const enoughData = coverageEnough && regression !== null;
   return {
     status: !enoughData ? "insufficient-data" : regression! <= gate.maximum_regression ? "pass" : "fail",
     reason: !coverageEnough ? "Baseline and candidate must both meet the configured minimum measured-case coverage."
+      : !sameMeasuredCases ? "Baseline and candidate must measure the same case IDs for a comparable regression gate."
       : regression === null ? "The requested metric is unavailable for baseline or candidate; missing values are not pass results."
         : regression <= gate.maximum_regression ? "Observed regression is within the configured tolerance." : "Observed regression exceeds the configured tolerance.",
     metric: gate.metric, baseline_value: baselineValue, candidate_value: candidateValue, delta, regression,

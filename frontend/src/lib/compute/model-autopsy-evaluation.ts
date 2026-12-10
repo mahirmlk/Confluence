@@ -109,7 +109,7 @@ export function compareModelAutopsyEvaluations(
     || baselinePayload.result.config.test_fraction !== candidatePayload.result.config.test_fraction
     || baselinePayload.result.config.random_state !== candidatePayload.result.config.random_state
     || baselinePayload.result.config.dataset_name !== candidatePayload.result.config.dataset_name) {
-    return { compatible: false, reason: "Model Autopsy evaluations use different source fingerprints or suite versions.", metrics: [] };
+    return { compatible: false, reason: "Model Autopsy evaluations require the exact same source fingerprint, ordered train/holdout split, and split configuration.", metrics: [] };
   }
   return compareEvaluationRuns(before.suite, before.run, after.suite, after.run);
 }

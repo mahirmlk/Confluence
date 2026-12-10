@@ -20,7 +20,7 @@ const MAX_ACTIVE_SYNC_LEASES = 2;
 const Finite = z.number().finite();
 const Uuid = z.uuid();
 const ProjectId = z.union([z.literal(DEFAULT_WORKSPACE_PROJECT_ID), Uuid]);
-const REGISTERED_MODULE_IDS = new Set<string>((LAB_MODULES as Array<{ id: string }>).map(({ id }) => id));
+const REGISTERED_MODULE_IDS = new Set<string>(LAB_MODULES.map(({ id }) => id));
 const ModuleId = z.string().min(1).max(80).refine((id) => REGISTERED_MODULE_IDS.has(id));
 const Point = z.tuple([Finite, Finite]);
 const Grid = z.array(z.array(Finite).max(120)).max(120);

@@ -4,7 +4,7 @@ import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLoca
 import { validateGuestLabRunArtifact, type GuestLabArtifactModule } from "../compute/lab-artifact-contract.ts";
 import type { RunArtifactEnvelope } from "../compute/run-artifact-envelope.ts";
 import { clearCsvHandoff } from "../datasets/csv-handoff.ts";
-import { actionableGuestStorageError, actionableGuestTransactionError } from "./storage-errors";
+import { actionableGuestStorageError, actionableGuestTransactionError } from "./storage-errors.ts";
 
 export const GUEST_RUN_SCHEMA_VERSION = 1;
 export const GUEST_RUN_DRAFT_SCHEMA_VERSION = 2;

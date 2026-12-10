@@ -15,12 +15,12 @@ test("tokenizer route binds the actual bounded BPE and position computations to 
   assert.match(component, /new Worker\(new URL\("\.\/tokenizer\.worker\.ts", import\.meta\.url\)/u);
   assert.match(component, /coordinator\.start<TokenizerResult>\("tokenizer-position"/u);
   assert.match(component, /validateTokenizerResult\(computed, request\)/u);
-  assert.match(worker, /learnBpe\(request\.corpus, request\.mergeCount\)/u);
-  assert.match(worker, /tokenize\(request\.input, model\)/u);
-  assert.match(worker, /buildContextVectors\(corpusTokens, 2\)/u);
-  assert.match(worker, /compareContextVectors\(selectedVector, vectors\.get\(neighbor\.id\)!\)/u);
-  assert.match(worker, /sinusoidalPosition\(request\.position, 8\)/u);
-  assert.match(worker, /rotateWithPosition\(BASE_VECTOR, request\.position\)/u);
+  assert.match(worker, /import \{ runTokenizerExperiment \} from "\.\.\/\.\.\/lib\/llm\/tokenizer-experiment\.mjs"/u);
+  assert.match(worker, /const result = runTokenizerExperiment\(\{/u,
+    "the worker and artifact validator share the same bounded deterministic computation");
+  for (const field of ["corpus", "input", "mergeCount", "position", "selectedTokenId"]) {
+    assert.match(worker, new RegExp(`${field}: request\\.${field}`, "u"));
+  }
   assert.match(component, /Source text with computed token coverage/u);
   assert.match(component, /Step through actual merge evidence/u);
   assert.match(component, /No special tokens in this fixture/u);

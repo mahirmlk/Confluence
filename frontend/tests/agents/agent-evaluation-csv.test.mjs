@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { agentEvaluationCsv } from "../../src/lib/agents/evaluation.ts";
+
+const { parseCsvText } = createRequire(import.meta.url)("../../src/lib/datasets/csv-studio.cjs");
 
 const result = {
   suiteVersion: "agent-workflow-fixed-v1",
@@ -27,9 +30,11 @@ test("case report preserves actual outcomes, nullable checks and suite metrics",
 
   assert.match(csv, /^record_type,suite_version,provenance,timing_note,case_id,question,/u);
   const [header, summary, caseRow] = csv.trimEnd().split("\n");
-  assert.equal(header.split(",").length, 29);
-  assert.equal(summary.split(",").length, 29);
-  assert.equal(caseRow.split(",").length, 29);
+  const parsed = parseCsvText(csv);
+  assert.equal(parsed.columns.length, 29);
+  assert.equal(parsed.rows.length, 2);
+  assert.equal(parsed.rows[0].length, 29);
+  assert.equal(parsed.rows[1].length, 29);
   assert.match(summary, /^summary,agent-workflow-fixed-v1,deterministic-local-fixed-suite,/u);
   assert.ok(caseRow.includes("case-1,Will the evidence match?,failed,local-01,local-02,true,false,true,true,"));
   assert.ok(caseRow.includes('"[{""schemaVersion"":1,""spanId"":""span-1"",""parentSpanId"":null,""name"":""lookup_curated_record""'));

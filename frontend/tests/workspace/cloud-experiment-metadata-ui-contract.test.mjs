@@ -26,7 +26,7 @@ test("cloud experiment controls keep metadata sync explicit, revision-aware, and
   assert.match(source, /deleteCloudExperimentMetadata\(experiment\.id, experiment\.revision\)/);
   assert.match(source, /Add this project locally/);
   assert.match(source, /Runs and artifacts were not downloaded/);
-  assert.match(source, /Run snapshots and artifacts are never sent by these controls/);
+  assert.match(source, /Run snapshots and artifacts are separate: they are sent only by explicit run sync\/download controls\./);
 
   const syncHandler = source.slice(source.indexOf("const syncExperimentMetadata"), source.indexOf("const importCloudExperimentMetadata"));
   assert.doesNotMatch(syncHandler, /syncCloudRuns|downloadCloudRun|importGuestRunSnapshot/u);

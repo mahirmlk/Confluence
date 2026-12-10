@@ -62,11 +62,14 @@ test("project mutation conflicts refresh the selected revision and deletion rema
   assert.match(workspace, /could not be refreshed\. Retry Refresh cloud projects and runs/u);
   assert.match(workspace, /Refresh cloud projects and runs/u);
   assert.match(workspace, /selectedCloudProject\.id === DEFAULT_GUEST_PROJECT_ID/u);
-  assert.match(workspace, /selectedCloudProject\.runCount !== 0/u);
+  assert.match(workspace, /selected\.runCount !== 0/u,
+    "nonempty projects cannot be deleted");
+  assert.match(workspace, /const deleteSelectedCloudProject = async \(\) => \{[\s\S]*?const selected = cloudProjects\.find\(\(project\) => project\.id === cloudProjectId\);[\s\S]*?if \(!selected \|\| selected\.id === DEFAULT_GUEST_PROJECT_ID \|\| selected\.runCount !== 0\) return/u,
+    "the mutation guard re-resolves the currently selected project and refuses the built-in or nonempty project");
   assert.match(workspace, /Delete the empty cloud project/u);
   assert.match(workspace, /Local project metadata, runs, and exports in this browser remain/u);
-  assert.match(workspace, /empty project cannot be recreated through run sync/u);
-  assert.match(workspace, /empty project metadata is not uploaded/u);
+  assert.match(workspace, /Creating or renaming a cloud project does not upload runs/u);
+  assert.match(workspace, /Deleting a cloud project requires that it contain no runs or active experiment metadata; local data remains/u);
   assert.match(workspace, /renameGuestProject\(selected\.id, name\)/u);
   assert.match(workspace, /remoteNameSaved = selected\.name === name/u);
   assert.match(workspace, /if \(!remoteNameSaved\)/u);
@@ -85,11 +88,13 @@ test("ambiguous create and delete responses reconcile against the refreshed owne
 });
 
 test("account deletion validates its exact response before local sync intents can be cleared", () => {
-  assert.match(api, /function parseCloudAccountDeletion\(value: unknown\)/u);
+  assert.match(api, /function parseCloudAccountDeletion\(value: unknown, status: number\)/u);
   assert.match(api, /hasOnlyKeys\(value, \["accountDeleted", "cleanupPending", "syncsInFlight"\]\)/u);
   assert.match(api, /value\.accountDeleted && \(value\.cleanupPending !== 0 \|\| value\.syncsInFlight !== 0\)/u);
   assert.match(api, /!value\.accountDeleted && value\.cleanupPending === 0 && value\.syncsInFlight === 0/u);
   assert.match(api, /status !== \(value\.accountDeleted \? 200 : 202\)/u);
   assert.match(api, /cloudRequest\("\/account", \{ method: "DELETE" \}, parseCloudAccountDeletion\)/u);
+  assert.match(api, /parseResponse\(body, response\.status\)/u,
+    "the response parser receives the HTTP status used by the deletion contract");
   assert.match(workspace, /if \(result\.accountDeleted\) \{[\s\S]*?await clearGuestSyncOutbox\(\)/u);
 });

@@ -17,10 +17,10 @@ const runtime = {
 
 function fixture({ candidate = false, fingerprint = "a".repeat(64), includeCases = true } = {}) {
   const outcomes = candidate
-    ? [[0, 0], [0, 0], [0, 0], [0, 0], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 0]]
+    ? [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [1, 1], [1, 1], [1, 1], [1, 1], [1, 0]]
     : [[0, 0], [0, 0], [0, 0], [0, 0], [0, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]];
   const holdoutIds = Array.from({ length: 10 }, (_, index) => index + 30);
-  const matrix = candidate ? [[4, 0], [1, 5]] : [[4, 1], [0, 5]];
+  const matrix = candidate ? [[5, 0], [1, 4]] : [[4, 1], [0, 5]];
   const perClass = matrix.map((row, index) => {
     const support = row.reduce((sum, count) => sum + count, 0);
     const predicted = matrix.reduce((sum, values) => sum + values[index], 0);
@@ -39,7 +39,7 @@ function fixture({ candidate = false, fingerprint = "a".repeat(64), includeCases
     cases: outcomes.map(([expected_class, predicted_class], index) => ({ sample_id: holdoutIds[index], expected_class, predicted_class, probabilities: [{ class_label: 0, probability: predicted_class === 0 ? 0.7 : 0.3 }, { class_label: 1, probability: predicted_class === 1 ? 0.7 : 0.3 }] })),
     failures: [{
       sample_id: candidate ? 39 : 34,
-      features: [{ name: "Feature 1", value: 1, train_min: -1, train_max: 1, inside_train_range: false }, { name: "Feature 2", value: 0.5, train_min: -1, train_max: 1, inside_train_range: true }],
+      features: [{ name: "Feature 1", value: 1, train_min: -1, train_max: 1, inside_train_range: true }, { name: "Feature 2", value: 0.5, train_min: -1, train_max: 1, inside_train_range: true }],
       expected_class: candidate ? 1 : 0, predicted_class: candidate ? 0 : 1,
       predicted_probability: 0.7, true_class_probability: 0.3, margin: 0.4,
       probabilities: candidate ? [{ class_label: 0, probability: 0.7 }, { class_label: 1, probability: 0.3 }] : [{ class_label: 0, probability: 0.3 }, { class_label: 1, probability: 0.7 }],
@@ -117,14 +117,19 @@ test("Autopsy evaluation comparison rejects a different source fingerprint and o
   const baseline = reference(fixture(), "autopsy-baseline");
   const candidate = reference(fixture({ candidate: true }), "autopsy-candidate");
   const comparison = compareModelAutopsyEvaluations(baseline, candidate);
-  assert.equal(comparison.compatible, true);
+  const baselineEvaluation = adaptModelAutopsyEvaluation(baseline.envelope.payload, baseline.envelope.run_id);
+  const candidateEvaluation = adaptModelAutopsyEvaluation(candidate.envelope.payload, candidate.envelope.run_id);
+  assert.equal(baselineEvaluation.available, true);
+  assert.equal(candidateEvaluation.available, true);
+  assert.deepEqual(baselineEvaluation.suite, candidateEvaluation.suite);
+  assert.equal(comparison.compatible, true, comparison.reason ?? "expected compatible Autopsy evaluations");
   assert.equal(comparison.metrics.find(({ name }) => name === "accuracy")?.baseline, 0.9);
   assert.equal(comparison.metrics.find(({ name }) => name === "accuracy")?.candidate, 0.9);
 
   const otherSource = reference(fixture({ candidate: true, fingerprint: "b".repeat(64) }), "other-source-candidate");
   const incompatible = compareModelAutopsyEvaluations(baseline, otherSource);
   assert.equal(incompatible.compatible, false);
-  assert.match(incompatible.reason, /different source fingerprints/u);
+  assert.match(incompatible.reason, /exact same source fingerprint/u);
 });
 
 test("Autopsy comparison requires baseline/candidate roles and explicit parent linkage", () => {

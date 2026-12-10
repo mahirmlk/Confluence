@@ -4,7 +4,7 @@ import {
   runTinyTransformer,
   runTinyTransformerWithMlpInputWeights,
   type TinyTransformerResult,
-} from "./tiny-transformer";
+} from "./tiny-transformer.ts";
 import {
   compareProbabilities,
   computeLoraUpdate,
@@ -12,7 +12,7 @@ import {
   LORA_MAX_RANK,
   type LoraFactors,
   type LoraUpdate,
-} from "./lora-adapter";
+} from "./lora-adapter.ts";
 
 export const TRANSFORMER_EXPERIMENT_CONTENT_VERSION = "p3-llm02-01";
 

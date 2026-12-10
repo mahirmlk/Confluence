@@ -45,7 +45,7 @@ test("saved Autopsy comparisons use the shared evaluator and exact source holdou
   assert.match(comparison, /compareModelAutopsyEvaluations\(/u);
   assert.match(comparison, /Same-suite Evaluation Studio metric deltas/u);
   assert.match(comparison, /comparison\.metrics\.map/u);
-  assert.match(comparison, /Comparison unavailable: \{comparison\.reason\}/u);
+  assert.match(comparison, /Comparison unavailable: \{comparison\.reason \?\?/u);
   assert.match(comparison, /Compare ordered cases/u);
   assert.match(comparison, /Source holdout row ID/u);
   assert.match(comparison, /Baseline prediction/u);

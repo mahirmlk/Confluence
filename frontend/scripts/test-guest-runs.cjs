@@ -1002,7 +1002,7 @@ test("cloud experiment metadata sync preserves optimistic revisions and refuses 
   assert.match(source, /Sync the matching local project before importing its experiment metadata/u);
   assert.match(source, /baseline_run_id: remote\.baseline_run_id/u);
   assert.match(source, /module_id: remote\.module_id/u);
-  assert.match(source, /does not include run payloads/u);
+  assert.match(source, /never includes run payloads/u);
   assert.doesNotMatch(source.slice(source.indexOf("export async function importRemoteGuestExperiment"), source.indexOf("export function createGuestExperiment(")), /\.put\(run|importGuestRunSnapshot|LAB_ARTIFACT_STORE_NAME\)\.put/u);
   assert.equal(typeof markGuestExperimentCloudSynced, "function");
   assert.equal(typeof importRemoteGuestExperiment, "function");

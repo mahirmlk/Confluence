@@ -19,7 +19,7 @@ test("Logistic Regression lesson uses the shared catalog-routed Pyodide coordina
 
 test("Logistic Regression cancels the active coordinator run and ignores stale output", () => {
   assert.match(source, /generationRef\.current\+\+/u);
-  assert.match(source, /coordinatorRef\.current\?\.cancel\(runId\)/u);
+  assert.match(source, /if \(runId !== null && coordinatorRef\.current\) void coordinatorRef\.current\.cancel\(runId\)/u);
   assert.match(source, /generation !== generationRef\.current/u);
   assert.match(source, /output\.engineId === "ReplayEngine"/u);
   assert.match(source, /output\.artifactProvenance\.source_run_id/u);

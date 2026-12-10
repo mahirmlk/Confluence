@@ -31,7 +31,10 @@ test("retrieval lab routes computation through its bounded local worker and shar
   assert.match(component, /window\.clearTimeout\(timer\)/u);
   assert.match(component, /aria-live="polite"/u);
   assert.doesNotMatch(component, /API_URL|axios|fetch\(/u);
-  assert.match(worker, /buildChunkIndex, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph/u);
+  assert.match(worker, /import \{ runRetrievalExperiment \} from "@\/lib\/retrieval\/experiment\.mjs"/u);
+  assert.match(worker, /const \{ result \} = runRetrievalExperiment\(\{/u,
+    "the bounded worker delegates to the shared retrieval computation used by artifact validation");
+  assert.match(worker, /graphDepth: request\.graphDepth/u);
   assert.match(worker, /Object\.keys\(value\)\.length !== REQUEST_KEYS\.length/u);
   assert.match(worker, /algorithm: "retrieval"/u);
   assert.match(registry, /id: "retrieval"[\s\S]*?compute: "javascript"/u);

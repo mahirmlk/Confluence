@@ -7,8 +7,8 @@ import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
 import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "../retrieval/experiment.mjs";
 import { estimateEfficiency, INFERENCE_EFFICIENCY_CONTENT_VERSION, serializeEfficiencyEstimate, validateEfficiencyConfig } from "../llm/inference-efficiency.mjs";
-import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION, type VisionExperimentConfig } from "../vision/image-ops";
-import { runTransformerExperiment, TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "../transformer/experiment";
+import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION, type VisionExperimentConfig } from "../vision/image-ops.ts";
+import { runTransformerExperiment, TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "../transformer/experiment.ts";
 import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts";
 import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 

@@ -77,8 +77,10 @@ test("the app consumes local handoffs only in the upload workspace", () => {
 
 test("Dataset Studio offers a bounded pipeline handoff that reuses the one-time local CSV contract", () => {
   assert.match(studio, /pipelineMappingLimitReason/u);
-  assert.match(studio, /mappingProfile\.completeRows < 120/u);
-  assert.match(studio, /mappingProfile\.classNames\.length !== 2/u);
+  assert.match(studio, /mappingProfile\.completeRows < 10 \|\| mappingProfile\.completeRows > 1000/u,
+    "basic local visualization keeps its independent complete-row limit");
+  assert.match(studio, /mappingProfile\.pipelineEligibleRows < 120 \|\| mappingProfile\.pipelineEligibleRows > 1000/u);
+  assert.match(studio, /mappingProfile\.pipelineClassNames\.length !== 2/u);
   assert.match(studio, /\/labs\/pipelines\?pipelineCsvHandoff=1/u);
   assert.match(pipelineLab, /consumeCsvHandoff\(\)/u);
   assert.match(pipelineLab, /file_type: extension as "csv" \| "tsv" \| "txt" \| "json"/u);

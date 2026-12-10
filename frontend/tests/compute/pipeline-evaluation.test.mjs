@@ -93,11 +93,11 @@ test("mapped pipeline audit counters are optional for legacy artifacts and stric
   assert.equal(hasValidHoldoutOutcomes({ ...base, missing_feature_cell_count: -1 }), false);
   assert.equal(hasValidHoldoutOutcomes({ ...base, missing_feature_cell_count: undefined }), false,
     "new audit counters are an all-or-none group");
-  assert.equal(validateGuestLabRunArtifact(await artifact(legacy)).valid, true,
+  const legacyEnvelope = await artifact(legacy);
+  await assert.doesNotReject(() => validateGuestLabRunArtifact(legacyEnvelope),
     "legacy artifacts without audit counters remain readable");
-  const validated = validateGuestLabRunArtifact(await artifact(validNew));
-  assert.equal(validated.valid, true);
-  if (validated.valid) assert.equal(validated.artifact.payload.evaluation.missing_feature_cell_count, 17);
+  const validated = await validateGuestLabRunArtifact(await artifact(validNew));
+  assert.equal(validated.payload.evaluation.missing_feature_cell_count, 17);
 });
 
 test("unsupported metrics and case failures remain unavailable or lower coverage, never zero-filled", () => {

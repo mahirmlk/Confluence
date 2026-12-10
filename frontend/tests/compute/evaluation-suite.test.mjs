@@ -156,5 +156,18 @@ test("regression gates fail only measured regressions and return insufficient-da
   assert.equal(insufficient.delta, null);
   assert.match(insufficient.reason, /minimum measured-case coverage/u);
 
+  const baselinePartial = makeRun(suite, "baseline-partial", [
+    { status: "evaluated", actual: "cat" }, { status: "evaluated", actual: "dog" },
+    { status: "evaluated", actual: "cat" }, { status: "skipped", reason: "not measured" },
+  ]);
+  const candidateDifferentRows = makeRun(suite, "candidate-different-rows", [
+    { status: "evaluated", actual: "cat" }, { status: "evaluated", actual: "dog" },
+    { status: "skipped", reason: "not measured" }, { status: "evaluated", actual: "dog" },
+  ]);
+  const unpaired = evaluateRegressionGate(suite, baselinePartial, candidateDifferentRows, { ...rule, minimum_coverage: 0.75 });
+  assert.equal(unpaired.status, "insufficient-data");
+  assert.equal(unpaired.delta, null);
+  assert.match(unpaired.reason, /same case IDs/u);
+
   assert.throws(() => evaluateRegressionGate(suite, baseline, worse, { ...rule, maximum_regression: -1 }), /schema/u);
 });

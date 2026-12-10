@@ -11,11 +11,15 @@ const validator = fs.readFileSync(path.join(__dirname, "../public/workers/classi
 const modeSwitcher = fs.readFileSync(path.join(__dirname, "../src/components/labs/LabModeSwitcher.tsx"), "utf8");
 const { validateLabConfig } = require("../../packages/module-registry/index.cjs");
 
-test("Pipeline Engineering routes schema-v1 pipeline requests through the shared coordinator", () => {
-  assert.match(source, /new PyodideRunCoordinator\(client\)/u);
-  assert.match(source, /coordinator\.start<LocalPipelineResult>/u);
+test("Pipeline Engineering routes schema-v1 pipeline requests through the shared compute engine registry", () => {
+  assert.match(source, /new PyodideEngine\(client\)/u);
+  assert.match(source, /new ComputeEngineRegistry\(\)/u);
+  assert.match(source, /registry\.register\(engine\)/u);
   assert.match(source, /"pipeline-engineering"/u);
-  assert.match(source, /\(estimate\) => \{ if \(generation === generationRef\.current\) setComputeEstimate\(estimate\); \}/u);
+  assert.match(source, /registry\.route\(experiment/u);
+  assert.match(source, /route\.engine\.execute\(experiment, controller\.signal\)/u);
+  assert.match(source, /if \(generation === generationRef\.current\) \{\s+setComputeEstimate\(estimate\)/u,
+    "late route estimates cannot overwrite the active generation");
   const synthetic = {
     operation: "pipeline", dataset_kind: "signal", n_samples: 320, n_features: 24,
     scaler: "standard", select_features: 8, pca_components: 0, classifier: "logistic-regression",
@@ -41,9 +45,11 @@ test("Pipeline Engineering routes schema-v1 pipeline requests through the shared
 });
 
 test("Pipeline Engineering preserves cancellation and distinguishes cached replay from a fresh fit", () => {
-  assert.match(source, /coordinatorRef\.current\?\.cancel\(runId\)/u);
-  assert.match(source, /output\.engineId === "ReplayEngine"/u);
-  assert.match(source, /output\.executionMode === "recorded-replay"/u);
+  assert.match(source, /if \(runId !== null\) void engineRef\.current\?\.cancel\(runId\)/u);
+  assert.match(source, /abortRef\.current\?\.abort\(\)/u);
+  assert.match(source, /event\.source === "ReplayEngine"/u);
+  assert.match(source, /execution_mode: replay \? "recorded-replay" : "live-local"/u);
+  assert.match(source, /provenance\.engine === "ReplayEngine"/u);
   assert.match(source, /no new Pyodide scientific computation ran/u);
   assert.match(source, /Replayed from \$\{provenance\.source_run_id/u);
 });
@@ -79,7 +85,7 @@ test("Pipeline Engineering receives an explicit bounded CSV handoff and keeps it
   assert.match(worker, /result\.dataset\.source_format = request\.source_format/u);
   assert.match(source, /mappedCsv\.excluded_row_count/u);
   assert.match(source, /Mapped dataset removed; your synthetic pipeline settings were preserved\./u);
-  assert.match(source, /result\.dataset \? "The script asks you to select the original local tabular file/u);
+  assert.match(source, /result\.dataset \? "The \.py script asks you to select the original local CSV file/u);
   assert.match(worker, /const request = validate\(rawRequest\)/u);
   assert.match(worker, /if \(request\.operation === "uploaded-pipeline"\)/u);
   assert.match(worker, /run_mapped_csv_pipeline_experiment\(/u);

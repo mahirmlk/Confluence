@@ -17,8 +17,9 @@ test("heatmap inspector maps scaled pointer coordinates to exact source grid cel
   assert.match(source, /grid\[bounded\.row\]\?\.\[bounded\.column\]/u);
   assert.match(source, /gridBounds\.x_min \+ \(\(bounded\.column \+ 0\.5\) \/ gridColumns\)/u,
     "axis coordinates identify the selected cell center");
-  assert.match(source, /onPointerMove=\{handlePointerMove\}/u);
-  assert.match(source, /onClick=\{handlePointerClick\}/u);
+  assert.match(source, /onPointerMove=\{inspectable \? handlePointerMove : undefined\}/u);
+  assert.match(source, /onPointerLeave=\{inspectable \? handlePointerLeave : undefined\}/u);
+  assert.match(source, /onClick=\{inspectable \? handlePointerClick : undefined\}/u);
   assert.match(source, /current\?\.row === next\?\.row && current\?\.column === next\?\.column \? current : next/u,
     "pointer motion within a cell does not rerender the inspector");
   assert.match(source, /plotted value \$\{String\(value\)\}/u, "values retain their exact JavaScript numeric representation");

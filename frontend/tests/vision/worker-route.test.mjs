@@ -15,9 +15,9 @@ test("computer vision runs the existing image kernels through a fixed catalogued
   ]);
 
   assert.match(worker, /from "@\/lib\/vision\/image-ops"/u);
-  for (const operation of ["convolveValid", "relu", "maxPoolValid", "thresholdMask", "compareMasks", "detectComponents"]) {
-    assert.match(worker, new RegExp(`\\b${operation}\\(`, "u"));
-  }
+  assert.match(worker, /import \{ runVisionExperiment, VISION_KERNELS, type VisionKernelName \} from "@\/lib\/vision\/image-ops"/u);
+  assert.match(worker, /const result = runVisionExperiment\(\{ operation: request\.operation, kernel: request\.kernel, stride: request\.stride, threshold: request\.threshold \}\)/u,
+    "the validated worker request reaches the shared, tested vision kernels");
   assert.match(worker, /Object\.keys\(request\)\.length === 8/u);
   assert.match(worker, /request\.threshold as number\) <= 255/u);
   assert.match(worker, /algorithm: "computer-vision"/u);
