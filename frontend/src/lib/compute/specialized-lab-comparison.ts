@@ -6,8 +6,6 @@ import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "../transformer/experimen
 import { VISION_EXPERIMENT_CONTENT_VERSION } from "../vision/image-ops";
 
 type JsonRecord = Record<string, unknown>;
-type MetricRow = { name: string; baseline: number | null; candidate: number | null; delta: number | null; unit: string };
-
 const isRecord = (value: unknown): value is JsonRecord => typeof value === "object" && value !== null && !Array.isArray(value)
   && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -69,12 +67,14 @@ function compareVision(baseline: RunArtifactEnvelope, candidate: RunArtifactEnve
   const after = candidate.payload.result;
   if (!isRecord(beforeConfig) || !isRecord(afterConfig) || !isRecord(before) || !isRecord(after)
     || beforeConfig.contentVersion !== VISION_EXPERIMENT_CONTENT_VERSION
-    || afterConfig.contentVersion !== VISION_EXPERIMENT_CONTENT_VERSION
-    || !isRecord(before.metrics) || !isRecord(after.metrics)) {
+    || afterConfig.contentVersion !== VISION_EXPERIMENT_CONTENT_VERSION) {
     return result(false, "Vision comparison requires results from the same fixed, versioned synthetic-image fixture.");
   }
-  const beforeMetrics = before.metrics as JsonRecord;
-  const afterMetrics = after.metrics as JsonRecord;
+  const beforeMetrics = before.metrics;
+  const afterMetrics = after.metrics;
+  if (!isRecord(beforeMetrics) || !isRecord(afterMetrics)) {
+    return result(false, "Vision comparison requires valid recorded segmentation metrics.");
+  }
   const counts = ["truePositive", "falsePositive", "falseNegative", "trueNegative"] as const;
   const countRows = counts.map((key): [string, number | null, number | null, string] => [
     key === "truePositive" ? "True-positive pixels" : key === "falsePositive" ? "False-positive pixels" : key === "falseNegative" ? "False-negative pixels" : "True-negative pixels",
