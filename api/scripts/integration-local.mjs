@@ -209,6 +209,15 @@ try {
   assert.equal(retrySync.status, 200, "identical run sync is idempotent");
   assert.equal((await retrySync.json()).results[0]?.status, "already-synced");
 
+  const survivingRunId = randomUUID();
+  const survivingRun = { ...run, id: survivingRunId, title: "Local integration run retained for account deletion" };
+  const survivingSync = await userARequest("/v1/workspace/sync", {
+    method: "POST",
+    body: JSON.stringify({ project: projectBody, runs: [{ run: survivingRun, parentRunId: null }] }),
+  });
+  assert.equal(survivingSync.status, 201, "one R2-backed run remains live for the account-deletion cleanup check");
+  assert.equal((await survivingSync.json()).results[0]?.status, "synced");
+
   const conflictBody = { ...syncBody, runs: [{ run: { ...run, title: "Changed immutable run" }, parentRunId: null }] };
   const conflict = await userARequest("/v1/workspace/sync", { method: "POST", body: JSON.stringify(conflictBody) });
   assert.equal(conflict.status, 409, "an edited payload cannot replace the same immutable run ID");
@@ -216,7 +225,9 @@ try {
 
   const runList = await userARequest(`/v1/workspace/runs?projectId=${encodeURIComponent(projectId)}`);
   assert.equal(runList.status, 200);
-  assert.equal((await runList.json()).runs.some((item) => item.id === runId), true);
+  const listedRuns = (await runList.json()).runs;
+  assert.equal(listedRuns.some((item) => item.id === runId), true);
+  assert.equal(listedRuns.some((item) => item.id === survivingRunId), true);
 
   const ownerRead = await userARequest(`/v1/workspace/runs/${runId}`);
   assert.equal(ownerRead.status, 200, "owner reads the validated object through the Worker");
@@ -230,7 +241,27 @@ try {
   const afterDelete = await userARequest(`/v1/workspace/runs/${runId}`);
   assert.equal(afterDelete.status, 404, "deleted run is hidden after cleanup");
 
-  console.log("Local Wrangler integration passed: D1 migrations, Worker routes, session ownership, R2 sync/read/delete, idempotency and immutable conflict.");
+  const survivorBeforeAccountDelete = await userARequest(`/v1/workspace/runs/${survivingRunId}`);
+  assert.equal(survivorBeforeAccountDelete.status, 200,
+    "the account-deletion case starts with one independently surviving R2-backed private run");
+  assert.equal((await survivorBeforeAccountDelete.json()).id, survivingRunId);
+
+  const accountDelete = await userARequest("/v1/account", { method: "DELETE" });
+  assert.equal(accountDelete.status, 200, "account deletion completes only after its private R2 objects are removed");
+  assert.deepEqual(await accountDelete.json(), {
+    accountDeleted: true,
+    cleanupPending: 0,
+    syncsInFlight: 0,
+  }, "the API confirms that deletion and object cleanup both completed");
+
+  const deletedSessionRead = await userARequest("/v1/workspace/runs");
+  assert.equal(deletedSessionRead.status, 401,
+    "the deleted account's formerly valid session can no longer access private routes");
+  const otherOwnerReadAfterDelete = await userBRequest(`/v1/workspace/runs/${survivingRunId}`);
+  assert.equal(otherOwnerReadAfterDelete.status, 404,
+    "account cleanup does not make its former private run available to another account");
+
+  console.log("Local Wrangler integration passed: D1 migrations, Worker routes, session ownership, R2 sync/read/delete, idempotency, immutable conflict, and retry-free account cleanup of one live run object.");
   console.log("Evidence is local-emulator only; OAuth provider callback, remote bindings, cross-device browser flow, failure injection and remote cost are not covered.");
 } catch (error) {
   const detail = error instanceof Error ? error.stack ?? error.message : String(error);
