@@ -83,3 +83,13 @@ test("ambiguous create and delete responses reconcile against the refreshed owne
   assert.match(workspace, /deleteError\.code === "PROJECT_NOT_FOUND"[\s\S]*?The cloud project was already deleted; a refresh confirmed that it is gone/u);
   assert.match(workspace, /The project may have been deleted, but this browser could not confirm it/u);
 });
+
+test("account deletion validates its exact response before local sync intents can be cleared", () => {
+  assert.match(api, /function parseCloudAccountDeletion\(value: unknown\)/u);
+  assert.match(api, /hasOnlyKeys\(value, \["accountDeleted", "cleanupPending", "syncsInFlight"\]\)/u);
+  assert.match(api, /value\.accountDeleted && \(value\.cleanupPending !== 0 \|\| value\.syncsInFlight !== 0\)/u);
+  assert.match(api, /!value\.accountDeleted && value\.cleanupPending === 0 && value\.syncsInFlight === 0/u);
+  assert.match(api, /status !== \(value\.accountDeleted \? 200 : 202\)/u);
+  assert.match(api, /cloudRequest\("\/account", \{ method: "DELETE" \}, parseCloudAccountDeletion\)/u);
+  assert.match(workspace, /if \(result\.accountDeleted\) \{[\s\S]*?await clearGuestSyncOutbox\(\)/u);
+});

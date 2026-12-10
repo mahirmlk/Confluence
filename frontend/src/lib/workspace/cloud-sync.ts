@@ -153,6 +153,19 @@ export class CloudRequestError extends Error {
   }
 }
 
+function parseCloudAccountDeletion(value: unknown, status: number): { accountDeleted: boolean; cleanupPending: number; syncsInFlight: number } {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["accountDeleted", "cleanupPending", "syncsInFlight"])
+    || typeof value.accountDeleted !== "boolean"
+    || typeof value.cleanupPending !== "number" || !Number.isSafeInteger(value.cleanupPending) || value.cleanupPending < 0
+    || typeof value.syncsInFlight !== "number" || !Number.isSafeInteger(value.syncsInFlight) || value.syncsInFlight < 0
+    || value.accountDeleted && (value.cleanupPending !== 0 || value.syncsInFlight !== 0)
+    || !value.accountDeleted && value.cleanupPending === 0 && value.syncsInFlight === 0
+    || status !== (value.accountDeleted ? 200 : 202)) {
+    throw new Error("The cloud service returned an invalid account-deletion response.");
+  }
+  return value as { accountDeleted: boolean; cleanupPending: number; syncsInFlight: number };
+}
+
 function baseUrl(): string | null {
   const configured = process.env.NEXT_PUBLIC_CLOUD_API_URL?.trim();
   if (!configured) return null;
@@ -166,7 +179,7 @@ function baseUrl(): string | null {
 
 export function isCloudSyncAvailable(): boolean { return baseUrl() !== null; }
 
-async function cloudRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function cloudRequest<T>(path: string, init: RequestInit = {}, parseResponse?: (body: unknown, status: number) => T): Promise<T> {
   const base = baseUrl();
   if (!base) throw new Error("Private cloud sync is not configured for this site. Your local workspace remains available.");
   const response = await fetch(`${base}/v1${path}`, {
@@ -185,8 +198,9 @@ async function cloudRequest<T>(path: string, init: RequestInit = {}): Promise<T>
     } catch { /* Keep the safe status message. */ }
     throw new CloudRequestError(response.status, code, message);
   }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  if (response.status === 204 && !parseResponse) return undefined as T;
+  const body: unknown = response.status === 204 ? undefined : await response.json();
+  return parseResponse ? parseResponse(body, response.status) : body as T;
 }
 
 export async function getCloudSession(): Promise<CloudSession> {
@@ -322,5 +336,5 @@ export async function deleteCloudRun(runId: string): Promise<{ deleted: boolean;
 }
 
 export async function deleteCloudAccount(): Promise<{ accountDeleted: boolean; cleanupPending: number; syncsInFlight: number }> {
-  return cloudRequest<{ accountDeleted: boolean; cleanupPending: number; syncsInFlight: number }>("/account", { method: "DELETE" });
+  return cloudRequest("/account", { method: "DELETE" }, parseCloudAccountDeletion);
 }
