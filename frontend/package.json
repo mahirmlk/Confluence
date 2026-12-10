@@ -22,6 +22,7 @@
     "test:csv-handoff-lifecycle": "node --test tests/csv-handoff-lifecycle.test.mjs",
     "test:theme-preference": "node --test tests/theme-preference.test.mjs",
     "test:guest-run-metrics-csv": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/workspace/guest-run-metrics-csv.test.mjs",
+    "test:agent-evaluation-csv": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/agents/agent-evaluation-csv.test.mjs",
     "test:cloud-project-management": "node --test tests/workspace/cloud-project-management-contract.test.mjs",
     "test:local-first-routing": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/local-first-routing.test.mjs",
     "test:experiment-engine": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/experiment-engine.test.mjs",

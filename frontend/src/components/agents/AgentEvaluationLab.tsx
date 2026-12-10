@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   AGENT_EVALUATION_CASES,
   AGENT_EVALUATION_SUITE_VERSION,
+  agentEvaluationCsv,
   type AgentEvaluationResult,
 } from "@/lib/agents/evaluation";
 import { getWorkflowDefinition } from "@/lib/agents/workflow";
@@ -81,6 +82,15 @@ function isAgentEvaluationResult(value: unknown): value is AgentEvaluationResult
 
 function downloadJson(filename: string, contents: string) {
   const url = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  globalThis.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function downloadCsv(filename: string, contents: string) {
+  const url = URL.createObjectURL(new Blob([contents], { type: "text/csv;charset=utf-8" }));
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
@@ -250,7 +260,7 @@ export function AgentEvaluationLab() {
         <section className="mt-5 rounded-lg border border-border bg-card p-5" aria-labelledby="results-heading" aria-live="polite">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="results-heading" className="text-lg font-semibold">Per-case outcomes</h2>
-            <div className="flex flex-wrap items-center gap-3"><span className="text-xs text-muted-foreground">{result.elapsedMs.toFixed(2)} ms total · {result.timingNote}</span><button type="button" onClick={() => void exportRun()} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export checksummed evaluation JSON</button></div>
+            <div className="flex flex-wrap items-center gap-3"><span className="text-xs text-muted-foreground">{result.elapsedMs.toFixed(2)} ms total · {result.timingNote}</span><button type="button" onClick={() => void exportRun()} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export checksummed evaluation JSON</button><button type="button" onClick={() => downloadCsv(`confluence-agent-evaluation-${artifactContext?.runId ?? "run"}.csv`, agentEvaluationCsv(result))} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export case report CSV</button></div>
           {artifactContext && <SaveGuestLabArtifactButton buildEnvelope={() => createRunArtifactEnvelope({ run_id: artifactContext.runId, module_id: "agent-evaluation", execution_mode: "deterministic-simulation", created_at: artifactContext.createdAt, engine_id: "SandboxAgentEngine", config_field: "config", provenance: artifactContext.provenance, payload: { config: {}, result } })} title="Agent evaluation" />}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">Mean trace length: {formatNumber(result.summary.meanSteps)} steps · mean depth: {formatNumber(result.summary.meanTraceDepth)} · mean case duration: {formatNumber(result.summary.meanDurationMs)} ms. Durations are a single local observation, not a performance benchmark.</p>
