@@ -7,6 +7,7 @@
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
+    "test:integration:local": "node scripts/integration-local.mjs",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check",
     "export-cloud-openapi": "tsx scripts/export-openapi.ts",
