@@ -28,17 +28,36 @@ function openDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") return Promise.reject(new Error("IndexedDB is unavailable."));
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, 1);
+    let settled = false;
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
     request.onupgradeneeded = () => {
+      // A blocked open can settle as a rejection before another tab closes. If
+      // the upgrade event arrives late, abort it rather than changing the DB
+      // after the caller has already moved on.
+      if (settled) {
+        request.transaction?.abort();
+        return;
+      }
       if (!request.result.objectStoreNames.contains(STORE_NAME)) {
         request.result.createObjectStore(STORE_NAME, { keyPath: "key" });
       }
     };
     request.onsuccess = () => {
-      request.result.onversionchange = () => request.result.close();
-      resolve(request.result);
+      const database = request.result;
+      if (settled) {
+        database.close();
+        return;
+      }
+      settled = true;
+      database.onversionchange = () => database.close();
+      resolve(database);
     };
-    request.onerror = () => reject(request.error ?? new Error("Could not open the local dataset catalog cache."));
-    request.onblocked = () => reject(new Error("The local dataset catalog cache is blocked by another tab."));
+    request.onerror = () => fail(request.error ?? new Error("Could not open the local dataset catalog cache."));
+    request.onblocked = () => fail(new Error("The local dataset catalog cache is blocked by another tab."));
   });
 }
 

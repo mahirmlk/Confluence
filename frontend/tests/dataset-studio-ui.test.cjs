@@ -24,6 +24,10 @@ test("registered dataset metadata is cached locally while sample rows retain the
   assert.match(selector, /readDatasetCatalogCache\(\)/);
   assert.match(selector, /writeDatasetCatalogCache\(res\)/);
   assert.match(cache, /indexedDB\.open\(DATABASE_NAME, 1\)/);
+  assert.match(cache, /let settled = false;[\s\S]{0,180}const fail = \(error: unknown\) => \{[\s\S]{0,100}if \(settled\) return;[\s\S]{0,80}settled = true;[\s\S]{0,80}reject\(error\);/);
+  assert.match(cache, /request\.onblocked = \(\) => fail\(new Error\("The local dataset catalog cache is blocked by another tab\./);
+  assert.match(cache, /request\.onsuccess = \(\) => \{\s*const database = request\.result;\s*if \(settled\) \{\s*database\.close\(\);\s*return;/);
+  assert.match(cache, /request\.onupgradeneeded = \(\) => \{\s*\/\/ A blocked open can settle as a rejection before another tab closes\.[\s\S]{0,180}if \(settled\) \{\s*request\.transaction\?\.abort\(\);/);
   assert.match(cache, /MAX_CACHE_AGE_MS/);
   assert.match(cache, /schema_version: CACHE_SCHEMA_VERSION/);
   assert.match(cache, /response\.datasets\.every\(isDatasetMeta\)/);
