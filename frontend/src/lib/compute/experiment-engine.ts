@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -439,6 +439,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded matrix-SVD worker is available; results use the existing double-precision 2×2 formulas with verified reconstruction."
         : experiment.moduleId === "info-theory"
           ? "The bounded information-theory worker is available; results use exact discrete entropy/KL formulas with infinite values reported honestly."
+        : experiment.moduleId === "bayes"
+          ? "The bounded Bayes worker is available; results use exact posterior formulas with expected frequency tables."
           : experiment.moduleId === "forecasting"
             ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
             : experiment.moduleId === "reinforcement-learning"
@@ -483,6 +485,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the SVD lesson's declared 2×2 entry bound; execution time and memory are not estimated for this device."
         : labModule.id === "info-theory"
           ? "This is the information-theory lesson's declared four-outcome weight bounds; execution time and memory are not estimated for this device."
+        : labModule.id === "bayes"
+          ? "This is the Bayes lesson's declared probability bounds; execution time and memory are not estimated for this device."
           : labModule.id === "forecasting"
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
             : labModule.id === "reinforcement-learning"
@@ -583,6 +587,16 @@ export class JavaScriptEngine implements ComputeEngine {
           p: experiment.request.p,
           q: experiment.request.q,
           }
+        : moduleId === "bayes"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          prevalence: experiment.request.prevalence,
+          sensitivity: experiment.request.sensitivity,
+          specificity: experiment.request.specificity,
+          }
           : {
             type: "run",
             request_id: requestId,
@@ -668,6 +682,12 @@ export class JavaScriptEngine implements ComputeEngine {
       return [request.vectorA, request.vectorB].every((vector) => Array.isArray(vector) && Object.getPrototypeOf(vector) === Array.prototype
         && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.length === 2
         && vector.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 5));
+    }
+    if (moduleId === "bayes") {
+      if (Object.keys(request).length !== 3 || !Object.hasOwn(request, "prevalence") || !Object.hasOwn(request, "sensitivity") || !Object.hasOwn(request, "specificity")) return false;
+      const inRange = (value: unknown, lowerExclusive: boolean) => typeof value === "number" && Number.isFinite(value)
+        && (lowerExclusive ? value > 0 && value < 1 : value >= 0 && value <= 1);
+      return inRange(request.prevalence, true) && inRange(request.sensitivity, false) && inRange(request.specificity, false);
     }
     if (moduleId === "info-theory") {
       if (Object.keys(request).length !== 2 || !Object.hasOwn(request, "p") || !Object.hasOwn(request, "q")) return false;

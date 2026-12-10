@@ -5,6 +5,7 @@ import { inspectVectors, type VectorInspection } from "../math/vector-core.mjs";
 import { inspectMatrixTransform, type MatrixTransformInspection } from "../math/matrix-core.mjs";
 import { inspectMatrixSvd, type MatrixSvdInspection } from "../math/matrix-svd-core.mjs";
 import { inspectInfoTheory, type InfoTheoryInspection } from "../math/info-theory-core.mjs";
+import { inspectBayes, type BayesInspection } from "../math/bayes-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
@@ -16,7 +17,7 @@ import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts"
 import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -325,6 +326,23 @@ function validateInfoTheory(payload: Record<string, unknown>, provenance: Record
   } catch { return false; }
 }
 
+function validateBayes(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["prevalence", "sensitivity", "specificity"])
+    || provenance.algorithm !== "bayes" || provenance.seed !== undefined) return false;
+  const { prevalence, sensitivity, specificity } = payload.config;
+  if (!isFiniteNumber(prevalence) || !(prevalence > 0 && prevalence < 1)) return false;
+  if (!isFiniteNumber(sensitivity) || sensitivity < 0 || sensitivity > 1) return false;
+  if (!isFiniteNumber(specificity) || specificity < 0 || specificity > 1) return false;
+  try {
+    const expected = inspectBayes(prevalence, sensitivity, specificity);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validateTextGeneration(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
   const config = payload.config;
@@ -522,6 +540,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateMatrixSvd(payload, envelope.provenance)
                 : envelope.module_id === "info-theory"
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateInfoTheory(payload, envelope.provenance)
+                : envelope.module_id === "bayes"
+                  ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateBayes(payload, envelope.provenance)
                   : envelope.module_id === "text-generation"
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
                     : envelope.module_id === "tokenizer-position"
@@ -661,6 +681,23 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
     return {
       compatible: true,
       reason: "Both snapshots use the same deterministic discrete entropy/KL/JS formulas over normalized weights. Distributions may differ; infinite (support-mismatch) values stay unavailable instead of becoming numeric substitutes.",
+      metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
+    };
+  }
+  if (baseline.module_id === "bayes") {
+    const before = baseline.payload.result as unknown as BayesInspection;
+    const after = candidate.payload.result as unknown as BayesInspection;
+    const definitions: Array<[string, number | null, number | null, string]> = [
+      ["PPV P(condition | +)", before.ppv, after.ppv, "probability"],
+      ["NPV P(no condition | −)", before.npv, after.npv, "probability"],
+      ["P(+) overall", before.pPositive, after.pPositive, "probability"],
+      ["LR+", before.likelihoodRatioPositive, after.likelihoodRatioPositive, "odds ratio"],
+      ["LR−", before.likelihoodRatioNegative, after.likelihoodRatioNegative, "odds ratio"],
+      ["Prior odds", before.priorOdds, after.priorOdds, "odds"],
+    ];
+    return {
+      compatible: true,
+      reason: "Both snapshots use the same deterministic Bayes posterior and likelihood-ratio formulas. Probabilities may differ; undefined posteriors and infinite likelihood ratios stay unavailable instead of becoming numeric substitutes.",
       metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
     };
   }
