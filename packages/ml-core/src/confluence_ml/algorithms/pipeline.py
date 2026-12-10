@@ -247,7 +247,7 @@ if len(rows) != EXPECTED_SOURCE_ROWS:
 
 X_rows, y_rows = [], []
 blank_target_rows = invalid_feature_rows = missing_feature_cells = 0
-# Blank numeric cells are retained as np.nan; the median is learned on training rows only.
+# blank numeric cells are retained as np.nan; the median is learned on training rows only.
 for row in rows:
     label = (row.get(TARGET_NAME) or "").strip()
     if not label:
@@ -452,9 +452,10 @@ def run_pipeline_experiment(
     X_train, X_test = X[train_indices], X[test_indices]
     y_train, y_test = y[train_indices], y[test_indices]
     imputer_fit_X = X if leakage else X_train
+    imputer_fit_missing = pd_is_missing(imputer_fit_X)
     all_missing_fit_features = [
         input_names[index] for index in range(len(input_names))
-        if np.isnan(imputer_fit_X[:, index]).all()
+        if imputer_fit_missing[:, index].all()
     ]
 
     max_encoded_features = n_features + (4 if include_category else 0)

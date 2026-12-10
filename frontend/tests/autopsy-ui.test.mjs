@@ -67,3 +67,34 @@ test("typed client invokes the bounded autopsy route and supports cancellation",
   assert.match(client, /"\/api\/evaluation\/autopsy"/u);
   assert.match(client, /\{ signal \}/u);
 });
+
+test("held-out confusion cells expose recorded outcomes and route errors to their evidence", async () => {
+  const explorer = await readFile(explorerPath, "utf8");
+  const selection = explorer.slice(explorer.indexOf("const selectConfusionCell"), explorer.indexOf("const localAutopsyLimit"));
+
+  assert.match(explorer, /baseline\.cases\.filter\(\(item\) => item\.expected_class === selectedMatrixCell\.expectedClass/u);
+  assert.match(explorer, /aria-label=\{`Actual \$\{classLabel\(expectedClass\)\}, predicted \$\{classLabel\(predictedClass\)\}: \$\{count\} recorded held-out sample/u);
+  assert.match(explorer, /aria-pressed=\{isSelected\}/u);
+  assert.match(explorer, /Actual \{classLabel\(selectedMatrixCell\.expectedClass\)\} → predicted/u);
+  assert.match(explorer, /selectedCellCases\.map\(\(item\) =>/u);
+  assert.match(explorer, /item\.expected_class !== item\.predicted_class/u);
+  assert.match(selection, /baseline\?\.failures\.findIndex\(\(item\) => item\.sample_id === sampleId\)/u);
+  assert.match(selection, /failureDetailsRef\.current\?\.focus\(\)/u);
+  assert.doesNotMatch(selection, /runAutopsy|runLocalAutopsy|predict|inference/u);
+  assert.match(explorer, /ref=\{failureDetailsRef\} tabIndex=\{-1\}/u);
+  assert.match(explorer, /failure\.features\.map/u);
+  assert.match(explorer, /failure\.probabilities\.map/u);
+  assert.match(explorer, /failure\.neighbors\.map/u);
+});
+
+test("candidate confusion cells stay aggregate-only and baseline case selection stays explicit", async () => {
+  const explorer = await readFile(explorerPath, "utf8");
+  const matrix = explorer.slice(explorer.indexOf("<h3 className=\"font-medium mb-2\">{candidate ? \"Candidate confusion matrix\""), explorer.indexOf("{failure ? <div ref={failureDetailsRef}"));
+
+  assert.match(matrix, /Candidate cells show aggregate counts only/u);
+  assert.match(matrix, /candidate\s*\?\s*count/u);
+  assert.match(matrix, /: <button/u);
+  assert.match(matrix, /selectRecordedError\(item\.sample_id, item\.expected_class, item\.predicted_class\)/u);
+  assert.match(matrix, /baseline\?\.failures\.some/u);
+  assert.match(matrix, /outside the bounded failure response/u);
+});

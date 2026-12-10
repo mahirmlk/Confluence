@@ -5,8 +5,8 @@ import { AppNavbar } from "@/components/layout/AppNavbar";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { LocalMlWorkerClient, type LocalComputeResponse, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine, type ComputeEstimate } from "@/lib/compute/experiment-engine";
-import { probeLocalRuntime } from "@/lib/compute/local-runtime-probe";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import type { ReplayRuntimeProvenance } from "@/lib/compute/worker-contract";
 import type { PredictionResponse } from "@/lib/api/client";
 import manifest from "./lesson-manifest.cjs";
@@ -83,9 +83,8 @@ export function LogisticRegressionLesson() {
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [error, setError] = useState("");
   const clientRef = useRef<LocalMlWorkerClient | null>(null);
-  const engineRef = useRef<PyodideEngine | null>(null);
+  const coordinatorRef = useRef<PyodideRunCoordinator | null>(null);
   const runIdRef = useRef<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const generationRef = useRef(0);
   const sequenceRef = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -104,10 +103,8 @@ export function LogisticRegressionLesson() {
   const cancel = useCallback(() => {
     generationRef.current++;
     const runId = runIdRef.current;
-    abortRef.current?.abort();
-    if (runId !== null) void engineRef.current?.cancel(runId);
+    if (runId !== null && coordinatorRef.current) void coordinatorRef.current.cancel(runId);
     runIdRef.current = null;
-    abortRef.current = null;
     setRunning(false);
     setProgress("Run canceled. No partial probability surface is shown.");
   }, []);
@@ -120,10 +117,7 @@ export function LogisticRegressionLesson() {
     setComputeEstimate(null);
     setRunning(true);
     const client = clientRef.current ?? (clientRef.current = new LocalMlWorkerClient());
-    const engine = new PyodideEngine(client);
-    engineRef.current = engine;
-    const registry = new ComputeEngineRegistry();
-    registry.register(engine);
+    const coordinator = coordinatorRef.current ?? (coordinatorRef.current = new PyodideRunCoordinator(client));
     const request = {
       algorithm: "logistic-regression",
       dataset_name: "blobs",
@@ -132,59 +126,43 @@ export function LogisticRegressionLesson() {
       n_samples: nextConfig.n_samples,
       resolution: nextConfig.resolution,
     };
-    const runId = createLocalExperimentIdentity("logistic");
-    runIdRef.current = runId;
-    const attemptId = createLocalExperimentIdentity("attempt");
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const experiment = {
-      moduleId: "logistic-regression",
-      runId,
-      attemptId,
-      request,
-      preference: "local-only" as const,
-    };
+    let runId: string | null = null;
     try {
-      const probe = await probeLocalRuntime();
-      const route = await registry.route(experiment, {
-        javascript: typeof window !== "undefined",
-        worker: typeof Worker !== "undefined" && probe.workerReady,
-        webAssembly: typeof WebAssembly !== "undefined" && probe.webassemblyReady,
-        pyodideProbePassed: true,
-      });
-      if (!route.engine) throw new Error(route.support.reason);
-      const estimate = await route.engine.estimate(experiment);
+      const coordinatedRun = coordinator.start<PredictionResponse>(
+        request,
+        (message) => { if (generation === generationRef.current) setProgress(message); },
+        "logistic-regression",
+        (estimate) => {
+          if (generation !== generationRef.current) return;
+          setComputeEstimate(estimate);
+          setProgress(`The worker will enforce local command bounds; runtime and memory are not measured. ${estimate.explanation}`);
+        },
+      );
+      runId = coordinatedRun.requestId;
+      runIdRef.current = runId;
+      const output = await coordinatedRun.promise;
       if (generation !== generationRef.current) return;
-      setComputeEstimate(estimate);
-      setProgress(`The worker will enforce local command bounds; runtime and memory are not measured. ${estimate.explanation}`);
-      let result: PredictionResponse | null = null;
-      let provenance: LocalRuntimeProvenance | null = null;
+      validateWorkerResult(output.result as unknown as LocalComputeResponse, nextConfig.resolution);
+      const result = output.result;
+      const provenance = output.provenance;
       let replay: Run["replay"] = undefined;
-      for await (const event of route.engine.execute(experiment, controller.signal)) {
-        if (generation !== generationRef.current) continue;
-        if (event.type === "queued" || event.type === "progress") setProgress(event.message);
-        if (event.type === "result") {
-          const workerResult = event.result as unknown as LocalComputeResponse;
-          validateWorkerResult(workerResult, nextConfig.resolution);
-          result = workerResult;
-          if (event.source === "ReplayEngine") {
-            provenance = event.provenance.source_provenance;
-            replay = { source_run_id: event.provenance.source_run_id, replayed_at: event.provenance.replayed_at };
-          } else if (event.source === "Pyodide Web Worker") {
-            provenance = event.provenance;
-            replay = undefined;
-          } else {
-            throw new Error(`The logistic regression route received unexpected provenance from ${event.source}.`);
-          }
-          setProgress(replay
-            ? `Replayed the exact result from ${replay.source_run_id}; no new model fit or grid evaluation ran.`
-            : "Local fit and grid evaluation completed.");
+      if (output.engineId === "ReplayEngine") {
+        if (output.executionMode !== "recorded-replay") {
+          throw new Error("The logistic regression replay has an unexpected execution mode.");
         }
-        if (event.type === "error") throw new Error(event.message);
-        if (event.type === "canceled") throw new DOMException("Local computation canceled", "AbortError");
+        const sourceRunId = output.artifactProvenance.source_run_id;
+        const replayedAt = output.artifactProvenance.replayed_at;
+        if (typeof sourceRunId !== "string" || typeof replayedAt !== "string") {
+          throw new Error("The logistic regression replay omitted its source run provenance.");
+        }
+        replay = { source_run_id: sourceRunId, replayed_at: replayedAt };
+      } else if (output.engineId !== "PyodideEngine" || output.executionMode !== "live-local") {
+        throw new Error("The logistic regression route received unexpected local provenance.");
       }
       if (generation !== generationRef.current) return;
-      if (!result || !provenance) throw new Error("The local engine finished without a probability-surface result.");
+      setProgress(replay
+        ? `Replayed the exact result from ${replay.source_run_id}; no new model fit or grid evaluation ran.`
+        : "Local fit and grid evaluation completed.");
       sequenceRef.current += 1;
       const completedRun: Run = {
         sequence: sequenceRef.current,
@@ -200,8 +178,7 @@ export function LogisticRegressionLesson() {
         setProgress("");
       }
     } finally {
-      if (runIdRef.current === runId) runIdRef.current = null;
-      if (abortRef.current === controller) abortRef.current = null;
+      if (runId !== null && runIdRef.current === runId) runIdRef.current = null;
       if (generation === generationRef.current) setRunning(false);
     }
   }, []);
@@ -217,7 +194,8 @@ export function LogisticRegressionLesson() {
 
   useEffect(() => () => {
     generationRef.current++;
-    abortRef.current?.abort();
+    const runId = runIdRef.current;
+    if (runId !== null && coordinatorRef.current) void coordinatorRef.current.cancel(runId);
     clientRef.current?.dispose();
   }, []);
 

@@ -59,6 +59,11 @@ interface WrongPredictionsResult {
   analyses: WrongPrediction[];
 }
 
+interface ConfusionMatrixCellSelection {
+  expectedClass: number;
+  predictedClass: number;
+}
+
 const card = "rounded-md border border-border bg-muted/30 p-3";
 const label = "text-muted-foreground";
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
@@ -164,6 +169,8 @@ export function WrongPredictionExplorer({
   const [trainingError, setTrainingError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedMatrixCell, setSelectedMatrixCell] = useState<ConfusionMatrixCellSelection | null>(null);
+  const [selectedCaseSampleId, setSelectedCaseSampleId] = useState<number | null>(null);
   const [baseline, setBaseline] = useState<ModelAutopsyResponse | null>(null);
   const [candidate, setCandidate] = useState<ModelAutopsyResponse | null>(null);
   const [baselineArtifactContext, setBaselineArtifactContext] = useState<LocalAutopsyArtifactContext | null>(null);
@@ -178,6 +185,7 @@ export function WrongPredictionExplorer({
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
   const localRunIdRef = useRef<string | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
+  const failureDetailsRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -237,6 +245,8 @@ export function WrongPredictionExplorer({
     setLocalProgress("");
     setComputeEstimate(null);
     setCurrentIndex(0);
+    setSelectedMatrixCell(null);
+    setSelectedCaseSampleId(null);
     if (dataSource !== "synthetic" || uploadedCsv) return () => controller.abort();
     const client = localClientRef.current ?? (localClientRef.current = new LocalMlWorkerClient());
     const coordinator = localCoordinatorRef.current ?? (localCoordinatorRef.current = new PyodideRunCoordinator(client));
@@ -302,6 +312,8 @@ export function WrongPredictionExplorer({
     setAutopsyLoading(false);
     setLocalProgress("");
     setCurrentIndex(0);
+    setSelectedMatrixCell(null);
+    setSelectedCaseSampleId(null);
   }, [request]);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
@@ -343,6 +355,8 @@ export function WrongPredictionExplorer({
         setBaseline(response);
         setCandidate(null);
         setCurrentIndex(0);
+        setSelectedMatrixCell(null);
+        setSelectedCaseSampleId(null);
       }
     } catch {
       if (!controller.signal.aborted) {
@@ -410,6 +424,8 @@ export function WrongPredictionExplorer({
         setBaseline(output.result);
         setCandidate(null);
         setCurrentIndex(0);
+        setSelectedMatrixCell(null);
+        setSelectedCaseSampleId(null);
       }
       if (asCandidate) setCandidateArtifactContext(artifactContext);
       else setBaselineArtifactContext(artifactContext);
@@ -448,16 +464,48 @@ export function WrongPredictionExplorer({
 
   const analysis = result?.analyses[currentIndex];
   const displayed = candidate ?? baseline;
-  const failure = baseline?.failures[currentIndex];
-  const baselineFailure = baseline?.failures[currentIndex];
-  const sourceRowId = baselineFailure && "source_row_id" in baselineFailure
-    && typeof baselineFailure.source_row_id === "string" ? baselineFailure.source_row_id : null;
+  const failure = selectedCaseSampleId !== null
+    ? baseline?.failures.find((item) => item.sample_id === selectedCaseSampleId)
+    : selectedMatrixCell !== null
+      ? baseline?.failures.find((item) => item.expected_class === selectedMatrixCell.expectedClass
+        && item.predicted_class === selectedMatrixCell.predictedClass)
+      : baseline?.failures[currentIndex];
+  const selectedCellCases = !candidate && baseline && selectedMatrixCell
+    ? baseline.cases.filter((item) => item.expected_class === selectedMatrixCell.expectedClass
+      && item.predicted_class === selectedMatrixCell.predictedClass)
+    : [];
+  const failureCell = failure ? { expectedClass: failure.expected_class, predictedClass: failure.predicted_class } : null;
+  const highlightedCell = selectedMatrixCell ?? failureCell;
+  const sourceRowId = failure && "source_row_id" in failure
+    && typeof failure.source_row_id === "string" ? failure.source_row_id : null;
   const builtinClassNames = isLocalBuiltinClassificationDataset(datasetName)
     ? localBuiltinClassificationCapability(datasetName)?.classNames
     : undefined;
   const classLabel = (code: number) => {
     const name = uploadedCsv?.classNames[code] ?? builtinClassNames?.[code];
     return name ? `${name} (Class ${code})` : `Class ${code}`;
+  };
+  const selectConfusionCell = (expectedClass: number, predictedClass: number) => {
+    setSelectedMatrixCell({ expectedClass, predictedClass });
+    setSelectedCaseSampleId(null);
+    const matchingFailureIndex = baseline?.failures.findIndex((item) => item.expected_class === expectedClass
+      && item.predicted_class === predictedClass) ?? -1;
+    if (matchingFailureIndex >= 0) setCurrentIndex(matchingFailureIndex);
+  };
+  const selectRecordedError = (sampleId: number, expectedClass: number, predictedClass: number) => {
+    setSelectedMatrixCell({ expectedClass, predictedClass });
+    setSelectedCaseSampleId(sampleId);
+    const failureIndex = baseline?.failures.findIndex((item) => item.sample_id === sampleId) ?? -1;
+    if (failureIndex >= 0) {
+      setCurrentIndex(failureIndex);
+      requestAnimationFrame(() => failureDetailsRef.current?.focus());
+    }
+  };
+  const selectFailurePage = (index: number) => {
+    const nextFailure = baseline?.failures[index];
+    setSelectedCaseSampleId(null);
+    setCurrentIndex(index);
+    if (nextFailure) setSelectedMatrixCell({ expectedClass: nextFailure.expected_class, predictedClass: nextFailure.predicted_class });
   };
   const localAutopsyLimit = localAutopsyLimitReason({
     family: "classification", algorithm, datasetName, dataSource,
@@ -584,9 +632,49 @@ export function WrongPredictionExplorer({
               <div className={card}>
                 <h3 className="font-medium mb-2">{candidate ? "Candidate confusion matrix" : "Held-out confusion matrix"}</h3>
                 <p className={`${label} mb-2`}>Rows are actual classes; columns are predicted classes.</p>
-                <div className="overflow-x-auto"><table className="w-full text-center font-mono"><thead><tr><th scope="col" className="text-left">Actual / predicted</th>{displayed.metrics.per_class.map((item) => <th scope="col" key={item.class_label}>{classLabel(item.class_label)}</th>)}</tr></thead><tbody>{displayed.metrics.confusion_matrix.map((row, rowIndex) => <tr key={displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex}><th scope="row" className="text-left">{classLabel(displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex)}</th>{row.map((count, columnIndex) => <td key={columnIndex}>{count}</td>)}</tr>)}</tbody></table></div>
+                {candidate && <p className="mb-2 text-[11px] text-muted-foreground">Candidate cells show aggregate counts only. Case IDs and detailed evidence below remain anchored to the baseline, so candidate cells are not linked to them.</p>}
+                <div className="overflow-x-auto"><table className="w-full text-center font-mono"><thead><tr><th scope="col" className="text-left">Actual / predicted</th>{displayed.metrics.per_class.map((item) => <th scope="col" key={item.class_label}>{classLabel(item.class_label)}</th>)}</tr></thead><tbody>{displayed.metrics.confusion_matrix.map((row, rowIndex) => {
+                  const expectedClass = displayed.metrics.per_class[rowIndex]?.class_label ?? rowIndex;
+                  return <tr key={expectedClass}><th scope="row" className="text-left">{classLabel(expectedClass)}</th>{row.map((count, columnIndex) => {
+                    const predictedClass = displayed.metrics.per_class[columnIndex]?.class_label ?? columnIndex;
+                    const isHighlighted = !candidate && highlightedCell?.expectedClass === expectedClass && highlightedCell.predictedClass === predictedClass;
+                    const isSelected = !candidate && selectedMatrixCell?.expectedClass === expectedClass && selectedMatrixCell.predictedClass === predictedClass;
+                    return <td key={predictedClass} className={isHighlighted ? "bg-primary/10" : undefined}>
+                      {candidate
+                        ? count
+                        : <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          aria-label={`Actual ${classLabel(expectedClass)}, predicted ${classLabel(predictedClass)}: ${count} recorded held-out sample${count === 1 ? "" : "s"}. Select this cell.`}
+                          onClick={() => selectConfusionCell(expectedClass, predictedClass)}
+                          className={`min-h-10 min-w-10 rounded px-2 py-1 hover:bg-accent ${focusRing} ${isSelected ? "font-bold ring-2 ring-primary" : ""}`}
+                        >{count}</button>}
+                    </td>;
+                  })}</tr>;
+                })}</tbody></table></div>
+                {!candidate && selectedMatrixCell && <div className="mt-3 rounded border border-border bg-background p-3 text-xs" role="region" aria-label="Selected held-out confusion-matrix cell" aria-live="polite">
+                  <p className="font-medium">Actual {classLabel(selectedMatrixCell.expectedClass)} → predicted {classLabel(selectedMatrixCell.predictedClass)} · {selectedCellCases.length} recorded sample{selectedCellCases.length === 1 ? "" : "s"}</p>
+                  {selectedCellCases.length > 0 ? <>
+                    <p className="mt-1 text-[11px] text-muted-foreground">Sample IDs from the recorded held-out case ledger:</p>
+                    <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1" aria-label="Recorded sample IDs in selected cell">
+                      {selectedCellCases.map((item) => <li key={item.sample_id}>
+                        {item.expected_class !== item.predicted_class
+                          ? <button
+                            type="button"
+                            aria-pressed={selectedCaseSampleId === item.sample_id}
+                            aria-label={`Review misclassified sample ${item.sample_id}: expected ${classLabel(item.expected_class)}, predicted ${classLabel(item.predicted_class)}`}
+                            onClick={() => selectRecordedError(item.sample_id, item.expected_class, item.predicted_class)}
+                            className={`rounded px-1 font-mono underline underline-offset-2 hover:bg-accent ${focusRing} ${selectedCaseSampleId === item.sample_id ? "font-bold text-primary" : ""}`}
+                          >#{item.sample_id}</button>
+                          : <span className="font-mono">#{item.sample_id}</span>}
+                      </li>)}
+                    </ul>
+                  </> : <p className="mt-1 text-[11px] text-muted-foreground">No case details were returned for this cell; the aggregate count above remains the recorded matrix value.</p>}
+                  {selectedCaseSampleId !== null && !baseline?.failures.some((item) => item.sample_id === selectedCaseSampleId)
+                    && <p className="mt-2 text-[11px] text-muted-foreground" role="status">This misclassified outcome is present in the case ledger, but its feature, score, and neighbor details were outside the bounded failure response.</p>}
+                </div>}
               </div>
-              {failure ? <div className="space-y-3 text-xs">
+              {failure ? <div ref={failureDetailsRef} tabIndex={-1} aria-label={`Recorded Autopsy evidence for sample ${failure.sample_id}`} className={`space-y-3 text-xs ${focusRing}`}>
                 {candidate && <p className={`${card} text-muted-foreground`}>Failure details below remain anchored to the immutable baseline case. The candidate comparison reports aggregate metrics on the same split; this API does not yet return per-case candidate outcomes.</p>}
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={label}>Held-out mapped row #{failure.sample_id}{sourceRowId ? ` · source row ${sourceRowId}` : ""}</span>
@@ -601,9 +689,9 @@ export function WrongPredictionExplorer({
                 <div className={card}><h3 className="font-medium mb-1">Nearest training examples</h3><p className={`${label} mb-2`}>{failure.neighbor_distance_space}</p>{failure.neighbors.map((neighbor) => <div className="flex gap-2 py-0.5" key={neighbor.sample_id}><span>#{neighbor.sample_id}</span><span>Class {neighbor.label}</span><span className={`${label} ml-auto`}>distance {fixed(neighbor.distance)}</span></div>)}</div>
                 {failure.evidence.map((item, index) => <div className={card} key={`${item.kind}-${index}`}><h3 className="font-medium mb-1">{item.title}</h3>{item.items.length > 0 && <ul className="list-disc pl-4 space-y-1">{item.items.map((entry, itemIndex) => <li key={itemIndex} className="font-mono break-words">{entry}</li>)}</ul>}<p className={`${label} mt-2`}>{item.note}</p></div>)}
                 <div className={card}><h3 className="font-medium mb-2">Measured observations</h3>{failure.observations.map((item, index) => <p className="mb-2 last:mb-0" key={index}><strong>{item.label}:</strong> {item.detail}</p>)}<h3 className="font-medium mt-3 mb-2">Possible explanations to investigate</h3>{failure.hypotheses.map((item, index) => <div className="mb-2 last:mb-0" key={index}><p>{item.statement}</p><p className={label}>{item.basis}: {item.evidence.join("; ")}</p></div>)}</div>
-                {baselineFailure?.proposed_test ? <div className={card}><h3 className="font-medium mb-1">Suggested follow-up</h3><p>{baselineFailure.proposed_test.description}</p><p className={`${label} mt-1`}>{baselineFailure.proposed_test.rationale}</p><ul className="list-disc pl-4 mt-2">{baselineFailure.proposed_test.limitations.map((item, index) => <li key={index} className={label}>{item}</li>)}</ul><button onClick={() => baseline?.provenance.engine === "Pyodide Web Worker" ? runLocalAutopsy(baselineFailure.proposed_test!.candidate_hyperparameters, true) : runAutopsy(baselineFailure.proposed_test!.candidate_hyperparameters, true)} disabled={autopsyLoading} className={`mt-3 px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Run same-split comparison</button></div> : baselineFailure?.proposed_test_unavailable_reason ? <p className="text-xs text-muted-foreground">{baselineFailure.proposed_test_unavailable_reason}</p> : null}
-              </div> : <p className={card}>{candidate ? "The baseline had no returned misclassified cases. Candidate results are available in aggregate only." : "The held-out run found no misclassified test rows. Metrics above are computed on the full holdout."}</p>}
-              {baseline.failures.length > 1 && <Pager index={currentIndex} count={baseline.failures.length} onChange={setCurrentIndex} />}
+                {failure.proposed_test ? <div className={card}><h3 className="font-medium mb-1">Suggested follow-up</h3><p>{failure.proposed_test.description}</p><p className={`${label} mt-1`}>{failure.proposed_test.rationale}</p><ul className="list-disc pl-4 mt-2">{failure.proposed_test.limitations.map((item, index) => <li key={index} className={label}>{item}</li>)}</ul><button onClick={() => baseline?.provenance.engine === "Pyodide Web Worker" ? runLocalAutopsy(failure.proposed_test!.candidate_hyperparameters, true) : runAutopsy(failure.proposed_test!.candidate_hyperparameters, true)} disabled={autopsyLoading} className={`mt-3 px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Run same-split comparison</button></div> : failure.proposed_test_unavailable_reason ? <p className="text-xs text-muted-foreground">{failure.proposed_test_unavailable_reason}</p> : null}
+              </div> : <p className={card}>{selectedCaseSampleId !== null ? "This recorded misclassified case has no detailed failure payload in the bounded response." : selectedMatrixCell !== null ? "This selected cell has no detailed failure record in the bounded response. The matrix count above remains measured across the full held-out set." : candidate ? "The baseline had no returned misclassified cases. Candidate results are available in aggregate only." : "The held-out run found no misclassified test rows. Metrics above are computed on the full holdout."}</p>}
+              {baseline.failures.length > 1 && <Pager index={currentIndex} count={baseline.failures.length} onChange={selectFailurePage} />}
               <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Run provenance and limitations</summary><p className="mt-2">{displayed.provenance.model_class} · scikit-learn {displayed.provenance.scikit_learn_version} · {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(displayed.provenance.computed_at))}</p><ul className="list-disc pl-4 mt-1">{displayed.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
             </>}
           </div>
