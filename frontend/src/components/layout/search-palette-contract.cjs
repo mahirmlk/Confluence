@@ -12,6 +12,7 @@ const STATIC_PAGES = [
   { label: "Dataset Studio", href: "/datasets", hint: "Tool" },
   { label: "Grounded Copilot", href: "/labs/copilot", hint: "Tool" },
   { label: "Learn foundations", href: "/learn", hint: "Page" },
+  { label: "Attention paper", href: "/research/attention", hint: "Research" },
 ];
 
 const PALETTE_PAGES = Object.freeze([
