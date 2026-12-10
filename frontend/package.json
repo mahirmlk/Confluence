@@ -19,6 +19,7 @@
     "test:neural-activations": "node --test tests/neural-activation-substitution.test.cjs",
     "test:representation": "node --test tests/representation-debugger.test.cjs",
     "test:workspace": "node --test scripts/test-guest-runs.cjs",
+    "test:grounded-copilot": "node --test tests/workspace/grounded-copilot.test.mjs",
     "test:guest-storage-errors": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/workspace/guest-storage-errors.test.mjs",
     "test:csv-handoff-lifecycle": "node --test tests/csv-handoff-lifecycle.test.mjs",
     "test:theme-preference": "node --test tests/theme-preference.test.mjs",
