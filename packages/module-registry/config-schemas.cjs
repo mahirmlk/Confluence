@@ -244,6 +244,14 @@ const CONFIG_SCHEMAS = Object.freeze({
       q: array(number(0, 10), 4, 4),
     }),
   }),
+  bayes: Object.freeze({
+    version: 1,
+    schema: object({
+      prevalence: number(0.001, 0.999),
+      sensitivity: number(0, 1),
+      specificity: number(0, 1),
+    }),
+  }),
   forecasting: Object.freeze({
     version: 1,
     schema: alternatives(
