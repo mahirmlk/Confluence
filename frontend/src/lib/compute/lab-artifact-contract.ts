@@ -4,6 +4,7 @@ import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type F
 import { inspectVectors, type VectorInspection } from "../math/vector-core.mjs";
 import { inspectMatrixTransform, type MatrixTransformInspection } from "../math/matrix-core.mjs";
 import { inspectMatrixSvd, type MatrixSvdInspection } from "../math/matrix-svd-core.mjs";
+import { inspectInfoTheory, type InfoTheoryInspection } from "../math/info-theory-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
@@ -15,7 +16,7 @@ import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts"
 import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -306,6 +307,24 @@ function validateMatrixSvd(payload: Record<string, unknown>, provenance: Record<
   } catch { return false; }
 }
 
+function validateInfoTheory(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["p", "q"])
+    || provenance.algorithm !== "info-theory" || provenance.seed !== undefined) return false;
+  const isWeights = (value: unknown): boolean => Array.isArray(value) && value.length === 4
+    && Object.keys(value).length === 4 && Object.keys(value).every((key, index) => key === String(index))
+    && value.every((weight) => isFiniteNumber(weight) && weight >= 0 && weight <= 10)
+    && value.some((weight) => (weight as number) > 0);
+  if (!isWeights(payload.config.p) || !isWeights(payload.config.q)) return false;
+  try {
+    const expected = inspectInfoTheory(payload.config.p as number[], payload.config.q as number[]);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validateTextGeneration(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
   const config = payload.config;
@@ -501,6 +520,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateMatrices(payload, envelope.provenance)
                 : envelope.module_id === "matrix-svd"
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateMatrixSvd(payload, envelope.provenance)
+                : envelope.module_id === "info-theory"
+                  ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateInfoTheory(payload, envelope.provenance)
                   : envelope.module_id === "text-generation"
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
                     : envelope.module_id === "tokenizer-position"
@@ -623,6 +644,23 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
     return {
       compatible: true,
       reason: "Both snapshots use the same deterministic 2×2 SVD, Eckart–Young rank-1 error and reconstruction checks. Matrices may differ; singular snapshots report an unavailable (infinite) condition number instead of a numeric substitute.",
+      metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
+    };
+  }
+  if (baseline.module_id === "info-theory") {
+    const before = baseline.payload.result as unknown as InfoTheoryInspection;
+    const after = candidate.payload.result as unknown as InfoTheoryInspection;
+    const definitions: Array<[string, number | null, number | null, string]> = [
+      ["Entropy H(p)", before.entropyP, after.entropyP, "nats"],
+      ["Entropy H(q)", before.entropyQ, after.entropyQ, "nats"],
+      ["Cross-entropy H(p, q)", before.crossEntropyPQ, after.crossEntropyPQ, "nats"],
+      ["KL D(p‖q)", before.klPQ, after.klPQ, "nats"],
+      ["KL D(q‖p)", before.klQP, after.klQP, "nats"],
+      ["JS divergence", before.jsDivergence, after.jsDivergence, "nats"],
+    ];
+    return {
+      compatible: true,
+      reason: "Both snapshots use the same deterministic discrete entropy/KL/JS formulas over normalized weights. Distributions may differ; infinite (support-mismatch) values stay unavailable instead of becoming numeric substitutes.",
       metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
     };
   }
