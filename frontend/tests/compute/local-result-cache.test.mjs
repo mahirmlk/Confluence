@@ -45,8 +45,8 @@ test("cache rejects oversized entries and clear releases all entries", () => {
 
 test("Pyodide integration keys by pinned core, reuses only exact run outputs, and records the hit", () => {
   assert.match(localClientSource, /localResultCacheKey\(request, LOCAL_RESULT_CACHE_SCOPE\)/u);
-  assert.match(localClientSource, /pyodide-0\.27\.7:ml-core-708e1641267617f1623b28958fd25cdcd168774a1faca094ac53b452be19cdde/u);
-  assert.match(workerSource, /CORE_WHEEL_SHA256 = "708e1641267617f1623b28958fd25cdcd168774a1faca094ac53b452be19cdde"/u);
+  assert.match(localClientSource, /pyodide-0\.27\.7:ml-core-3f3198bffb2b2760c0bddfa5a76d28eb5b76e60c974dc7b4e5210166a0c1e239/u);
+  assert.match(workerSource, /CORE_WHEEL_SHA256 = "3f3198bffb2b2760c0bddfa5a76d28eb5b76e60c974dc7b4e5210166a0c1e239"/u);
   assert.match(localClientSource, /cached\.result\.cache_hit === false/u);
   assert.match(localClientSource, /const replayResult = \{ \.\.\.cached\.result, cache_hit: true \}/u);
   assert.match(localClientSource, /const replayRuntimeProvenance = \{ \.\.\.cached\.provenance, cache_hit: true \}/u);

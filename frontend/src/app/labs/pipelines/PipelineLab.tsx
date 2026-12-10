@@ -41,20 +41,24 @@ type MappedPipelineCsv = {
   feature_names: string[];
   target_name: string;
   class_names: string[];
-  X: number[][];
+  X: Array<Array<number | null>>;
   y: number[];
   row_ids: string[];
   source_row_count: number;
   excluded_row_count: number;
+  excluded_blank_target_count: number;
+  excluded_invalid_feature_row_count: number;
+  missing_feature_cell_count: number;
 };
 type CsvProfileMessage =
   | { request_id: number; ok: true; file_size: number; sha256: string; parsed: ParsedCsv }
   | { request_id: number; ok: false; error: string };
 
-const mappedNumericValue = (value: string | undefined) => {
+const mappedNumericValue = (value: string | undefined): number | null | "invalid" => {
   if (!value?.trim()) return null;
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(value.trim())) return "invalid";
   const number = Number(value);
-  return Number.isFinite(number) ? number : null;
+  return Number.isFinite(number) ? number : "invalid";
 };
 
 function HistogramPair({ result }: { result: LocalPipelineResult }) {
@@ -269,23 +273,29 @@ export default function PipelineLab() {
         || handoff.featureNames.some((name) => parsed.parsed.profile.columns.find((column) => column.name === name)?.inferred_type !== "numeric")) {
         throw new Error("The saved pipeline mapping does not match numeric columns in the selected dataset.");
       }
+      let excludedBlankTargetCount = 0;
+      let excludedInvalidFeatureRowCount = 0;
+      let missingFeatureCellCount = 0;
       const mapped = parsed.parsed.rows.flatMap((row, rowIndex) => {
         const label = row[targetIndex]?.trim() ?? "";
         const values = featureIndexes.map((index) => mappedNumericValue(row[index]));
-        return !label || values.some((value) => value === null)
-          ? []
-          : [{ rowIndex, label, values: values as number[] }];
+        if (!label) { excludedBlankTargetCount += 1; return []; }
+        if (values.some((value) => value === "invalid")) { excludedInvalidFeatureRowCount += 1; return []; }
+        missingFeatureCellCount += values.filter((value) => value === null).length;
+        return [{ rowIndex, label, values: values as Array<number | null> }];
       });
       const classNames = [...new Set(mapped.map((row) => row.label))].sort((left, right) => left < right ? -1 : left > right ? 1 : 0);
-      if (mapped.length < 120 || mapped.length > 1000) throw new Error(`The mapped pipeline needs 120–1,000 complete rows; this mapping has ${mapped.length}. No rows were silently sampled.`);
+      if (mapped.length < 120 || mapped.length > 1000) throw new Error(`The mapped pipeline needs 120–1,000 eligible labeled rows; this mapping has ${mapped.length}. Blank numeric features are retained for training-only imputation. No rows were silently sampled.`);
       if (classNames.length !== 2 || classNames.some((name) => name.length < 1 || name.length > 128)) throw new Error("The mapped pipeline supports exactly two nonblank target classes, each at most 128 characters.");
-      if (classNames.some((name) => mapped.filter((row) => row.label === name).length < 4)) throw new Error("Each target class needs at least four complete rows for the held-out pipeline split.");
+      if (classNames.some((name) => mapped.filter((row) => row.label === name).length < 4)) throw new Error("Each target class needs at least four eligible labeled rows for the held-out pipeline split.");
       if ([...handoff.featureNames, handoff.targetName].some((name) => name.length < 1 || name.length > 128)) throw new Error("Feature and target names must be at most 128 characters.");
       return {
         file: handoff.file, fileName: handoff.file.name, source_format: extension as "csv" | "tsv" | "txt" | "json", source_sha256: parsed.sha256, feature_names: [...handoff.featureNames], target_name: handoff.targetName,
         class_names: classNames, X: mapped.map((row) => row.values), y: mapped.map((row) => classNames.indexOf(row.label)),
         row_ids: mapped.map((row) => `${parsed.sha256}:${row.rowIndex}`),
         source_row_count: parsed.parsed.rows.length, excluded_row_count: parsed.parsed.rows.length - mapped.length,
+        excluded_blank_target_count: excludedBlankTargetCount, excluded_invalid_feature_row_count: excludedInvalidFeatureRowCount,
+        missing_feature_cell_count: missingFeatureCellCount,
       };
     };
     const preparation = handoffPromiseRef.current ?? (handoffPromiseRef.current = prepareHandoff());
@@ -293,7 +303,7 @@ export default function PipelineLab() {
       if (!active) return;
       setMappedCsv(mapped);
       setResult(null); setProvenance(null); setError("");
-      setProgress(`Mapped ${mapped.y.length} complete rows locally; ${mapped.excluded_row_count} incomplete rows were excluded.`);
+      setProgress(`Mapped ${mapped.y.length} eligible labeled rows locally; ${mapped.missing_feature_cell_count} blank feature cells will be imputed from training rows; excluded ${mapped.excluded_blank_target_count} blank-target rows and ${mapped.excluded_invalid_feature_row_count} rows with malformed numeric values.`);
     }).catch((cause: unknown) => {
       if (active) setError(cause instanceof Error ? cause.message : "The mapped dataset could not be prepared for a local pipeline.");
     });
@@ -328,6 +338,9 @@ export default function PipelineLab() {
         feature_names: mappedCsv.feature_names, target_name: mappedCsv.target_name, class_names: mappedCsv.class_names,
         source_sha256: mappedCsv.source_sha256, row_ids: mappedCsv.row_ids,
         source_row_count: mappedCsv.source_row_count, excluded_row_count: mappedCsv.excluded_row_count,
+        excluded_blank_target_count: mappedCsv.excluded_blank_target_count,
+        excluded_invalid_feature_row_count: mappedCsv.excluded_invalid_feature_row_count,
+        missing_feature_cell_count: mappedCsv.missing_feature_cell_count,
         scaler: draft.scaler, select_features: Math.min(draft.select_features, mappedCsv.feature_names.length),
         pca_components: Math.min(draft.pca_components, draft.select_features, mappedCsv.feature_names.length), classifier: draft.classifier,
         hyperparameters: draft.hyperparameters, random_state: 42,
@@ -376,11 +389,20 @@ export default function PipelineLab() {
       if (!outputResult || !outputProvenance) throw new Error("The local engine finished without a pipeline result event.");
       if (outputResult.config.dataset_kind === "mapped-csv" && (!outputResult.dataset
         || !["csv", "tsv", "txt", "json"].includes(outputResult.dataset.source_format)
+        || outputResult.dataset.excluded_blank_target_count + outputResult.dataset.excluded_invalid_feature_row_count !== outputResult.dataset.excluded_row_count
+        || outputResult.dataset.missing_feature_cell_count !== outputResult.input_schema.missing_cells
+        || outputResult.input_schema.all_missing_fit_value !== 0
+        || !Array.isArray(outputResult.input_schema.all_missing_fit_features)
+        || outputResult.input_schema.all_missing_fit_features.some((name) => !outputResult.dataset!.feature_names.includes(name))
         || !hasValidHoldoutOutcomes({
         evaluator_version: outputResult.evaluation_version,
         source_sha256: outputResult.dataset.source_sha256,
         source_row_count: outputResult.dataset.source_row_count,
         included_row_count: outputResult.dataset.included_row_count,
+        excluded_row_count: outputResult.dataset.excluded_row_count,
+        excluded_blank_target_count: outputResult.dataset.excluded_blank_target_count,
+        excluded_invalid_feature_row_count: outputResult.dataset.excluded_invalid_feature_row_count,
+        missing_feature_cell_count: outputResult.dataset.missing_feature_cell_count,
         feature_names: outputResult.dataset.feature_names,
         target_name: outputResult.dataset.target_name,
         class_names: outputResult.dataset.class_names,
@@ -416,7 +438,10 @@ export default function PipelineLab() {
   };
   const downloadCode = () => {
     if (!result) return;
-    const url = URL.createObjectURL(new Blob([result.python_example], { type: "text/x-python;charset=utf-8" }));
+    const reproduciblePython = result.dataset
+      ? result.python_example.replaceAll(String.raw`\d`, "[0-9]")
+      : result.python_example;
+    const url = URL.createObjectURL(new Blob([reproduciblePython], { type: "text/x-python;charset=utf-8" }));
     const link = document.createElement("a"); link.href = url; link.download = result.config.leakage ? "confluence-leakage-example.py" : "confluence-pipeline.py"; link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
@@ -431,6 +456,12 @@ export default function PipelineLab() {
       || result.config.n_samples !== result.dataset.included_row_count
       || result.config.n_features !== result.dataset.feature_names.length
       || result.dataset.excluded_row_count !== result.dataset.source_row_count - result.dataset.included_row_count
+      || result.dataset.excluded_blank_target_count + result.dataset.excluded_invalid_feature_row_count !== result.dataset.excluded_row_count
+      || !Number.isInteger(result.dataset.missing_feature_cell_count) || result.dataset.missing_feature_cell_count < 0
+      || result.dataset.missing_feature_cell_count !== result.input_schema.missing_cells
+      || result.input_schema.all_missing_fit_value !== 0
+      || !Array.isArray(result.input_schema.all_missing_fit_features)
+      || result.input_schema.all_missing_fit_features.some((name) => !result.dataset!.feature_names.includes(name))
       || JSON.stringify(result.input_schema.feature_names) !== JSON.stringify(result.dataset.feature_names)
       || result.input_schema.target_name !== result.dataset.target_name
       || JSON.stringify(result.input_schema.class_names) !== JSON.stringify(result.dataset.class_names)
@@ -441,6 +472,10 @@ export default function PipelineLab() {
       || !hasValidHoldoutOutcomes({
       evaluator_version: result.evaluation_version, source_sha256: result.dataset.source_sha256,
       source_row_count: result.dataset.source_row_count, included_row_count: result.dataset.included_row_count,
+      excluded_row_count: result.dataset.excluded_row_count,
+      excluded_blank_target_count: result.dataset.excluded_blank_target_count,
+      excluded_invalid_feature_row_count: result.dataset.excluded_invalid_feature_row_count,
+      missing_feature_cell_count: result.dataset.missing_feature_cell_count,
       feature_names: result.dataset.feature_names, target_name: result.dataset.target_name, class_names: result.dataset.class_names,
       test_row_ids: result.split.test_row_ids, score_order: result.holdout_score_order,
       positive_class_id: result.holdout_positive_class_id, cases: holdoutCases,
@@ -455,6 +490,9 @@ export default function PipelineLab() {
       source_row_count: result.dataset.source_row_count,
       included_row_count: result.dataset.included_row_count,
       excluded_row_count: result.dataset.excluded_row_count,
+      excluded_blank_target_count: result.dataset.excluded_blank_target_count,
+      excluded_invalid_feature_row_count: result.dataset.excluded_invalid_feature_row_count,
+      missing_feature_cell_count: result.dataset.missing_feature_cell_count,
       split: {
         strategy: result.split.strategy, test_fraction: result.split.test_fraction,
         random_state: result.split.random_state, holdout_row_ids: [...result.split.test_row_ids!],
@@ -477,7 +515,7 @@ export default function PipelineLab() {
     <div className="grid items-start gap-6 xl:grid-cols-[330px_minmax(0,1fr)]">
       <form onSubmit={run} className="space-y-5 rounded-xl border border-border bg-card p-4 shadow-sm" aria-labelledby="pipeline-controls-title">
         <div className="flex items-center justify-between"><h2 id="pipeline-controls-title" className="text-sm font-semibold">Pipeline controls</h2><button type="button" onClick={reset} className="text-xs text-muted-foreground underline underline-offset-2">Reset</button></div>
-        {mappedCsv ? <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs leading-5"><p className="font-semibold">Local {mappedCsv.source_format.toUpperCase()} · {mappedCsv.fileName}</p><p className="mt-1 text-muted-foreground">{mappedCsv.y.length} complete rows · {mappedCsv.feature_names.length} numeric features → {mappedCsv.target_name} · classes {mappedCsv.class_names.join(" / ")}</p><p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">SHA-256 {mappedCsv.source_sha256}</p><p className="mt-1 text-muted-foreground">Rows with a blank target or incomplete/non-numeric mapped feature were excluded before the split.</p><button type="button" onClick={() => { setMappedCsv(null); setResult(null); setCompletedRun(null); setProvenance(null); setProgress("Mapped dataset removed; your synthetic pipeline settings were preserved."); }} className="mt-2 min-h-9 rounded border border-border px-2 text-[10px]">Remove mapped dataset</button></div> : <>
+      {mappedCsv ? <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs leading-5"><p className="font-semibold">Local {mappedCsv.source_format.toUpperCase()} · {mappedCsv.fileName}</p><p className="mt-1 text-muted-foreground">{mappedCsv.y.length} eligible labeled rows · {mappedCsv.feature_names.length} numeric features → {mappedCsv.target_name} · classes {mappedCsv.class_names.join(" / ")}</p><p className="mt-1 text-muted-foreground">{mappedCsv.missing_feature_cell_count} blank feature cells retained for training-only median imputation; excluded {mappedCsv.excluded_blank_target_count} blank-target rows and {mappedCsv.excluded_invalid_feature_row_count} rows with malformed nonblank numeric features.</p><p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">SHA-256 {mappedCsv.source_sha256}</p><button type="button" onClick={() => { setMappedCsv(null); setResult(null); setCompletedRun(null); setProvenance(null); setProgress("Mapped dataset removed; your synthetic pipeline settings were preserved."); }} className="mt-2 min-h-9 rounded border border-border px-2 text-[10px]">Remove mapped dataset</button></div> : <>
           <label className="block text-xs text-muted-foreground">Dataset preset<select value={draft.dataset_kind} onChange={(e) => update("dataset_kind", e.target.value as Draft["dataset_kind"])} className="mt-1 min-h-10 w-full rounded-md border border-border bg-background px-2 text-foreground"><option value="signal">Signal + noise features</option><option value="null">No true feature signal</option></select></label>
           <label className="block text-xs text-muted-foreground">Rows · {draft.n_samples}<input type="range" min="120" max="1000" step="40" value={draft.n_samples} onChange={(e) => update("n_samples", Number(e.target.value))} className="mt-2 w-full accent-primary" /></label>
           <label className="block text-xs text-muted-foreground">Numeric features · {draft.n_features}<input type="range" min="8" max="64" step="4" value={draft.n_features} onChange={(e) => update("n_features", Number(e.target.value))} className="mt-2 w-full accent-primary" /></label>
@@ -522,11 +560,12 @@ export default function PipelineLab() {
             <p className="mt-2 text-[10px] text-muted-foreground">Threshold rates use returned scores; zero-denominator metrics stay unavailable. Repeatedly choosing this setting against one holdout can overfit it.</p>
           </div>
           {pipelineEvaluation && <PipelineEvaluationEvidence evaluation={pipelineEvaluation} result={result} completedRun={completedRun} provenance={provenance} />}
-          {result.dataset && <p className="rounded border border-border px-3 py-2 text-[10px] leading-5 text-muted-foreground">Mapped source SHA-256 {result.dataset.source_sha256} · {result.dataset.included_row_count} included / {result.dataset.excluded_row_count} excluded of {result.dataset.source_row_count} parsed rows · target {result.dataset.target_name}. Train and holdout row IDs are retained in result provenance; no full CSV row table is saved.</p>}
+          {result.dataset && <p className="rounded border border-border px-3 py-2 text-[10px] leading-5 text-muted-foreground">Mapped source SHA-256 {result.dataset.source_sha256} · {result.dataset.included_row_count} included / {result.dataset.excluded_row_count} excluded of {result.dataset.source_row_count} parsed rows · {result.dataset.missing_feature_cell_count} blank feature cells imputed · excluded {result.dataset.excluded_blank_target_count} blank-target and {result.dataset.excluded_invalid_feature_row_count} malformed-feature rows · target {result.dataset.target_name}. Train and holdout row IDs are retained in result provenance; no full CSV row table is saved.</p>}
+          {result.input_schema.all_missing_fit_features.length > 0 && <p className="rounded border border-amber-600/40 bg-amber-500/5 px-3 py-2 text-[10px] leading-5 text-muted-foreground">No training values were observed for {result.input_schema.all_missing_fit_features.join(", ")}. scikit-learn’s configured SimpleImputer keeps these columns and fills them with 0 before scaling; no data-derived median exists for them.</p>}
           <div><h3 className="mb-2 text-xs font-semibold">Measured numeric distribution before and after preprocessing</h3><p className="mb-2 text-[10px] text-muted-foreground">{result.preprocess_distribution.feature}; both histograms use training rows. Their x-axes show their separate measured scales.</p><HistogramPair result={result} /></div>
           <div className="grid gap-3 lg:grid-cols-2"><div className="space-y-2"><h3 className="text-xs font-semibold">Raw held-out examples · missing values preserved</h3><SampleTable columns={result.raw_preview_columns} rows={result.raw_preview} title="Raw held-out examples" /></div><div className="space-y-2"><h3 className="text-xs font-semibold">Final transformed examples</h3><SampleTable columns={result.final_preview_columns} rows={result.final_preview} title="Selected and projected held-out examples" /></div></div>
           <details className="rounded-lg border border-border p-3"><summary className="cursor-pointer text-xs font-semibold">Inspect preprocessed examples before feature selection</summary><div className="mt-2"><SampleTable columns={result.preprocessed_preview_columns} rows={result.preprocessed_preview} title="Preprocessed held-out examples" /></div></details>
-          <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={downloadCode} className="min-h-9 rounded-md border border-primary/50 px-3 text-xs font-medium hover:bg-accent">Download reproducible Python script</button><p className="max-w-xl text-[10px] text-muted-foreground">{result.dataset ? "The script asks you to select the original local tabular file and checks its format-aware parser, SHA-256 and mapped complete-row count. It does not embed private rows." : "The script regenerates the seeded mixed table and uses the displayed sklearn steps and parameters. It records the runtime package versions; use those versions for the closest numerical match."} No server endpoint or credentials are included.</p></div>
+          <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={downloadCode} className="min-h-9 rounded-md border border-primary/50 px-3 text-xs font-medium hover:bg-accent">Download reproducible Python script</button><p className="max-w-xl text-[10px] text-muted-foreground">{result.dataset ? "The .py script asks you to select the original local CSV file and checks its SHA-256, eligible-row count, exclusions and blank-feature count. For TSV, TXT or JSON input, export the full artifact notebook, which reproduces format-aware parsing and row accounting. No private rows are embedded." : "The script regenerates the seeded mixed table and uses the displayed sklearn steps and parameters. It records the runtime package versions; use those versions for the closest numerical match."} No server endpoint or credentials are included.</p></div>
           {result.leakage_warning && <div className="rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-xs leading-5 text-red-900 dark:text-red-100"><strong>Why the apparent score is invalid:</strong> preprocessing used rows later scored as holdout, and SelectKBest saw their labels. No independent estimate remains for this split. Turn off leakage and rerun for a training-only fit.</div>}
           <details className="rounded-lg border border-border px-3 py-2 text-xs"><summary className="cursor-pointer font-semibold">Interpretation limits and runtime provenance</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-muted-foreground">{result.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul><p className="mt-3 text-[10px] text-muted-foreground">Pyodide {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.pyodide_version : provenance?.pyodide_version} · Python {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.python_version : provenance?.python_version} · scikit-learn {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.scikit_learn_version : provenance?.scikit_learn_version} · core SHA-256 {provenance?.engine === "ReplayEngine" ? provenance.source_provenance.ml_core_sha256 : provenance?.ml_core_sha256}. {provenance?.engine === "ReplayEngine" ? `Replayed from ${provenance.source_run_id ?? "a prior local run"} at ${provenance.replayed_at}; no computation was rerun.` : "Computed in this browser worker."}</p></details>
         </section>}

@@ -13,6 +13,7 @@ import { clearCsvHandoff, saveCsvHandoff } from "@/lib/datasets/csv-handoff";
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_TABULAR_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain", "text/tab-separated-values", "application/json", "text/json"]);
 const formatBytes = (size: number) => `${new Intl.NumberFormat().format(size)} bytes`;
+const isFiniteMappedDecimal = (value: string) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(value) && Number.isFinite(Number(value));
 
 type LocalDataset = ParsedCsv & { fileName: string; fileSize: number; sha256: string; sourceFile: File };
 type Task = "unsupervised" | "classification" | "regression";
@@ -224,19 +225,38 @@ export function DatasetStudio() {
     ? countTargetValues(localDataset, target)
     : [], [localDataset, task, target]);
   const mappingProfile = useMemo(() => {
-    if (!localDataset || task !== "classification" || !target || selectedFeatures.length < 2) return { completeRows: 0, classNames: [] as string[] };
+    if (!localDataset || task !== "classification" || !target || selectedFeatures.length < 2) return {
+      completeRows: 0, classNames: [], pipelineEligibleRows: 0, pipelineClassNames: [],
+      pipelineMissingFeatureCells: 0, pipelineInvalidFeatureRows: 0, missingTargetRows: 0,
+    };
     const featureIndexes = selectedFeatures.map((name) => localDataset.columns.indexOf(name));
     const targetColumn = localDataset.columns.indexOf(target);
     const labels = new Set<string>();
+    const pipelineLabels = new Set<string>();
+    let pipelineEligibleRows = 0;
+    let pipelineMissingFeatureCells = 0;
+    let pipelineInvalidFeatureRows = 0;
+    let missingTargetRows = 0;
     let completeRows = 0;
     for (const row of localDataset.rows) {
       const values = featureIndexes.map((index) => row[index]?.trim() ?? "");
       const label = row[targetColumn]?.trim() ?? "";
-      if (values.some((value) => !value || !Number.isFinite(Number(value))) || !label) continue;
+      if (!label) { missingTargetRows += 1; continue; }
+      const missingCount = values.filter((value) => !value).length;
+      const invalid = values.some((value) => Boolean(value) && !isFiniteMappedDecimal(value));
+      if (invalid) { pipelineInvalidFeatureRows += 1; continue; }
+      pipelineEligibleRows += 1;
+      pipelineMissingFeatureCells += missingCount;
+      pipelineLabels.add(label);
+      if (missingCount) continue;
       completeRows += 1;
       labels.add(label);
     }
-    return { completeRows, classNames: [...labels].sort((left, right) => left < right ? -1 : left > right ? 1 : 0) };
+    return {
+      completeRows, classNames: [...labels].sort((left, right) => left < right ? -1 : left > right ? 1 : 0),
+      pipelineEligibleRows, pipelineClassNames: [...pipelineLabels].sort((left, right) => left < right ? -1 : left > right ? 1 : 0),
+      pipelineMissingFeatureCells, pipelineInvalidFeatureRows, missingTargetRows,
+    };
   }, [localDataset, task, target, selectedFeatures]);
   const targetCopyColumns = useMemo(() => {
     if (!localDataset || task !== "classification" || !target || targetIndex < 0) return [];
@@ -254,9 +274,9 @@ export function DatasetStudio() {
   const pipelineMappingLimitReason = task !== "classification" ? "Choose Classification to create a mapped pipeline."
     : !target ? "Choose a target column."
       : selectedFeatures.length < 2 || selectedFeatures.length > 10 ? "Choose 2–10 numeric feature columns."
-        : mappingProfile.completeRows < 120 || mappingProfile.completeRows > 1000 ? `A mapped pipeline needs 120–1,000 complete rows; this mapping has ${mappingProfile.completeRows}. No rows are silently sampled.`
-          : mappingProfile.classNames.length !== 2 ? `A mapped pipeline requires exactly two target classes; this mapping has ${mappingProfile.classNames.length}.`
-            : [...selectedFeatures, target, ...mappingProfile.classNames].some((value) => value.length > 128) ? "Feature names, target name and class labels must be at most 128 characters."
+      : mappingProfile.pipelineEligibleRows < 120 || mappingProfile.pipelineEligibleRows > 1000 ? `A mapped pipeline needs 120–1,000 eligible labeled rows; this mapping has ${mappingProfile.pipelineEligibleRows}. Blank numeric features are retained for training-only imputation. No rows are silently sampled.`
+          : mappingProfile.pipelineClassNames.length !== 2 ? `A mapped pipeline requires exactly two target classes among eligible rows; this mapping has ${mappingProfile.pipelineClassNames.length}.`
+            : [...selectedFeatures, target, ...mappingProfile.pipelineClassNames].some((value) => value.length > 128) ? "Feature names, target name and class labels must be at most 128 characters."
               : null;
 
   const chooseTarget = (nextTarget: string) => {
@@ -395,7 +415,7 @@ export function DatasetStudio() {
 
               {task === "classification" && target && <section className="rounded border border-border p-3" aria-label="Local modeling handoff">
                 <h3 className="text-sm font-semibold">Continue with local classification</h3>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">Current mapping: {selectedFeatures.join(", ")} → {target} · {mappingProfile.completeRows} complete rows · {mappingProfile.classNames.length} nonblank classes. The original tabular file and selected mapping move through a one-time same-origin IndexedDB handoff, expire after 15 minutes, and are deleted when a lab reads them. Model execution remains a separate explicit action.</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">Current mapping: {selectedFeatures.join(", ")} → {target} · {mappingProfile.completeRows} complete rows for the basic classifier · {mappingProfile.pipelineEligibleRows} pipeline-eligible rows · {mappingProfile.pipelineMissingFeatureCells} blank feature cells retained for training-only imputation · {mappingProfile.missingTargetRows} blank-target rows and {mappingProfile.pipelineInvalidFeatureRows} rows with malformed nonblank numeric values excluded. The original tabular file and selected mapping move through a one-time same-origin IndexedDB handoff, expire after 15 minutes, and are deleted when a lab reads them. Model execution remains a separate explicit action.</p>
                 {mappingLimitReason && <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">{mappingLimitReason}</p>}
                 <button type="button" disabled={handoffPending || Boolean(mappingLimitReason)} onClick={async () => {
                   setHandoffPending(true);
@@ -410,7 +430,7 @@ export function DatasetStudio() {
                 }} className="mt-3 rounded bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50">{handoffPending ? "Preparing local handoff…" : "Use this dataset in the ML lab"}</button>
                 <div className="mt-3 border-t border-border pt-3">
                   <h4 className="text-xs font-semibold">Build a leakage-safe local pipeline</h4>
-                  <p className="mt-1 text-xs leading-5 text-muted-foreground">This path requires 120–1,000 complete rows and a binary target. The mapped data stays in this browser; preprocessing is fit only after the training split.</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">This path requires 120–1,000 eligible rows and a binary target. Blank numeric feature cells are retained for median imputation fit only on training rows. Blank-target rows and malformed nonblank numeric values are excluded and counted above. The mapped data stays in this browser.</p>
                   {pipelineMappingLimitReason && <p className="mt-2 text-[10px] text-amber-800 dark:text-amber-200">{pipelineMappingLimitReason}</p>}
                   <button type="button" disabled={handoffPending || Boolean(pipelineMappingLimitReason)} onClick={async () => {
                     setHandoffPending(true);

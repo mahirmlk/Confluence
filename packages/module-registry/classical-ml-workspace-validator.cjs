@@ -158,7 +158,7 @@ function validate(request) {
     : operation === "robustness"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "shift_kind", "shift_feature", "shift_value", "positive_prevalence", "random_state"]
     : operation === "uploaded-pipeline"
-      ? ["operation", "source_format", "X", "y", "feature_names", "target_name", "class_names", "source_sha256", "row_ids", "source_row_count", "excluded_row_count", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "random_state"]
+      ? ["operation", "source_format", "X", "y", "feature_names", "target_name", "class_names", "source_sha256", "row_ids", "source_row_count", "excluded_row_count", "excluded_blank_target_count", "excluded_invalid_feature_row_count", "missing_feature_cell_count", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "random_state"]
     : operation === "pipeline"
       ? ["operation", "dataset_kind", "n_samples", "n_features", "scaler", "select_features", "pca_components", "classifier", "hyperparameters", "leakage", "random_state"]
     : operation === "clustering"
@@ -993,8 +993,8 @@ function validate(request) {
     if (!Array.isArray(request.X) || !Number.isInteger(rowCount) || rowCount < 120 || rowCount > MAX_SAMPLES
       || !Number.isInteger(featureCount) || featureCount < 2 || featureCount > 10
       || request.X.some((row) => !Array.isArray(row) || row.length !== featureCount
-        || row.some((value) => !Number.isFinite(value)))) {
-      throw new Error("Mapped pipelines require 120–1,000 complete rows and 2–10 finite numeric features.");
+        || row.some((value) => value !== null && (typeof value !== "number" || !Number.isFinite(value))))) {
+      throw new Error("Mapped pipelines require 120–1,000 eligible rows and 2–10 finite numeric features or null blank cells.");
     }
     if (!Array.isArray(request.y) || request.y.length !== rowCount
       || request.y.some((label) => !Number.isInteger(label) || (label !== 0 && label !== 1))
@@ -1016,6 +1016,11 @@ function validate(request) {
     }
     if (!Number.isInteger(request.source_row_count) || request.source_row_count < rowCount || request.source_row_count > 10_000
       || !Number.isInteger(request.excluded_row_count) || request.excluded_row_count !== request.source_row_count - rowCount
+      || !Number.isInteger(request.excluded_blank_target_count) || request.excluded_blank_target_count < 0
+      || !Number.isInteger(request.excluded_invalid_feature_row_count) || request.excluded_invalid_feature_row_count < 0
+      || request.excluded_blank_target_count + request.excluded_invalid_feature_row_count !== request.excluded_row_count
+      || !Number.isInteger(request.missing_feature_cell_count) || request.missing_feature_cell_count < 0
+      || request.X.flat().filter((value) => value === null).length !== request.missing_feature_cell_count
       || !Array.isArray(request.row_ids) || request.row_ids.length !== rowCount || new Set(request.row_ids).size !== rowCount) {
       throw new Error("Mapped pipeline source row counts and IDs do not match the selected CSV.");
     }

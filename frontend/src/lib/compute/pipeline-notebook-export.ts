@@ -70,7 +70,7 @@ function makeNotebookCells(envelope: RunArtifactEnvelope): Array<Record<string, 
     "",
     `This notebook reads the original ${sourceFormat.toUpperCase()}-format file from a path you choose. It contains the run configuration, source SHA-256, mapping names, held-out row identities, and recorded metrics, but no uploaded feature rows.`,
     "",
-    "The first code cell checks the source hash and mapped complete-row count, then verifies that the stratified holdout has the same source row IDs. It fits the configured sklearn pipeline and prints measured metrics beside the saved run. A different scikit-learn version can produce small numerical differences; the artifact records the original runtime version.",
+    "The first code cell checks the source hash and mapped eligible-row count, then verifies that the stratified holdout has the same source row IDs. Blank targets and malformed nonblank numeric feature values are excluded; blank numeric features are retained and median-imputed by a pipeline fit only on training rows. It prints measured metrics beside the saved run. A different scikit-learn version can produce small numerical differences; the artifact records the original runtime version.",
     "",
     dependencyInstruction,
     "",
@@ -82,6 +82,7 @@ function makeNotebookCells(envelope: RunArtifactEnvelope): Array<Record<string, 
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -189,32 +190,52 @@ if any(name not in headers for name in needed):
 if len(raw_rows) != E["source_row_count"]:
     raise ValueError("Parsed source row count differs from the saved run.")
 X_rows, y_rows, row_ids = [], [], []
+blank_target_rows = invalid_feature_rows = missing_feature_cells = 0
+allow_missing_features = "missing_feature_cell_count" in E
 for source_row_index, row in enumerate(raw_rows):
     label = (row.get(E["target_name"]) or "").strip()
     if not label:
+        blank_target_rows += 1
         continue
-    if label not in E["class_names"]:
-        raise ValueError("The source contains a target class absent from the saved mapping.")
     values = []
+    row_missing_cells = 0
+    valid_numeric_row = True
     for name in E["feature_names"]:
         text = (row.get(name) or "").strip()
+        if not text:
+            values.append(np.nan)
+            row_missing_cells += 1
+            continue
+        if re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", text) is None:
+            valid_numeric_row = False
+            break
         try:
             value = float(text)
         except (TypeError, ValueError):
-            values = []
+            valid_numeric_row = False
             break
         if not np.isfinite(value):
-            values = []
+            valid_numeric_row = False
             break
         values.append(value)
-    if not values:
+    if row_missing_cells and not allow_missing_features:
+        valid_numeric_row = False
+    if not valid_numeric_row:
+        invalid_feature_rows += 1
         continue
+    if label not in E["class_names"]:
+        raise ValueError("The source contains a target class absent from the saved mapping.")
+    missing_feature_cells += row_missing_cells
     X_rows.append(values)
     y_rows.append(E["class_names"].index(label))
     row_ids.append(f"{E['source_sha256']}:{source_row_index}")
 
 if len(X_rows) != E["included_row_count"]:
-    raise ValueError("Mapped complete-row count differs from the saved run.")
+    raise ValueError("Mapped eligible-row count differs from the saved run.")
+if allow_missing_features and (missing_feature_cells != E["missing_feature_cell_count"]
+    or blank_target_rows != E["excluded_blank_target_count"]
+    or invalid_feature_rows != E["excluded_invalid_feature_row_count"]):
+    raise ValueError("Mapped missing-cell or row-exclusion counts differ from the saved run.")
 X = np.asarray(X_rows, dtype=np.float64)
 y = np.asarray(y_rows, dtype=np.int64)
 indices = np.arange(len(y))
@@ -244,6 +265,10 @@ else:
 steps.append(("classifier", estimator))
 model = Pipeline(steps)
 model.fit(X[train_indices], y[train_indices])
+all_missing_train = np.flatnonzero(np.isnan(X[train_indices]).all(axis=0))
+if len(all_missing_train):
+    print("Features with no observed training values; SimpleImputer retains and fills them with 0:",
+          [E["feature_names"][index] for index in all_missing_train])
 prediction = model.predict(X[test_indices])
 scores = model.predict_proba(X[test_indices])
 positive_scores = scores[:, 1]

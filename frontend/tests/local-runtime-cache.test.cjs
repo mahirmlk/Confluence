@@ -14,7 +14,7 @@ const validatorHash = crypto.createHash("sha256").update(validator).digest("hex"
 
 test("runtime asset cache is pinned to Pyodide and the versioned shared core wheel", () => {
   assert.match(serviceWorker, /PYODIDE_VERSION = "0\.27\.7"/);
-  assert.match(serviceWorker, /CORE_WHEEL_PATH = "\/ml-core\/v0\.1\.63\/confluence_ml_core-0\.1\.63-py3-none-any\.whl"/);
+  assert.match(serviceWorker, /CORE_WHEEL_PATH = "\/ml-core\/v0\.1\.64\/confluence_ml_core-0\.1\.64-py3-none-any\.whl"/);
   assert.match(worker, /MAX_CORE_WHEEL_BYTES = 128 \* 1024/u);
   assert.match(worker, /readBoundedResponse\(wheelResponse, MAX_CORE_WHEEL_BYTES\)/u);
   assert.match(serviceWorker, /CLASSICAL_ML_VALIDATOR_PATH = "\/workers\/classical-ml-workspace-validator\.js"/);

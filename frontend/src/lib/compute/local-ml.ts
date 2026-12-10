@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-708e1641267617f1623b28958fd25cdcd168774a1faca094ac53b452be19cdde`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-3f3198bffb2b2760c0bddfa5a76d28eb5b76e60c974dc7b4e5210166a0c1e239`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -540,7 +540,7 @@ export interface LocalPipelineRequest {
 export interface LocalUploadedPipelineRequest {
   operation: "uploaded-pipeline";
   source_format: "csv" | "tsv" | "txt" | "json";
-  X: number[][];
+  X: Array<Array<number | null>>;
   y: number[];
   feature_names: string[];
   target_name: string;
@@ -549,6 +549,9 @@ export interface LocalUploadedPipelineRequest {
   row_ids: string[];
   source_row_count: number;
   excluded_row_count: number;
+  excluded_blank_target_count: number;
+  excluded_invalid_feature_row_count: number;
+  missing_feature_cell_count: number;
   scaler: "standard" | "robust" | "minmax";
   select_features: number;
   pca_components: number;
@@ -583,8 +586,8 @@ export interface LocalPipelineResult {
   schema_version: 1;
   config: { dataset_kind: "signal" | "null" | "mapped-csv"; n_samples: number; n_features: number; scaler: "standard" | "robust" | "minmax"; select_features: number; pca_components: number; classifier: "logistic-regression" | "decision-tree" | "random-forest"; hyperparameters: Record<string, number>; leakage: boolean; random_state: number };
   split: { strategy: string; n_train: number; n_test: number; test_fraction: number; random_state: number; train_indices: number[]; test_indices: number[]; train_row_ids?: string[]; test_row_ids?: string[] };
-  input_schema: { feature_names: string[]; numeric_features: number[]; categorical_features: number[]; target_name: string; class_names: string[]; class_counts: number[]; missing_cells: number };
-  dataset?: { source_sha256: string; source_format: "csv" | "tsv" | "txt" | "json"; feature_names: string[]; target_name: string; class_names: string[]; source_row_count: number; included_row_count: number; excluded_row_count: number } | null;
+  input_schema: { feature_names: string[]; numeric_features: number[]; categorical_features: number[]; target_name: string; class_names: string[]; class_counts: number[]; missing_cells: number; all_missing_fit_features: string[]; all_missing_fit_value: 0 };
+  dataset?: { source_sha256: string; source_format: "csv" | "tsv" | "txt" | "json"; feature_names: string[]; target_name: string; class_names: string[]; source_row_count: number; included_row_count: number; excluded_row_count: number; excluded_blank_target_count: number; excluded_invalid_feature_row_count: number; missing_feature_cell_count: number } | null;
   nodes: LocalPipelineNode[];
   selected_features: string[];
   model_features: string[];

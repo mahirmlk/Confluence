@@ -379,7 +379,7 @@ function validatePipelineEvaluationPayload(payload: Record<string, unknown>): bo
       ? !keysAre(hyperparameters, ["max_depth"]) || !Number.isInteger(hyperparameters.max_depth) || Number(hyperparameters.max_depth) < 1 || Number(hyperparameters.max_depth) > 20
       : !keysAre(hyperparameters, ["n_estimators"]) || !Number.isInteger(hyperparameters.n_estimators) || Number(hyperparameters.n_estimators) < 10 || Number(hyperparameters.n_estimators) > 100) return false;
   const evaluation = payload.evaluation;
-  if (!keysAre(evaluation, ["evaluator_version", "source_sha256", "source_format", "feature_names", "target_name", "class_names", "source_row_count", "included_row_count", "excluded_row_count", "split", "positive_class_id", "score_order", "cases"], ["evaluator_version", "source_sha256", "feature_names", "target_name", "class_names", "source_row_count", "included_row_count", "excluded_row_count", "split", "positive_class_id", "score_order", "cases"])
+  if (!keysAre(evaluation, ["evaluator_version", "source_sha256", "source_format", "feature_names", "target_name", "class_names", "source_row_count", "included_row_count", "excluded_row_count", "excluded_blank_target_count", "excluded_invalid_feature_row_count", "missing_feature_cell_count", "split", "positive_class_id", "score_order", "cases"], ["evaluator_version", "source_sha256", "feature_names", "target_name", "class_names", "source_row_count", "included_row_count", "excluded_row_count", "split", "positive_class_id", "score_order", "cases"])
     || evaluation.evaluator_version !== PIPELINE_EVALUATOR_VERSION || typeof evaluation.source_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(evaluation.source_sha256)
     || (Object.hasOwn(evaluation, "source_format") && !["csv", "tsv", "txt", "json"].includes(String(evaluation.source_format)))
     || !Array.isArray(evaluation.feature_names) || evaluation.feature_names.length !== config.n_features || evaluation.feature_names.some((name) => !boundedText(name, 128) || name.length === 0)
@@ -390,6 +390,13 @@ function validatePipelineEvaluationPayload(payload: Record<string, unknown>): bo
     || !Number.isInteger(evaluation.source_row_count) || Number(evaluation.source_row_count) < 120 || Number(evaluation.source_row_count) > 10_000
     || !Number.isInteger(evaluation.included_row_count) || evaluation.included_row_count !== config.n_samples
     || !Number.isInteger(evaluation.excluded_row_count) || Number(evaluation.excluded_row_count) !== Number(evaluation.source_row_count) - Number(evaluation.included_row_count)
+    || ([evaluation.excluded_blank_target_count, evaluation.excluded_invalid_feature_row_count, evaluation.missing_feature_cell_count].some((count) => count !== undefined)
+      && (!Number.isInteger(evaluation.excluded_blank_target_count) || Number(evaluation.excluded_blank_target_count) < 0
+        || !Number.isInteger(evaluation.excluded_invalid_feature_row_count) || Number(evaluation.excluded_invalid_feature_row_count) < 0
+        || Number(evaluation.excluded_blank_target_count) + Number(evaluation.excluded_invalid_feature_row_count) !== Number(evaluation.excluded_row_count)
+        || !Number.isInteger(evaluation.missing_feature_cell_count) || Number(evaluation.missing_feature_cell_count) < 0
+        || !Array.isArray(evaluation.feature_names)
+        || Number(evaluation.missing_feature_cell_count) > Number(evaluation.included_row_count) * (evaluation.feature_names as unknown[]).length))
     || evaluation.positive_class_id !== 1 || JSON.stringify(evaluation.score_order) !== "[0,1]" || !isRecord(evaluation.split)
     || !keysAre(evaluation.split, ["strategy", "test_fraction", "random_state", "holdout_row_ids"])
     || evaluation.split.strategy !== "stratified random holdout" || evaluation.split.random_state !== 42

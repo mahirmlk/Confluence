@@ -95,7 +95,7 @@ const pipelineRequest = (classifier, hyperparameters) => object({
 const uploadedPipelineRequest = (classifier, hyperparameters) => object({
   operation: constant("uploaded-pipeline"),
   source_format: enumeration("csv", "tsv", "txt", "json"),
-  X: array(array({ type: "number" }, 2, 10), 120, 1000),
+  X: array(array(alternatives({ type: "number" }, { type: "null" }), 2, 10), 120, 1000),
   y: array(integer(0, 1), 120, 1000),
   feature_names: array(string(128, 1), 2, 10, { uniqueItems: true }),
   target_name: string(128, 1),
@@ -104,6 +104,9 @@ const uploadedPipelineRequest = (classifier, hyperparameters) => object({
   row_ids: array(string(70, 66, { pattern: "^[a-f0-9]{64}:[0-9]{1,5}$" }), 120, 1000, { uniqueItems: true }),
   source_row_count: integer(120, 10000),
   excluded_row_count: integer(0, 9880),
+  excluded_blank_target_count: integer(0, 9880),
+  excluded_invalid_feature_row_count: integer(0, 9880),
+  missing_feature_cell_count: integer(0, 10000),
   scaler: enumeration("standard", "robust", "minmax"),
   select_features: integer(1, 10),
   pca_components: integer(0, 10),

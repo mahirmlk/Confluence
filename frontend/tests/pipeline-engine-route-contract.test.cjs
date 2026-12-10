@@ -26,11 +26,13 @@ test("Pipeline Engineering routes schema-v1 pipeline requests through the shared
   const sourceHash = "a".repeat(64);
   const uploaded = {
     operation: "uploaded-pipeline", source_format: "tsv",
-    X: Array.from({ length: 120 }, (_, index) => [index / 10, index % 7]),
+    X: Array.from({ length: 120 }, (_, index) => [index === 0 ? null : index / 10, index % 7]),
     y: Array.from({ length: 120 }, (_, index) => index % 2),
     feature_names: ["measure_a", "measure_b"], target_name: "outcome", class_names: ["negative", "positive"],
     source_sha256: sourceHash, row_ids: Array.from({ length: 120 }, (_, index) => `${sourceHash}:${index}`),
-    source_row_count: 120, excluded_row_count: 0, scaler: "standard", select_features: 2,
+    source_row_count: 120, excluded_row_count: 0, excluded_blank_target_count: 0,
+    excluded_invalid_feature_row_count: 0, missing_feature_cell_count: 1,
+    scaler: "standard", select_features: 2,
     pca_components: 1, classifier: "logistic-regression", hyperparameters: { C: 1 }, random_state: 42,
   };
   assert.equal(validateLabConfig("pipeline-engineering", 1, uploaded).valid, true,

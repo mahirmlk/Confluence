@@ -203,6 +203,7 @@ def _mapped_python_example(dataset: dict, scaler: str, select_features: int, pca
     class_names = repr(dataset["class_names"])
     return f'''import csv
 import hashlib
+import re
 import numpy as np
 from sklearn.decomposition import PCA
 from sklearn.feature_selection import SelectKBest, f_classif
@@ -225,6 +226,9 @@ CLASS_NAMES = {class_names}
 RANDOM_STATE = {random_state}
 EXPECTED_SOURCE_ROWS = {dataset['source_row_count']}
 EXPECTED_INCLUDED_ROWS = {dataset['included_row_count']}
+EXPECTED_MISSING_FEATURE_CELLS = {dataset['missing_feature_cell_count']}
+EXPECTED_BLANK_TARGET_ROWS = {dataset['excluded_blank_target_count']}
+EXPECTED_INVALID_FEATURE_ROWS = {dataset['excluded_invalid_feature_row_count']}
 
 with open(CSV_PATH, "rb") as source:
     source_bytes = source.read()
@@ -242,31 +246,46 @@ if len(rows) != EXPECTED_SOURCE_ROWS:
     raise ValueError("The selected CSV has a different parsed row count.")
 
 X_rows, y_rows = [], []
+blank_target_rows = invalid_feature_rows = missing_feature_cells = 0
+# Blank numeric cells are retained as np.nan; the median is learned on training rows only.
 for row in rows:
     label = (row.get(TARGET_NAME) or "").strip()
     if not label:
+        blank_target_rows += 1
         continue
-    if label not in CLASS_NAMES:
-        raise ValueError("The selected CSV has a target class not recorded in this run.")
     values = []
-    complete_numeric_row = True
+    valid_numeric_row = True
+    row_missing_cells = 0
     for name in FEATURE_NAMES:
         text = (row.get(name) or "").strip()
+        if not text:
+            values.append(np.nan)
+            row_missing_cells += 1
+            continue
+        if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", text) is None:
+            valid_numeric_row = False
+            break
         try:
             value = float(text)
         except (TypeError, ValueError):
-            complete_numeric_row = False
+            valid_numeric_row = False
             break
         if not np.isfinite(value):
-            complete_numeric_row = False
+            valid_numeric_row = False
             break
         values.append(value)
-    if not complete_numeric_row:
-        continue  # Match the browser mapping: incomplete/non-numeric rows are excluded.
+    if not valid_numeric_row:
+        invalid_feature_rows += 1
+        continue  # A malformed nonblank numeric cell excludes the whole row.
+    if label not in CLASS_NAMES:
+        raise ValueError("The selected CSV has a target class not recorded in this run.")
+    missing_feature_cells += row_missing_cells
     X_rows.append(values)
     y_rows.append(CLASS_NAMES.index(label))
 if len(X_rows) != EXPECTED_INCLUDED_ROWS:
-    raise ValueError("The selected CSV does not reproduce the mapped complete-row count.")
+    raise ValueError("The selected CSV does not reproduce the mapped eligible-row count.")
+if missing_feature_cells != EXPECTED_MISSING_FEATURE_CELLS or blank_target_rows != EXPECTED_BLANK_TARGET_ROWS or invalid_feature_rows != EXPECTED_INVALID_FEATURE_ROWS:
+    raise ValueError("The selected CSV does not reproduce the saved missing-cell and row-exclusion counts.")
 X, y = np.asarray(X_rows, dtype=np.float64), np.asarray(y_rows, dtype=np.int64)
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.25, random_state=RANDOM_STATE, stratify=y)
@@ -359,12 +378,18 @@ def run_pipeline_experiment(
         row_ids = mapped_data.get("row_ids")
         values = mapped_data.get("X")
         labels = mapped_data.get("y")
+        excluded_blank_target_count = mapped_data.get("excluded_blank_target_count")
+        excluded_invalid_feature_row_count = mapped_data.get("excluded_invalid_feature_row_count")
         if not isinstance(source_hash, str) or len(source_hash) != 64 or any(char not in "0123456789abcdef" for char in source_hash):
             raise ValueError("Mapped pipeline source hash must be a lowercase SHA-256 digest")
         if isinstance(source_rows, bool) or not isinstance(source_rows, int) or not 120 <= source_rows <= 10_000:
             raise ValueError("Mapped pipeline source must contain 120 through 10,000 parsed rows")
         if isinstance(excluded_rows, bool) or not isinstance(excluded_rows, int) or not 0 <= excluded_rows < source_rows:
             raise ValueError("Mapped pipeline excluded-row count is invalid")
+        if (isinstance(excluded_blank_target_count, bool) or not isinstance(excluded_blank_target_count, int) or excluded_blank_target_count < 0
+            or isinstance(excluded_invalid_feature_row_count, bool) or not isinstance(excluded_invalid_feature_row_count, int) or excluded_invalid_feature_row_count < 0
+            or excluded_blank_target_count + excluded_invalid_feature_row_count != excluded_rows):
+            raise ValueError("Mapped pipeline exclusion reasons must account for every excluded source row")
         if not isinstance(target_name, str) or not 1 <= len(target_name) <= 128:
             raise ValueError("Mapped pipeline target name is invalid")
         if (not isinstance(feature_names, list) or not 2 <= len(feature_names) <= 10
@@ -389,9 +414,9 @@ def run_pipeline_experiment(
         if excluded_rows != source_rows - len(values):
             raise ValueError("Mapped pipeline must account for every excluded source row")
         if any(not isinstance(row, list) or len(row) != len(feature_names)
-            or any(isinstance(value, bool) or not isinstance(value, (int, float, np.number)) or not np.isfinite(value) for value in row)
+            or any(value is not None and (isinstance(value, bool) or not isinstance(value, (int, float, np.number)) or not np.isfinite(value)) for value in row)
             for row in values):
-            raise ValueError("Mapped pipeline features must be rectangular finite numeric values")
+            raise ValueError("Mapped pipeline features must be rectangular finite numbers or null for blank cells")
         if any(isinstance(label, bool) or not isinstance(label, int) or label not in (0, 1) for label in labels):
             raise ValueError("Mapped pipeline labels must use the binary class IDs 0 and 1")
         if set(labels) != {0, 1} or min(labels.count(0), labels.count(1)) < 4:
@@ -404,10 +429,18 @@ def run_pipeline_experiment(
         n_samples = len(y)
         dataset_kind = "mapped-csv"
         include_category = False
+        missing_feature_cell_count = sum(value is None for row in values for value in row)
+        declared_missing_feature_cell_count = mapped_data.get("missing_feature_cell_count", missing_feature_cell_count)
+        if (isinstance(declared_missing_feature_cell_count, bool) or not isinstance(declared_missing_feature_cell_count, int)
+            or declared_missing_feature_cell_count != missing_feature_cell_count):
+            raise ValueError("Mapped pipeline missing-cell count does not match the submitted feature matrix")
         data_lineage = {
             "source_sha256": source_hash, "feature_names": input_names, "target_name": target_name,
             "class_names": list(class_names), "source_row_count": source_rows,
             "included_row_count": len(row_ids), "excluded_row_count": excluded_rows,
+            "excluded_blank_target_count": excluded_blank_target_count,
+            "excluded_invalid_feature_row_count": excluded_invalid_feature_row_count,
+            "missing_feature_cell_count": missing_feature_cell_count,
             "row_ids": list(row_ids),
         }
     classes = np.unique(y)
@@ -418,6 +451,11 @@ def run_pipeline_experiment(
     )
     X_train, X_test = X[train_indices], X[test_indices]
     y_train, y_test = y[train_indices], y[test_indices]
+    imputer_fit_X = X if leakage else X_train
+    all_missing_fit_features = [
+        input_names[index] for index in range(len(input_names))
+        if np.isnan(imputer_fit_X[:, index]).all()
+    ]
 
     max_encoded_features = n_features + (4 if include_category else 0)
     if select_features > max_encoded_features:
@@ -537,7 +575,7 @@ def run_pipeline_experiment(
                 "test_row_ids": [data_lineage["row_ids"][int(index)] for index in test_indices],
             } if data_lineage else {}),
         },
-        "input_schema": {"feature_names": input_names, "numeric_features": numeric_indices, "categorical_features": [] if not include_category else [n_features], "target_name": data_lineage["target_name"] if data_lineage else "class", "class_names": data_lineage["class_names"] if data_lineage else ["0", "1"], "class_counts": class_counts.astype(int).tolist(), "missing_cells": int(np.sum(pd_is_missing(X)))},
+        "input_schema": {"feature_names": input_names, "numeric_features": numeric_indices, "categorical_features": [] if not include_category else [n_features], "target_name": data_lineage["target_name"] if data_lineage else "class", "class_names": data_lineage["class_names"] if data_lineage else ["0", "1"], "class_counts": class_counts.astype(int).tolist(), "missing_cells": int(np.sum(pd_is_missing(X))), "all_missing_fit_features": all_missing_fit_features, "all_missing_fit_value": 0.0},
         "nodes": nodes,
         "selected_features": selected_names,
         "model_features": model_names,
@@ -578,6 +616,9 @@ def run_mapped_csv_pipeline_experiment(
     row_ids: list[str],
     source_row_count: int,
     excluded_row_count: int,
+    excluded_blank_target_count: int,
+    excluded_invalid_feature_row_count: int,
+    missing_feature_cell_count: int | None = None,
     scaler: str = "standard",
     select_features: int = 2,
     pca_components: int = 0,
@@ -595,6 +636,9 @@ def run_mapped_csv_pipeline_experiment(
             "X": X, "y": y, "feature_names": feature_names, "target_name": target_name,
             "class_names": class_names, "source_sha256": source_sha256, "row_ids": row_ids,
             "source_row_count": source_row_count, "excluded_row_count": excluded_row_count,
+            "excluded_blank_target_count": excluded_blank_target_count,
+            "excluded_invalid_feature_row_count": excluded_invalid_feature_row_count,
+            **({} if missing_feature_cell_count is None else {"missing_feature_cell_count": missing_feature_cell_count}),
         },
     )
 

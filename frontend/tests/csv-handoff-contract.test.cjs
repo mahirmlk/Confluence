@@ -89,7 +89,10 @@ test("Dataset Studio offers a bounded pipeline handoff that reuses the one-time 
   assert.match(pipelineLab, /source_format: mappedCsv\.source_format/u);
   assert.match(pipelineLab, /source_format: result\.dataset\.source_format/u);
   assert.match(pipelineLab, /row_ids: mappedCsv\.row_ids/u);
-  assert.match(pipelineLab, /Rows with a blank target or incomplete\/non-numeric mapped feature were excluded/u);
+  assert.match(pipelineLab, /blank feature cells retained for training-only median imputation/u);
+  assert.match(pipelineLab, /excluded_blank_target_count/u);
+  assert.match(pipelineLab, /excluded_invalid_feature_row_count/u);
+  assert.match(pipelineLab, /missing_feature_cell_count/u);
   assert.match(pipelineNotebook, /Path\(input\("Path to the original tabular file: "\)\.strip\(\)\)\.expanduser\(\)/u);
   assert.match(pipelineNotebook, /E\["source_format"\] == "json"/u);
   assert.match(pipelineNotebook, /E\["source_format"\] == "tsv"/u);
@@ -98,6 +101,10 @@ test("Dataset Studio offers a bounded pipeline handoff that reuses the one-time 
   assert.match(pipelineNotebook, /headers = \[name\.strip\(\) for name in original_headers\][\s\S]*?set\(obj\) != set\(original_headers\)/u);  assert.match(pipelineNotebook, /actual_sha256 != E\["source_sha256"\]:/u);
   assert.match(pipelineNotebook, /needed = \[\*E\["feature_names"\], E\["target_name"\]\]/u);
   assert.match(pipelineNotebook, /len\(X_rows\) != E\["included_row_count"\]:/u);
+  assert.match(pipelineNotebook, /allow_missing_features = "missing_feature_cell_count" in E/u);
+  assert.match(pipelineNotebook, /if not valid_numeric_row:[\s\S]*?if label not in E\["class_names"\]:/u);
+  assert.match(pipelineNotebook, /missing_feature_cells != E\["missing_feature_cell_count"\]/u);
+  assert.match(pipelineNotebook, /SimpleImputer retains and fills them with 0/u);
   assert.match(pipelineNotebook, /actual_holdout_ids != expected_holdout_ids/u);
   assert.match(pipelineNotebook, /Nothing in this notebook is run by Confluence\./u);
   assert.match(pipelineLab, /No server endpoint or credentials are included\./u);

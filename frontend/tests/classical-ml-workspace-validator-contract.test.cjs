@@ -26,7 +26,8 @@ const mappedPipelineRequest = {
   y: Array.from({ length: 120 }, (_, index) => index % 2),
   feature_names: ["measure_a", "measure_b"], target_name: "outcome", class_names: ["negative", "positive"],
   source_sha256: sourceHash, row_ids: Array.from({ length: 120 }, (_, index) => `${sourceHash}:${index}`),
-  source_row_count: 122, excluded_row_count: 2,
+  source_row_count: 122, excluded_row_count: 2, excluded_blank_target_count: 1,
+  excluded_invalid_feature_row_count: 1, missing_feature_cell_count: 0,
   scaler: "standard", select_features: 2, pca_components: 1, classifier: "logistic-regression",
   hyperparameters: { C: 1 }, random_state: 42,
 };
@@ -52,12 +53,20 @@ test("all worker operations are represented in the versioned registry discrimina
   assert.equal(validator.isBuiltinClassificationDataset("unknown"), false);
 });
 
-test("mapped CSV pipeline is complete-row, binary, source-bound, and leakage-free at the worker and shared registry", () => {
+test("mapped CSV pipeline retains blank features, audits excluded rows, and remains source-bound and leakage-free", () => {
   const { validateLabConfig: validateWorkspaceConfig } = require("../../packages/module-registry/config-schemas.cjs");
   assert.doesNotThrow(() => validator.validate(mappedPipelineRequest));
   assert.equal(validateWorkspaceConfig("classical-ml-workspace", 1, mappedPipelineRequest).valid, true);
   assert.equal(validateLabConfig("pipeline-engineering", 1, mappedPipelineRequest).valid, true);
   assert.equal(validateLabConfig("pipeline-engineering", 1, { ...mappedPipelineRequest, source_format: "xml" }).valid, false);
+  const withMissing = {
+    ...mappedPipelineRequest,
+    X: mappedPipelineRequest.X.map((row, index) => index === 0 ? [null, ...row.slice(1)] : row),
+    missing_feature_cell_count: 1,
+  };
+  assert.doesNotThrow(() => validator.validate(withMissing));
+  assert.equal(validateWorkspaceConfig("classical-ml-workspace", 1, withMissing).valid, true);
+  assert.equal(validateLabConfig("pipeline-engineering", 1, withMissing).valid, true);
 
   for (const source_format of ["csv", "tsv", "txt", "json"]) {
     assert.doesNotThrow(() => validator.validate({ ...mappedPipelineRequest, source_format }));
@@ -70,6 +79,8 @@ test("mapped CSV pipeline is complete-row, binary, source-bound, and leakage-fre
     { ...mappedPipelineRequest, leakage: true },
     { ...mappedPipelineRequest, class_names: ["a", "b", "c"] },
     { ...mappedPipelineRequest, excluded_row_count: 1 },
+    { ...mappedPipelineRequest, excluded_blank_target_count: 2 },
+    { ...mappedPipelineRequest, missing_feature_cell_count: 1 },
     { ...mappedPipelineRequest, row_ids: mappedPipelineRequest.row_ids.map((id, index) => index === 1 ? `${sourceHash}:00` : id) },
     { ...mappedPipelineRequest, row_ids: mappedPipelineRequest.row_ids.map((id, index) => index === 1 ? `${sourceHash}:0` : id) },
   ];

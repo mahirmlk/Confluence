@@ -77,6 +77,29 @@ test("holdout outcomes are ordered by canonical source IDs and predictions match
   assert.equal(hasValidHoldoutOutcomes({ ...base, test_row_ids: [...base.test_row_ids].reverse() }), false);
 });
 
+test("mapped pipeline audit counters are optional for legacy artifacts and strict for new runs", async () => {
+  const legacy = evaluation();
+  const validNew = { ...legacy, source_row_count: 164, excluded_row_count: 4, excluded_blank_target_count: 3, excluded_invalid_feature_row_count: 1, missing_feature_cell_count: 17 };
+  const base = { evaluator_version: validNew.evaluator_version, source_sha256: validNew.source_sha256,
+    source_row_count: validNew.source_row_count, included_row_count: validNew.included_row_count,
+    excluded_row_count: validNew.excluded_row_count, excluded_blank_target_count: validNew.excluded_blank_target_count,
+    excluded_invalid_feature_row_count: validNew.excluded_invalid_feature_row_count,
+    missing_feature_cell_count: validNew.missing_feature_cell_count, feature_names: validNew.feature_names,
+    target_name: validNew.target_name, class_names: validNew.class_names,
+    test_row_ids: validNew.split.holdout_row_ids, score_order: validNew.score_order,
+    positive_class_id: validNew.positive_class_id, cases: validNew.cases };
+  assert.equal(hasValidHoldoutOutcomes(base), true);
+  assert.equal(hasValidHoldoutOutcomes({ ...base, excluded_invalid_feature_row_count: 0 }), false);
+  assert.equal(hasValidHoldoutOutcomes({ ...base, missing_feature_cell_count: -1 }), false);
+  assert.equal(hasValidHoldoutOutcomes({ ...base, missing_feature_cell_count: undefined }), false,
+    "new audit counters are an all-or-none group");
+  assert.equal(validateGuestLabRunArtifact(await artifact(legacy)).valid, true,
+    "legacy artifacts without audit counters remain readable");
+  const validated = validateGuestLabRunArtifact(await artifact(validNew));
+  assert.equal(validated.valid, true);
+  if (validated.valid) assert.equal(validated.artifact.payload.evaluation.missing_feature_cell_count, 17);
+});
+
 test("unsupported metrics and case failures remain unavailable or lower coverage, never zero-filled", () => {
   const cases = evaluation();
   cases.cases[3] = { row_id: cases.cases[3].row_id, status: "failed", reason: "model score unavailable" };

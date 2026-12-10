@@ -19,6 +19,10 @@ export type PipelineEvaluation = {
   source_row_count: number;
   included_row_count: number;
   excluded_row_count: number;
+  /** Added in the nullable-feature pipeline revision; absent on older local artifacts. */
+  excluded_blank_target_count?: number;
+  excluded_invalid_feature_row_count?: number;
+  missing_feature_cell_count?: number;
   split: {
     strategy: string;
     test_fraction: number;
@@ -55,6 +59,10 @@ export function hasValidHoldoutOutcomes(input: {
   source_sha256: string;
   source_row_count: number;
   included_row_count: number;
+  excluded_row_count?: number;
+  excluded_blank_target_count?: number;
+  excluded_invalid_feature_row_count?: number;
+  missing_feature_cell_count?: number;
   feature_names: string[];
   target_name: string;
   class_names: string[];
@@ -65,10 +73,19 @@ export function hasValidHoldoutOutcomes(input: {
 }): boolean {
   const ids = input.test_row_ids;
   const cases = input.cases;
+  const auditCounters = [input.excluded_blank_target_count, input.excluded_invalid_feature_row_count, input.missing_feature_cell_count];
+  if (auditCounters.some((count) => count !== undefined) && auditCounters.some((count) => count === undefined)) return false;
   if (input.evaluator_version !== PIPELINE_EVALUATOR_VERSION || !/^[a-f0-9]{64}$/.test(input.source_sha256)
     || !Number.isInteger(input.source_row_count) || !Number.isInteger(input.included_row_count)
     || input.source_row_count < 120 || input.source_row_count > 10_000
     || input.included_row_count < 120 || input.included_row_count > 1000 || input.included_row_count > input.source_row_count
+    || (input.excluded_row_count !== undefined && input.source_row_count - input.included_row_count !== input.excluded_row_count)
+    || (input.excluded_blank_target_count !== undefined && (!Number.isInteger(input.excluded_blank_target_count) || input.excluded_blank_target_count < 0))
+    || (input.excluded_invalid_feature_row_count !== undefined && (!Number.isInteger(input.excluded_invalid_feature_row_count) || input.excluded_invalid_feature_row_count < 0))
+    || (input.excluded_blank_target_count !== undefined && input.excluded_invalid_feature_row_count !== undefined
+      && input.excluded_blank_target_count + input.excluded_invalid_feature_row_count !== input.source_row_count - input.included_row_count)
+    || (input.missing_feature_cell_count !== undefined && (!Number.isInteger(input.missing_feature_cell_count) || input.missing_feature_cell_count < 0 || !Array.isArray(input.feature_names)
+      || input.missing_feature_cell_count > input.included_row_count * input.feature_names.length))
     || !Array.isArray(input.feature_names) || input.feature_names.length < 2 || input.feature_names.length > 10
     || input.feature_names.some((name) => typeof name !== "string" || name.length < 1 || name.length > 128)
     || new Set(input.feature_names).size !== input.feature_names.length
@@ -194,6 +211,9 @@ export function pipelineEvaluationCompatibilityKey(evaluation: PipelineEvaluatio
     source_row_count: evaluation.source_row_count,
     included_row_count: evaluation.included_row_count,
     excluded_row_count: evaluation.excluded_row_count,
+    excluded_blank_target_count: evaluation.excluded_blank_target_count,
+    excluded_invalid_feature_row_count: evaluation.excluded_invalid_feature_row_count,
+    missing_feature_cell_count: evaluation.missing_feature_cell_count,
     split: evaluation.split,
     positive_class_id: evaluation.positive_class_id,
     score_order: evaluation.score_order,
