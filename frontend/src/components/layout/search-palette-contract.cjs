@@ -10,6 +10,7 @@ const STATIC_PAGES = [
   { label: "Algorithm encyclopedia", href: "/algorithms", hint: "Page" },
   { label: "Learning resources", href: "/resources", hint: "Page" },
   { label: "Dataset Studio", href: "/datasets", hint: "Tool" },
+  { label: "Grounded Copilot", href: "/labs/copilot", hint: "Tool" },
   { label: "Learn foundations", href: "/learn", hint: "Page" },
 ];
 

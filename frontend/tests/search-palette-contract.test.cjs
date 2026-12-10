@@ -24,6 +24,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/labs/reinforcement": "../src/app/labs/reinforcement/page.tsx",
     "/resources": "../src/app/resources/page.tsx",
     "/datasets": "../src/app/datasets/page.tsx",
+    "/labs/copilot": "../src/app/labs/copilot/page.tsx",
     "/labs/neural": "../src/app/labs/neural/page.tsx",
     "/labs/ml/logistic-regression": "../src/app/labs/ml/logistic-regression/page.tsx",
     "/labs/ml/classical": "../src/app/labs/ml/classical/page.tsx",
@@ -48,7 +49,7 @@ test("palette pages point only to routes that exist in the current app", () => {
   const staticPages = [
     ["Home", "/"], ["Interactive labs", "/labs"], ["Launch ML visualizer", "/app"],
     ["Algorithm encyclopedia", "/algorithms"], ["Learning resources", "/resources"],
-    ["Dataset Studio", "/datasets"], ["Learn foundations", "/learn"],
+    ["Dataset Studio", "/datasets"], ["Grounded Copilot", "/labs/copilot"], ["Learn foundations", "/learn"],
   ];
   assert.deepEqual(PALETTE_PAGES.map(({ label, href }) => [label, href]), [
     ...staticPages,

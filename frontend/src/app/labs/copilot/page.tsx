@@ -134,7 +134,7 @@ export default function CopilotPage() {
               {selectedRun && <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3 text-sm">
                 <div><dt className="text-xs text-muted-foreground">Algorithm</dt><dd className="mt-1 font-medium">{selectedRun.config.algorithm}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Dataset</dt><dd className="mt-1 font-medium">{selectedRun.config.dataset_name}</dd></div>
-                <div><dt className="text-xs text-muted-foreground">C</dt><dd className="mt-1 font-medium">{selectedRun.config.hyperparameters.C}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">C</dt><dd className="mt-1 font-medium">{selectedRun.config.algorithm === "logistic-regression" ? selectedRun.config.hyperparameters.C : "—"}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Noise / samples</dt><dd className="mt-1 font-medium">{selectedRun.config.noise} / {selectedRun.config.n_samples}</dd></div>
                 <div className="col-span-2"><dt className="text-xs text-muted-foreground">Run ID</dt><dd className="mt-1 break-all font-mono text-xs">{selectedRun.id}</dd></div>
                 <div className="col-span-2"><dt className="text-xs text-muted-foreground">Runtime</dt><dd className="mt-1 text-xs">Pyodide {selectedRun.provenance.pyodide_version} · Python {selectedRun.provenance.python_version} · scikit-learn {selectedRun.provenance.scikit_learn_version}</dd></div>
