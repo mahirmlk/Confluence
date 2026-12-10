@@ -62,13 +62,11 @@ export interface components {
             }[];
         };
         WorkspaceProjectCreate: {
-            /** Format: uuid */
             id: string;
             name: string;
         };
         WorkspaceProjectCreateResult: {
             project: {
-                /** Format: uuid */
                 id: string;
                 name: string;
                 revision: number;

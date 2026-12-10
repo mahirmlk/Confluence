@@ -298,7 +298,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
         setCloudProjectId(selectedCloudProjectId);
         setCloudRuns(persistenceReady && selectedCloudProjectId ? await listCloudRuns(selectedCloudProjectId) : []);
         setCloudExperimentsProjectId("");
-        if (!experimentMetadataReady || !selectedCloudProjectId || selectedCloudProjectId === DEFAULT_GUEST_PROJECT_ID) {
+        if (!experimentMetadataReady || !selectedCloudProjectId) {
           setCloudExperiments([]);
         }
       } else {
@@ -324,7 +324,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
 
   useEffect(() => {
     if (!cloudConfigured || !cloudExperimentMetadataEnabled || cloudSession.status !== "signed-in" || !cloudSession.session.user.emailVerified
-      || !cloudProjectId || cloudProjectId === DEFAULT_GUEST_PROJECT_ID) {
+      || !cloudProjectId) {
       setCloudExperiments([]);
       setCloudExperimentsProjectId("");
       return;
@@ -445,13 +445,15 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
 
   const createCloudProjectFromLocal = async () => {
     const localProject = projects.find((project) => project.id === projectId);
-    if (!localProject || localProject.id === DEFAULT_GUEST_PROJECT_ID) {
-      setCloudError("Create or select a named local project before creating its cloud project. The default project is created by an explicit run sync.");
+    if (!localProject) {
+      setCloudError("Select a local project before creating its cloud metadata record.");
       return;
     }
     if (cloudProjects.some((project) => project.id === localProject.id)) {
       setCloudProjectId(localProject.id);
-      setCloudError("This local project already has a cloud project. Select it below to manage its cloud name and runs.");
+      setCloudNotice(localProject.id === DEFAULT_GUEST_PROJECT_ID
+        ? "The built-in project already has a cloud metadata record. Select it below to sync experiment metadata; its name and local data remain unchanged."
+        : "This local project already has a cloud project. Select it below to manage its cloud name and runs.");
       return;
     }
     setBusy(true);
@@ -461,7 +463,9 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
       const created = await createCloudProjectMetadata(localProject);
       await refreshCloud(created.id);
       setCloudProjectNameDraft(created.name);
-      setCloudNotice("Cloud project is available for this local project. No local runs were uploaded.");
+      setCloudNotice(localProject.id === DEFAULT_GUEST_PROJECT_ID
+        ? "The built-in My experiments project is now available for explicit metadata sync. No local runs or artifacts were uploaded."
+        : "Cloud project is available for this local project. No local runs were uploaded.");
     } catch (createError) {
       try {
         if (await refreshCloud(localProject.id)) {
@@ -593,8 +597,8 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
   };
 
   const syncExperimentMetadata = async (experiment: GuestExperiment) => {
-    if (projectId === DEFAULT_GUEST_PROJECT_ID || cloudProjectId !== projectId || cloudExperimentsProjectId !== cloudProjectId) {
-      setCloudError("Select the matching named cloud project before syncing experiment metadata. No run or artifact data is included.");
+    if (cloudProjectId !== projectId || cloudExperimentsProjectId !== cloudProjectId) {
+      setCloudError("Select the matching cloud project before syncing experiment metadata. No run or artifact data is included.");
       return;
     }
     const draft = experimentDrafts[experiment.id];
@@ -645,7 +649,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
 
   const importCloudExperimentMetadata = async (remote: CloudExperimentManifest) => {
     if (remote.deleted_at) return;
-    if (projectId === DEFAULT_GUEST_PROJECT_ID || cloudProjectId !== projectId || cloudExperimentsProjectId !== cloudProjectId || remote.project_id !== projectId) {
+    if (cloudProjectId !== projectId || cloudExperimentsProjectId !== cloudProjectId || remote.project_id !== projectId) {
       setCloudError("Select the matching local and cloud project before importing experiment metadata.");
       return;
     }
@@ -702,7 +706,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
   const deleteCloudExperiment = async (experiment: CloudExperimentManifest) => {
     if (experiment.deleted_at) return;
     if (!matchingExperimentCloudProject || cloudExperimentsProjectId !== cloudProjectId || experiment.project_id !== cloudProjectId) {
-      setCloudError("Select the matching named local and cloud project and refresh its metadata before deleting.");
+      setCloudError("Select the matching local and cloud project and refresh its metadata before deleting.");
       return;
     }
     if (!window.confirm(`Delete the private cloud metadata for “${experiment.title}”? This creates a tombstone. Local experiment metadata, runs, and artifacts in this browser remain unchanged.`)) return;
@@ -1117,7 +1121,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
 
   const selectedCloudProject = cloudProjects.find((project) => project.id === cloudProjectId) ?? null;
   const selectedLocalProject = projects.find((project) => project.id === projectId) ?? null;
-  const canCreateCloudProject = Boolean(selectedLocalProject && selectedLocalProject.id !== DEFAULT_GUEST_PROJECT_ID
+  const canCreateCloudProject = Boolean(selectedLocalProject
     && !cloudProjects.some((project) => project.id === selectedLocalProject.id));
   const matchingCloudLocalProject = selectedCloudProject ? projects.find((project) => project.id === selectedCloudProject.id) : null;
   const selectedCloudLocalAlignmentNeeded = Boolean(selectedCloudProject && (
@@ -1128,7 +1132,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
     ? runs.filter((run) => (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) === selectedCloudProject.id).length
     : 0;
   const matchingExperimentCloudProject = Boolean(selectedCloudProject && selectedCloudProject.id === projectId
-    && cloudExperimentsProjectId === cloudProjectId && projectId !== DEFAULT_GUEST_PROJECT_ID);
+    && cloudExperimentsProjectId === cloudProjectId);
   const canDeleteCloudProject = Boolean(selectedCloudProject && selectedCloudProject.id !== DEFAULT_GUEST_PROJECT_ID
     && cloudExperimentsProjectId === cloudProjectId && selectedCloudProject.runCount === 0 && !cloudExperiments.some((experiment) => experiment.deleted_at === null)
     && (!matchingCloudLocalProject || matchingCloudLocalProject.name === selectedCloudProject.name));
@@ -1177,7 +1181,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
         <button type="button" onClick={() => void createExperiment()} disabled={busy || Boolean(activeDraftId) || projectExperiments.length >= 50} className="rounded-md border border-border px-2 py-1.5 text-xs hover:bg-accent disabled:opacity-50">Create experiment</button>
         {activeExperiment && <button type="button" onClick={() => void createExperiment(activeExperiment.id)} disabled={busy || Boolean(activeDraftId) || projectExperiments.length >= 50} className="rounded-md border border-border px-2 py-1.5 text-xs hover:bg-accent disabled:opacity-50">Branch experiment</button>}
         {projectId !== DEFAULT_GUEST_PROJECT_ID && <button type="button" onClick={() => void removeProject()} disabled={busy || projectRuns.length > 0 || projectDrafts.length > 0 || projectExperiments.length > 0} className="rounded-md border border-border px-2 py-1.5 text-xs text-destructive hover:bg-accent disabled:opacity-50">Delete empty project</button>}
-        <p className="text-[10px] text-muted-foreground">Local runs and experiment groups remain primary. Experiment names, baselines, notes, tags and drafts stay in this browser until you explicitly sync metadata for a named project; the built-in “My experiments” project remains local. Run snapshots upload only after you choose Sync. Uploaded CSV snapshots include the mapped feature values and encoded target labels.</p>
+        <p className="text-[10px] text-muted-foreground">Local runs and experiment groups remain primary. Experiment names, baselines, notes, tags and drafts stay in this browser until you explicitly sync metadata for the matching project. The built-in “My experiments” project can be explicitly registered for metadata sync; that does not move local data. Run snapshots upload only after you choose Sync. Uploaded CSV snapshots include the mapped feature values and encoded target labels.</p>
       </div>
 
       <div className="mt-2 rounded border border-border bg-background/60 p-2" aria-label="Optional private cloud sync">
@@ -1200,7 +1204,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
           </>}
         </div>
         {cloudConfigured && cloudIdentityEnabled && (cloudExperimentMetadataEnabled || cloudPersistenceEnabled) && cloudSession.status === "signed-in" && cloudSession.session.user.emailVerified && <>
-          <p className="mt-1 text-[10px] text-muted-foreground">Cloud project names and experiment metadata are private account data. Experiment titles, notes, tags, baseline references and branch relationships sync only after you choose an experiment sync action for a named project. Deleted experiment metadata stays as a tombstone until account deletion; each project retains at most 5,000 experiment records. Run snapshots and artifacts are separate: they are sent only by explicit run sync/download controls. Uploaded outputs are client-reported and are not independently recomputed by the Worker.</p>
+          <p className="mt-1 text-[10px] text-muted-foreground">Cloud project names and experiment metadata are private account data. Experiment titles, notes, tags, baseline references and branch relationships sync only after you choose an experiment sync action for a matching project, including the built-in “My experiments” project after you explicitly register it. Deleted experiment metadata stays as a tombstone until account deletion; each project retains at most 5,000 experiment records. Run snapshots and artifacts are separate: they are sent only by explicit run sync/download controls. Uploaded outputs are client-reported and are not independently recomputed by the Worker.</p>
           <div className="mt-2 flex flex-wrap items-end gap-2" role="group" aria-label="Private cloud project management">
             {cloudProjects.length > 0 && <label className="flex items-center gap-2 text-[10px] font-medium" htmlFor="cloud-project-select">Cloud project
               <select id="cloud-project-select" value={cloudProjectId} disabled={busy} onChange={(event) => { cloudProjectIdRef.current = event.target.value; setCloudProjectId(event.target.value); }} className="max-w-xs rounded border border-border bg-background px-2 py-1 text-xs font-normal disabled:opacity-60">
@@ -1235,9 +1239,9 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-[10px] font-semibold">Private experiment metadata · {cloudExperiments.filter((item) => item.deleted_at === null).length} active</h3>
-                <p className="mt-0.5 text-[10px] text-muted-foreground">Metadata sync is explicit and requires the selected named local project to match the cloud project ID. “My experiments” stays local. Runs and artifacts are never sent by these controls.</p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">Metadata sync is explicit and requires the selected local project to match the cloud project ID. Register “My experiments” first if you want to sync its metadata. Runs and artifacts are never sent by these controls.</p>
               </div>
-              {cloudProjectId && cloudProjectId !== DEFAULT_GUEST_PROJECT_ID && <button type="button" onClick={() => void refreshCloudExperimentList(cloudProjectId).catch((loadError: unknown) => { setCloudError(loadError instanceof Error ? loadError.message : String(loadError)); })} disabled={busy} className="rounded border border-border px-2 py-1 text-[10px] hover:bg-accent disabled:opacity-50">Refresh experiment metadata</button>}
+              {cloudProjectId && <button type="button" onClick={() => void refreshCloudExperimentList(cloudProjectId).catch((loadError: unknown) => { setCloudError(loadError instanceof Error ? loadError.message : String(loadError)); })} disabled={busy} className="rounded border border-border px-2 py-1 text-[10px] hover:bg-accent disabled:opacity-50">Refresh experiment metadata</button>}
             </div>
             {projectExperiments.length > 0 && <ul className="mt-2 space-y-1" aria-label="Local experiment metadata">
               {projectExperiments.map((experiment) => {

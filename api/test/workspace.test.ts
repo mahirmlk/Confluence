@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AuthEnvironment, D1Binding, D1PreparedStatement } from "../src/auth.js";
-import { createProject, deleteExperiment, deletePrivateAccount, deleteProject, deleteRun, getRun, listProjects, listRuns, parseSyncBatch, renameProject, syncBatch, upsertExperiment, WorkspaceError } from "../src/workspace.js";
+import { createProject, deleteExperiment, deletePrivateAccount, deleteProject, deleteRun, getRun, listProjects, listRuns, parseSyncBatch, renameProject, syncBatch, upsertExperiment, WorkspaceError, WorkspaceExperimentUpsertSchema, WorkspaceProjectCreateSchema, WorkspaceProjectListSchema } from "../src/workspace.js";
 
 const runId = "d73cb2f2-46bf-4af4-8f21-a26a3c778e01";
 const parentId = "8ef2444e-44cc-4d87-b934-0e58886ee100";
@@ -840,6 +840,29 @@ test("private project create retries are idempotent and IDs stay owner-scoped", 
   await assert.rejects(createProject(env, "user-a", { ...input, name: "Other" }),
     (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_ID_CONFLICT");
   assert.equal((await createProject(env, "user-b", input)).created, true);
+});
+
+test("the built-in project can be explicitly registered for D1-only experiment metadata", async () => {
+  const { DB } = memoryEnv();
+  const metadataOnlyEnv = { DB } as AuthEnvironment & { DB: MemoryD1 };
+  assert.equal(WorkspaceProjectCreateSchema.safeParse({ id: "default", name: "My experiments" }).success, true);
+  assert.equal(WorkspaceProjectCreateSchema.safeParse({ id: "default", name: "Different name" }).success, false);
+  assert.equal(WorkspaceExperimentUpsertSchema.safeParse(experimentInput({ project_id: "default" })).success, true);
+  assert.equal(WorkspaceProjectListSchema.safeParse({ projects: [
+    { id: "default", name: "Legacy run-created name", revision: 1, createdAt: "2026-12-10T12:00:00.000Z", runCount: 0 },
+  ] }).success, true);
+  assert.equal(parseSyncBatch({ project: { id: "default", name: "Legacy run-created name" }, runs: [{ run: makeRun(), parentRunId: null }] }).project.name,
+    "Legacy run-created name");
+
+  await assert.rejects(upsertExperiment(metadataOnlyEnv, "user-a", runId, experimentInput({ project_id: "default" })),
+    (error: unknown) => error instanceof WorkspaceError && error.code === "PROJECT_NOT_FOUND");
+  assert.equal(DB.projects.size, 0, "experiment sync must not implicitly create a cloud project");
+  const project = await createProject(metadataOnlyEnv, "user-a", { id: "default", name: "My experiments" });
+  const saved = await upsertExperiment(metadataOnlyEnv, "user-a", runId, experimentInput({ project_id: "default" }));
+  assert.equal(project.project.id, "default");
+  assert.equal(saved.result.experiment.project_id, "default");
+  assert.equal(DB.experiments.get(`user-a:${runId}`)?.projectId, "default");
+  assert.equal(DB.runs.size, 0);
 });
 
 test("project rename uses optimistic revisions and protects the default project", async () => {

@@ -34,6 +34,7 @@ const EXPERIMENT_STORE_NAME = "experiments";
 const LAB_ARTIFACT_STORE_NAME = "lab_artifacts";
 const DB_VERSION = 9;
 export const DEFAULT_GUEST_PROJECT_ID = "default";
+export const DEFAULT_GUEST_PROJECT_NAME = "My experiments";
 
 export interface GuestClassificationRunConfig {
   family: "classification";
@@ -1981,7 +1982,7 @@ export async function listGuestProjects(): Promise<GuestProject[]> {
         && /^[0-9a-f-]{36}$/i.test(project.id)
         && typeof project.name === "string" && project.name.length > 0 && project.name.length <= 60
         && Number.isFinite(Date.parse(project.created_at)));
-      resolve([{ schema_version: 1 as const, id: DEFAULT_GUEST_PROJECT_ID, name: "My experiments", created_at: "1970-01-01T00:00:00.000Z" }, ...projects]
+      resolve([{ schema_version: 1 as const, id: DEFAULT_GUEST_PROJECT_ID, name: DEFAULT_GUEST_PROJECT_NAME, created_at: "1970-01-01T00:00:00.000Z" }, ...projects]
         .sort((left, right) => left.id === DEFAULT_GUEST_PROJECT_ID ? -1 : right.id === DEFAULT_GUEST_PROJECT_ID ? 1 : left.name.localeCompare(right.name)));
     };
     request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not read guest projects."), "Could not read guest projects."));
@@ -3319,7 +3320,7 @@ export async function saveGuestRun(input: CreateGuestRunInput, projectId = DEFAU
 /** Import a downloaded snapshot without recomputing or changing its immutable run ID. */
 export async function importGuestRunSnapshot(run: GuestRunSnapshot, parentRunId: string | null = null, project?: GuestProject, experimentId: string | null = null): Promise<void> {
   validateSavedRunForExport(run);
-  const destination = project ?? { schema_version: 1 as const, id: DEFAULT_GUEST_PROJECT_ID, name: "My experiments", created_at: "1970-01-01T00:00:00.000Z" };
+  const destination = project ?? { schema_version: 1 as const, id: DEFAULT_GUEST_PROJECT_ID, name: DEFAULT_GUEST_PROJECT_NAME, created_at: "1970-01-01T00:00:00.000Z" };
   if (destination.schema_version !== 1 || (destination.id !== DEFAULT_GUEST_PROJECT_ID && !/^[0-9a-f-]{36}$/i.test(destination.id))
     || !destination.name.trim() || destination.name.length > 60 || !Number.isFinite(Date.parse(destination.created_at))) {
     throw new Error("The downloaded cloud project does not match the local project contract.");

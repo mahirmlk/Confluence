@@ -12,11 +12,14 @@ export const MAX_ACCOUNT_RUN_BYTES = 10 * 1024 * 1024;
 export const MAX_ACCOUNT_RUNS = 25;
 export const MAX_EXPERIMENTS_PER_PROJECT = 50;
 export const MAX_EXPERIMENT_HISTORY_PER_PROJECT = 5_000;
+export const DEFAULT_WORKSPACE_PROJECT_ID = "default";
+export const DEFAULT_WORKSPACE_PROJECT_NAME = "My experiments";
 const SYNC_LEASE_TTL_MS = 30 * 60 * 1000;
 const MAX_ACTIVE_SYNC_LEASES = 2;
 
 const Finite = z.number().finite();
 const Uuid = z.uuid();
+const ProjectId = z.union([z.literal(DEFAULT_WORKSPACE_PROJECT_ID), Uuid]);
 const REGISTERED_MODULE_IDS = new Set<string>((LAB_MODULES as Array<{ id: string }>).map(({ id }) => id));
 const ModuleId = z.string().min(1).max(80).refine((id) => REGISTERED_MODULE_IDS.has(id));
 const Point = z.tuple([Finite, Finite]);
@@ -140,12 +143,14 @@ const Snapshot = z.strictObject({
 });
 
 export const SyncBatchSchema = z.strictObject({
-  project: z.strictObject({ id: z.union([z.literal("default"), Uuid]), name: z.string().trim().min(1).max(60).refine((name) => !/[\u0000-\u001f\u007f]/.test(name)) }),
+  project: z.strictObject({ id: ProjectId, name: z.string().trim().min(1).max(60).refine((name) => !/[\u0000-\u001f\u007f]/.test(name)) }),
   runs: z.array(z.strictObject({ run: Snapshot, parentRunId: Uuid.nullable() })).min(1).max(MAX_SYNC_BATCH_RUNS),
 });
-export const WorkspaceProjectCreateSchema = z.strictObject({
-  id: Uuid, name: z.string().trim().min(1).max(60).refine((name) => !/[\u0000-\u001f\u007f]/.test(name)),
-});
+const ProjectName = z.string().trim().min(1).max(60).refine((name) => !/[\u0000-\u001f\u007f]/.test(name));
+export const WorkspaceProjectCreateSchema = z.union([
+  z.strictObject({ id: z.literal(DEFAULT_WORKSPACE_PROJECT_ID), name: z.literal(DEFAULT_WORKSPACE_PROJECT_NAME) }),
+  z.strictObject({ id: Uuid, name: ProjectName }),
+]);
 export const WorkspaceProjectRenameSchema = z.strictObject({
   expectedRevision: z.number().int().positive(), name: z.string().trim().min(1).max(60).refine((name) => !/[\u0000-\u001f\u007f]/.test(name)),
 });
@@ -158,7 +163,10 @@ const WorkspaceProjectManifestSchema = z.strictObject({
   createdAt: z.iso.datetime(),
 });
 export const WorkspaceProjectCreateResultSchema = z.strictObject({
-  project: WorkspaceProjectManifestSchema,
+  project: z.union([
+    z.strictObject({ id: z.literal(DEFAULT_WORKSPACE_PROJECT_ID), name: z.literal(DEFAULT_WORKSPACE_PROJECT_NAME), revision: z.number().int().positive(), createdAt: z.iso.datetime() }),
+    WorkspaceProjectManifestSchema,
+  ]),
   created: z.boolean(),
 });
 export const WorkspaceProjectRenameResultSchema = z.strictObject({ project: WorkspaceProjectManifestSchema });
@@ -168,7 +176,7 @@ export const WorkspaceProjectDeleteResultSchema = z.strictObject({
 });
 
 export const RunManifestSchema = z.strictObject({
-  id: Uuid, projectId: z.union([z.literal("default"), Uuid]), parentRunId: Uuid.nullable(), title: z.string().min(1).max(80),
+  id: Uuid, projectId: ProjectId, parentRunId: Uuid.nullable(), title: z.string().min(1).max(80),
   schemaVersion: z.literal(1), payloadSha256: z.string().regex(/^[a-f0-9]{64}$/), payloadBytes: z.number().int().positive().max(MAX_SYNC_RUN_BYTES),
   createdAt: z.iso.datetime(), syncedAt: z.iso.datetime(), status: z.enum(["pending", "ready", "deleting"]),
 });
@@ -178,7 +186,7 @@ export const SyncBatchResultSchema = z.strictObject({
 });
 export const WorkspaceProjectListSchema = z.strictObject({
   projects: z.array(z.strictObject({
-    id: z.union([z.literal("default"), Uuid]), name: z.string().min(1).max(60), revision: z.number().int().positive(), createdAt: z.iso.datetime(),
+    id: ProjectId, name: z.string().min(1).max(60), revision: z.number().int().positive(), createdAt: z.iso.datetime(),
     runCount: z.number().int().nonnegative(),
   })).max(11),
 });
@@ -189,7 +197,7 @@ const ExperimentTags = z.array(z.string().trim().min(1).max(30).refine((tag) => 
   .refine((tags) => new Set(tags.map((tag) => tag.toLowerCase())).size === tags.length);
 export const WorkspaceExperimentUpsertSchema = z.strictObject({
   schema_version: z.literal(1),
-  project_id: Uuid,
+  project_id: ProjectId,
   module_id: ModuleId,
   title: ExperimentTitle,
   notes: ExperimentNotes,
@@ -203,7 +211,7 @@ export const WorkspaceExperimentUpsertSchema = z.strictObject({
 export const WorkspaceExperimentManifestSchema = z.strictObject({
   schema_version: z.literal(1),
   id: Uuid,
-  project_id: Uuid,
+  project_id: ProjectId,
   module_id: ModuleId,
   title: z.string().min(1).max(80),
   notes: z.string().max(2000),
@@ -997,7 +1005,7 @@ export async function listExperiments(env: AuthEnvironment, ownerId: string, url
     }
   }
   const projectId = url.searchParams.get("projectId");
-  if (!projectId || !Uuid.safeParse(projectId).success) throw new WorkspaceError(400, "INVALID_PROJECT_ID", "A cloud project ID is required.");
+  if (!projectId || !ProjectId.safeParse(projectId).success) throw new WorkspaceError(400, "INVALID_PROJECT_ID", "A cloud project ID is required.");
   const rawLimit = url.searchParams.get("limit") ?? "50";
   if (!/^\d{1,2}$/.test(rawLimit) || Number(rawLimit) < 1 || Number(rawLimit) > 50) throw new WorkspaceError(400, "INVALID_PAGE_SIZE", "Experiment page size must be from 1 to 50.");
   const limit = Number(rawLimit);

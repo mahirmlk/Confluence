@@ -11,7 +11,12 @@ const cloudClient = fs.readFileSync(path.join(root, "src/lib/workspace/cloud-syn
 test("cloud experiment controls keep metadata sync explicit, revision-aware, and separate from run payloads", () => {
   assert.match(source, /cloudExperimentMetadataEnabled/);
   assert.match(source, /capabilities\.experimentMetadata === "configured-private-metadata"/);
-  assert.match(source, /selectedCloudProject\.id === projectId && projectId !== DEFAULT_GUEST_PROJECT_ID/);
+  assert.match(source, /selectedCloudProject\.id === projectId/);
+  assert.match(source, /built-in “My experiments” project can be explicitly registered/u);
+  assert.match(source, /if \(cloudProjectId !== projectId \|\| cloudExperimentsProjectId !== cloudProjectId\)/u);
+  assert.match(source, /if \(cloudProjectId !== projectId \|\| cloudExperimentsProjectId !== cloudProjectId \|\| remote\.project_id !== projectId\)/u);
+  assert.match(cloudClient, /projectId !== "default" && !UUID_PATTERN\.test\(projectId\)/u);
+  assert.match(cloudClient, /value\.project_id === "default" \|\| UUID_PATTERN\.test\(value\.project_id\)/u);
   assert.match(source, /onClick=\{\(\) => void syncExperimentMetadata\(experiment\)\}/);
   assert.match(source, /syncCloudExperimentMetadata\(experiment, experiment\.cloud_revision \?\? null\)/);
   assert.match(source, /markGuestExperimentCloudSynced\(experiment\.id, submittedUpdatedAt, saved\.revision\)/);

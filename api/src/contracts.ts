@@ -245,7 +245,7 @@ export const OPENAPI_DOCUMENT = {
       get: {
         operationId: "listPrivateExperiments",
         parameters: [
-          { name: "projectId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "projectId", in: "query", required: true, schema: { anyOf: [{ type: "string", enum: ["default"] }, { type: "string", format: "uuid" }] } },
           { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 50, default: 50 } },
           { name: "cursor", in: "query", schema: { type: "string" } },
         ],

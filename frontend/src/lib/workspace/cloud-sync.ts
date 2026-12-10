@@ -45,7 +45,7 @@ function hasOnlyKeys(value: Record<string, unknown>, expected: readonly string[]
 function isProjectManifest(value: unknown, includeRunCount: boolean): boolean {
   if (!isRecord(value)) return false;
   const keys = includeRunCount ? ["id", "name", "revision", "createdAt", "runCount"] : ["id", "name", "revision", "createdAt"];
-  const validId = typeof value.id === "string" && (includeRunCount && value.id === "default"
+  const validId = typeof value.id === "string" && (value.id === "default"
     || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.id));
   return hasOnlyKeys(value, keys)
     && validId
@@ -67,6 +67,9 @@ function parseCloudProjectList(value: unknown): CloudProjectListResponse {
 function parseCloudProjectCreate(value: unknown): CloudProjectCreateResponse {
   if (!isRecord(value) || !hasOnlyKeys(value, ["project", "created"]) || !isProjectManifest(value.project, false) || typeof value.created !== "boolean") {
     throw new Error("The cloud service returned an invalid project-create response.");
+  }
+  if (isRecord(value.project) && value.project.id === "default" && value.project.name !== "My experiments") {
+    throw new Error("The cloud service returned a noncanonical built-in project-create response.");
   }
   return value as CloudProjectCreateResponse;
 }
@@ -98,7 +101,7 @@ function isCloudExperimentManifest(value: unknown): value is CloudExperimentMani
   const tags = value.tags;
   return value.schema_version === 1
     && typeof value.id === "string" && UUID_PATTERN.test(value.id)
-    && typeof value.project_id === "string" && UUID_PATTERN.test(value.project_id)
+    && typeof value.project_id === "string" && (value.project_id === "default" || UUID_PATTERN.test(value.project_id))
     && value.module_id === "classical-ml-workspace"
     && typeof value.title === "string" && value.title.length >= 1 && value.title.length <= 80 && value.title.trim() === value.title
     && typeof value.notes === "string" && value.notes.length <= 2000 && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value.notes)
@@ -246,7 +249,7 @@ const MAX_CLOUD_EXPERIMENT_PAGES = 100;
 const MAX_CLOUD_EXPERIMENTS = 5000;
 
 export async function listCloudExperiments(projectId: string): Promise<CloudExperimentManifest[]> {
-  if (!UUID_PATTERN.test(projectId)) throw new Error("Select a valid cloud project before loading experiments.");
+  if (projectId !== "default" && !UUID_PATTERN.test(projectId)) throw new Error("Select a valid cloud project before loading experiments.");
   const experiments: CloudExperimentManifest[] = [];
   const ids = new Set<string>();
   const cursors = new Set<string>();
