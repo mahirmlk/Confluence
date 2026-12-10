@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "vectors" | "matrices" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -429,6 +429,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded tokenizer-position worker reuses deterministic byte-level BPE and returns at most 32 merge steps (64 compact before/after states) for local playback; no model or network is used."
         : experiment.moduleId === "generative-diffusion"
         ? "The bounded analytic diffusion worker is available; the run is a known-mixture simulation, not a trained model."
+        : experiment.moduleId === "flow-matching"
+          ? "The bounded flow-matching worker integrates the exact analytic velocity field for a declared Gaussian-mixture target; no network is trained."
         : experiment.moduleId === "vectors"
           ? "The bounded vector-geometry worker is available; results use the existing double-precision formulas."
         : experiment.moduleId === "matrices"
@@ -467,6 +469,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the tokenizer lesson's declared 2,048-byte corpus, 512-byte input, and 32-merge bound. The 64 before/after states use compact frames of at most four bounded chunks each. Corpus, input, merge-count, position, or selection edits start a bounded worker run; playback selects stored frames locally. Device time and memory remain unmeasured."
         : labModule.id === "generative-diffusion"
         ? "This is the diffusion lab's declared sample, step, and seed bound; execution time and memory are not estimated for this device."
+        : labModule.id === "flow-matching"
+          ? "This is the flow-matching section's declared particle, step, and seed bound; execution time and memory are not estimated for this device."
         : labModule.id === "vectors"
           ? "This is the vector lesson's declared two-dimensional input bound; execution time and memory are not estimated for this device."
         : labModule.id === "matrices"
@@ -621,6 +625,18 @@ export class JavaScriptEngine implements ComputeEngine {
         && typeof options.betaEnd === "number" && Number.isFinite(options.betaEnd) && options.betaEnd >= 0.02 && options.betaEnd < 0.5
         && Number.isInteger(options.sampleCount) && (options.sampleCount as number) >= 64 && (options.sampleCount as number) <= 512
         && Number.isInteger(options.seed) && (options.seed as number) >= 0 && (options.seed as number) <= 2_147_483_647;
+    }
+    if (moduleId === "flow-matching") {
+      if (Object.keys(request).length !== 1 || !Object.hasOwn(request, "options")) return false;
+      const rawOptions = request.options;
+      if (typeof rawOptions !== "object" || rawOptions === null || Array.isArray(rawOptions) || Object.getPrototypeOf(rawOptions) !== Object.prototype) return false;
+      const options = rawOptions as Record<string, unknown>;
+      if (Object.keys(options).length !== 5 || !["targetId", "particleCount", "steps", "method", "seed"].every((key) => Object.hasOwn(options, key))) return false;
+      return (options.targetId === "two-blobs" || options.targetId === "shifted-blob")
+        && Number.isInteger(options.particleCount) && (options.particleCount as number) >= 32 && (options.particleCount as number) <= 512
+        && Number.isInteger(options.steps) && (options.steps as number) >= 8 && (options.steps as number) <= 64
+        && (options.method === "euler" || options.method === "midpoint")
+        && Number.isInteger(options.seed) && (options.seed as number) >= 0 && (options.seed as number) <= 9_999;
     }
     if (moduleId === "vectors") {
       if (Object.keys(request).length !== 2 || !Object.hasOwn(request, "vectorA") || !Object.hasOwn(request, "vectorB")) return false;
