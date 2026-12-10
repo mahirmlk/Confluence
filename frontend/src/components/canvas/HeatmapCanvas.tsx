@@ -118,7 +118,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     const value = grid[bounded.row]?.[bounded.column];
     if (typeof value !== "number" || !Number.isFinite(value)) return `Grid row ${bounded.row + 1}, column ${bounded.column + 1}: value unavailable.`;
     const coordinates = gridBounds
-      ? `; x ${String(gridBounds.x_min + ((bounded.column + 0.5) / gridColumns) * (gridBounds.x_max - gridBounds.x_min)}, y ${String(gridBounds.y_min + ((bounded.row + 0.5) / gridRows) * (gridBounds.y_max - gridBounds.y_min))}`
+      ? `; x ${String(gridBounds.x_min + ((bounded.column + 0.5) / gridColumns) * (gridBounds.x_max - gridBounds.x_min))}, y ${String(gridBounds.y_min + ((bounded.row + 0.5) / gridRows) * (gridBounds.y_max - gridBounds.y_min))}`
       : "";
     return `Grid row ${bounded.row + 1}, column ${bounded.column + 1}${coordinates}; plotted value ${String(value)}.`;
   }, [clampCell, grid, gridBounds, gridColumns, gridRows]);
