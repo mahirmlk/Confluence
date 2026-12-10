@@ -1198,6 +1198,7 @@ export function guestRunMetricsCsv(run: GuestRunSnapshot): string {
   const rows: [string, string, string][] = [];
 
   if (run.config.family === "clustering") {
+    if (!("metrics" in run.result)) throw new Error("The saved cluster metrics are missing.");
     const metrics = run.result.metrics;
     const entries: [string, string, number | undefined][] = [
       ["Silhouette coefficient", "unitless", metrics.silhouette],
@@ -1213,7 +1214,7 @@ export function guestRunMetricsCsv(run: GuestRunSnapshot): string {
     for (const [name, unit, value] of entries) {
       rows.push([name, unit, value === undefined ? "" : String(value)]);
     }
-  } else if (run.config.family === "dim-reduction") {
+  } else if (run.config.family === "dim-reduction" && "info" in run.result) {
     const info = run.result.info;
     const variance = info.explained_variance;
     if (Array.isArray(variance)) {
