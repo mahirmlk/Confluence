@@ -3021,6 +3021,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
   const showMetricsBtn = family === "classification" || family === "regression" || family === "clustering";
   const learnAccuracyAnswer = family === "classification" && classMetrics && Number.isFinite(classMetrics.accuracy)
+    && classMetrics.accuracy >= 0 && classMetrics.accuracy <= 1
     ? classMetrics.accuracy
     : null;
 
@@ -3048,18 +3049,27 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
           <p className="mt-1 text-xs text-muted-foreground">{audienceModeIntro} {algorithmInfo?.label ?? algorithm}: {algorithmInfo?.description ?? "The selected algorithm computes an output from the chosen data."}</p>
           <ol className="mt-2 grid gap-1 text-xs leading-5 sm:grid-cols-3" aria-label="Guided experiment steps">
             <li><span className="font-semibold">1. Notice:</span> choose the data and model, then note which patterns the plot should preserve.</li>
-            <li><span className="font-semibold">2. Predict:</span> before opening results, estimate whether the held-out accuracy will reach 80%.</li>
+            <li><span className="font-semibold">2. Predict:</span> before opening results, estimate whether accuracy on examples kept out of model fitting will reach 80%.</li>
             <li><span className="font-semibold">3. Check:</span> run the model, open Metrics, then change one setting and compare the new evaluation.</li>
           </ol>
           <div className="mt-2 rounded border border-border/70 px-2.5 py-2 text-xs leading-5" aria-label="Prediction question">
-            <p><span className="font-semibold">Prediction question:</span> On the current classifier’s held-out evaluation, did it correctly classify at least 80% of examples?</p>
+            <p><span className="font-semibold">Prediction question:</span> On the current classifier’s evaluation of examples kept out of model fitting, did it correctly classify at least 80%?</p>
             {learnAccuracyAnswer === null
               ? <p className="mt-1 text-muted-foreground">Answer unavailable until current classification metrics finish. Open Metrics to calculate them; this question does not use a preset answer.</p>
               : <details className="mt-1">
                   <summary className="w-fit cursor-pointer font-medium underline underline-offset-2">Reveal answer from this run</summary>
-                  <p className="mt-1">{learnAccuracyAnswer >= 0.8 ? "Yes" : "No"}: held-out accuracy is {(learnAccuracyAnswer * 100).toFixed(1)}% ({learnAccuracyAnswer >= 0.8 ? "at least" : "below"} 80%). Accuracy is the share classified correctly; it can hide poor results for a less common class, so also inspect per-class precision and recall.</p>
+                  <p className="mt-1">{learnAccuracyAnswer >= 0.8 ? "Yes" : "No"}: accuracy, the share classified correctly in the examples kept out of model fitting, is {(learnAccuracyAnswer * 100).toFixed(1)}% ({learnAccuracyAnswer >= 0.8 ? "at least" : "below"} 80%). Accuracy can hide poor results for a less common class, so also inspect per-class precision and recall.</p>
                 </details>}
           </div>
+          {family === "classification" && <details className="mt-1 text-[11px] text-muted-foreground">
+            <summary className="w-fit cursor-pointer underline underline-offset-2">Glossary</summary>
+            <dl className="mt-1 grid gap-x-3 gap-y-1 sm:grid-cols-[max-content_1fr]">
+              <dt className="font-medium text-foreground">Held-out examples</dt><dd>Examples excluded from model fitting and used afterward to evaluate predictions.</dd>
+              <dt className="font-medium text-foreground">Accuracy</dt><dd>Correct predictions divided by all evaluated examples. With uneven class counts, this can hide weak results for a smaller class.</dd>
+              <dt className="font-medium text-foreground">Precision</dt><dd>Of the examples predicted as a class, the share that truly belong to that class.</dd>
+              <dt className="font-medium text-foreground">Recall</dt><dd>Of the examples that truly belong to a class, the share the model finds.</dd>
+            </dl>
+          </details>}
           <p className="mt-1 text-[11px] text-muted-foreground">A concept path about sigmoid and thresholds is also available at <a className="underline underline-offset-2" href="/learn">Learn</a>. This mode works without AI Copilot or an account.</p>
         </section>
       )}
