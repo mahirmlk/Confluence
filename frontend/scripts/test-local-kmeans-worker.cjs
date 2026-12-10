@@ -476,6 +476,34 @@ test("Benchmark Suite enforces the MLP row ceiling before runtime initialization
   assert.equal(harness.fetchCount, 0, "MLP over-cap work is rejected before Pyodide or the shared wheel loads");
 });
 
+test("local Benchmark Suite reuses the shared bounded classifier factory for newly exposed algorithms", async () => {
+  const algorithms = ["poly-svm", "extra-trees", "adaboost", "qda", "perceptron"];
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 215, request: {
+    operation: "benchmark-suite", algorithms, datasets: ["blobs"], noise: 0.3, n_samples: 60,
+  } });
+  const result = harness.messages.find((message) => message.request_id === 215 && message.type === "result");
+  assert.ok(result, JSON.stringify(harness.messages));
+  assert.deepEqual(result.result.results.map((item) => item.algorithm), algorithms);
+  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
+  const computeCode = harness.pythonRuns.find((code) => code.includes("run_classification_benchmark"));
+  assert.ok(computeCode, "new benchmark algorithms use the extracted Python benchmark implementation");
+  assert.match(computeCode, /run_classification_benchmark\(X, y, request\["algorithms"\]\)/u);
+});
+
+test("Benchmark Suite applies ensemble fit multipliers and rejects excessive work before runtime initialization", async () => {
+  const harness = createHarness();
+  await harness.dispatch({ type: "run", request_id: 216, request: {
+    operation: "benchmark-suite", algorithms: ["extra-trees", "adaboost"],
+    datasets: ["blobs", "moons", "circles", "iris"], noise: 0.3, n_samples: 400,
+  } });
+  const error = harness.messages.find((message) => message.request_id === 216 && message.type === "error");
+  assert.ok(error, JSON.stringify(harness.messages));
+  assert.match(error.message, /exceeds the local fit budget/u);
+  assert.equal(harness.computationCount, 0, "excessive ensemble work is rejected before entering shared Python computation");
+  assert.equal(harness.fetchCount, 0, "excessive ensemble work is rejected before Pyodide or the shared wheel loads");
+});
+
 test("Algorithm Race rejects unsupported models and oversized work before runtime initialization", async () => {
   for (const request of [
     { algorithms: ["decision-tree"] },

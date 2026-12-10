@@ -769,15 +769,32 @@ function validate(request) {
       throw new Error("Local Benchmark MLP is limited to 250 rows per dataset; reduce the sample count or remove MLP.");
     }
     const svmCount = request.algorithms.filter((algorithm) => ["rbf-svm", "linear-svm", "poly-svm"].includes(algorithm)).length;
+    const ensembleEstimators = { "random-forest": 100, "extra-trees": 100, adaboost: 50, "gradient-boosting": 100 };
+    const ensembleFitWork = request.datasets.length * request.algorithms.reduce((total, algorithm) =>
+      total + request.n_samples ** 2 * (ensembleEstimators[algorithm] ?? 0), 0);
+    const classCounts = request.datasets.map((dataset) => {
+      const classCount = LOCAL_SYNTHETIC_CLASS_COUNTS[dataset] ?? LOCAL_BUILTIN_CLASSIFICATION_DATASETS[dataset]?.classCount;
+      if (!classCount) throw new Error("The local benchmark dataset has no reviewed class-count bound.");
+      return classCount;
+    });
+    // LogisticRegression has max_iter=1000; its bounded two-feature optimizer
+    // work scales with rows and classes rather than only with row count squared.
+    const logisticFitWork = request.algorithms.includes("logistic-regression")
+      ? classCounts.reduce((total, classCount) => total + request.n_samples * 1000 * 2 * classCount, 0)
+      : 0;
+    // The existing benchmark factory fixes these defaults. A conservative
+    // quadratic-per-estimator proxy bounds their repeated tree fitting.
+    const perceptronCalibrationWork = request.algorithms.includes("perceptron")
+      ? classCounts.reduce((total, classCount) => total + request.n_samples * 1000 * 3 * 2 * classCount, 0)
+      : 0;
     const mlpFitPredictionWork = request.algorithms.includes("mlp")
       ? request.datasets.reduce((total, dataset) => {
         const classCount = LOCAL_SYNTHETIC_CLASS_COUNTS[dataset] ?? LOCAL_BUILTIN_CLASSIFICATION_DATASETS[dataset]?.classCount;
-        if (!classCount) throw new Error("The local benchmark dataset has no reviewed class-count bound.");
         return total + request.n_samples * 500 * 4 * (2 * 100 + classCount * 100 + 100 + classCount);
       }, 0)
       : 0;
     const work = request.datasets.length * (request.algorithms.length * request.n_samples ** 2 + svmCount * request.n_samples ** 3 * 5)
-      + mlpFitPredictionWork;
+      + ensembleFitWork + logisticFitWork + perceptronCalibrationWork + mlpFitPredictionWork;
     if (work > 600_000_000) throw new Error("This Benchmark selection exceeds the local fit budget; reduce datasets, rows, or selected algorithms.");
     return { ...request, operation, algorithms: [...request.algorithms], datasets: [...request.datasets] };
   }

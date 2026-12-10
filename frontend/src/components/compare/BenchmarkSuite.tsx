@@ -12,7 +12,7 @@ interface BenchmarkSuiteProps {
 }
 
 const LOCAL_DATASETS = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"]);
-const LOCAL_ALGORITHMS = new Set(["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "random-forest", "gradient-boosting", "gaussian-nb", "mlp"]);
+const LOCAL_ALGORITHMS = new Set(["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron", "mlp"]);
 type DisplayBenchmarkResult = Omit<BenchmarkResult, "accuracy" | "train_time" | "pred_time" | "peak_memory_kb" | "error"> & {
   accuracy: number | null;
   train_time: number | null;
@@ -151,8 +151,10 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
   }, [artifactContext]);
 
   const algoLabels: Record<string, string> = {
-    "logistic-regression": "LR", "knn": "KNN", "decision-tree": "DT", "rbf-svm": "SVM",
-    "random-forest": "RF", "gradient-boosting": "GB", "gaussian-nb": "NB", "mlp": "MLP",
+    "logistic-regression": "LR", "knn": "KNN", "decision-tree": "DT", "rbf-svm": "SVM (RBF)",
+    "linear-svm": "SVM (linear)", "poly-svm": "SVM (poly)", "random-forest": "RF",
+    "extra-trees": "Extra Trees", "adaboost": "AdaBoost", "gradient-boosting": "GB",
+    "gaussian-nb": "NB", "qda": "QDA", "perceptron": "Perceptron", "mlp": "MLP",
   };
 
   const algoScores: Record<string, number> = {};
@@ -217,7 +219,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
           className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
         />
         <p id="benchmark-sample-help" className="text-[10px] leading-4 text-muted-foreground">
-          Every selected model uses the same seeded dataset rows. Local runs allow 60–400 rows; selecting MLP limits the count to 250 rows per dataset. Its existing 500-iteration estimator may also require fewer datasets or models to stay within the worker budget.
+          Every selected model uses the same seeded dataset rows. Local runs allow 60–400 rows; selecting MLP limits the count to 250 rows per dataset. SVM probability fitting and ensembles use higher work multipliers, so the worker may require fewer rows, datasets, or models to stay within budget.
         </p>
       </div>
 

@@ -17,7 +17,7 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   const catalog = read("../packages/module-registry/index.cjs");
 
   assert.match(component, /operation: "benchmark-suite"/u);
-  assert.match(component, /const LOCAL_ALGORITHMS = new Set\(\[[\s\S]*?"mlp"\]\)/u);
+  assert.match(component, /const LOCAL_ALGORITHMS = new Set\(\[[\s\S]*?"poly-svm"[\s\S]*?"extra-trees"[\s\S]*?"adaboost"[\s\S]*?"qda"[\s\S]*?"perceptron"[\s\S]*?"mlp"\]\)/u);
   assert.match(component, /const \[nSamples, setNSamples\] = useState\(300\)/u);
   assert.match(component, /id="benchmark-sample-count"[\s\S]*?min=\{60\}[\s\S]*?max=\{selectedAlgos\.includes\("mlp"\) \? 250 : 400\}/u);
   assert.match(component, /selectedAlgos\.includes\("mlp"\) && nSamples > 250/u);
@@ -41,11 +41,17 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   assert.match(component, /title=\{r\?\.error/u);
   assert.match(component, /error\?: string \| null/u);
   assert.match(worker, /const request = validate\(rawRequest\)/u);
-  assert.match(validator, /operation === "benchmark-suite"[\s\S]*?"perceptron", "mlp"/u);
+  assert.match(validator, /operation === "benchmark-suite"[\s\S]*?"poly-svm"[\s\S]*?"extra-trees"[\s\S]*?"adaboost"[\s\S]*?"qda"[\s\S]*?"perceptron", "mlp"/u);
   assert.match(validator, /mlpFitPredictionWork[\s\S]*?request\.n_samples \* 500 \* 4 \* \(2 \* 100 \+ classCount \* 100 \+ 100 \+ classCount\)/u);
   assert.match(validator, /request\.algorithms\.includes\("mlp"\) && request\.n_samples > 250/u);
   assert.match(validator, /LOCAL_SYNTHETIC_CLASS_COUNTS\[dataset\] \?\? LOCAL_BUILTIN_CLASSIFICATION_DATASETS\[dataset\]\?\.classCount/u);
   assert.match(validator, /operation === "benchmark-suite"[\s\S]*?request\.n_samples > 400[\s\S]*?work > 600_000_000/u);
+  assert.match(validator, /const ensembleEstimators = \{ "random-forest": 100, "extra-trees": 100, adaboost: 50, "gradient-boosting": 100 \}/u);
+  assert.match(validator, /request\.n_samples \*\* 2 \* \(ensembleEstimators\[algorithm\] \?\? 0\)/u);
+  assert.match(validator, /request\.n_samples \* 1000 \* 2 \* classCount/u);
+  assert.match(validator, /request\.n_samples \* 1000 \* 3 \* 2 \* classCount/u);
+  assert.match(component, /SVM probability fitting and ensembles use higher work multipliers/u);
+  assert.match(read("src/components/compare/shared.ts"), /"linear-svm", "poly-svm"[\s\S]*?"extra-trees", "adaboost"[\s\S]*?"qda", "perceptron", "mlp"/u);
   assert.match(worker, /run_classification_benchmark/u);
   assert.match(core, /MLPClassifier\([\s\S]*?hidden_layer_sizes=\(100,\)[\s\S]*?max_iter=500[\s\S]*?random_state=42/u);
   assert.match(core, /"peak_memory_kb": None/u);
