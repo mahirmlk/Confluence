@@ -25,7 +25,7 @@ test("catalogued dedicated-worker routes expose executable versioned config sche
     "agent-workflow", "agent-evaluation",
     "neural-network",
     "pipeline-engineering", "logistic-regression",
-    "generative-diffusion", "vectors", "forecasting", "reinforcement-learning",
+    "generative-diffusion", "vectors", "matrices", "forecasting", "reinforcement-learning",
     "retrieval", "text-generation", "computer-vision", "inference-efficiency",
   ];
   for (const moduleId of schemaModules) {
@@ -36,6 +36,9 @@ test("catalogued dedicated-worker routes expose executable versioned config sche
   }
 
   assert.deepEqual(validateLabConfig("vectors", 1, { vectorA: [3, 4], vectorB: [4, 0] }), { valid: true, version: 1 });
+  assert.deepEqual(validateLabConfig("matrices", 1, { matrix: [[2, 1], [1, 2]], vector: [1, 3] }), { valid: true, version: 1 });
+  assert.equal(validateLabConfig("matrices", 1, { matrix: [[3.5, 1], [1, 2]], vector: [1, 3] }).valid, false);
+  assert.equal(validateLabConfig("matrices", 1, { matrix: [[2, 1], [1, 2]], vector: [1, 3], executable: "run()" }).valid, false);
   assert.deepEqual(validateLabConfig("agent-workflow", 1, { query: "find evidence" }), { valid: true, version: 1 });
   assert.deepEqual(validateLabConfig("agent-evaluation", 1, {}), { valid: true, version: 1 });
   assert.deepEqual(validateLabConfig("neural-network", 1, { config: {

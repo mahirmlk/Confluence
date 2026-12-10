@@ -2,6 +2,7 @@ import { unwrapRunArtifactEnvelope, type RunArtifactEnvelope } from "./run-artif
 import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_EVALUATOR_VERSION, type MetricValue, type PipelineEvaluation } from "./pipeline-evaluation.ts";
 import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "../forecast/baselines.mjs";
 import { inspectVectors, type VectorInspection } from "../math/vector-core.mjs";
+import { inspectMatrixTransform, type MatrixTransformInspection } from "../math/matrix-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
@@ -13,7 +14,7 @@ import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts"
 import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -261,6 +262,29 @@ function validateVectors(payload: Record<string, unknown>, provenance: Record<st
   } catch { return false; }
 }
 
+function validateMatrices(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["matrix", "vector"])
+    || provenance.algorithm !== "matrices" || provenance.seed !== undefined) return false;
+  const isBoundedRow = (value: unknown, bound: number): boolean => Array.isArray(value) && value.length === 2
+    && Object.keys(value).length === 2 && Object.keys(value).every((key, index) => key === String(index))
+    && value.every((component) => isFiniteNumber(component) && Math.abs(component) <= bound);
+  const isBoundedMatrix = (value: unknown): boolean => Array.isArray(value) && value.length === 2
+    && Object.keys(value).length === 2 && Object.keys(value).every((key, index) => key === String(index))
+    && value.every((row) => isBoundedRow(row, 3));
+  if (!isBoundedMatrix(payload.config.matrix) || !isBoundedRow(payload.config.vector, 5)) return false;
+  try {
+    const expected = inspectMatrixTransform(
+      payload.config.matrix as [[number, number], [number, number]],
+      payload.config.vector as [number, number],
+    );
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validateTextGeneration(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
   const config = payload.config;
@@ -452,6 +476,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                 ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateForecastAnomaly(payload, envelope.provenance)
                 : envelope.module_id === "vectors"
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateVectors(payload, envelope.provenance)
+                : envelope.module_id === "matrices"
+                  ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateMatrices(payload, envelope.provenance)
                   : envelope.module_id === "text-generation"
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
                     : envelope.module_id === "tokenizer-position"
@@ -539,6 +565,24 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
     return {
       compatible: true,
       reason: "Both snapshots use the same deterministic 2D dot-product, norm, distance, angle, and projection formulas. Input vectors may differ; undefined zero-vector metrics stay unavailable.",
+      metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
+    };
+  }
+  if (baseline.module_id === "matrices") {
+    const before = baseline.payload.result as unknown as MatrixTransformInspection;
+    const after = candidate.payload.result as unknown as MatrixTransformInspection;
+    const definitions: Array<[string, number | null, number | null, string]> = [
+      ["Transformed component x₁", before.transformedVector[0], after.transformedVector[0], "dimensionless"],
+      ["Transformed component x₂", before.transformedVector[1], after.transformedVector[1], "dimensionless"],
+      ["Determinant", before.determinant, after.determinant, "dimensionless"],
+      ["Trace", before.trace, after.trace, "dimensionless"],
+      ["Rank", before.rank, after.rank, "dimensionless"],
+      ["Frobenius norm", before.frobeniusNorm, after.frobeniusNorm, "dimensionless"],
+      ["Inverse check deviation", before.inverseCheckMaxDeviation, after.inverseCheckMaxDeviation, "dimensionless"],
+    ];
+    return {
+      compatible: true,
+      reason: "Both snapshots use the same deterministic 2×2 transform, determinant, trace, rank and inverse-check formulas. Matrices and vectors may differ; singular snapshots report an unavailable inverse check instead of a numeric substitute.",
       metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
     };
   }
