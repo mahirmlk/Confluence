@@ -12,6 +12,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:lessons": "node --test tests/lesson-contract.test.cjs",
+    "test:audience-learn-guidance": "node --test tests/audience-learn-guidance.test.cjs",
     "test:education-local-explanations": "node --test tests/education-local-explanations.test.mjs",
     "test:local-python-code": "node --test tests/local-python-code.test.mjs",
     "test:neural": "node --test tests/neural-engine.test.cjs",
