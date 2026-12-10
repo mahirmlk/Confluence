@@ -9,12 +9,16 @@ const engineSource = fs.readFileSync(path.join(__dirname, "../src/lib/compute/ex
 
 test("Neural Lab resolves its catalogued TensorFlow engine after a runtime CPU canary", () => {
   assert.match(source, /new TensorFlowEngine\(/u);
+  assert.match(source, /const estimateEngine = useMemo\(\(\) => new TensorFlowEngine\(/u);
+  assert.match(source, /estimateEngine\.estimate\(experiment\)\.then\(/u);
+  assert.match(source, /if \(current\) setComputeEstimate\(estimate\)/u);
   assert.match(source, /await engine\.probeRuntime\(controller\.signal\)/u);
   assert.match(source, /new ComputeEngineRegistry\(\)/u);
   assert.match(source, /moduleId: "neural-network"/u);
   assert.match(source, /tensorflowProbePassed: true/u);
   assert.match(source, /for await \(const workerEvent of engine\.execute\(/u);
   assert.match(source, /abortRef\.current\.abort\(\)/u);
+  assert.match(source, /ComputeEstimateNote estimate=\{computeEstimate\}/u);
 });
 
 test("TensorFlow worker accepts only the declared run, cancellation, probe, and config fields", () => {

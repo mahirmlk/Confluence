@@ -336,7 +336,12 @@ function matchesSchema(schema, value) {
     if (schema.minItems !== undefined && value.length < schema.minItems) return false;
     if (schema.maxItems !== undefined && value.length > schema.maxItems) return false;
     if (schema.uniqueItems && new Set(value).size !== value.length) return false;
-    if (schema.items && !value.every((entry) => matchesSchema(schema.items, entry))) return false;
+    // Array iteration helpers skip holes. Reject sparse arrays so a request
+    // can't pass validation in memory but change shape when JSON-serialized.
+    for (let index = 0; index < value.length; index++) {
+      if (!Object.hasOwn(value, index)) return false;
+      if (schema.items && !matchesSchema(schema.items, value[index])) return false;
+    }
   }
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
     const properties = schema.properties ?? {};

@@ -384,11 +384,32 @@ export function NeuralLab() {
   const [finalResult, setFinalResult] = useState<FinalResult | null>(null);
   const [completedRunId, setCompletedRunId] = useState<string | null>(null);
   const [completedConfig, setCompletedConfig] = useState<TrainingConfig | null>(null);
+  const estimateEngine = useMemo(() => new TensorFlowEngine(() => new Worker(new URL("./training.worker.ts", import.meta.url), {
+    type: "module",
+    name: "confluence-neural-training-estimate",
+  })), []);
   const engineRef = useRef<TensorFlowEngine | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const runIdRef = useRef<string | null>(null);
   const computePhaseRef = useRef<"probing" | "executing" | null>(null);
   const running = status === "running" || status === "canceling";
+
+  useEffect(() => {
+    let current = true;
+    const experiment = {
+      moduleId: "neural-network",
+      runId: "neural-estimate",
+      attemptId: "neural-estimate",
+      request: { config },
+      preference: "local-only" as const,
+    };
+    void estimateEngine.estimate(experiment).then((estimate) => {
+      if (current) setComputeEstimate(estimate);
+    }).catch(() => {
+      if (current) setComputeEstimate(null);
+    });
+    return () => { current = false; };
+  }, [config, estimateEngine]);
 
   const stopWorker = useCallback(() => {
     abortRef.current?.abort();
@@ -414,7 +435,6 @@ export function NeuralLab() {
     setCompletedConfig(null);
     setProvenance(null);
     setDurationMs(null);
-    setComputeEstimate(null);
     setTrainCount(0);
     setValidationCount(0);
     setStatus("running");

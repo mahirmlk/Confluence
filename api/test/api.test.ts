@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { app } from "../src/index.js";
-import { LAB_MODULES } from "../../packages/module-registry/index.cjs";
+import { LAB_MODULES, validateLabConfig } from "../../packages/module-registry/index.cjs";
 
 const env = { ALLOWED_ORIGINS: "https://confluence.example,http://localhost:3000" };
 type TestRateLimiter = { limit(input: { key: string }): Promise<{ success: boolean }> };
@@ -51,6 +51,13 @@ test("public module catalog is sourced from the shared registry and preserves it
     "inference-efficiency", "logistic-regression", "neural-network", "pipeline-engineering",
     "reinforcement-learning", "retrieval", "text-generation", "tokenizer-position", "transformer-microscope", "vectors",
   ]);
+});
+
+test("shared executable config validation rejects sparse vectors before serialization", () => {
+  const vectorA = new Array<number>(2);
+  vectorA[0] = 3;
+  const result = validateLabConfig("vectors", 1, { vectorA, vectorB: [4, 0] });
+  assert.equal(result.valid, false);
 });
 
 test("reports the approximate rate limiter only when the binding exists", async () => {
