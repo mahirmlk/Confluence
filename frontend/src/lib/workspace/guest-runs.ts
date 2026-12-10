@@ -1606,7 +1606,17 @@ function openDatabase(): Promise<IDBDatabase> {
   }
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let settled = false;
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
     request.onupgradeneeded = () => {
+      if (settled) {
+        request.transaction?.abort();
+        return;
+      }
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         const store = db.createObjectStore(STORE_NAME, { keyPath: "id" });
@@ -1641,11 +1651,17 @@ function openDatabase(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => {
-      request.result.onversionchange = () => request.result.close();
-      resolve(request.result);
+      const db = request.result;
+      if (settled) {
+        db.close();
+        return;
+      }
+      settled = true;
+      db.onversionchange = () => db.close();
+      resolve(db);
     };
-    request.onerror = () => reject(actionableGuestStorageError(request.error ?? new Error("Could not open local guest storage."), "Could not open local guest storage."));
-    request.onblocked = () => reject(new Error("Guest storage is open in another tab. Close older Confluence tabs and retry."));
+    request.onerror = () => fail(actionableGuestStorageError(request.error ?? new Error("Could not open local guest storage."), "Could not open local guest storage."));
+    request.onblocked = () => fail(new Error("Guest storage is open in another tab. Close older Confluence tabs and retry."));
   });
 }
 

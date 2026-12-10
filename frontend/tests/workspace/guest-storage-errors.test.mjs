@@ -47,8 +47,15 @@ test("explicit budget and validation failures pass through unchanged", () => {
 });
 
 test("guest workspace IndexedDB rejection boundaries translate failures without eviction", () => {
-  assert.match(guestRunsSource, /request\.onerror = \(\) => reject\(actionableGuestStorageError\(request\.error/u);
+  assert.match(guestRunsSource, /request\.onerror = \(\) => fail\(actionableGuestStorageError\(request\.error/u);
   assert.match(guestRunsSource, /tx\.onabort = \(\) => \{ db\.close\(\); reject\(actionableGuestTransactionError\(/u);
   assert.match(guestRunsSource, /tx\.onerror = \(\) => \{ db\.close\(\); reject\(actionableGuestTransactionError\(/u);
   assert.doesNotMatch(guestRunsSource, /QuotaExceededError[\s\S]{0,160}(?:delete|evict|clear)\(/u);
+});
+
+test("a late IndexedDB open after a blocked upgrade closes its connection", () => {
+  assert.match(guestRunsSource, /let settled = false;[\s\S]{0,220}const fail = \(error: unknown\) => \{[\s\S]{0,100}if \(settled\) return;[\s\S]{0,80}settled = true;[\s\S]{0,80}reject\(error\);/u);
+  assert.match(guestRunsSource, /request\.onblocked = \(\) => fail\(new Error\("Guest storage is open in another tab/u);
+  assert.match(guestRunsSource, /request\.onsuccess = \(\) => \{\s*const db = request\.result;\s*if \(settled\) \{\s*db\.close\(\);\s*return;/u);
+  assert.match(guestRunsSource, /request\.onupgradeneeded = \(\) => \{\s*if \(settled\) \{\s*request\.transaction\?\.abort\(\);\s*return;/u);
 });

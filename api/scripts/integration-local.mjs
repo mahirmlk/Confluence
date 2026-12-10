@@ -245,9 +245,41 @@ try {
   assert.equal(survivorBeforeAccountDelete.status, 200,
     "the account-deletion case starts with one independently surviving R2-backed private run");
   assert.equal((await survivorBeforeAccountDelete.json()).id, survivingRunId);
+  const foreignSurvivorBeforeAccountDelete = await userBRequest(`/v1/workspace/runs/${survivingRunId}`);
+  assert.equal(foreignSurvivorBeforeAccountDelete.status, 404,
+    "the live run remains private to its owner before account deletion begins");
+
+  const deletionLeaseId = randomUUID();
+  const leaseCreatedAt = Date.now();
+  await writeFile(sqlFile, `INSERT INTO workspace_sync_leases (ownerId, leaseId, expiresAt, createdAt) VALUES ('${userA}', '${deletionLeaseId}', ${leaseCreatedAt + 60_000}, ${leaseCreatedAt});`, "utf8");
+  await runWrangler([
+    "d1", "execute", database,
+    ...baseArgs, "--persist-to", stateDir, "--file", sqlFile,
+  ]);
+
+  const accountDeletePending = await userARequest("/v1/account", { method: "DELETE" });
+  assert.equal(accountDeletePending.status, 202, "account deletion waits for the live sync lease before cleaning R2");
+  assert.deepEqual(await accountDeletePending.json(), {
+    accountDeleted: false,
+    cleanupPending: 1,
+    syncsInFlight: 1,
+  }, "the Worker reports the deferred live object and active D1 lease");
+  const ownerReadWhileDeleting = await userARequest(`/v1/workspace/runs/${survivingRunId}`);
+  assert.equal(ownerReadWhileDeleting.status, 409,
+    "the owner's run is inaccessible while account deletion is pending");
+  assert.equal((await ownerReadWhileDeleting.json()).error.code, "ACCOUNT_DELETION_IN_PROGRESS");
+  const foreignReadWhileDeleting = await userBRequest(`/v1/workspace/runs/${survivingRunId}`);
+  assert.equal(foreignReadWhileDeleting.status, 404,
+    "a second account cannot access the run while its owner is deleting the account");
+
+  await writeFile(sqlFile, `DELETE FROM workspace_sync_leases WHERE ownerId = '${userA}' AND leaseId = '${deletionLeaseId}';`, "utf8");
+  await runWrangler([
+    "d1", "execute", database,
+    ...baseArgs, "--persist-to", stateDir, "--file", sqlFile,
+  ]);
 
   const accountDelete = await userARequest("/v1/account", { method: "DELETE" });
-  assert.equal(accountDelete.status, 200, "account deletion completes only after its private R2 objects are removed");
+  assert.equal(accountDelete.status, 200, "account deletion completes after the in-flight sync lease is released and private R2 objects are removed");
   assert.deepEqual(await accountDelete.json(), {
     accountDeleted: true,
     cleanupPending: 0,
@@ -261,7 +293,7 @@ try {
   assert.equal(otherOwnerReadAfterDelete.status, 404,
     "account cleanup does not make its former private run available to another account");
 
-  console.log("Local Wrangler integration passed: D1 migrations, Worker routes, session ownership, R2 sync/read/delete, idempotency, immutable conflict, and retry-free account cleanup of one live run object.");
+  console.log("Local Wrangler integration passed: D1 migrations, Worker routes, session ownership, R2 sync/read/delete, idempotency, immutable conflict, and lease-aware retryable account cleanup of one live run object.");
   console.log("Evidence is local-emulator only; OAuth provider callback, remote bindings, cross-device browser flow, failure injection and remote cost are not covered.");
 } catch (error) {
   const detail = error instanceof Error ? error.stack ?? error.message : String(error);
