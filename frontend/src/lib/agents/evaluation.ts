@@ -102,13 +102,13 @@ export function agentEvaluationCsv(result: AgentEvaluationResult): string {
   const header = [
     "record_type", "suite_version", "provenance", "timing_note", "case_id", "question", "status",
     "expected_evidence_id", "actual_evidence_id", "workflow_succeeded", "evidence_exact_match",
-    "trace_sequence_matches", "tool_selection_matches", "actual_tool_calls", "step_count", "max_trace_depth",
+    "trace_sequence_matches", "tool_selection_matches", "trace_json", "actual_tool_calls", "step_count", "max_trace_depth",
     "duration_ms", "note", "total_cases", "completed_cases", "failed_cases", "cancelled_cases",
     "skipped_cases", "coverage", "task_exact_match_rate", "trace_conformance_rate", "tool_selection_rate", "elapsed_ms",
   ];
   const summary = result.summary;
   const rows: (string | number | boolean | null)[][] = [[
-    "summary", result.suiteVersion, result.provenance, result.timingNote, ...Array(14).fill(""),
+    "summary", result.suiteVersion, result.provenance, result.timingNote, ...Array(15).fill(""),
     summary.totalCases, summary.completedCases, summary.failedCases, summary.cancelledCases, summary.skippedCases,
     summary.coverage, summary.taskExactMatchRate, summary.traceConformanceRate, summary.toolSelectionRate, result.elapsedMs,
   ]];
@@ -118,7 +118,7 @@ export function agentEvaluationCsv(result: AgentEvaluationResult): string {
       item.expectedEvidenceId ?? "none", item.actualEvidenceId ?? "none",
       item.checks?.workflowSucceeded ?? null, item.checks?.evidenceExactMatch ?? null,
       item.checks?.traceSequenceMatches ?? null, item.checks?.toolSelectionMatches ?? null,
-      JSON.stringify(item.actualToolCalls), item.stepCount, item.maxTraceDepth, item.durationMs, item.note ?? "",
+      JSON.stringify(item.trace), JSON.stringify(item.actualToolCalls), item.stepCount, item.maxTraceDepth, item.durationMs, item.note ?? "",
       ...Array(10).fill(""),
     ]);
   }

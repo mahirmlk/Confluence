@@ -9,7 +9,9 @@ const result = {
     caseId: "case-1", question: "Will the evidence match?", status: "failed",
     checks: { workflowSucceeded: true, evidenceExactMatch: false, traceSequenceMatches: true, toolSelectionMatches: true },
     expectedEvidenceId: "local-01", actualEvidenceId: "local-02", actualToolCalls: ["curated-knowledge-lookup"],
-    stepCount: 4, maxTraceDepth: 1, durationMs: 3.25, trace: [], note: "Evidence ID differed.",
+    stepCount: 4, maxTraceDepth: 1, durationMs: 3.25,
+    trace: [{ schemaVersion: 1, spanId: "span-1", parentSpanId: null, name: "lookup_curated_record", spanKind: "TOOL", status: "ok", startedAtMs: 0, durationMs: 1, input: { query: "fixed question" }, output: { evidenceId: "local-02" }, attributes: { sequence: 1 } }],
+    note: "Evidence ID differed.",
   }],
   summary: {
     totalCases: 4, completedCases: 1, failedCases: 1, cancelledCases: 0, skippedCases: 3, coverage: 0.25,
@@ -25,11 +27,12 @@ test("case report preserves actual outcomes, nullable checks and suite metrics",
 
   assert.match(csv, /^record_type,suite_version,provenance,timing_note,case_id,question,/u);
   const [header, summary, caseRow] = csv.trimEnd().split("\n");
-  assert.equal(header.split(",").length, 28);
-  assert.equal(summary.split(",").length, 28);
-  assert.equal(caseRow.split(",").length, 28);
+  assert.equal(header.split(",").length, 29);
+  assert.equal(summary.split(",").length, 29);
+  assert.equal(caseRow.split(",").length, 29);
   assert.match(summary, /^summary,agent-workflow-fixed-v1,deterministic-local-fixed-suite,/u);
   assert.ok(caseRow.includes("case-1,Will the evidence match?,failed,local-01,local-02,true,false,true,true,"));
+  assert.ok(caseRow.includes('"[{""schemaVersion"":1,""spanId"":""span-1"",""parentSpanId"":null,""name"":""lookup_curated_record""'));
   assert.ok(caseRow.includes('"[""curated-knowledge-lookup""]",4,1,3.25,Evidence ID differed.'));
   assert.match(summary, /0\.25,0,1,1,4\.5$/u);
 });
