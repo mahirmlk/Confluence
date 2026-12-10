@@ -44,6 +44,13 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
   } | null>(null);
 
   const toggleAlgo = (algo: string) => {
+    const adding = !selectedAlgos.includes(algo);
+    if (adding && selectedAlgos.length >= 6) return;
+    if (adding && algo === "mlp") {
+      // Keep the controlled input valid as soon as the stricter model cap applies.
+      setNSamples((current) => Math.min(current, 250));
+      setError(null);
+    }
     setSelectedAlgos((prev) => prev.includes(algo) ? prev.filter((a) => a !== algo) : prev.length < 6 ? [...prev, algo] : prev);
   };
 

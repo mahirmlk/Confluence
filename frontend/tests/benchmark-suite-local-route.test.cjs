@@ -19,6 +19,7 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   assert.match(component, /operation: "benchmark-suite"/u);
   assert.match(component, /const LOCAL_ALGORITHMS = new Set\(\[[\s\S]*?"poly-svm"[\s\S]*?"extra-trees"[\s\S]*?"adaboost"[\s\S]*?"qda"[\s\S]*?"perceptron"[\s\S]*?"mlp"\]\)/u);
   assert.match(component, /const \[nSamples, setNSamples\] = useState\(300\)/u);
+  assert.match(component, /adding && algo === "mlp"[\s\S]*?setNSamples\(\(current\) => Math\.min\(current, 250\)\)/u);
   assert.match(component, /id="benchmark-sample-count"[\s\S]*?min=\{60\}[\s\S]*?max=\{selectedAlgos\.includes\("mlp"\) \? 250 : 400\}/u);
   assert.match(component, /selectedAlgos\.includes\("mlp"\) && nSamples > 250/u);
   assert.match(component, /selecting MLP limits the count to 250 rows per dataset/u);
