@@ -84,7 +84,8 @@ test("CSV, TSV, and TXT all use the local worker by default; only an explicit le
 test("the local profile exposes target/feature roles and explicitly leaves splits and leakage unverified", () => {
   assert.match(source, /targetIndex === index \? "Target" : selectedFeatures\.includes\(column\.name\) \? "Selected feature" : "Available"/);
   assert.match(source, /Numeric feature mapping/);
-  assert.match(source, /Selected feature columns \{targetCopyFeatures\.join\(", "\)\} exactly match the target text/);
+  assert.match(source, /targetCopyColumns\.map\(\(\{ name, comparableRows, totalRows \}\) => `\$\{name\} \(\$\{comparableRows\}\/\$\{totalRows\} rows compared\)`\)/);
+  assert.match(source, /including categorical or unselected fields/);
   assert.match(source, /mappingProfile\.completeRows/);
   assert.match(source, /Exact duplicate rows/);
   assert.match(source, /not, by themselves, evidence of train\/test leakage/);

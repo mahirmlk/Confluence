@@ -54,7 +54,7 @@
     "test:dedicated-worker-events": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/dedicated-worker-events.test.mjs",
     "test:footer-local-first": "node --test tests/footer-local-first.test.cjs",
     "test:analytics-consent": "node --test tests/analytics-consent-contract.test.cjs",
-    "test:dataset-studio": "node --test tests/csv-studio.test.cjs tests/dataset-studio-ui.test.cjs tests/csv-handoff-contract.test.cjs",
+    "test:dataset-studio": "node --test tests/csv-studio.test.cjs tests/dataset-studio-ui.test.cjs tests/csv-target-copy-review.test.cjs tests/csv-handoff-contract.test.cjs",
     "test:diffusion-ui": "node --test tests/generative/diffusion-ui.test.mjs",
     "test:llm-sampling-controls": "node --test tests/llm/sampling-controls.test.mjs",
     "test:vision": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/vision/image-ops.test.mjs",

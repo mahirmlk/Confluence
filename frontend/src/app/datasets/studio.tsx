@@ -6,6 +6,7 @@ import { AppNavbar } from "@/components/layout/AppNavbar";
 import { DatasetInfoPanel } from "@/components/controls/DatasetInfoPanel";
 import { getDatasetDetailV2, listDatasetsV2, type DatasetDetailV2Response, type DatasetMetaV2 } from "@/lib/api/client";
 import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
+import { findExactTargetCopyColumns } from "@/lib/datasets/csv-studio.cjs";
 import { readDatasetCatalogCache, readDatasetDetailCache, writeDatasetCatalogCache, writeDatasetDetailCache } from "@/lib/datasets/catalog-cache";
 import { clearCsvHandoff, saveCsvHandoff } from "@/lib/datasets/csv-handoff";
 
@@ -237,22 +238,12 @@ export function DatasetStudio() {
     }
     return { completeRows, classNames: [...labels].sort((left, right) => left < right ? -1 : left > right ? 1 : 0) };
   }, [localDataset, task, target, selectedFeatures]);
-  const targetCopyFeatures = useMemo(() => {
+  const targetCopyColumns = useMemo(() => {
     if (!localDataset || task !== "classification" || !target || targetIndex < 0) return [];
-    return selectedFeatures.filter((featureName) => {
-      const featureIndex = localDataset.columns.indexOf(featureName);
-      let comparableRows = 0;
-      let exactMatches = 0;
-      localDataset.rows.forEach((row) => {
-        const feature = row[featureIndex]?.trim() ?? "";
-        const label = row[targetIndex]?.trim() ?? "";
-        if (!feature || !label) return;
-        comparableRows += 1;
-        if (feature === label) exactMatches += 1;
-      });
-      return comparableRows > 0 && exactMatches === comparableRows;
-    });
-  }, [localDataset, task, target, targetIndex, selectedFeatures]);
+    return findExactTargetCopyColumns(localDataset.columns, localDataset.rows, target);
+  }, [localDataset, task, target, targetIndex]);
+  const selectedTargetCopyColumns = targetCopyColumns.filter(({ name }) => selectedFeatures.includes(name));
+  const otherTargetCopyColumns = targetCopyColumns.filter(({ name }) => !selectedFeatures.includes(name));
   const mappingLimitReason = task !== "classification" ? "Choose Classification to hand off a supervised mapping."
     : !target ? "Choose a target column."
       : selectedFeatures.length < 2 || selectedFeatures.length > 10 ? "Choose 2–10 numeric feature columns."
@@ -397,9 +388,9 @@ export function DatasetStudio() {
 
               {task === "classification" && target && <section aria-label="Target class balance"><h3 className="text-sm font-semibold">Target class balance · {target}</h3><ul className="mt-2 flex flex-wrap gap-2">{classBalance.slice(0, 20).map(([value, count]) => <li key={value} className="rounded border border-border px-2 py-1 text-xs"><span className="font-mono">{value}</span><span className="ml-2 text-muted-foreground">{count} · {(count / localDataset.rows.length * 100).toFixed(1)}%</span></li>)}</ul>{classBalance.length > 20 && <p className="mt-1 text-[10px] text-muted-foreground">Showing the 20 most frequent values of {classBalance.length} observed classes.</p>}</section>}
 
-              {targetCopyFeatures.length > 0 && <section className="rounded border border-amber-700/30 p-3 text-xs leading-5 text-muted-foreground" aria-label="Direct target-copy review">
+              {targetCopyColumns.length > 0 && <section className="rounded border border-amber-700/30 p-3 text-xs leading-5 text-muted-foreground" aria-label="Direct target-copy review">
                 <h3 className="font-semibold text-foreground">Review a possible direct target copy</h3>
-                <p className="mt-1">Selected feature columns {targetCopyFeatures.join(", ")} exactly match the target text on every comparable nonblank row. This can indicate a copied target or an intentionally equivalent feature. It is a review signal, not proof of leakage; the profile does not detect indirect target proxies or establish split safety.</p>
+                <p className="mt-1">Columns {targetCopyColumns.map(({ name, comparableRows, totalRows }) => `${name} (${comparableRows}/${totalRows} rows compared)`).join(", ")} exactly match the target text on every row where both cells are nonblank. {selectedTargetCopyColumns.length > 0 ? `Selected model features: ${selectedTargetCopyColumns.map(({ name }) => name).join(", ")}. ` : "No exact-copy column is currently selected as a model feature. "}{otherTargetCopyColumns.length > 0 ? `Other exact-copy columns, including categorical or unselected fields: ${otherTargetCopyColumns.map(({ name }) => name).join(", ")}. ` : ""}This can indicate a copied target or an intentionally equivalent field. It is a review signal, not proof of leakage; this exact-text check does not detect indirect target proxies or establish split safety.</p>
               </section>}
 
               {task === "classification" && target && <section className="rounded border border-border p-3" aria-label="Local modeling handoff">

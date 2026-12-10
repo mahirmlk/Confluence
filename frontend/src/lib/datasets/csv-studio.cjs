@@ -337,9 +337,33 @@ function parseCsvText(input, options = {}) {
   return parseDelimitedText(input, { ...options, delimiter: "," });
 }
 
+/** Identify columns whose nonblank text exactly repeats the selected target.
+ * This is a review signal, not a leakage test; sparse matches are still weak evidence.
+ */
+function findExactTargetCopyColumns(columns, rows, targetName) {
+  if (!Array.isArray(columns) || !Array.isArray(rows) || typeof targetName !== "string") return [];
+  const targetIndex = columns.indexOf(targetName);
+  if (targetIndex < 0) return [];
+  return columns.flatMap((name, featureIndex) => {
+    if (featureIndex === targetIndex) return [];
+    let comparableRows = 0;
+    let exactMatches = 0;
+    for (const row of rows) {
+      const feature = typeof row?.[featureIndex] === "string" ? row[featureIndex].trim() : "";
+      const label = typeof row?.[targetIndex] === "string" ? row[targetIndex].trim() : "";
+      if (!feature || !label) continue;
+      comparableRows += 1;
+      if (feature === label) exactMatches += 1;
+    }
+    return comparableRows > 0 && exactMatches === comparableRows
+      ? [{ name, comparableRows, totalRows: rows.length }]
+      : [];
+  });
+}
+
 function parseTabSeparatedText(input, options = {}) {
   return parseDelimitedText(input, { ...options, delimiter: "\t" });
 }
 
-module.exports = { DEFAULT_LIMITS, parseCsvText, parseTabSeparatedText, parseTextTable, parseJsonTable };
+module.exports = { DEFAULT_LIMITS, parseCsvText, parseTabSeparatedText, parseTextTable, parseJsonTable, findExactTargetCopyColumns };
 

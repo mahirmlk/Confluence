@@ -23,4 +23,5 @@ export function parseCsvText(input: string, options?: CsvLimits): ParsedCsv;
 export function parseTabSeparatedText(input: string, options?: CsvLimits): ParsedCsv;
 export function parseTextTable(input: string, options?: CsvLimits): ParsedCsv;
 export function parseJsonTable(input: string, options?: CsvLimits): ParsedCsv;
+export function findExactTargetCopyColumns(columns: readonly string[], rows: readonly string[][], targetName: string): Array<{ name: string; comparableRows: number; totalRows: number }>;
 
