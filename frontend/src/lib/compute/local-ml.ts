@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-de0c1b800f9ca566d5684107895785779d419b6b3e7f711e283c4376fb8bfb77`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-3fc1bb5d0e523de8db32c6b920b9ea31d41d513935bb276010f1f801027401d8`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -537,6 +537,42 @@ export interface ActiveLearningResult {
   score_semantics: string;
   feature_names: string[];
 }
+export interface LocalShapleyRequest {
+  operation: "shapley";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalBinarySyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  sample_index: number;
+  background_size: number;
+  random_state: 42;
+}
+export interface ShapleyContribution {
+  feature: string;
+  feature_index: number;
+  sample_value: number;
+  shapley_value: number;
+  direction: string;
+}
+export interface ShapleyResult {
+  method: string;
+  method_description: string;
+  output_semantics: string;
+  base_value: number;
+  sample_output: number;
+  predicted_class: number;
+  actual_class: number;
+  sample_index: number;
+  correct: boolean;
+  contributions: ShapleyContribution[];
+  background_size: number;
+  n_train: number;
+  n_test: number;
+  efficiency_residual: number;
+  limitations: string[];
+  feature_names: string[];
+}
 export interface LocalHyperparameterSearchRequest {
   operation: "hyperparameter-search";
   algorithm: LocalAutopsyClassifier;
@@ -975,6 +1011,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: ActiveLearningResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runShapley(
+    request: LocalShapleyRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: ShapleyResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: ShapleyResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 

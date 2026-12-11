@@ -28,6 +28,7 @@ import { PartialDependencePanel } from "@/components/metrics/PartialDependencePa
 import { ImbalancePanel } from "@/components/metrics/ImbalancePanel";
 import { AnomalyPanel } from "@/components/metrics/AnomalyPanel";
 import { ActiveLearningPanel } from "@/components/metrics/ActiveLearningPanel";
+import { ShapleyPanel } from "@/components/metrics/ShapleyPanel";
 import { HyperparameterSearchPanel } from "@/components/metrics/HyperparameterSearchPanel";
 import { LocalCalibrationPanel } from "@/components/metrics/LocalCalibrationPanel";
 import { LocalFairnessPanel } from "@/components/metrics/LocalFairnessPanel";
@@ -86,7 +87,7 @@ import {
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
-import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@/lib/compute/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
@@ -103,7 +104,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
   if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
@@ -302,6 +303,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [activeLearningLoading, setActiveLearningLoading] = useState(false);
   const [activeLearningError, setActiveLearningError] = useState("");
   const [activeLearningProgress, setActiveLearningProgress] = useState("");
+  const [shapleyResult, setShapleyResult] = useState<ShapleyResult | null>(null);
+  const [shapleyProvenance, setShapleyProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [shapleySampleIndex, setShapleySampleIndex] = useState(0);
+  const [shapleyBackgroundSize, setShapleyBackgroundSize] = useState(16);
+  const [shapleyLoading, setShapleyLoading] = useState(false);
+  const [shapleyError, setShapleyError] = useState("");
+  const [shapleyProgress, setShapleyProgress] = useState("");
   const [hyperparameterSearchResult, setHyperparameterSearchResult] = useState<HyperparameterSearchResult | null>(null);
   const [hyperparameterSearchProvenance, setHyperparameterSearchProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [hyperparameterParamName, setHyperparameterParamName] = useState("C");
@@ -374,6 +382,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const anomalyGenerationRef = useRef(0);
   const activeLearningRequestRef = useRef<number | string | null>(null);
   const activeLearningGenerationRef = useRef(0);
+  const shapleyRequestRef = useRef<number | string | null>(null);
+  const shapleyGenerationRef = useRef(0);
   const hyperparameterSearchRequestRef = useRef<number | string | null>(null);
   const hyperparameterSearchGenerationRef = useRef(0);
   const calibrationRequestRef = useRef<number | string | null>(null);
@@ -3015,6 +3025,73 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setActiveLearningProgress("Local active-learning curves canceled.");
   }, [cancelLocalRequest]);
 
+  const fetchLocalShapley = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setShapleyError("SHAP diagnostics currently support the seven seeded binary synthetic fixtures. Mapped CSV and multiclass data sources are not eligible yet.");
+      setActivePanel("shapley");
+      return;
+    }
+    if (guestRunConfig.n_samples < 40) {
+      setShapleyError("SHAP diagnostics need at least 40 samples for a train/holdout split. Increase the sample count and rerun locally.");
+      setActivePanel("shapley");
+      return;
+    }
+    const generation = ++shapleyGenerationRef.current;
+    setShapleyResult(null);
+    setShapleyProvenance(null);
+    setShapleyError("");
+    setShapleyProgress("Starting local SHAP attributions…");
+    setShapleyLoading(true);
+    setActivePanel("shapley");
+    let requestId: number | string | null = null;
+    try {
+      const localHyperparameters: Record<string, number> = Object.fromEntries(
+        Object.entries(guestRunConfig.hyperparameters)
+          .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+      );
+      const request: LocalShapleyRequest = {
+        operation: "shapley",
+        algorithm: guestRunConfig.algorithm as LocalShapleyRequest["algorithm"],
+        dataset_name: guestRunConfig.dataset_name as LocalShapleyRequest["dataset_name"],
+        hyperparameters: localHyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        sample_index: shapleySampleIndex,
+        background_size: shapleyBackgroundSize,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<ShapleyResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === shapleyGenerationRef.current) setShapleyProgress(message);
+      });
+      requestId = run.requestId;
+      shapleyRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === shapleyGenerationRef.current) {
+        setShapleyResult(output.result);
+        setShapleyProvenance(output.provenance);
+        setShapleyProgress("Local SHAP attributions completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === shapleyGenerationRef.current) {
+        setShapleyError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || shapleyRequestRef.current === requestId) {
+        shapleyRequestRef.current = null;
+        if (generation === shapleyGenerationRef.current) setShapleyLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, shapleySampleIndex, shapleyBackgroundSize, runCataloguedLocal]);
+
+  const cancelLocalShapley = useCallback(() => {
+    shapleyGenerationRef.current++;
+    if (shapleyRequestRef.current !== null) cancelLocalRequest(shapleyRequestRef.current);
+    shapleyRequestRef.current = null;
+    setShapleyLoading(false);
+    setShapleyProgress("Local SHAP attributions canceled.");
+  }, [cancelLocalRequest]);
+
   const fetchLocalHyperparameterSearch = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
     const tunableParams = [...(localClassifierParameterKeys(guestRunConfig.algorithm) ?? [])];
@@ -3828,6 +3905,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalActiveLearning} aria-expanded={activePanel === "active-learning"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compare uncertainty sampling against random querying on holdout accuracy locally">
               Active learning
             </button>
+            <button onClick={fetchLocalShapley} aria-expanded={activePanel === "shapley"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute exact interventional Shapley attributions for one holdout sample locally">
+              SHAP
+            </button>
           </>
         )}
 
@@ -4224,6 +4304,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "active-learning" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <ActiveLearningPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={activeLearningResult} provenance={activeLearningProvenance} initialLabeled={activeLearningInitial} batchSize={activeLearningBatch} rounds={activeLearningRounds} loading={activeLearningLoading} error={activeLearningError} progress={activeLearningProgress} onInitialLabeledChange={setActiveLearningInitial} onBatchSizeChange={setActiveLearningBatch} onRoundsChange={setActiveLearningRounds} onRun={fetchLocalActiveLearning} onCancel={cancelLocalActiveLearning} />}
               {activePanel === "active-learning" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local active learning currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
               {activePanel === "active-learning" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before running active-learning curves.</p>}
+              {activePanel === "shapley" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <ShapleyPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={shapleyResult} provenance={shapleyProvenance} sampleIndex={shapleySampleIndex} backgroundSize={shapleyBackgroundSize} loading={shapleyLoading} error={shapleyError} progress={shapleyProgress} onSampleIndexChange={setShapleySampleIndex} onBackgroundSizeChange={setShapleyBackgroundSize} onRun={fetchLocalShapley} onCancel={cancelLocalShapley} />}
+              {activePanel === "shapley" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local SHAP diagnostics currently support the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
+              {activePanel === "shapley" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing SHAP attributions.</p>}
               {activePanel === "hyperparameter-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <HyperparameterSearchPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} tunableParams={[...(localClassifierParameterKeys(guestRunConfig.algorithm) ?? [])]} paramName={hyperparameterParamName} candidatesText={hyperparameterCandidatesText} scoring={hyperparameterScoring} result={hyperparameterSearchResult} provenance={hyperparameterSearchProvenance} loading={hyperparameterSearchLoading} error={hyperparameterSearchError} progress={hyperparameterSearchProgress} onParamNameChange={setHyperparameterParamName} onCandidatesChange={setHyperparameterCandidatesText} onScoringChange={setHyperparameterScoring} onRun={fetchLocalHyperparameterSearch} onCancel={cancelLocalHyperparameterSearch} />}
               {activePanel === "hyperparameter-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && !isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <p className="text-xs text-muted-foreground" role="status">Local hyperparameter search currently supports the seeded synthetic classification fixtures. Mapped CSV and custom-point sources are not eligible yet.</p>}
               {activePanel === "hyperparameter-search" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before searching hyperparameters.</p>}
