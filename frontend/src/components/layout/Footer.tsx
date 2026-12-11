@@ -69,7 +69,7 @@ export function Footer() {
   };
 
   return (
-    <footer className="border-t border-border bg-background">
+    <footer className="border-t border-border bg-surface">
       <div className="page-shell pt-16 max-md:pt-12 md:pt-20">
         <div className="grid gap-12 lg:grid-cols-[1.3fr_2fr]">
           {/* Brand + status */}
@@ -80,8 +80,8 @@ export function Footer() {
             <p className="font-ui mt-4 max-w-xs text-[0.9rem] max-md:text-base leading-relaxed text-muted-foreground">
               Explore supported experiments computed in your browser, inspect the evidence, and keep guest runs on this device. Account sync is a separate, explicit action.
             </p>
-            <p className="font-mono mt-6 inline-flex items-center gap-2.5 border border-border bg-surface px-3.5 py-2 text-[11px] tracking-[0.12em] text-muted-foreground uppercase" style={{ borderRadius: 999 }}>
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#16a34a]" aria-hidden="true" />
+            <p className="font-ui mt-6 inline-flex items-center gap-2.5 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium text-muted-foreground shadow-hairline">
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-status-ok" aria-hidden="true" />
               Local compute · supported experiments
             </p>
             <AnalyticsConsentControl />
@@ -93,8 +93,7 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={s.label}
-                  className="flex h-9 w-9 max-md:h-11 max-md:w-11 items-center justify-center border border-border text-muted-foreground transition-colors duration-150 hover:border-[#1b1b1b] hover:text-foreground"
-                  style={{ borderRadius: 4 }}
+                  className="flex h-9 w-9 max-md:h-11 max-md:w-11 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-hairline transition-[border-color,background-color,color] duration-150 hover:border-foreground/40 hover:text-foreground"
                 >
                   {s.icon}
                 </a>
@@ -112,7 +111,7 @@ export function Footer() {
                     <li key={link.label}>
                       <Link
                         href={link.href}
-                        className="font-ui text-[0.9rem] max-md:text-base text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                        className="font-ui text-[0.9rem] max-md:text-base text-muted-foreground transition-colors duration-150 hover:text-foreground hover:underline hover:decoration-border-strong hover:underline-offset-4"
                       >
                         {link.label}
                       </Link>
@@ -127,7 +126,7 @@ export function Footer() {
         {/* Giant wordmark */}
         <div aria-hidden="true" className="mt-16 overflow-hidden select-none md:mt-20">
           <p
-            className="font-display bg-gradient-to-b from-[#6e6e73] via-[#2e2e33] to-[#0a0a0b] bg-clip-text text-center text-[13.5vw] leading-[0.85] font-extrabold tracking-[-0.05em] text-transparent lg:text-[10rem]"
+            className="footer-wordmark font-display text-center text-[13.5vw] leading-[0.85] font-extrabold tracking-[-0.05em] lg:text-[10rem]"
           >
             CONFLUENCE
           </p>
@@ -139,7 +138,7 @@ export function Footer() {
             Built for learning how ML actually works.
           </p>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <p className="font-mono text-xs text-muted-foreground">
+            <p className="font-ui text-xs text-muted-foreground">
               © {year} Confluence ·{" "}
               <a
                 href="https://www.mahirmalik.in/"
@@ -154,7 +153,7 @@ export function Footer() {
             <button
               type="button"
               onClick={scrollToTop}
-              className="font-mono group inline-flex items-center gap-2 text-xs tracking-[0.1em] text-muted-foreground uppercase transition-colors hover:text-foreground"
+              className="font-ui group inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
             >
               Back to top
               <span aria-hidden="true" className="inline-block transition-transform duration-150 group-hover:-translate-y-0.5">

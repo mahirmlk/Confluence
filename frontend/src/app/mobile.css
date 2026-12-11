@@ -60,7 +60,7 @@
   }
   .mono-label {
     font-size: 0.7rem;
-    letter-spacing: 0.16em;
+    letter-spacing: normal;
     white-space: normal;
   }
   .eyebrow {
