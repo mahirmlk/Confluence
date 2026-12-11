@@ -27,7 +27,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #55 | `codex/p2-multivariable-calculus` | MATH-01 | `/labs/foundations/multivariable-calculus`: partials/gradient/Hessian classification/stationary solve/directional derivative with FD checks on a two-variable quadratic (catalog 28 → 29). Tests: multivariable 6/6, engine 12/12, api 70/70. |
 | #56 | `codex/p2-mutual-information` | MATH-01 | `/labs/foundations/mutual-information`: exact discrete MI with decomposition-identity residual check, conditional entropies, normalized MI (catalog 29 → 30). Tests: MI 6/6, engine 12/12, api 70/70. |
 | #57 | `codex/p1-ml02-counterfactuals` | ML-02 | Python ml-core v0.1.66 counterfactual kernel + Pyodide worker op + /app panel: first misclassified holdout sample, minimal single-feature flip over training quantiles, immutable feature, honest no-flip states. Tests: native 5/5, worker-route 1/1, runtime-cache/result-cache pins updated. |
-| — | `codex/p1-ml02-pdp-ice` | ML-02 | Python ml-core v0.1.67 PDP/ICE kernel + worker op + /app panel: training-quantile grid, holdout ICE curves, PDP mean + spread, proba/decision-function semantics. Tests: native 4/4, worker-route 1/1, pins updated. |
+| #58 | `codex/p1-ml02-pdp-ice` | ML-02 | Python ml-core v0.1.67 PDP/ICE kernel + worker op + /app panel: training-quantile grid, holdout ICE curves, PDP mean + spread, proba/decision-function semantics. Tests: native 4/4, worker-route 1/1, pins updated. |
+| — | `codex/p1-ml03-imbalance` | ML-03 | Python ml-core v0.1.68 imbalance kernel + worker op + /app panel: train-only prevalence/resampling/class-weight, threshold sweep, PR/ROC, cost matrix, baseline. Tests: native 6/6, worker-route 1/1, pins updated. |
 
 ## Requirement-by-requirement gaps
 
@@ -89,8 +90,8 @@ Gaps: SHAP (must be verified-compatible or labeled teaching attribution — do n
 Next: SHAP-compatible attribution investigation (verified browser-compatible explainer or labeled teaching attribution only), then ML-03 imbalance controls.
 
 ### ML-03 Training/evaluation extensions · `partial`
-Evidence: leakage toggle (PR #37); CV/learning curves on held-out data.
-Gaps: class-imbalance controls (prevalence/resampling/threshold + cost matrix), bounded hyperparameter search with parallel-coordinates/trace (Optuna export-only reference), bias/variance decomposition, advanced-metrics formula/units matrix.
+Evidence: leakage toggle (PR #37); CV/learning curves on held-out data; class-imbalance diagnostics (ml-core v0.1.68: train-only prevalence/resampling/class-weight, untouched holdout, threshold sweep, PR/ROC areas, FN/FP cost matrix, no-adjustment baseline).
+Gaps: bounded hyperparameter search with parallel-coordinates/trace (Optuna export-only reference), bias/variance decomposition, advanced-metrics formula/units matrix, imbalance for mapped CSV/multiclass (synthetic binary only in v1).
 
 ### ML-04 Applied ML · `partial`
 Evidence: `/labs/forecasting` (naive/seasonal/OLS baselines, chronological holdout, train-only MAD detector, PRs via #1 integration); anomaly slice in same lab.

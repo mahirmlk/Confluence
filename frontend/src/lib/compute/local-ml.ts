@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-5f7ff05dcd726c9213cc626a3b966ae2f318ab65e29ed04e07d53c69672c5af6`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-2a2dee660493589131a31053b97994542d46f8e10725907c56c462d48378f5e5`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -433,6 +433,55 @@ export interface PartialDependenceResult {
   random_state: number;
   limitations: string[];
 }
+export interface LocalImbalanceRequest {
+  operation: "imbalance";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalBinarySyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  target_prevalence: number;
+  resampling: "none" | "undersample-majority" | "oversample-minority";
+  class_weight: "balanced" | null;
+  threshold: number;
+  cost_false_positive: number;
+  cost_false_negative: number;
+  random_state: 42;
+}
+export interface ImbalanceMetrics {
+  threshold: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  balanced_accuracy: number;
+  confusion_matrix: [[number, number], [number, number]];
+  cost_total: number;
+  cost_per_sample: number;
+}
+export interface ImbalanceResult {
+  target_prevalence: number;
+  original_train_prevalence: number;
+  adjusted_train_prevalence: number;
+  resampling: string;
+  class_weight: string | null;
+  threshold: number;
+  score_semantics: string;
+  n_train_original: number;
+  n_train_adjusted: number;
+  train_class_counts_adjusted: { "0": number; "1": number };
+  n_test: number;
+  test_prevalence: number;
+  test_fraction: number;
+  split: string;
+  metrics_at_threshold: ImbalanceMetrics;
+  threshold_sweep: ImbalanceMetrics[];
+  pr_auc_average_precision: number | null;
+  roc_auc: number | null;
+  cost_matrix: { cost_false_positive: number; cost_false_negative: number; note: string };
+  baseline: { description: string; score_semantics: string; metrics: ImbalanceMetrics };
+  random_state: number;
+  limitations: string[];
+}
 export interface LocalCalibrationRequest {
   operation: "calibration";
   algorithm: LocalAutopsyClassifier;
@@ -792,6 +841,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: PartialDependenceResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runImbalance(
+    request: LocalImbalanceRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: ImbalanceResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: ImbalanceResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
