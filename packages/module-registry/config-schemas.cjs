@@ -71,6 +71,9 @@ const validateInfoTheoryWeights = (value) => {
 const validateBinomialThreshold = (value) => Number.isInteger(value?.k)
   && Number.isInteger(value?.n) && value.k >= 0 && value.k <= value.n;
 
+const validateMutualInformationJoint = (value) => Array.isArray(value?.joint)
+  && value.joint.flat().some((weight) => typeof weight === "number" && weight > 0);
+
 const trainingOptions = object({
   interactionBudget: integer(0, 5000),
   alpha: number(0.01, 1),
@@ -314,6 +317,13 @@ const CONFIG_SCHEMAS = Object.freeze({
       method: enumeration("gd", "momentum", "adam"),
       lr: number(0.001, 2),
       steps: integer(1, 200),
+    }),
+  }),
+  "mutual-information": Object.freeze({
+    version: 1,
+    validate: validateMutualInformationJoint,
+    schema: object({
+      joint: array(array(number(0, 10), 3, 3), 3, 3),
     }),
   }),
   "multivariable-calculus": Object.freeze({

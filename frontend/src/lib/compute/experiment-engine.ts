@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "discrete-probability" | "derivatives" | "span-bases" | "sampling-statistics" | "optimization" | "multivariable-calculus" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "discrete-probability" | "derivatives" | "span-bases" | "sampling-statistics" | "optimization" | "multivariable-calculus" | "mutual-information" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -455,6 +455,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded optimization worker races GD, momentum and Adam on the exact quadratic objective with divergence detection."
         : experiment.moduleId === "multivariable-calculus"
           ? "The bounded multivariable worker computes exact partials, Hessian classification and stationary points with finite-difference checks."
+        : experiment.moduleId === "mutual-information"
+          ? "The bounded mutual-information worker computes exact discrete MI and conditional entropies with decomposition identity checks."
           : experiment.moduleId === "forecasting"
             ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
             : experiment.moduleId === "reinforcement-learning"
@@ -515,6 +517,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the optimization lesson's declared curvature, start, learning-rate and step bounds; execution time and memory are not estimated for this device."
         : labModule.id === "multivariable-calculus"
           ? "This is the multivariable lesson's declared coefficient and point bounds; execution time and memory are not estimated for this device."
+        : labModule.id === "mutual-information"
+          ? "This is the mutual-information lesson's declared joint-weight bounds; execution time and memory are not estimated for this device."
           : labModule.id === "forecasting"
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
             : labModule.id === "reinforcement-learning"
@@ -712,6 +716,14 @@ export class JavaScriptEngine implements ComputeEngine {
           y: experiment.request.y,
           thetaDeg: experiment.request.thetaDeg,
           }
+        : moduleId === "mutual-information"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          joint: experiment.request.joint,
+          }
           : {
             type: "run",
             request_id: requestId,
@@ -797,6 +809,16 @@ export class JavaScriptEngine implements ComputeEngine {
       return [request.vectorA, request.vectorB].every((vector) => Array.isArray(vector) && Object.getPrototypeOf(vector) === Array.prototype
         && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.length === 2
         && vector.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 5));
+    }
+    if (moduleId === "mutual-information") {
+      if (Object.keys(request).length !== 1 || !Object.hasOwn(request, "joint")) return false;
+      const boundedRow = (value: unknown) => Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype
+          && Object.keys(value).length === 3 && Object.keys(value).every((key, index) => key === String(index)) && value.length === 3
+          && value.every((weight) => typeof weight === "number" && Number.isFinite(weight) && weight >= 0 && weight <= 10);
+      return Array.isArray(request.joint) && Object.getPrototypeOf(request.joint) === Array.prototype
+        && Object.keys(request.joint).length === 3 && Object.keys(request.joint).every((key, index) => key === String(index))
+        && request.joint.length === 3 && request.joint.every((row) => boundedRow(row))
+        && request.joint.flat().some((weight: number) => weight > 0);
     }
     if (moduleId === "multivariable-calculus") {
       if (Object.keys(request).length !== 8
