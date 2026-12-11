@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -441,6 +441,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded information-theory worker is available; results use exact discrete entropy/KL formulas with infinite values reported honestly."
         : experiment.moduleId === "bayes"
           ? "The bounded Bayes worker is available; results use exact posterior formulas with expected frequency tables."
+        : experiment.moduleId === "chain-rule"
+          ? "The bounded chain-rule worker is available; results use exact local derivatives verified by finite differences."
           : experiment.moduleId === "forecasting"
             ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
             : experiment.moduleId === "reinforcement-learning"
@@ -487,6 +489,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the information-theory lesson's declared four-outcome weight bounds; execution time and memory are not estimated for this device."
         : labModule.id === "bayes"
           ? "This is the Bayes lesson's declared probability bounds; execution time and memory are not estimated for this device."
+        : labModule.id === "chain-rule"
+          ? "This is the chain-rule lesson's declared scalar bounds; execution time and memory are not estimated for this device."
           : labModule.id === "forecasting"
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
             : labModule.id === "reinforcement-learning"
@@ -597,6 +601,19 @@ export class JavaScriptEngine implements ComputeEngine {
           sensitivity: experiment.request.sensitivity,
           specificity: experiment.request.specificity,
           }
+        : moduleId === "chain-rule"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          x: experiment.request.x,
+          w: experiment.request.w,
+          b: experiment.request.b,
+          target: experiment.request.target,
+          lr: experiment.request.lr,
+          activation: experiment.request.activation,
+          }
           : {
             type: "run",
             request_id: requestId,
@@ -682,6 +699,14 @@ export class JavaScriptEngine implements ComputeEngine {
       return [request.vectorA, request.vectorB].every((vector) => Array.isArray(vector) && Object.getPrototypeOf(vector) === Array.prototype
         && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.length === 2
         && vector.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 5));
+    }
+    if (moduleId === "chain-rule") {
+      if (Object.keys(request).length !== 6
+        || !["x", "w", "b", "target", "lr", "activation"].every((key) => Object.hasOwn(request, key))) return false;
+      const bounded = (value: unknown, bound: number) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= bound;
+      return bounded(request.x, 5) && bounded(request.w, 5) && bounded(request.b, 5) && bounded(request.target, 5)
+        && bounded(request.lr, 1) && (request.lr as number) >= 0
+        && (request.activation === "identity" || request.activation === "sigmoid" || request.activation === "tanh" || request.activation === "relu");
     }
     if (moduleId === "bayes") {
       if (Object.keys(request).length !== 3 || !Object.hasOwn(request, "prevalence") || !Object.hasOwn(request, "sensitivity") || !Object.hasOwn(request, "specificity")) return false;
