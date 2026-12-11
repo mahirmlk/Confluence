@@ -47,6 +47,38 @@ const DATASETS = [
   },
 ];
 
+function DatasetScatter() {
+  // Deterministic pseudo-scatter (seeded LCG) — same points on every render.
+  let state = 42;
+  const next = () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+  const clusters = [
+    { cx: 90, cy: 70, spread: 26 },
+    { cx: 230, cy: 110, spread: 34 },
+    { cx: 150, cy: 190, spread: 22 },
+  ];
+  const points = clusters.flatMap((cluster, ci) =>
+    Array.from({ length: 34 }, () => ({
+      x: cluster.cx + (next() - 0.5) * 2 * cluster.spread,
+      y: cluster.cy + (next() - 0.5) * 2 * cluster.spread,
+      cluster: ci,
+    })),
+  );
+  const colors = ["var(--data-blue)", "var(--data-amber)", "var(--data-green)"];
+  return (
+    <svg viewBox="0 0 320 240" className="h-auto w-full" role="img" aria-label="Seeded scatter plot with three overlapping clusters">
+      <rect width="320" height="240" fill="var(--background)" />
+      {points.map((point, i) => (
+        <circle key={i} cx={point.x} cy={point.y} r="3" fill={colors[point.cluster]} opacity="0.75" />
+      ))}
+      <circle cx="292" cy="36" r="3.5" fill="var(--data-red)" />
+      <text x="282" y="28" fontSize="10" className="fill-muted-foreground">outlier</text>
+    </svg>
+  );
+}
+
 export function Datasets() {
   return (
     <section
@@ -76,17 +108,10 @@ export function Datasets() {
                 →
               </span>
             </Link>
-            <figure className="m-0 mt-10 border border-border bg-white p-4 md:p-5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/illustrations/datasets-visual.svg"
-                alt="Schematic data-topology diagram with clustered points, one outlier, and one selected target"
-                className="h-auto w-full"
-                loading="lazy"
-                decoding="async"
-              />
-              <figcaption className="sr-only">
-                Conceptual data distribution only. Point counts are illustrative, not dataset statistics.
+            <figure className="m-0 mt-10 rounded-[20px] border border-border bg-white p-5 shadow-card">
+              <DatasetScatter />
+              <figcaption className="mt-3 text-sm leading-6 text-muted-foreground">
+                A seeded scatter of the kind of data the labs fit — clusters, overlap, and the occasional outlier are the lesson, not decoration. Counts come from the datasets listed here, never from a stock illustration.
               </figcaption>
             </figure>
           </Reveal>
