@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "discrete-probability" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -443,6 +443,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded Bayes worker is available; results use exact posterior formulas with expected frequency tables."
         : experiment.moduleId === "chain-rule"
           ? "The bounded chain-rule worker is available; results use exact local derivatives verified by finite differences."
+        : experiment.moduleId === "discrete-probability"
+          ? "The bounded binomial worker is available; results use exact recurrence probabilities with no sampling."
           : experiment.moduleId === "forecasting"
             ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
             : experiment.moduleId === "reinforcement-learning"
@@ -491,6 +493,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the Bayes lesson's declared probability bounds; execution time and memory are not estimated for this device."
         : labModule.id === "chain-rule"
           ? "This is the chain-rule lesson's declared scalar bounds; execution time and memory are not estimated for this device."
+        : labModule.id === "discrete-probability"
+          ? "This is the discrete-probability lesson's declared trial and probability bounds; execution time and memory are not estimated for this device."
           : labModule.id === "forecasting"
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
             : labModule.id === "reinforcement-learning"
@@ -614,6 +618,16 @@ export class JavaScriptEngine implements ComputeEngine {
           lr: experiment.request.lr,
           activation: experiment.request.activation,
           }
+        : moduleId === "discrete-probability"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          n: experiment.request.n,
+          p: experiment.request.p,
+          k: experiment.request.k,
+          }
           : {
             type: "run",
             request_id: requestId,
@@ -699,6 +713,12 @@ export class JavaScriptEngine implements ComputeEngine {
       return [request.vectorA, request.vectorB].every((vector) => Array.isArray(vector) && Object.getPrototypeOf(vector) === Array.prototype
         && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.length === 2
         && vector.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 5));
+    }
+    if (moduleId === "discrete-probability") {
+      if (Object.keys(request).length !== 3 || !Object.hasOwn(request, "n") || !Object.hasOwn(request, "p") || !Object.hasOwn(request, "k")) return false;
+      return Number.isInteger(request.n) && (request.n as number) >= 1 && (request.n as number) <= 30
+        && typeof request.p === "number" && Number.isFinite(request.p) && request.p > 0 && request.p < 1
+        && Number.isInteger(request.k) && (request.k as number) >= 0 && (request.k as number) <= (request.n as number);
     }
     if (moduleId === "chain-rule") {
       if (Object.keys(request).length !== 6

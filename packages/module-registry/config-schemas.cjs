@@ -68,6 +68,9 @@ const validateInfoTheoryWeights = (value) => {
   return hasPositive(value?.p) && hasPositive(value?.q);
 };
 
+const validateBinomialThreshold = (value) => Number.isInteger(value?.k)
+  && Number.isInteger(value?.n) && value.k >= 0 && value.k <= value.n;
+
 const trainingOptions = object({
   interactionBudget: integer(0, 5000),
   alpha: number(0.01, 1),
@@ -261,6 +264,15 @@ const CONFIG_SCHEMAS = Object.freeze({
       target: number(-5, 5),
       lr: number(0, 1),
       activation: enumeration("identity", "sigmoid", "tanh", "relu"),
+    }),
+  }),
+  "discrete-probability": Object.freeze({
+    version: 1,
+    validate: validateBinomialThreshold,
+    schema: object({
+      n: integer(1, 30),
+      p: number(0.01, 0.99),
+      k: integer(0, 30),
     }),
   }),
   forecasting: Object.freeze({
