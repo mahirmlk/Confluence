@@ -10,6 +10,111 @@ const {
   makeXorDataset,
   stratifiedSplit,
 } = require("./neural-engine.cjs");
+const { engine: engineSingleton } = require("@tensorflow/tfjs-core");
+
+const OPTIMIZERS = Object.freeze(["sgd", "momentum", "rmsprop", "adam", "adamw"]);
+const ADAMW_WEIGHT_DECAY = 0.01;
+
+/**
+ * AdamW for TensorFlow.js core, which ships no AdamW optimizer.
+ * Decoupled weight decay: p -= lr * wd * p, applied separately from the
+ * adaptive gradient step (Loshchilov & Hutter). Moment tensors are kept
+ * alive with tf.keep so they survive the engine's scoped training step,
+ * and variables are resolved through the engine registry by name (the
+ * same mechanism the built-in SGD optimizer uses).
+ */
+class AdamWOptimizer extends tf.Optimizer {
+  constructor(learningRate, weightDecay = ADAMW_WEIGHT_DECAY) {
+    super();
+    this.learningRate = learningRate;
+    this.weightDecay = weightDecay;
+    this.beta1 = 0.9;
+    this.beta2 = 0.999;
+    this.epsilon = 1e-8;
+    this.t = 0;
+    this.m = new Map();
+    this.v = new Map();
+  }
+
+  applyGradients(variableGradients) {
+    this.t += 1;
+    const entries = Array.isArray(variableGradients)
+      ? variableGradients.map((entry) => ({ name: entry.name, gradient: entry.tensor }))
+      : Object.keys(variableGradients).map((name) => ({ name, gradient: variableGradients[name] }));
+    const registered = engineSingleton().registeredVariables;
+    for (const { name, gradient } of entries) {
+      if (gradient == null) continue;
+      const value = registered[name];
+      if (!value) continue;
+      if (!this.m.has(name)) {
+        this.m.set(name, tf.keep(tf.zerosLike(value)));
+        this.v.set(name, tf.keep(tf.zerosLike(value)));
+      }
+      const m = this.m.get(name);
+      const v = this.v.get(name);
+      const mNew = tf.keep(tf.tidy(() => m.mul(this.beta1).add(gradient.mul(1 - this.beta1))));
+      const vNew = tf.keep(tf.tidy(() => v.mul(this.beta2).add(gradient.square().mul(1 - this.beta2))));
+      this.m.set(name, mNew);
+      this.v.set(name, vNew);
+      const biasCorrection1 = 1 - this.beta1 ** this.t;
+      const biasCorrection2 = 1 - this.beta2 ** this.t;
+      tf.tidy(() => {
+        const update = mNew.div(biasCorrection1)
+          .div(vNew.div(biasCorrection2).sqrt().add(this.epsilon))
+          .mul(this.learningRate);
+        const decayed = value.mul(1 - this.learningRate * this.weightDecay);
+        value.assign(decayed.sub(update));
+      });
+      m.dispose();
+      v.dispose();
+    }
+    this.incrementIterations();
+  }
+
+  dispose() {
+    this.m.forEach((tensor) => tensor.dispose());
+    this.v.forEach((tensor) => tensor.dispose());
+    this.m.clear();
+    this.v.clear();
+    try {
+      super.dispose();
+    } catch {
+      // Base dispose is optional across TF.js builds; moments already freed.
+    }
+  }
+}
+
+function createOptimizer(name, learningRate) {
+  switch (name) {
+    case "sgd": return tf.train.sgd(learningRate);
+    case "momentum": {
+      const momentum = tf.train.momentum(learningRate, 0.9);
+      // TF.js momentum accumulators are not freed by its dispose(); wrap it
+      // so race/training runs return the tensor count to baseline (tested).
+      const originalDispose = momentum.dispose.bind(momentum);
+      momentum.dispose = () => {
+        try {
+          momentum.accumulations?.forEach((entry) => {
+            const tensor = entry?.variable ?? entry?.tensor ?? entry;
+            tensor?.dispose?.();
+          });
+          // TF.js momentum also keeps private m and c scalar tensors its
+          // dispose() does not free (verified by tensor-count tests).
+          if (momentum.m && typeof momentum.m.dispose === "function") momentum.m.dispose();
+          if (momentum.c && typeof momentum.c.dispose === "function") momentum.c.dispose();
+        } catch {
+          // Accumulator shape is implementation-private; never mask training errors.
+        }
+        originalDispose();
+      };
+      return momentum;
+    }
+    case "rmsprop": return tf.train.rmsprop(learningRate);
+    case "adam": return tf.train.adam(learningRate);
+    case "adamw": return new AdamWOptimizer(learningRate, ADAMW_WEIGHT_DECAY);
+    default: throw new RangeError(`Unknown optimizer "${String(name)}". Expected one of: ${OPTIMIZERS.join(", ")}.`);
+  }
+}
 const { assertValidArchitecture } = require("./nn-builder-spec.cjs");
 
 function collectWeights(model) {
@@ -74,7 +179,7 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
   if (config.epochs < 10 || config.epochs > 200) throw new RangeError("Epochs must be between 10 and 200.");
   if (config.batchSize < 4 || config.batchSize > 64) throw new RangeError("Batch size must be between 4 and 64.");
   if (!(config.learningRate >= 0.001 && config.learningRate <= 0.3)) throw new RangeError("Learning rate must be between 0.001 and 0.3.");
-  if (config.optimizer !== "adam" && config.optimizer !== "sgd") throw new RangeError("Choose Adam or SGD.");
+  if (!OPTIMIZERS.includes(config.optimizer)) throw new RangeError(`Unknown optimizer "${String(config.optimizer)}". Expected one of: ${OPTIMIZERS.join(", ")}.`);
 
   await tf.setBackend("cpu");
   await tf.ready();
@@ -85,9 +190,7 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
   const xValidation = tf.tensor2d(validation.map((sample) => [sample.x, sample.y]));
   const yValidation = tf.tensor2d(validation.map((sample) => [sample.label]));
   const { model } = buildModel(config.layers, config.seed);
-  const optimizer = config.optimizer === "sgd"
-    ? tf.train.sgd(config.learningRate)
-    : tf.train.adam(config.learningRate);
+  const optimizer = createOptimizer(config.optimizer, config.learningRate);
   model.compile({ optimizer, loss: "binaryCrossentropy" });
   const random = createRandom(config.seed ^ 0xa511e9b3);
   const history = [];
@@ -175,8 +278,99 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
   }
 }
 
+async function trainOptimizerRace(config, emit = () => {}, shouldCancel = () => false) {
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw new TypeError("Optimizer race configuration must be an object.");
+  }
+  const summary = assertValidArchitecture(config.layers, 2);
+  const { optimizers } = config;
+  if (!Array.isArray(optimizers) || optimizers.length < 2 || optimizers.length > OPTIMIZERS.length
+    || optimizers.some((name) => !OPTIMIZERS.includes(name))
+    || new Set(optimizers).size !== optimizers.length) {
+    throw new RangeError(`Race needs 2 to ${OPTIMIZERS.length} distinct optimizers from: ${OPTIMIZERS.join(", ")}.`);
+  }
+  await tf.setBackend("cpu");
+  await tf.ready();
+
+  const results = [];
+  let trainCount = 0;
+  let validationCount = 0;
+  for (const optimizerName of optimizers) {
+    if (shouldCancel()) throw new Error("Training canceled.");
+    emit({ type: "optimizer-start", optimizer: optimizerName });
+    const metricsHistory = [];
+    let diverged = false;
+    let result = null;
+    try {
+      result = await trainBuiltArchitecture(
+        { ...config, optimizer: optimizerName },
+        (event) => {
+          if (event.type === "dataset") {
+            trainCount = event.train_count;
+            validationCount = event.validation_count;
+          } else if (event.type === "epoch") {
+            const snapshot = event.snapshot;
+            const finite = Number.isFinite(snapshot.validation_loss) && Number.isFinite(snapshot.train_loss);
+            if (!finite) diverged = true;
+            metricsHistory.push({
+              epoch: snapshot.epoch,
+              train_loss: snapshot.train_loss,
+              validation_loss: snapshot.validation_loss,
+              train_accuracy: snapshot.train_accuracy,
+              validation_accuracy: snapshot.validation_accuracy,
+            });
+            emit({ type: "optimizer-epoch", optimizer: optimizerName, snapshot: metricsHistory.at(-1), diverged });
+          }
+        },
+        () => shouldCancel() || diverged,
+      );
+    } catch (error) {
+      if (shouldCancel()) throw error;
+      if (!diverged) throw error;
+      // Divergence stop: keep partial history and continue the race.
+    }
+    const final = !diverged && result ? metricsHistory.at(-1) ?? null : null;
+    const entry = {
+      optimizer: optimizerName,
+      diverged,
+      stepsExecuted: metricsHistory.length,
+      history: metricsHistory,
+      final,
+    };
+    results.push(entry);
+    emit({ type: "optimizer-done", optimizer: optimizerName, entry });
+  }
+
+  let winner = null;
+  let winningLoss = Infinity;
+  for (const entry of results) {
+    if (!entry.diverged && entry.final && entry.final.validation_loss < winningLoss) {
+      winningLoss = entry.final.validation_loss;
+      winner = entry.optimizer;
+    }
+  }
+
+  return {
+    results,
+    winner,
+    winningValidationLoss: winner ? winningLoss : null,
+    architecture: summary,
+    train_count: trainCount,
+    validation_count: validationCount,
+    runtime: {
+      tensorflowjs_version: tf.version.tfjs,
+      backend: tf.getBackend(),
+      seed: config.seed,
+    },
+  };
+}
+
 module.exports = {
+  OPTIMIZERS,
+  AdamWOptimizer,
   buildModel,
   collectWeights,
+  createOptimizer,
   trainBuiltArchitecture,
+  trainOptimizerRace,
 };

@@ -20,7 +20,20 @@ interface TrainMessage {
   };
 }
 
-type IncomingMessage = TrainMessage | { type: "cancel" };
+interface RaceMessage {
+  type: "race";
+  config: {
+    layers: BuilderLayer[];
+    epochs: number;
+    batchSize: number;
+    learningRate: number;
+    seed: number;
+    sampleCount: number;
+    optimizers: string[];
+  };
+}
+
+type IncomingMessage = TrainMessage | RaceMessage | { type: "cancel" };
 
 interface WorkerScope {
   postMessage(message: unknown, transfer?: Transferable[]): void;
@@ -126,6 +139,62 @@ async function train(message: TrainMessage) {
   }
 }
 
+async function race(message: RaceMessage) {
+  running = true;
+  canceled = false;
+  try {
+    const config = message.config;
+    const configKeys = ["layers", "epochs", "batchSize", "learningRate", "seed", "sampleCount", "optimizers"];
+    if (!config || typeof config !== "object" || Array.isArray(config)
+      || Object.keys(config).length !== configKeys.length
+      || Object.keys(config).some((key) => !configKeys.includes(key))) {
+      throw new Error("A race configuration with only the supported fields is required.");
+    }
+    const validation = builderSpec.validateArchitecture(config.layers);
+    if (!validation.ok) throw new Error(validation.errors.join(" "));
+    if (!Number.isInteger(config.epochs) || config.epochs < 10 || config.epochs > 200) throw new Error("Epochs must be between 10 and 200.");
+    if (!Number.isInteger(config.batchSize) || config.batchSize < 4 || config.batchSize > 64) throw new Error("Batch size must be between 4 and 64.");
+    if (!Number.isFinite(config.learningRate) || config.learningRate < 0.001 || config.learningRate > 0.3) throw new Error("Learning rate must be between 0.001 and 0.3.");
+    if (!Number.isInteger(config.seed) || config.seed < 0 || config.seed > 0xffffffff) throw new Error("Seed must be a 32-bit unsigned integer.");
+    if (!Number.isInteger(config.sampleCount) || config.sampleCount < 40 || config.sampleCount > 512) throw new Error("Sample count must be between 40 and 512.");
+    if (!Array.isArray(config.optimizers) || config.optimizers.length < 2 || config.optimizers.length > 5
+      || config.optimizers.some((name) => !builderEngine.OPTIMIZERS.includes(name as never))
+      || new Set(config.optimizers).size !== config.optimizers.length) {
+      throw new Error(`Race needs 2 to 5 distinct optimizers from: ${builderEngine.OPTIMIZERS.join(", ")}.`);
+    }
+    emit({ type: "race-started" });
+    const result = await builderEngine.trainOptimizerRace(
+      {
+        ...config,
+        optimizers: config.optimizers as Parameters<typeof builderEngine.trainOptimizerRace>[0]["optimizers"],
+      },
+      (event) => {
+        if (event.type === "optimizer-epoch") {
+          emit({
+            type: "optimizer-epoch",
+            optimizer: event.optimizer,
+            snapshot: event.snapshot,
+            diverged: event.diverged,
+          });
+        } else if (event.type === "optimizer-done") {
+          emit({ type: "optimizer-done", optimizer: event.optimizer, entry: event.entry });
+        }
+      },
+      () => canceled,
+    );
+    if (canceled) {
+      emit({ type: "canceled" });
+    } else {
+      emit({ type: "race-result", result });
+    }
+  } catch (error) {
+    if (canceled) emit({ type: "canceled" });
+    else emit({ type: "error", message: (error instanceof Error ? error.message : String(error)).slice(0, 4096) });
+  } finally {
+    running = false;
+  }
+}
+
 worker.onmessage = (event: MessageEvent<IncomingMessage>) => {
   const message = event.data;
   if (!message || typeof message !== "object") return;
@@ -133,10 +202,12 @@ worker.onmessage = (event: MessageEvent<IncomingMessage>) => {
     if (Object.keys(message).length === 1) canceled = true;
     return;
   }
-  if (message.type !== "train" || Object.keys(message).some((key) => !["type", "config"].includes(key))) return;
+  if (message.type !== "train" && message.type !== "race") return;
+  if (Object.keys(message).some((key) => !["type", "config"].includes(key))) return;
   if (running) {
     emit({ type: "error", message: "This builder worker is already training a model." });
     return;
   }
-  void train(message);
+  if (message.type === "race") void race(message);
+  else void train(message);
 };
