@@ -24,6 +24,7 @@ import { MetricsDashboard } from "@/components/metrics/MetricsDashboard";
 import { LocalHeldoutMetrics } from "@/components/metrics/LocalHeldoutMetrics";
 import { PermutationImportancePanel, type PermutationScoring } from "@/components/metrics/PermutationImportancePanel";
 import { CounterfactualPanel } from "@/components/metrics/CounterfactualPanel";
+import { PartialDependencePanel } from "@/components/metrics/PartialDependencePanel";
 import { LocalCalibrationPanel } from "@/components/metrics/LocalCalibrationPanel";
 import { LocalFairnessPanel } from "@/components/metrics/LocalFairnessPanel";
 import { LocalRobustnessPanel } from "@/components/metrics/LocalRobustnessPanel";
@@ -81,11 +82,11 @@ import {
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
-import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@/lib/compute/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
-import { isLocalFirstCandidate, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localFirstRunLimitReason, localRegressionEvaluationLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedPermutationImportance, supportsLocalUploadedRobustness, supportsLocalPermutationImportance, supportsLocalCounterfactual, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
+import { isLocalFirstCandidate, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localFirstRunLimitReason, localRegressionEvaluationLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedPermutationImportance, supportsLocalUploadedRobustness, supportsLocalPermutationImportance, supportsLocalCounterfactual, supportsLocalPartialDependence, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
 import { localAutopsyUsesStandardScaling } from "@/lib/compute/local-classifier-capabilities";
 import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
 import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
@@ -98,7 +99,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
   if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
@@ -263,6 +264,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [counterfactualLoading, setCounterfactualLoading] = useState(false);
   const [counterfactualError, setCounterfactualError] = useState("");
   const [counterfactualProgress, setCounterfactualProgress] = useState("");
+  const [partialDependenceResult, setPartialDependenceResult] = useState<PartialDependenceResult | null>(null);
+  const [partialDependenceProvenance, setPartialDependenceProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [partialDependenceFeature, setPartialDependenceFeature] = useState(0);
+  const [partialDependenceGridPoints, setPartialDependenceGridPoints] = useState(10);
+  const [partialDependenceLoading, setPartialDependenceLoading] = useState(false);
+  const [partialDependenceError, setPartialDependenceError] = useState("");
+  const [partialDependenceProgress, setPartialDependenceProgress] = useState("");
   const [calibrationResult, setCalibrationResult] = useState<LocalCalibrationResult | null>(null);
   const [calibrationProvenance, setCalibrationProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [calibrationBins, setCalibrationBins] = useState(10);
@@ -319,6 +327,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const permutationGenerationRef = useRef(0);
   const counterfactualRequestRef = useRef<number | string | null>(null);
   const counterfactualGenerationRef = useRef(0);
+  const partialDependenceRequestRef = useRef<number | string | null>(null);
+  const partialDependenceGenerationRef = useRef(0);
   const calibrationRequestRef = useRef<number | string | null>(null);
   const calibrationGenerationRef = useRef(0);
   const fairnessRequestRef = useRef<number | string | null>(null);
@@ -1256,6 +1266,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       cancelLocalRequest(counterfactualRequestRef.current);
       counterfactualRequestRef.current = null;
     }
+    partialDependenceGenerationRef.current++;
+    if (partialDependenceRequestRef.current !== null) {
+      cancelLocalRequest(partialDependenceRequestRef.current);
+      partialDependenceRequestRef.current = null;
+    }
     calibrationGenerationRef.current++;
     if (calibrationRequestRef.current !== null) {
       cancelLocalRequest(calibrationRequestRef.current);
@@ -1310,6 +1325,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setCounterfactualProvenance(null);
     setCounterfactualError("");
     setCounterfactualProgress("");
+    setPartialDependenceResult(null);
+    setPartialDependenceProvenance(null);
+    setPartialDependenceError("");
+    setPartialDependenceProgress("");
     setCalibrationResult(null);
     setCalibrationProvenance(null);
     setCalibrationError("");
@@ -2257,6 +2276,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setPermutationProvenance(null);
     setCounterfactualResult(null);
     setCounterfactualProvenance(null);
+    setPartialDependenceResult(null);
+    setPartialDependenceProvenance(null);
     setCalibrationResult(null);
     setCalibrationProvenance(null);
     setFairnessResult(null);
@@ -2274,6 +2295,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setPermutationProgress("");
     setCounterfactualError("");
     setCounterfactualProgress("");
+    setPartialDependenceError("");
+    setPartialDependenceProgress("");
     setCalibrationError("");
     setCalibrationProgress("");
     setFairnessError("");
@@ -2647,6 +2670,77 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     counterfactualRequestRef.current = null;
     setCounterfactualLoading(false);
     setCounterfactualProgress("Local counterfactual search canceled.");
+  }, [cancelLocalRequest]);
+
+  const fetchLocalPartialDependence = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setPartialDependenceError("Partial dependence currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass data sources are not eligible yet.");
+      setActivePanel("partial-dependence");
+      return;
+    }
+    if (!supportsLocalPartialDependence(localFirstSelection)) {
+      setPartialDependenceError(guestRunConfig.n_samples < 12
+        ? "Local partial dependence needs at least 12 samples for its stratified held-out split. Increase the sample count and rerun locally."
+        : guestRunConfig.algorithm === "knn"
+          ? `KNN needs fewer than ${Math.floor(guestRunConfig.n_samples * 0.75)} neighbors for this held-out training split.`
+          : "This configuration exceeds the supported local partial-dependence limits.");
+      setActivePanel("partial-dependence");
+      return;
+    }
+    const generation = ++partialDependenceGenerationRef.current;
+    setPartialDependenceResult(null);
+    setPartialDependenceProvenance(null);
+    setPartialDependenceError("");
+    setPartialDependenceProgress("Starting local partial dependence…");
+    setPartialDependenceLoading(true);
+    setActivePanel("partial-dependence");
+    let requestId: number | string | null = null;
+    try {
+      const localHyperparameters: Record<string, number> = Object.fromEntries(
+        Object.entries(guestRunConfig.hyperparameters)
+          .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+      );
+      const request: LocalPartialDependenceRequest = {
+        operation: "partial-dependence",
+        algorithm: guestRunConfig.algorithm as LocalPartialDependenceRequest["algorithm"],
+        dataset_name: guestRunConfig.dataset_name as LocalPartialDependenceRequest["dataset_name"],
+        hyperparameters: localHyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        feature_index: partialDependenceFeature,
+        grid_points: partialDependenceGridPoints,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<PartialDependenceResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === partialDependenceGenerationRef.current) setPartialDependenceProgress(message);
+      });
+      requestId = run.requestId;
+      partialDependenceRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === partialDependenceGenerationRef.current) {
+        setPartialDependenceResult(output.result);
+        setPartialDependenceProvenance(output.provenance);
+        setPartialDependenceProgress("Local partial dependence completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === partialDependenceGenerationRef.current) {
+        setPartialDependenceError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || partialDependenceRequestRef.current === requestId) {
+        partialDependenceRequestRef.current = null;
+        if (generation === partialDependenceGenerationRef.current) setPartialDependenceLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, partialDependenceFeature, partialDependenceGridPoints, runCataloguedLocal]);
+
+  const cancelLocalPartialDependence = useCallback(() => {
+    partialDependenceGenerationRef.current++;
+    if (partialDependenceRequestRef.current !== null) cancelLocalRequest(partialDependenceRequestRef.current);
+    partialDependenceRequestRef.current = null;
+    setPartialDependenceLoading(false);
+    setPartialDependenceProgress("Local partial dependence canceled.");
   }, [cancelLocalRequest]);
 
   const fetchLocalCalibration = useCallback(async () => {
@@ -3363,6 +3457,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalCounterfactual} aria-expanded={activePanel === "counterfactual"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Find a single-feature counterfactual for the first misclassified held-out sample locally">
               Counterfactual
             </button>
+            <button onClick={fetchLocalPartialDependence} aria-expanded={activePanel === "partial-dependence"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out partial dependence and ICE curves locally">
+              PDP
+            </button>
           </>
         )}
 
@@ -3747,6 +3844,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "counterfactual" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <CounterfactualPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={counterfactualResult} provenance={counterfactualProvenance} immutableFeature={counterfactualImmutable} loading={counterfactualLoading} error={counterfactualError} progress={counterfactualProgress} onImmutableChange={setCounterfactualImmutable} onRun={fetchLocalCounterfactual} onCancel={cancelLocalCounterfactual} />}
               {activePanel === "counterfactual" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local counterfactual search currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
               {activePanel === "counterfactual" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before searching for a counterfactual.</p>}
+              {activePanel === "partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <PartialDependencePanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={partialDependenceResult} provenance={partialDependenceProvenance} feature={partialDependenceFeature} gridPoints={partialDependenceGridPoints} loading={partialDependenceLoading} error={partialDependenceError} progress={partialDependenceProgress} onFeatureChange={setPartialDependenceFeature} onGridPointsChange={setPartialDependenceGridPoints} onRun={fetchLocalPartialDependence} onCancel={cancelLocalPartialDependence} />}
+              {activePanel === "partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local partial dependence currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
+              {activePanel === "partial-dependence" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing partial dependence.</p>}
               {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && analysisLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{analysisProgress || "Computing the evaluation locally…"}</p><button type="button" className="text-xs text-muted-foreground underline" onClick={() => { analysisGenerationRef.current++; if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current); analysisRequestRef.current = null; legacyAnalysisControllerRef.current?.abort(); legacyAnalysisControllerRef.current = null; legacyAnalysisPanelRef.current = null; setAnalysisLoading(false); setAnalysisProgress("Evaluation request canceled."); }}>Cancel</button></div>}
               {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && analysisError && <p className="text-xs text-destructive" role="alert">{analysisError}</p>}
               {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && !analysisLoading && !analysisError && analysisProgress && <p className="text-xs text-muted-foreground" role="status">{analysisProgress}</p>}
