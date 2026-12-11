@@ -7,6 +7,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { CnnSection, DetectionSection } from "./CnnSection";
+import { SegmentationSection } from "./SegmentationSection";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import {
   makeSyntheticGroundTruth,
@@ -404,6 +405,7 @@ export default function VisionLab() {
 
       <CnnSection />
       <DetectionSection />
+      <SegmentationSection />
 
       <section className="card" aria-labelledby="limitations-title" style={{ marginTop: "1rem" }}>
         <h2 id="limitations-title">What this slice demonstrates</h2>
@@ -411,7 +413,7 @@ export default function VisionLab() {
         <ul>
           <li>2D correlation is used: the kernel is applied as written, without flipping. Some libraries call this convolution; the convention is shown explicitly.</li>
           <li>Only grayscale valid-padding convolution, stride, dilation, ReLU, non-overlapping max pooling, binary thresholding and 4-connected components are implemented in the classical section above.</li>
-          <li>The CNN section below it trains a small learned CNN on seeded synthetic shapes with measured feature maps and occlusion sensitivity; the detection section isolates IoU/NMS geometry on an authored fixture. No Grad-CAM, pretrained model, real-world image support, or detector network is implied.</li>
+          <li>The CNN and segmentation sections below train small learned networks on seeded synthetic shapes with measured feature maps, occlusion sensitivity, and validation IoU/Dice; the detection section isolates IoU/NMS geometry on an authored fixture. No Grad-CAM, pretrained model, real-world image support, or detector network is implied.</li>
           <li>Color heatmaps have exact values and accessible text labels; selecting a response links it to the source patch. The textual tables remain available when color or motion is unavailable.</li>
         </ul>
       </section>

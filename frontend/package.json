@@ -106,6 +106,7 @@
     "test:agent-graph": "node --experimental-strip-types --test src/lib/agents/workflow-graph.test.mjs src/lib/agents/workflow.test.mjs",
     "test:rl-deep": "node --experimental-strip-types --test tests/rl-deep.test.mjs",
     "test:cv-cnn-detection": "node --test tests/cv-cnn-detection.test.cjs",
+    "test:cv-segmentation": "node --test tests/cv-segmentation.test.cjs",
     "test:tokenizer": "node --test tests/llm/tokenizer-core.test.mjs tests/llm/tokenizer-ui.test.mjs",
     "test:inference-efficiency": "node --test tests/llm/inference-efficiency.test.mjs",
     "test:lora": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/transformer/lora-adapter.test.mjs",
