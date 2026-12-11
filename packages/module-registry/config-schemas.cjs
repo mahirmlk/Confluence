@@ -304,6 +304,18 @@ const CONFIG_SCHEMAS = Object.freeze({
       seed: integer(0, 9_999),
     }),
   }),
+  optimization: Object.freeze({
+    version: 1,
+    schema: object({
+      a: number(0.1, 10),
+      b: number(0.1, 10),
+      startX: number(-3, 3),
+      startY: number(-3, 3),
+      method: enumeration("gd", "momentum", "adam"),
+      lr: number(0.001, 2),
+      steps: integer(1, 200),
+    }),
+  }),
   forecasting: Object.freeze({
     version: 1,
     schema: alternatives(

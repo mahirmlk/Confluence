@@ -48,6 +48,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/labs/foundations/derivatives": "../src/app/labs/foundations/derivatives/page.tsx",
     "/labs/foundations/span-bases": "../src/app/labs/foundations/span-bases/page.tsx",
     "/labs/foundations/sampling-statistics": "../src/app/labs/foundations/sampling-statistics/page.tsx",
+    "/labs/foundations/optimization": "../src/app/labs/foundations/optimization/page.tsx",
     "/labs/transformer": "../src/app/labs/transformer/page.tsx",
     "/labs/tokenizer": "../src/app/labs/tokenizer/page.tsx",
     "/labs/text-generation": "../src/app/labs/text-generation/page.tsx",
@@ -152,7 +153,7 @@ test("reviewed lab capability metadata records real modes, limits, and exports",
     assert.ok(lab.capabilities.dataRevision, lab.id);
     assert.ok(lab.capabilities.modelRevision, lab.id);
   }
-  assert.equal(LAB_MODULES.filter(({ capabilities }) => capabilities).length, 27, "all catalog routes publish reviewed capability records");
+  assert.equal(LAB_MODULES.filter(({ capabilities }) => capabilities).length, 28, "all catalog routes publish reviewed capability records");
   assert.equal(classical.href, "/labs/ml/classical");
   assert.equal(classical.compute, "pyodide");
   assert.ok(classical.capabilities.supportedModes.some((mode) => mode.includes("explicit server-backed /app mode")));

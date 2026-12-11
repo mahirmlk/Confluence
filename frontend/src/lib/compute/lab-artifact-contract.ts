@@ -11,6 +11,7 @@ import { inspectBinomial, type BinomialInspection } from "../math/binomial-core.
 import { inspectDerivatives, type DerivativesInspection } from "../math/derivatives-core.mjs";
 import { inspectSpan, type SpanInspection } from "../math/span-core.mjs";
 import { inspectSampling, type SamplingInspection } from "../math/sampling-core.mjs";
+import { inspectOptimization, type OptimizationInspection } from "../math/optimization-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
@@ -22,7 +23,7 @@ import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts"
 import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "derivatives", "span-bases", "sampling-statistics", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "derivatives", "span-bases", "sampling-statistics", "optimization", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -436,6 +437,26 @@ function validateSampling(payload: Record<string, unknown>, provenance: Record<s
   } catch { return false; }
 }
 
+function validateOptimization(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["a", "b", "startX", "startY", "method", "lr", "steps"])
+    || provenance.algorithm !== "optimization" || provenance.seed !== undefined) return false;
+  const { a, b, startX, startY, method, lr, steps } = payload.config;
+  const inRange = (value: unknown, min: number, max: number): value is number => isFiniteNumber(value) && value >= min && value <= max;
+  if (!inRange(a, 0.1, 10) || !inRange(b, 0.1, 10)) return false;
+  if (!inRange(startX, -3, 3) || !inRange(startY, -3, 3)) return false;
+  if (!inRange(lr, 0.001, 2)) return false;
+  if (method !== "gd" && method !== "momentum" && method !== "adam") return false;
+  if (!Number.isInteger(steps) || (steps as number) < 1 || (steps as number) > 200) return false;
+  try {
+    const expected = inspectOptimization({ a, b, startX, startY, method, lr, steps: steps as number });
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validateTextGeneration(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
   const config = payload.config;
@@ -645,6 +666,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateSpan(payload, envelope.provenance)
                 : envelope.module_id === "sampling-statistics"
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateSampling(payload, envelope.provenance)
+                : envelope.module_id === "optimization"
+                  ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateOptimization(payload, envelope.provenance)
                   : envelope.module_id === "text-generation"
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
                     : envelope.module_id === "tokenizer-position"
@@ -885,6 +908,22 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
     return {
       compatible: true,
       reason: "Both snapshots use the same seeded simulation (200 replicates) and exact sigma/sqrt(n) theory. Parameters and seeds may differ; coverage differences within Monte Carlo error are not evidence of superiority.",
+      metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
+    };
+  }
+  if (baseline.module_id === "optimization") {
+    const before = baseline.payload.result as unknown as OptimizationInspection;
+    const after = candidate.payload.result as unknown as OptimizationInspection;
+    const definitions: Array<[string, number | null, number | null, string]> = [
+      ["Final loss", before.diverged ? null : before.finalValue, after.diverged ? null : after.finalValue, "loss units"],
+      ["Final gradient norm", before.diverged ? null : before.finalGradientNorm, after.diverged ? null : after.finalGradientNorm, "gradient"],
+      ["Steps executed", before.stepsExecuted, after.stepsExecuted, "steps"],
+      ["Final x", before.finalPoint[0], after.finalPoint[0], "dimensionless"],
+      ["Final y", before.finalPoint[1], after.finalPoint[1], "dimensionless"],
+    ];
+    return {
+      compatible: true,
+      reason: "Both snapshots use the same deterministic GD/momentum/Adam updates on the declared quadratic. Objectives and hyperparameters may differ; diverged runs report unavailable final loss instead of a numeric substitute.",
       metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
     };
   }
