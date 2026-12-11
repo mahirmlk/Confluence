@@ -11,6 +11,7 @@ import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabA
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@/lib/transformer/experiment";
 import { EmbeddingExplorerSection } from "./EmbeddingExplorerSection";
+import { SftDpoSection } from "./SftDpoSection";
 
 const DEFAULT_PROMPT = "the cat sat";
 const format = (value: number) => value.toFixed(3);
@@ -483,6 +484,7 @@ export function TransformerMicroscope() {
       </>}
       {!result && <section className="rounded-xl border border-indigo-100 bg-white p-5 text-sm text-slate-600">Waiting for the first bounded local forward pass. No tensors are displayed until a worker result passes validation.</section>}
       <EmbeddingExplorerSection />
+      <SftDpoSection />
     </div>
   </main>;
 }

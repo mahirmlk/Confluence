@@ -96,6 +96,7 @@
     "test:text-generation-route": "node --test tests/text-generation/worker-route.test.mjs",
     "test:forecast": "node --test tests/forecast/baselines.test.mjs tests/forecast/route-ui.test.mjs tests/forecast/walkforward.test.mjs",
     "test:embedding-explorer": "node --test tests/embedding-explorer.test.mjs",
+    "test:sft-dpo-training": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/sft-dpo-training.test.mjs",
     "test:tokenizer": "node --test tests/llm/tokenizer-core.test.mjs tests/llm/tokenizer-ui.test.mjs",
     "test:inference-efficiency": "node --test tests/llm/inference-efficiency.test.mjs",
     "test:lora": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/transformer/lora-adapter.test.mjs",
