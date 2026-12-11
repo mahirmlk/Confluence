@@ -10,6 +10,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@/lib/transformer/experiment";
+import { EmbeddingExplorerSection } from "./EmbeddingExplorerSection";
 
 const DEFAULT_PROMPT = "the cat sat";
 const format = (value: number) => value.toFixed(3);
@@ -481,6 +482,7 @@ export function TransformerMicroscope() {
       <LoraAdapterInspector prompt={base.prompt} baseline={result.base} adapted={result.adapted} update={result.update} comparison={result.comparison} isCurrent={resultIsCurrent} rank={rank} alpha={alpha} factors={factors} setRank={(nextRank) => { setRank(nextRank); setAlpha(nextRank); setFactors(createDefaultLoraFactors(nextRank)); }} setAlpha={setAlpha} setFactors={setFactors} />
       </>}
       {!result && <section className="rounded-xl border border-indigo-100 bg-white p-5 text-sm text-slate-600">Waiting for the first bounded local forward pass. No tensors are displayed until a worker result passes validation.</section>}
+      <EmbeddingExplorerSection />
     </div>
   </main>;
 }
