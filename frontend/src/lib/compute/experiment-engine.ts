@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "discrete-probability" | "derivatives" | "span-bases" | "sampling-statistics" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "discrete-probability" | "derivatives" | "span-bases" | "sampling-statistics" | "optimization" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -451,6 +451,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded span worker is available; results use exact 2D linear-combination and determinant formulas."
         : experiment.moduleId === "sampling-statistics"
           ? "The bounded sampling worker runs 200 seeded experiments and compares them with exact sigma/sqrt(n) theory."
+        : experiment.moduleId === "optimization"
+          ? "The bounded optimization worker races GD, momentum and Adam on the exact quadratic objective with divergence detection."
           : experiment.moduleId === "forecasting"
             ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
             : experiment.moduleId === "reinforcement-learning"
@@ -507,6 +509,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the span lesson's declared vector and coefficient bounds; execution time and memory are not estimated for this device."
         : labModule.id === "sampling-statistics"
           ? "This is the sampling lesson's declared parameter bounds with 200 seeded replicates; execution time and memory are not estimated for this device."
+        : labModule.id === "optimization"
+          ? "This is the optimization lesson's declared curvature, start, learning-rate and step bounds; execution time and memory are not estimated for this device."
           : labModule.id === "forecasting"
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
             : labModule.id === "reinforcement-learning"
@@ -675,6 +679,20 @@ export class JavaScriptEngine implements ComputeEngine {
           sampleSize: experiment.request.sampleSize,
           seed: experiment.request.seed,
           }
+        : moduleId === "optimization"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          a: experiment.request.a,
+          b: experiment.request.b,
+          startX: experiment.request.startX,
+          startY: experiment.request.startY,
+          method: experiment.request.method,
+          lr: experiment.request.lr,
+          steps: experiment.request.steps,
+          }
           : {
             type: "run",
             request_id: requestId,
@@ -760,6 +778,16 @@ export class JavaScriptEngine implements ComputeEngine {
       return [request.vectorA, request.vectorB].every((vector) => Array.isArray(vector) && Object.getPrototypeOf(vector) === Array.prototype
         && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.length === 2
         && vector.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 5));
+    }
+    if (moduleId === "optimization") {
+      if (Object.keys(request).length !== 7
+        || !["a", "b", "startX", "startY", "method", "lr", "steps"].every((key) => Object.hasOwn(request, key))) return false;
+      const inRange = (value: unknown, min: number, max: number) => typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+      return inRange(request.a, 0.1, 10) && inRange(request.b, 0.1, 10)
+        && inRange(request.startX, -3, 3) && inRange(request.startY, -3, 3)
+        && inRange(request.lr, 0.001, 2)
+        && (request.method === "gd" || request.method === "momentum" || request.method === "adam")
+        && Number.isInteger(request.steps) && (request.steps as number) >= 1 && (request.steps as number) <= 200;
     }
     if (moduleId === "sampling-statistics") {
       if (Object.keys(request).length !== 4 || !["mean", "stdDev", "sampleSize", "seed"].every((key) => Object.hasOwn(request, key))) return false;
