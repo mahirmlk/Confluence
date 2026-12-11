@@ -11,6 +11,7 @@ import type { JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract"
 import { FlowMatchingSection } from "./FlowMatchingSection";
 import { GanSection, VaeSection } from "./VaeGanSections";
 import { GuidanceSection } from "./GuidanceSection";
+import { SamplerSection } from "./SamplerSection";
 import {
   DEFAULT_MIXTURE,
   posteriorComponentProbabilities,
@@ -581,6 +582,7 @@ export default function GenerativeDiffusionLab() {
             <VaeSection />
             <GanSection />
             <GuidanceSection />
+            <SamplerSection />
           </div>
         </div>
       </div>
