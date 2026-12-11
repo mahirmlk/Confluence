@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import inspection from "./neural-inspection.cjs";
+import { NeuralBuilderSection } from "./NeuralBuilderSection";
 import representationDebugger from "./representation-debugger.cjs";
 import lessonManifest from "./xor-lesson-manifest.cjs";
 import type { LessonManifest } from "./lesson-contract.cjs";
@@ -935,6 +936,8 @@ export function NeuralLab() {
           {provenance && <p className="mt-2 text-[10px] text-muted-foreground">Source: local worker · TensorFlow.js {provenance.version} · {provenance.backend} backend · seed {provenance.seed} · started {new Date(provenance.started_at).toLocaleTimeString()} · no upload or provider request from this lab.</p>}
           {error && <p className="mt-2 rounded border border-destructive/40 px-3 py-2 text-xs text-destructive">{error}</p>}
         </section>
+
+        <NeuralBuilderSection />
       </main>
     </div>
   );
