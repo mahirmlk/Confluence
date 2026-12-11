@@ -113,6 +113,12 @@ export function validateWorkflow(nodes: readonly WorkflowNode[] = WORKFLOW): voi
   }
 }
 
+/** Shared curated lookup used by both the fixed workflow and the graph builder. */
+export function lookupCuratedRecord(topic: string): Evidence | null {
+  const args = validateLookupArgs({ topic });
+  return matchRecord(args.topic);
+}
+
 function matchRecord(query: string): Evidence | null {
   const terms = query.toLocaleLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const scored = RECORDS.map((record) => {
@@ -154,9 +160,8 @@ export async function runAgentWorkflow(
   try {
     const normalized = await step(WORKFLOW[0], { query }, () => query.toLocaleLowerCase());
     const evidence = await step(WORKFLOW[1], { topic: normalized }, () => {
-      const args = validateLookupArgs({ topic: normalized });
       options.onToolCall?.("curated-knowledge-lookup");
-      return matchRecord(args.topic);
+      return lookupCuratedRecord(normalized);
     });
     const route = await step(WORKFLOW[2], { found: Boolean(evidence) }, () => evidence ? "evidence-found" : "no-match");
     const answer = await step(WORKFLOW[3], { route }, () => evidence ? evidence.excerpt : "No matching item exists in the small local teaching catalog. Try asking about traces, permissions, or bounded workflows.");
