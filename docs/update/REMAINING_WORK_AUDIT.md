@@ -35,7 +35,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #63 | `codex/p2-nn-builder-minimal` | DL-01 | Minimal MLP builder in the neural lab: validated 1–4 hidden dense/dropout spec with shape/parameter accounting, dedicated TF.js worker training on seeded XOR, disposal-verified. Tests: builder 7/7, neural regressions green. |
 | #64 | `codex/p2-optimizer-race` | DL-01/DL-03 | Matched-condition SGD/momentum/RMSProp/Adam/custom-AdamW race on the builder path: identical data/split/init/budgets, validation trajectories, divergence early-stop, winner by validation loss, tensor-disposal verified for every optimizer (incl. TF momentum accumulator cleanup). Tests: race 5/5, builder/neural regressions green. |
 | #65 | `codex/p2-sequence-models` | DL-04 | Tiny sequence lesson in the neural lab: simpleRNN vs LSTM on seeded first-token recall (length 3–16), manual RNN unroll verified against TF model, per-timestep BPTT input gradients, disposal-verified (incl. variable-backing-tensor cleanup). Tests: sequence 5/5, neural regressions green. |
-| — | `codex/ux-workspace-route` | UX-01, CORE-01 | `/workspace` browser over the existing guest IndexedDB store: project filter, lineage run tree, baseline set, run comparison (changed params + grid metrics), experiment manifest + draft exports, confirmed clear. Tests: route contract 1/1, workspace store 61/61 regression. |
+| #66 | `codex/ux-workspace-route` | UX-01, CORE-01 | `/workspace` browser over the existing guest IndexedDB store: project filter, lineage run tree, baseline set, run comparison (changed params + grid metrics), experiment manifest + draft exports, confirmed clear. Tests: route contract 1/1, workspace store 61/61 regression. |
+| — | `codex/ux-evals-route` | EVAL-01, UX-01 | `/evals` Evaluation Studio: saved Autopsy artifacts adapted to versioned suites (coverage + macro metrics), failing-case drilldown, baseline/candidate comparison, regression gate with tolerance/coverage controls; other lab artifacts listed without fabricated metrics. Tests: route contract 1/1, suite/autopsy regressions green. |
 
 ## Requirement-by-requirement gaps
 
@@ -47,8 +48,8 @@ Gaps: browser screenshots/traces (loopback unavailable in authoring env); exact 
 
 ### UX-01 Workspace shell · `partial`
 Evidence: collapsible sidebar, command palette, resizable panels, `/labs` catalog (17 routes at baseline → 18/19 with #41/#42), audience-mode plumbing, PR #40 mobile inspector sheet.
-Gaps: `/experiments/[id]` deep-link detail route and `/evals`, `/docs` routes still absent (`/workspace` shipped: project filter, lineage run tree, baseline set, compare with changed-parameter table, run/manifest/draft JSON export, clear-workspace with confirm); rendered keyboard/screen-reader/mobile review still open; resizable/fullscreen preferences only partially shared across labs; search covers labs/algorithms but not datasets/lessons/papers uniformly.
-Next: `codex/ux-evals-route` (Evaluation Studio over existing suite contracts), then browser a11y pass.
+Gaps: `/experiments/[id]` deep-link detail route and `/docs` route still absent (`/workspace` shipped: project filter, lineage run tree, baseline set, compare with changed-parameter table, run/manifest/draft JSON export, clear-workspace with confirm; `/evals` shipped: Autopsy suite adaptation, failing-case drilldown, regression gate); rendered keyboard/screen-reader/mobile review still open; resizable/fullscreen preferences only partially shared across labs; search covers labs/algorithms but not datasets/lessons/papers uniformly.
+Next: `/experiments/[id]` detail route, then browser a11y pass.
 
 ### UX-02 Audience modes · `partial`
 Evidence: Learn/Explore/Research mode state in `/app` + lab switchers; mode preference tests.
@@ -136,8 +137,8 @@ Evidence: 1D analytic diffusion (exact posteriors, honest non-trained labeling);
 Gaps: autoencoder/VAE (reparameterization, ELBO), GAN alternating training + mode-collapse signals, diffusion on images (2D toy distributions beyond 1D mixture), conditioning/guidance, sampler/NFE comparison, authentic pretrained replay with provenance. Flow ≠ diffusion ≠ normalizing-flow distinctions documented in #42; VAE/GAN remain the largest GEN gaps.
 
 ### EVAL-01 Evaluation Studio · `partial`
-Evidence: classification suite/run contracts (`evaluation-suite.ts`), Autopsy case-ledger adapter, agent regression gate, CSV/JSON reports.
-Gaps: `/evals` route absent; suite editor/import, per-case drilldown UI across domains, retrieval/generation/agent adapters beyond agent suite, judge-with-rubric (pinned model/prompt, agreement reporting), Pareto speed/quality/cost views, CI exit codes.
+Evidence: classification suite/run contracts (`evaluation-suite.ts`), Autopsy case-ledger adapter, agent regression gate, CSV/JSON reports; `/evals` Evaluation Studio page (saved autopsy artifacts adapted to suites, coverage + macro metrics, failing-case drilldown table, baseline/candidate comparison, regression gate with tolerance + minimum-coverage controls, other lab artifacts listed without fabricated metrics).
+Gaps: suite editor/import UI, per-case drilldown beyond Autopsy domain, retrieval/generation/agent adapters beyond agent suite, judge-with-rubric (pinned model/prompt, agreement reporting), Pareto speed/quality/cost views, CI exit codes.
 
 ### AUTOPSY-01 · `partial` (ML domain only)
 Evidence: held-out Autopsy in `/app` (synthetic + mapped CSV, 13-classifier API set), saved-artifact linkage, replay without inference; Wrong Prediction Explorer retained.
