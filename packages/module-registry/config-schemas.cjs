@@ -316,6 +316,19 @@ const CONFIG_SCHEMAS = Object.freeze({
       steps: integer(1, 200),
     }),
   }),
+  "multivariable-calculus": Object.freeze({
+    version: 1,
+    schema: object({
+      a: number(-3, 3),
+      b: number(-3, 3),
+      c: number(-3, 3),
+      d: number(-3, 3),
+      e: number(-3, 3),
+      x: number(-3, 3),
+      y: number(-3, 3),
+      thetaDeg: number(0, 360),
+    }),
+  }),
   forecasting: Object.freeze({
     version: 1,
     schema: alternatives(
