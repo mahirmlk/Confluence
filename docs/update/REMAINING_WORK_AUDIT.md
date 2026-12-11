@@ -38,7 +38,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #66 | `codex/ux-workspace-route` | UX-01, CORE-01 | `/workspace` browser over the existing guest IndexedDB store: project filter, lineage run tree, baseline set, run comparison (changed params + grid metrics), experiment manifest + draft exports, confirmed clear. Tests: route contract 1/1, workspace store 61/61 regression. |
 | #67 | `codex/ux-evals-route` | EVAL-01, UX-01 | `/evals` Evaluation Studio: saved Autopsy artifacts adapted to versioned suites (coverage + macro metrics), failing-case drilldown, baseline/candidate comparison, regression gate with tolerance/coverage controls; other lab artifacts listed without fabricated metrics. Tests: route contract 1/1, suite/autopsy regressions green. |
 | #68 | `codex/ux-experiment-detail` | UX-01, CORE-01 | `/experiments/[id]` detail route over the guest store: notes/tags editing, baseline management, member runs with export, parent/child experiment links, manifest export, honest not-found state; workspace experiment titles deep-link here. Tests: route contract 1/1, workspace store 61/61, production build green. |
-| — | `codex/ux-docs-route` | UX-01 | `/docs` index page: start-here links to shipped surfaces, labs index generated from the lab registry (30 entries, cannot drift), core concepts (local-first compute, guest workspace, artifacts, honest evidence), legacy FastAPI bridge endpoint table verified against `docs/API.md` and labeled not-retired, repository doc paths. Tests: docs-route 1/1 (incl. endpoint-vs-API.md cross-check), palette 8/8, production build green. |
+| #69 | `codex/ux-docs-route` | UX-01 | `/docs` index page: start-here links to shipped surfaces, labs index generated from the lab registry (30 entries, cannot drift), core concepts (local-first compute, guest workspace, artifacts, honest evidence), legacy FastAPI bridge endpoint table verified against `docs/API.md` and labeled not-retired, repository doc paths. Tests: docs-route 1/1 (incl. endpoint-vs-API.md cross-check), palette 8/8, production build green. |
+| — | `codex/p5-paper-resnet` | PAPER-01 | Interactive ResNet paper page: degradation problem, residual reformulation, basic/bottleneck blocks, computed scalar-Jacobian demo (a^L vs (1+a)^L, log chart, prediction + challenge), non-replication limits, honest vision-lab linkage. Tests: resnet-paper 4/4, attention/docs/palette regressions green, production build green. |
 
 ## Requirement-by-requirement gaps
 
@@ -150,9 +151,9 @@ Gaps: DL/LLM/RAG/agent/vision/RL/generative investigation panels; hypothesis-vs-
 Evidence: `/labs/copilot` deterministic provider-off explainer integrated via #44 (snapshot re-validation at the read boundary, template answers only from recorded fields, refusal to invent metrics, 240-char bound, surface comparison labeled non-metric). Palette discoverable.
 Gaps: logistic-regression blobs snapshots only; no workspace-wide context (eval/autopsy links), no confirm-and-run actions, no optional provider/BYOK path (correctly gated), no Navbar/Footer on the page.
 
-### PAPER-01 · `partial` (1 of 8 planned pages)
-Evidence: `/research/attention` (#45) — primary citation (arXiv:1706.03762), Table-1 complexity values, live causal-mask demo from the tiny-transformer fixture, computed challenge, explicit non-replication limitations.
-Next: ResNet, LoRA, FlashAttention, DDPM, DPO, MoE and flow-matching pages, one per PR, each linked to its lab preset.
+### PAPER-01 · `partial` (2 of 8 planned pages)
+Evidence: `/research/attention` (#45) — primary citation (arXiv:1706.03762), Table-1 complexity values, live causal-mask demo from the tiny-transformer fixture, computed challenge, explicit non-replication limitations; `/research/resnet` — primary citation (arXiv:1512.03385), degradation problem, basic vs bottleneck blocks, computed scalar-Jacobian demo (plain a^L vs residual (1+a)^L gradient multipliers over depth, log chart, prediction prompt + graded challenge), explicit non-replication limits with honest vision-lab linkage (fixed kernels; learned CNN remains a CV gap).
+Next: LoRA, FlashAttention, DDPM, DPO, MoE and flow-matching pages, one per PR, each linked to its lab preset.
 
 ### LEARN-01 · `partial`
 Evidence: `/learn` with sigmoid lesson + graded challenge + local progress (integrated via PR #1); `/resources` curated links.
