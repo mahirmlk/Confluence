@@ -49,7 +49,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #77 | `codex/p1-fitted-calibration` | ML-02 | Fitted Platt/isotonic calibration kernel in ml-core v0.1.72 (wheel SHA 5300bd46…, double-build identical, all pins updated): 60/20/20 train/calibrate/test with prefit calibrator, raw-vs-fitted ECE/Brier/log-loss + reliability bins on untouched test, FittedCalibrationPanel in /app. Tests: backend fitted-calibration 4/4, pin suites green, production build green. |
 | #78 | `codex/p3-llm-embedding-explorer` | LLM-01 | Embedding explorer in the transformer lab over authored interpretable-feature teaching vectors (explicitly not pretrained): exact cosine/dot/euclidean NN search with norms, PCA-2D projection with measured distance distortion + explained variance, dot-vs-cosine divergence from measured norms. Tests: embedding-explorer 6/6, production build green. |
 | #79 | `codex/p3-sft-dpo-math` | LLM-05 | Bounded SFT/DPO runs on the tiny fixture (W1-only finite-difference training with momentum): SFT 2.003→1.825 train with held-out dip reported, DPO winp 0.500→0.547 from ln2 start; section in transformer lab with loss curves + honest subset copy. Tests: sft-dpo-training 6/6 incl. analytic-gradient check, production build green. |
-| — | `codex/p3-rag-rerank-generate` | RAG-02, RAG-04 | Deterministic lexical reranker (coverage/phrase/proximity + normalized BM25, labeled not-neural) + extractive cited answer composer (verbatim sentences, exact offsets, insufficient-evidence refusal) in the retrieval lab with before/after labeled metrics. Tests: retrieval-rerank-answer 6/6 incl. verbatim-citation verification against source documents, production build green. |
+| #80 | `codex/p3-rag-rerank-generate` | RAG-02, RAG-04 | Deterministic lexical reranker (coverage/phrase/proximity + normalized BM25, labeled not-neural) + extractive cited answer composer (verbatim sentences, exact offsets, insufficient-evidence refusal) in the retrieval lab with before/after labeled metrics. Tests: retrieval-rerank-answer 6/6 incl. verbatim-citation verification against source documents, production build green. |
+| — | `codex/p3-learn-paths` | LEARN-01 | Six guided learning paths (31 steps over shipped lessons/labs/papers, hrefs registry-verified in tests) on /learn with local validated step progress, per-path bars and next-step markers; paths never gate content. Tests: learning-paths 4/4, sigmoid/audience regressions green, production build green. |
 
 ## Requirement-by-requirement gaps
 
@@ -167,8 +168,8 @@ Gaps: pages are concept-mechanism demonstrations with exact small computations, 
 Next: DL depth workstream (LR schedules, clipping, GRU, normalization) on `codex/p2-dl-depth`.
 
 ### LEARN-01 · `partial`
-Evidence: `/learn` with sigmoid lesson + graded challenge + local progress (integrated via PR #1); `/resources` curated links.
-Gaps: full paths (ML-from-scratch, NN, LLM, RAG, agents, evaluation), concept graph, challenge set from §7.5 table (only sigmoid shipped), progress journeys in browser.
+Evidence: `/learn` with sigmoid lesson + graded challenge + local progress (integrated via PR #1); `/resources` curated links; six guided learning paths on /learn (ML-from-scratch, Neural networks, Modern LLMs, RAG engineering, Agent reliability, Model evaluation — 31 steps over shipped lessons/labs/papers only, every href verified against the lab registry + known routes in tests; local step checkmarks with versioned validated storage, per-path progress bars and next-step markers; paths never gate content).
+Gaps: concept graph; challenge set from §7.5 table (only sigmoid shipped — paths link existing labs/papers as steps but graded challenges beyond sigmoid remain); progress journeys in browser.
 
 ### GALLERY-01 · `deferred` (correctly gated)
 No publishing code; §7.6 requires private-run security review first. Do not start before CORE-01 browser evidence + moderation design review.
