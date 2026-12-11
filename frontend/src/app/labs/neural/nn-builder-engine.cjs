@@ -280,18 +280,49 @@ async function computeDecisionGrid(model, resolution = 32) {
   return values;
 }
 
-function buildModel(layers, seed) {
+const NORMALIZATIONS = Object.freeze(["none", "batch", "layer"]);
+const INITIALIZERS = Object.freeze(["glorotUniform", "heNormal", "orthogonal", "zeros"]);
+
+function createInitializer(name, seed) {
+  switch (name ?? "glorotUniform") {
+    case "glorotUniform": return tf.initializers.glorotUniform({ seed });
+    case "heNormal": return tf.initializers.heNormal({ seed });
+    case "orthogonal": return tf.initializers.orthogonal({ seed });
+    case "zeros": return tf.initializers.zeros({});
+    default: throw new RangeError(`Unknown initializer "${String(name)}". Expected one of: ${INITIALIZERS.join(", ")}.`);
+  }
+}
+
+function buildModel(layers, seed, options = {}) {
   const summary = assertValidArchitecture(layers, 2);
+  const normalization = options.normalization ?? "none";
+  if (!NORMALIZATIONS.includes(normalization)) {
+    throw new RangeError(`Unknown normalization "${String(normalization)}". Expected one of: ${NORMALIZATIONS.join(", ")}.`);
+  }
+  const initializer = options.initializer ?? "glorotUniform";
+  if (!INITIALIZERS.includes(initializer)) {
+    throw new RangeError(`Unknown initializer "${String(initializer)}". Expected one of: ${INITIALIZERS.join(", ")}.`);
+  }
   const model = tf.sequential({ name: "builder-mlp" });
   layers.forEach((layer, index) => {
     model.add(tf.layers.dense({
       name: `hidden_${index + 1}`,
       ...(index === 0 ? { inputShape: [2] } : {}),
       units: layer.units,
-      activation: layer.activation,
-      kernelInitializer: tf.initializers.glorotUniform({ seed: seed + index * 7919 }),
+      // With normalization the activation moves after the norm layer
+      // (linear -> normalize -> activate, the standard pre-activation order).
+      activation: normalization === "none" ? layer.activation : "linear",
+      kernelInitializer: createInitializer(initializer, seed + index * 7919),
       biasInitializer: "zeros",
     }));
+    if (normalization === "batch") {
+      model.add(tf.layers.batchNormalization({ name: `norm_${index + 1}` }));
+    } else if (normalization === "layer") {
+      model.add(tf.layers.layerNormalization({ name: `norm_${index + 1}` }));
+    }
+    if (normalization !== "none") {
+      model.add(tf.layers.activation({ name: `activation_${index + 1}`, activation: layer.activation }));
+    }
     const dropout = layer.dropout ?? 0;
     if (dropout > 0) {
       model.add(tf.layers.dropout({ name: `dropout_${index + 1}`, rate: dropout, seed: seed + 104729 + index }));
@@ -301,7 +332,7 @@ function buildModel(layers, seed) {
     name: "output_sigmoid",
     units: 1,
     activation: "sigmoid",
-    kernelInitializer: tf.initializers.glorotUniform({ seed: seed + 1299709 }),
+    kernelInitializer: createInitializer(initializer, seed + 1299709),
     biasInitializer: "zeros",
   }));
   return { model, summary };
@@ -322,6 +353,10 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
   // learningRateAtEpoch validates decay/step bounds eagerly (epoch 0 probe).
   learningRateAtEpoch(lrSchedule, config.learningRate, 0, config.epochs, lrOptions);
   const gradientClip = validateGradientClip(config.gradientClip);
+  const normalization = config.normalization ?? "none";
+  if (!NORMALIZATIONS.includes(normalization)) throw new RangeError(`Unknown normalization "${String(config.normalization)}". Expected one of: ${NORMALIZATIONS.join(", ")}.`);
+  const initializer = config.initializer ?? "glorotUniform";
+  if (!INITIALIZERS.includes(initializer)) throw new RangeError(`Unknown initializer "${String(config.initializer)}". Expected one of: ${INITIALIZERS.join(", ")}.`);
 
   await tf.setBackend("cpu");
   await tf.ready();
@@ -331,7 +366,7 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
   const yTrain = tf.tensor2d(train.map((sample) => [sample.label]));
   const xValidation = tf.tensor2d(validation.map((sample) => [sample.x, sample.y]));
   const yValidation = tf.tensor2d(validation.map((sample) => [sample.label]));
-  const { model } = buildModel(config.layers, config.seed);
+  const { model } = buildModel(config.layers, config.seed, { normalization, initializer });
   const baseOptimizer = createOptimizer(config.optimizer, config.learningRate);
   const { optimizer, stats: clipStats } = attachGradientClipping(baseOptimizer, gradientClip);
   model.compile({ optimizer, loss: "binaryCrossentropy" });
@@ -403,7 +438,8 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
     const finalWeights = collectWeights(model);
     const singleTanhNoDropout = config.layers.length === 1
       && config.layers[0].activation === "tanh"
-      && (config.layers[0].dropout ?? 0) === 0;
+      && (config.layers[0].dropout ?? 0) === 0
+      && normalization === "none";
     return {
       dataset,
       train_count: train.length,
@@ -419,6 +455,8 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
         tensorflowjs_version: tf.version.tfjs,
         backend: tf.getBackend(),
         seed: config.seed,
+        normalization,
+        initializer,
       },
     };
   } finally {
@@ -521,7 +559,9 @@ async function trainOptimizerRace(config, emit = () => {}, shouldCancel = () => 
 }
 
 module.exports = {
+  INITIALIZERS,
   LR_SCHEDULES,
+  NORMALIZATIONS,
   GRADIENT_CLIP_MODES,
   OPTIMIZERS,
   AdamWOptimizer,

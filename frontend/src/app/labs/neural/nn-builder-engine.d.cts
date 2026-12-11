@@ -5,6 +5,8 @@ export type BuilderLrSchedule = "constant" | "step" | "exponential" | "cosine";
 export type BuilderGradientClip =
   | { mode: "value"; maxValue: number }
   | { mode: "globalNorm"; maxNorm: number };
+export type BuilderNormalization = "none" | "batch" | "layer";
+export type BuilderInitializer = "glorotUniform" | "heNormal" | "orthogonal" | "zeros";
 
 export interface BuilderTrainConfig {
   layers: BuilderLayerSpec[];
@@ -18,6 +20,8 @@ export interface BuilderTrainConfig {
   lrDecay?: number;
   lrStepEpochs?: number;
   gradientClip?: BuilderGradientClip | null;
+  normalization?: BuilderNormalization;
+  initializer?: BuilderInitializer;
 }
 
 export interface OptimizerRaceConfig {
@@ -31,6 +35,8 @@ export interface OptimizerRaceConfig {
   lrDecay?: number;
   lrStepEpochs?: number;
   gradientClip?: BuilderGradientClip | null;
+  normalization?: BuilderNormalization;
+  initializer?: BuilderInitializer;
   optimizers: BuilderOptimizerName[];
 }
 
@@ -97,10 +103,12 @@ export interface BuilderTrainingResult {
     loss: number;
   } | null;
   selected_gradient_norms: number[];
-  runtime: { tensorflowjs_version: string; backend: string; seed: number };
+  runtime: { tensorflowjs_version: string; backend: string; seed: number; normalization: BuilderNormalization; initializer: BuilderInitializer };
 }
 
 declare const engine: {
+  NORMALIZATIONS: readonly BuilderNormalization[];
+  INITIALIZERS: readonly BuilderInitializer[];
   LR_SCHEDULES: readonly BuilderLrSchedule[];
   GRADIENT_CLIP_MODES: readonly string[];
   OPTIMIZERS: readonly BuilderOptimizerName[];
@@ -110,7 +118,7 @@ declare const engine: {
   attachGradientClipping<T extends { applyGradients: (grads: unknown) => void }>(optimizer: T, clip: BuilderGradientClip | null | undefined): { optimizer: T; stats: { calls: number; clippedCalls: number } };
   AdamWOptimizer: new (learningRate: number, weightDecay?: number) => { dispose(): void };
   createOptimizer(name: string, learningRate: number): { dispose(): void };
-  buildModel(layers: BuilderLayerSpec[], seed: number): { model: unknown; summary: ArchitectureSummary };
+  buildModel(layers: BuilderLayerSpec[], seed: number, options?: { normalization?: BuilderNormalization; initializer?: BuilderInitializer }): { model: unknown; summary: ArchitectureSummary };
   collectWeights(model: { layers: Array<{ name: string; getWeights(): Array<{ shape: number[]; dataSync(): ArrayLike<number> }> }> }): Array<{ name: string; weights: Array<{ shape: number[]; values: number[] }> }>;
   trainBuiltArchitecture(
     config: BuilderTrainConfig,

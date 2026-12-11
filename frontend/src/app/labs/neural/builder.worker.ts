@@ -1,6 +1,6 @@
 import builderEngine from "./nn-builder-engine.cjs";
 import builderSpec from "./nn-builder-spec.cjs";
-import type { BuilderGradientClip, BuilderLrSchedule } from "./nn-builder-engine.d.cts";
+import type { BuilderGradientClip, BuilderInitializer, BuilderLrSchedule, BuilderNormalization } from "./nn-builder-engine.d.cts";
 
 interface BuilderLayer {
   units: number;
@@ -13,6 +13,8 @@ interface ScheduleFields {
   lrDecay?: number;
   lrStepEpochs?: number;
   gradientClip?: BuilderGradientClip | null;
+  normalization?: BuilderNormalization;
+  initializer?: BuilderInitializer;
 }
 
 interface TrainMessage {
@@ -48,6 +50,12 @@ function validateScheduleFields(config: ScheduleFields & { learningRate: number;
     stepEpochs: config.lrStepEpochs,
   });
   builderEngine.validateGradientClip(config.gradientClip as never);
+  if (config.normalization !== undefined && !builderEngine.NORMALIZATIONS.includes(config.normalization)) {
+    throw new Error(`Unknown normalization "${String(config.normalization)}". Expected one of: ${builderEngine.NORMALIZATIONS.join(", ")}.`);
+  }
+  if (config.initializer !== undefined && !builderEngine.INITIALIZERS.includes(config.initializer)) {
+    throw new Error(`Unknown initializer "${String(config.initializer)}". Expected one of: ${builderEngine.INITIALIZERS.join(", ")}.`);
+  }
 }
 
 type IncomingMessage = TrainMessage | RaceMessage | { type: "cancel" };
@@ -67,7 +75,7 @@ function emit(payload: Record<string, unknown>, transfer: Transferable[] = []) {
 
 function validateConfig(config: TrainMessage["config"]): void {
   const requiredKeys = ["layers", "epochs", "batchSize", "learningRate", "optimizer", "seed", "sampleCount"];
-  const allowedKeys = [...requiredKeys, "lrSchedule", "lrDecay", "lrStepEpochs", "gradientClip"];
+  const allowedKeys = [...requiredKeys, "lrSchedule", "lrDecay", "lrStepEpochs", "gradientClip", "normalization", "initializer"];
   if (!config || typeof config !== "object" || Array.isArray(config)
     || requiredKeys.some((key) => !(key in config))
     || Object.keys(config).some((key) => !allowedKeys.includes(key))) {
@@ -171,7 +179,7 @@ async function race(message: RaceMessage) {
   try {
     const config = message.config;
     const requiredKeys = ["layers", "epochs", "batchSize", "learningRate", "seed", "sampleCount", "optimizers"];
-    const allowedKeys = [...requiredKeys, "lrSchedule", "lrDecay", "lrStepEpochs", "gradientClip"];
+    const allowedKeys = [...requiredKeys, "lrSchedule", "lrDecay", "lrStepEpochs", "gradientClip", "normalization", "initializer"];
     if (!config || typeof config !== "object" || Array.isArray(config)
       || requiredKeys.some((key) => !(key in config))
       || Object.keys(config).some((key) => !allowedKeys.includes(key))) {
