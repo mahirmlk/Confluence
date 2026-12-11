@@ -1,6 +1,10 @@
 import type { ArchitectureSummary, BuilderLayerSpec } from "./nn-builder-spec.d.cts";
 
 export type BuilderOptimizerName = "sgd" | "momentum" | "rmsprop" | "adam" | "adamw";
+export type BuilderLrSchedule = "constant" | "step" | "exponential" | "cosine";
+export type BuilderGradientClip =
+  | { mode: "value"; maxValue: number }
+  | { mode: "globalNorm"; maxNorm: number };
 
 export interface BuilderTrainConfig {
   layers: BuilderLayerSpec[];
@@ -10,6 +14,10 @@ export interface BuilderTrainConfig {
   optimizer: BuilderOptimizerName;
   seed: number;
   sampleCount?: number;
+  lrSchedule?: BuilderLrSchedule;
+  lrDecay?: number;
+  lrStepEpochs?: number;
+  gradientClip?: BuilderGradientClip | null;
 }
 
 export interface OptimizerRaceConfig {
@@ -19,6 +27,10 @@ export interface OptimizerRaceConfig {
   learningRate: number;
   seed: number;
   sampleCount?: number;
+  lrSchedule?: BuilderLrSchedule;
+  lrDecay?: number;
+  lrStepEpochs?: number;
+  gradientClip?: BuilderGradientClip | null;
   optimizers: BuilderOptimizerName[];
 }
 
@@ -32,6 +44,8 @@ export interface OptimizerRaceEntry {
     validation_loss: number;
     train_accuracy: number;
     validation_accuracy: number;
+    learning_rate?: number;
+    gradient_clip_fraction?: number;
   }>;
   final: {
     epoch: number;
@@ -39,6 +53,8 @@ export interface OptimizerRaceEntry {
     validation_loss: number;
     train_accuracy: number;
     validation_accuracy: number;
+    learning_rate?: number;
+    gradient_clip_fraction?: number;
   } | null;
 }
 
@@ -58,6 +74,9 @@ export interface BuilderEpochSnapshot {
   validation_loss: number;
   train_accuracy: number;
   validation_accuracy: number;
+  learning_rate: number;
+  gradient_clip_enabled: boolean;
+  gradient_clip_fraction: number;
   weights: Array<{ name: string; weights: Array<{ shape: number[]; values: number[] }> }>;
 }
 
@@ -82,7 +101,13 @@ export interface BuilderTrainingResult {
 }
 
 declare const engine: {
+  LR_SCHEDULES: readonly BuilderLrSchedule[];
+  GRADIENT_CLIP_MODES: readonly string[];
   OPTIMIZERS: readonly BuilderOptimizerName[];
+  learningRateAtEpoch(schedule: string | undefined, baseLearningRate: number, epoch: number, totalEpochs: number, options?: { decay?: number; stepEpochs?: number }): number;
+  setOptimizerLearningRate(optimizer: { learningRate: number; setLearningRate?: (lr: number) => void }, learningRate: number): void;
+  validateGradientClip(clip: BuilderGradientClip | null | undefined): BuilderGradientClip | null;
+  attachGradientClipping<T extends { applyGradients: (grads: unknown) => void }>(optimizer: T, clip: BuilderGradientClip | null | undefined): { optimizer: T; stats: { calls: number; clippedCalls: number } };
   AdamWOptimizer: new (learningRate: number, weightDecay?: number) => { dispose(): void };
   createOptimizer(name: string, learningRate: number): { dispose(): void };
   buildModel(layers: BuilderLayerSpec[], seed: number): { model: unknown; summary: ArchitectureSummary };

@@ -8,7 +8,7 @@ const {
   stratifiedSplit,
 } = require("./neural-engine.cjs");
 
-const CELL_TYPES = Object.freeze(["simpleRNN", "lstm"]);
+const CELL_TYPES = Object.freeze(["simpleRNN", "lstm", "gru"]);
 
 /**
  * Seeded first-token-recall task: each sequence is T values in {-1, +1}
@@ -62,6 +62,17 @@ function buildSequenceModel(cellType, units, seed) {
     }));
   } else if (cellType === "lstm") {
     model.add(tf.layers.lstm({
+      ...shared,
+      inputShape: [null, 1],
+      activation: "tanh",
+      recurrentActivation: "sigmoid",
+      returnSequences: false,
+    }));
+  } else if (cellType === "gru") {
+    // GRU (Cho et al. 2014): update/reset gates, no separate cell state.
+    // Manual unroll is not exposed for gated cells (hidden_states stays
+    // null, same honest treatment as LSTM); BPTT input gradients remain.
+    model.add(tf.layers.gru({
       ...shared,
       inputShape: [null, 1],
       activation: "tanh",

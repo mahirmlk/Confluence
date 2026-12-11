@@ -66,7 +66,7 @@ test("LSTM trains on longer sequences with finite input gradients and no manual 
 });
 
 test("invalid sequence configs reject before training", async () => {
-  await assert.rejects(trainSequence({ ...BASE, cellType: "gru" }), /Unknown cell type/);
+  await assert.rejects(trainSequence({ ...BASE, cellType: "rnn" }), /Unknown cell type/);
   await assert.rejects(trainSequence({ ...BASE, cellType: "simpleRNN", epochs: 3 }), /Epochs must be between/);
   await assert.rejects(trainSequence({ ...BASE, cellType: "simpleRNN", units: 64 }), /Hidden units/);
   assert.throws(() => makeSequenceDataset(10, 8, 42), /sample count/);

@@ -115,6 +115,142 @@ function createOptimizer(name, learningRate) {
     default: throw new RangeError(`Unknown optimizer "${String(name)}". Expected one of: ${OPTIMIZERS.join(", ")}.`);
   }
 }
+const LR_SCHEDULES = Object.freeze(["constant", "step", "exponential", "cosine"]);
+const GRADIENT_CLIP_MODES = Object.freeze(["value", "globalNorm"]);
+
+/**
+ * Pure per-epoch learning rate for a schedule. Epochs are 0-indexed:
+ * constant = base; step multiplies by `decay` every `stepEpochs`;
+ * exponential multiplies by `decay` each epoch; cosine anneals from
+ * base to 0 across totalEpochs (cosine schedule, half-cycle).
+ */
+function learningRateAtEpoch(schedule, baseLearningRate, epoch, totalEpochs, options = {}) {
+  const kind = schedule ?? "constant";
+  if (!LR_SCHEDULES.includes(kind)) {
+    throw new RangeError(`Unknown LR schedule "${String(schedule)}". Expected one of: ${LR_SCHEDULES.join(", ")}.`);
+  }
+  if (!(baseLearningRate >= 0.001 && baseLearningRate <= 0.3)) throw new RangeError("Learning rate must be between 0.001 and 0.3.");
+  if (!Number.isInteger(epoch) || epoch < 0 || epoch > 1000) throw new RangeError("Epoch index must be a non-negative integer.");
+  if (!Number.isInteger(totalEpochs) || totalEpochs < 1 || totalEpochs > 200) throw new RangeError("Total epochs must be between 1 and 200.");
+  const decay = options.decay ?? (kind === "step" ? 0.5 : 0.95);
+  if (!(decay > 0 && decay <= 1)) throw new RangeError("LR decay must be between 0 (exclusive) and 1.");
+  const stepEpochs = options.stepEpochs ?? 10;
+  if (!Number.isInteger(stepEpochs) || stepEpochs < 1 || stepEpochs > 100) throw new RangeError("LR step epochs must be between 1 and 100.");
+  switch (kind) {
+    case "constant": return baseLearningRate;
+    case "step": return baseLearningRate * decay ** Math.floor(epoch / stepEpochs);
+    case "exponential": return baseLearningRate * decay ** epoch;
+    case "cosine": {
+      const progress = Math.min(1, epoch / totalEpochs);
+      return baseLearningRate * 0.5 * (1 + Math.cos(Math.PI * progress));
+    }
+    default: throw new RangeError(`Unknown LR schedule "${String(kind)}".`);
+  }
+}
+
+/**
+ * TF.js has no uniform setLearningRate: SGD/momentum cache −lr in a tensor
+ * (their own setLearningRate maintains it), Adam/RMSProp/custom AdamW read
+ * the plain field. Setting both keeps every optimizer honest.
+ */
+function setOptimizerLearningRate(optimizer, learningRate) {
+  optimizer.learningRate = learningRate;
+  if (typeof optimizer.setLearningRate === "function") optimizer.setLearningRate(learningRate);
+}
+
+function validateGradientClip(clip) {
+  if (clip === undefined || clip === null) return null;
+  if (typeof clip !== "object" || Array.isArray(clip)) {
+    throw new RangeError('Gradient clipping must be null or an object like { mode: "value", maxValue } / { mode: "globalNorm", maxNorm }.');
+  }
+  if (!GRADIENT_CLIP_MODES.includes(clip.mode)) {
+    throw new RangeError(`Unknown gradient clip mode "${String(clip.mode)}". Expected one of: ${GRADIENT_CLIP_MODES.join(", ")}.`);
+  }
+  if (clip.mode === "value") {
+    if (!(clip.maxValue >= 0.001 && clip.maxValue <= 10)) throw new RangeError("Clip maxValue must be between 0.001 and 10.");
+    return { mode: "value", maxValue: clip.maxValue };
+  }
+  if (!(clip.maxNorm >= 0.001 && clip.maxNorm <= 100)) throw new RangeError("Clip maxNorm must be between 0.001 and 100.");
+  return { mode: "globalNorm", maxNorm: clip.maxNorm };
+}
+
+/**
+ * Wrap an optimizer's applyGradients with gradient clipping. Cloned
+ * gradients replace the originals (disposed here) and are freed after the
+ * step; tensor-count tests verify no leak under either mode. Returns
+ * per-call statistics: calls and how many were actually altered.
+ */
+function attachGradientClipping(optimizer, clip) {
+  const normalized = validateGradientClip(clip);
+  const stats = { calls: 0, clippedCalls: 0 };
+  if (!normalized) return { optimizer, stats };
+  const original = optimizer.applyGradients.bind(optimizer);
+  optimizer.applyGradients = (variableGradients) => {
+    stats.calls += 1;
+    const entries = Array.isArray(variableGradients)
+      ? variableGradients.map((entry) => ({ name: entry.name, tensor: entry.tensor }))
+      : Object.keys(variableGradients).map((name) => ({ name, tensor: variableGradients[name] }));
+    let scale = 1;
+    let altered = false;
+    if (normalized.mode === "globalNorm") {
+      let sumSquares = 0;
+      for (const entry of entries) {
+        if (!entry.tensor) continue;
+        for (const value of entry.tensor.dataSync()) sumSquares += value * value;
+      }
+      const norm = Math.sqrt(sumSquares);
+      if (norm > normalized.maxNorm) {
+        scale = normalized.maxNorm / norm;
+        altered = true;
+      }
+    }
+    const clippedMap = {};
+    const wasArray = Array.isArray(variableGradients);
+    const clippedArray = [];
+    for (const entry of entries) {
+      if (!entry.tensor) {
+        if (wasArray) clippedArray.push({ name: entry.name, tensor: entry.tensor });
+        else clippedMap[entry.name] = entry.tensor;
+        continue;
+      }
+      let replacement;
+      let entryAltered = altered;
+      if (normalized.mode === "value") {
+        replacement = tf.clipByValue(entry.tensor, -normalized.maxValue, normalized.maxValue);
+      } else if (altered) {
+        replacement = entry.tensor.mul(scale);
+      } else {
+        replacement = entry.tensor;
+      }
+      if (normalized.mode === "value") {
+        const values = entry.tensor.dataSync();
+        if (!entryAltered) entryAltered = Array.from(values).some((v) => Math.abs(v) > normalized.maxValue);
+      }
+      if (entryAltered) altered = true;
+      if (replacement !== entry.tensor) entry.tensor.dispose();
+      if (wasArray) clippedArray.push({ name: entry.name, tensor: replacement });
+      else clippedMap[entry.name] = replacement;
+    }
+    if (altered) stats.clippedCalls += 1;
+    const cloned = wasArray ? clippedArray : clippedMap;
+    try {
+      original(cloned);
+    } finally {
+      for (const entry of entries) {
+        if (entry.tensor && clonedEntryTensor(cloned, entry, wasArray) !== entry.tensor) {
+          clonedEntryTensor(cloned, entry, wasArray)?.dispose?.();
+        }
+      }
+    }
+  };
+  return { optimizer, stats };
+}
+
+function clonedEntryTensor(cloned, entry, wasArray) {
+  if (!wasArray) return cloned[entry.name];
+  return cloned.find((item) => item.name === entry.name)?.tensor;
+}
+
 const { assertValidArchitecture } = require("./nn-builder-spec.cjs");
 
 function collectWeights(model) {
@@ -180,6 +316,12 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
   if (config.batchSize < 4 || config.batchSize > 64) throw new RangeError("Batch size must be between 4 and 64.");
   if (!(config.learningRate >= 0.001 && config.learningRate <= 0.3)) throw new RangeError("Learning rate must be between 0.001 and 0.3.");
   if (!OPTIMIZERS.includes(config.optimizer)) throw new RangeError(`Unknown optimizer "${String(config.optimizer)}". Expected one of: ${OPTIMIZERS.join(", ")}.`);
+  const lrSchedule = config.lrSchedule ?? "constant";
+  if (!LR_SCHEDULES.includes(lrSchedule)) throw new RangeError(`Unknown LR schedule "${String(config.lrSchedule)}". Expected one of: ${LR_SCHEDULES.join(", ")}.`);
+  const lrOptions = { decay: config.lrDecay, stepEpochs: config.lrStepEpochs };
+  // learningRateAtEpoch validates decay/step bounds eagerly (epoch 0 probe).
+  learningRateAtEpoch(lrSchedule, config.learningRate, 0, config.epochs, lrOptions);
+  const gradientClip = validateGradientClip(config.gradientClip);
 
   await tf.setBackend("cpu");
   await tf.ready();
@@ -190,7 +332,8 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
   const xValidation = tf.tensor2d(validation.map((sample) => [sample.x, sample.y]));
   const yValidation = tf.tensor2d(validation.map((sample) => [sample.label]));
   const { model } = buildModel(config.layers, config.seed);
-  const optimizer = createOptimizer(config.optimizer, config.learningRate);
+  const baseOptimizer = createOptimizer(config.optimizer, config.learningRate);
+  const { optimizer, stats: clipStats } = attachGradientClipping(baseOptimizer, gradientClip);
   model.compile({ optimizer, loss: "binaryCrossentropy" });
   const random = createRandom(config.seed ^ 0xa511e9b3);
   const history = [];
@@ -206,6 +349,10 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
   try {
     for (let epoch = 0; epoch < config.epochs; epoch++) {
       if (shouldCancel()) throw new Error("Training canceled.");
+      const epochLearningRate = learningRateAtEpoch(lrSchedule, config.learningRate, epoch, config.epochs, lrOptions);
+      setOptimizerLearningRate(optimizer, epochLearningRate);
+      const clipCallsBefore = clipStats.calls;
+      const clipAlteredBefore = clipStats.clippedCalls;
       const shuffled = [...train];
       for (let i = shuffled.length - 1; i > 0; i--) {
         const j = Math.floor(random() * (i + 1));
@@ -231,12 +378,18 @@ async function trainBuiltArchitecture(config, emit = () => {}, shouldCancel = ()
       validationPredictions.dispose();
       const trainMetrics = binaryMetrics(trainValues, train.map((sample) => sample.label));
       const validationMetrics = binaryMetrics(validationValues, validation.map((sample) => sample.label));
+      const epochClipCalls = clipStats.calls - clipCallsBefore;
       const snapshot = {
         epoch: epoch + 1,
         train_loss: trainMetrics.loss,
         validation_loss: validationMetrics.loss,
         train_accuracy: trainMetrics.accuracy,
         validation_accuracy: validationMetrics.accuracy,
+        learning_rate: epochLearningRate,
+        gradient_clip_enabled: gradientClip !== null,
+        gradient_clip_fraction: epochClipCalls > 0
+          ? (clipStats.clippedCalls - clipAlteredBefore) / epochClipCalls
+          : 0,
         weights: collectWeights(model),
       };
       history.push(snapshot);
@@ -318,6 +471,8 @@ async function trainOptimizerRace(config, emit = () => {}, shouldCancel = () => 
               validation_loss: snapshot.validation_loss,
               train_accuracy: snapshot.train_accuracy,
               validation_accuracy: snapshot.validation_accuracy,
+              learning_rate: snapshot.learning_rate,
+              gradient_clip_fraction: snapshot.gradient_clip_fraction,
             });
             emit({ type: "optimizer-epoch", optimizer: optimizerName, snapshot: metricsHistory.at(-1), diverged });
           }
@@ -366,11 +521,17 @@ async function trainOptimizerRace(config, emit = () => {}, shouldCancel = () => 
 }
 
 module.exports = {
+  LR_SCHEDULES,
+  GRADIENT_CLIP_MODES,
   OPTIMIZERS,
   AdamWOptimizer,
+  attachGradientClipping,
   buildModel,
   collectWeights,
   createOptimizer,
+  learningRateAtEpoch,
+  setOptimizerLearningRate,
   trainBuiltArchitecture,
   trainOptimizerRace,
+  validateGradientClip,
 };
