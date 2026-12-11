@@ -6,6 +6,7 @@ import { inspectMatrixTransform, type MatrixTransformInspection } from "../math/
 import { inspectMatrixSvd, type MatrixSvdInspection } from "../math/matrix-svd-core.mjs";
 import { inspectInfoTheory, type InfoTheoryInspection } from "../math/info-theory-core.mjs";
 import { inspectBayes, type BayesInspection } from "../math/bayes-core.mjs";
+import { inspectChainRule, type ChainRuleInspection } from "../math/chain-rule-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
@@ -17,7 +18,7 @@ import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts"
 import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -343,6 +344,24 @@ function validateBayes(payload: Record<string, unknown>, provenance: Record<stri
   } catch { return false; }
 }
 
+function validateChainRule(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["x", "w", "b", "target", "lr", "activation"])
+    || provenance.algorithm !== "chain-rule" || provenance.seed !== undefined) return false;
+  const { x, w, b, target, lr, activation } = payload.config;
+  const bounded = (value: unknown, bound: number): value is number => isFiniteNumber(value) && Math.abs(value) <= bound;
+  if (!bounded(x, 5) || !bounded(w, 5) || !bounded(b, 5) || !bounded(target, 5)) return false;
+  if (!isFiniteNumber(lr) || lr < 0 || lr > 1) return false;
+  if (activation !== "identity" && activation !== "sigmoid" && activation !== "tanh" && activation !== "relu") return false;
+  try {
+    const expected = inspectChainRule({ x, w, b, target, lr, activation });
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validateTextGeneration(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
   const config = payload.config;
@@ -542,6 +561,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateInfoTheory(payload, envelope.provenance)
                 : envelope.module_id === "bayes"
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateBayes(payload, envelope.provenance)
+                : envelope.module_id === "chain-rule"
+                  ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateChainRule(payload, envelope.provenance)
                   : envelope.module_id === "text-generation"
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
                     : envelope.module_id === "tokenizer-position"
@@ -698,6 +719,23 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
     return {
       compatible: true,
       reason: "Both snapshots use the same deterministic Bayes posterior and likelihood-ratio formulas. Probabilities may differ; undefined posteriors and infinite likelihood ratios stay unavailable instead of becoming numeric substitutes.",
+      metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
+    };
+  }
+  if (baseline.module_id === "chain-rule") {
+    const before = baseline.payload.result as unknown as ChainRuleInspection;
+    const after = candidate.payload.result as unknown as ChainRuleInspection;
+    const definitions: Array<[string, number | null, number | null, string]> = [
+      ["Loss", before.loss, after.loss, "loss units"],
+      ["Output z", before.z, after.z, "dimensionless"],
+      ["dL/dw", before.gradients.dLdW, after.gradients.dLdW, "gradient"],
+      ["dL/db", before.gradients.dLdB, after.gradients.dLdB, "gradient"],
+      ["Finite-difference deviation", before.finiteDifferenceDeviation, after.finiteDifferenceDeviation, "gradient"],
+      ["Loss after one gradient step", before.gradientStep.nextLoss, after.gradientStep.nextLoss, "loss units"],
+    ];
+    return {
+      compatible: true,
+      reason: "Both snapshots use the same deterministic scalar chain-rule and finite-difference formulas. Scalars and activations may differ; dead-ReLU zero gradients are compared as measured zeros, not missing values.",
       metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
     };
   }

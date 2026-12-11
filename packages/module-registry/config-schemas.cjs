@@ -252,6 +252,17 @@ const CONFIG_SCHEMAS = Object.freeze({
       specificity: number(0, 1),
     }),
   }),
+  "chain-rule": Object.freeze({
+    version: 1,
+    schema: object({
+      x: number(-5, 5),
+      w: number(-5, 5),
+      b: number(-5, 5),
+      target: number(-5, 5),
+      lr: number(0, 1),
+      activation: enumeration("identity", "sigmoid", "tanh", "relu"),
+    }),
+  }),
   forecasting: Object.freeze({
     version: 1,
     schema: alternatives(
