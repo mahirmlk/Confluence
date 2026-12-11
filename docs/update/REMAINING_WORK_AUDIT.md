@@ -31,7 +31,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #59 | `codex/p1-ml03-imbalance` | ML-03 | Python ml-core v0.1.68 imbalance kernel + worker op + /app panel: train-only prevalence/resampling/class-weight, threshold sweep, PR/ROC, cost matrix, baseline. Tests: native 6/6, worker-route 1/1, pins updated. |
 | #60 | `codex/p1-ml03-hyperparameter-search` | ML-03 | Python ml-core v0.1.69 single-parameter search kernel + worker op + /app panel: shared 60/20/20 splits, validation-only selection, untouched-test refit report, trace chart. Tests: native 3/3, worker-route 1/1, pins updated. |
 | #61 | `codex/p3-rag-ingestion` | RAG-01 | `/labs/retrieval/ingestion`: local .txt/.md upload (bounded, binary-rejected, page-memory only) → same chunker/BM25 over user corpus → immutable delete with index rebuild. Tests: ingestion 5/5, retrieval core 11/11 regression. |
-| — | `codex/p3-embedding-explorer` | RAG-01/02 | Signed token-hashing embeddings (labeled teaching surrogate, not neural) + cosine dense search + BM25/dense RRF hybrid with per-source ranks, wired into the ingestion page modes. Tests: embedding 5/5, retrieval regressions green. |
+| #62 | `codex/p3-embedding-explorer` | RAG-01/02 | Signed token-hashing embeddings (labeled teaching surrogate, not neural) + cosine dense search + BM25/dense RRF hybrid with per-source ranks, wired into the ingestion page modes. Tests: embedding 5/5, retrieval regressions green. |
+| — | `codex/p2-nn-builder-minimal` | DL-01 | Minimal MLP builder in the neural lab: validated 1–4 hidden dense/dropout spec with shape/parameter accounting, dedicated TF.js worker training on seeded XOR, disposal-verified. Tests: builder 7/7, neural regressions green. |
 
 ## Requirement-by-requirement gaps
 
@@ -100,10 +101,10 @@ Gaps: multi-parameter/parallel-coordinates search (Optuna export-only reference)
 Evidence: `/labs/forecasting` (naive/seasonal/OLS baselines, chronological holdout, train-only MAD detector, PRs via #1 integration); anomaly slice in same lab.
 Gaps: walk-forward validation, forecast intervals, imported series; Isolation Forest/LOF/One-Class SVM detectors; semi-supervised/active learning entirely absent.
 
-### DL-01…DL-04 Deep learning · `partial` (tiny fixed network only)
-Evidence: `/labs/neural` bounded TF.js XOR worker training, activation substitution (tanh/ReLU/Leaky/sigmoid on measured preactivations), representation debugger, PyTorch export.
-Gaps: general network builder (add/remove/reorder layers, shape propagation, param/memory estimates), live gradient norms per layer in builder context, optimizer race (SGD/momentum/RMSProp/Adam/AdamW matched conditions), LR schedules, clipping, normalization/dropout-mask lessons, init comparisons, sequence models (RNN/LSTM/GRU). Hand-verified 2-H-1 checks exist; browser worker/device evidence open.
-Next: `codex/p2-optimizer-race`, `codex/p2-nn-builder` (extend, don't rewrite).
+### DL-01…DL-04 Deep learning · `partial` (tiny fixed network + minimal builder)
+Evidence: `/labs/neural` bounded TF.js XOR worker training, activation substitution (tanh/ReLU/Leaky/sigmoid on measured preactivations), representation debugger, PyTorch export; minimal architecture builder section (1–4 hidden dense layers with units/activation/dropout, live shape propagation + parameter/memory accounting, dedicated TF worker training on the same seeded XOR fixture, disposal-verified).
+Gaps: builder layer types beyond dense/dropout (conv/pool/embedding in their labs), reorder UX, live per-layer gradient norms in builder context (only selected-sample norms returned), optimizer race (SGD/momentum/RMSProp/Adam/AdamW matched conditions), LR schedules, clipping, normalization lessons, init comparisons, sequence models (RNN/LSTM/GRU). Hand-verified 2-H-1 checks exist; browser worker/device evidence open.
+Next: `codex/p2-optimizer-race` (extend builder/XOR training with matched-condition race), then sequence-model lesson.
 
 ### LLM-01…LLM-05 · `partial` (teaching fixtures, no pretrained model)
 Evidence: `/labs/tokenizer` byte-BPE + positions; `/labs/transformer` fixed-weight 1-block causal pass; `/labs/text-generation` seeded sampling on tiny-transformer logits; `/labs/inference-efficiency` analytic KV/precision calculator; LoRA ΔW=(α/r)AB controls on the toy MLP.
