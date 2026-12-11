@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import builderSpec from "./nn-builder-spec.cjs";
 import type { BuilderLayerSpec } from "./nn-builder-spec.d.cts";
-import type { BuilderOptimizerName } from "./nn-builder-engine.d.cts";
+import type { BuilderOptimizerName, BuilderLrSchedule, BuilderGradientClip } from "./nn-builder-engine.d.cts";
 
 type EpochMetric = {
   epoch: number;
@@ -11,6 +11,8 @@ type EpochMetric = {
   validation_loss: number;
   train_accuracy: number;
   validation_accuracy: number;
+  learning_rate?: number;
+  gradient_clip_fraction?: number;
 };
 
 type RaceEntry = {
@@ -132,6 +134,17 @@ export function NeuralBuilderSection() {
   const [epochs, setEpochs] = useState(40);
   const [learningRate, setLearningRate] = useState(0.08);
   const [optimizer, setOptimizer] = useState<BuilderOptimizerName>("adam");
+  const [lrSchedule, setLrSchedule] = useState<BuilderLrSchedule>("constant");
+  const [clipPreset, setClipPreset] = useState<string>("none");
+  const gradientClip: BuilderGradientClip | null = clipPreset === "none"
+    ? null
+    : clipPreset === "value-0.5"
+      ? { mode: "value", maxValue: 0.5 }
+      : clipPreset === "value-0.1"
+        ? { mode: "value", maxValue: 0.1 }
+        : clipPreset === "norm-1"
+          ? { mode: "globalNorm", maxNorm: 1 }
+          : { mode: "globalNorm", maxNorm: 0.25 };
   const [running, setRunning] = useState(false);
   const [history, setHistory] = useState<EpochMetric[]>([]);
   const [result, setResult] = useState<BuilderResult | null>(null);
@@ -169,7 +182,7 @@ export function NeuralBuilderSection() {
       if (message.type === "epoch") {
         const snapshot = message.snapshot as EpochMetric;
         setHistory((current) => [...current, snapshot]);
-        setStatus(`Epoch ${snapshot.epoch}/${epochs} · validation accuracy ${(snapshot.validation_accuracy * 100).toFixed(1)}%`);
+        setStatus(`Epoch ${snapshot.epoch}/${epochs} · validation accuracy ${(snapshot.validation_accuracy * 100).toFixed(1)}% · lr ${snapshot.learning_rate !== undefined ? snapshot.learning_rate.toFixed(4) : "—"}${snapshot.gradient_clip_fraction !== undefined && snapshot.gradient_clip_fraction > 0 ? ` · clipped ${Math.round(snapshot.gradient_clip_fraction * 100)}% of steps` : ""}`);
       } else if (message.type === "result") {
         setResult(message.result as BuilderResult);
         setRunning(false);
@@ -204,6 +217,10 @@ export function NeuralBuilderSection() {
         optimizer,
         seed: 42,
         sampleCount: 160,
+        lrSchedule,
+        lrDecay: lrSchedule === "step" ? 0.5 : 0.95,
+        lrStepEpochs: 10,
+        gradientClip,
       },
     });
   };
@@ -267,6 +284,10 @@ export function NeuralBuilderSection() {
         learningRate,
         seed: 42,
         sampleCount: 160,
+        lrSchedule,
+        lrDecay: lrSchedule === "step" ? 0.5 : 0.95,
+        lrStepEpochs: 10,
+        gradientClip,
         optimizers: [...RACE_OPTIMIZERS],
       },
     });
@@ -334,6 +355,25 @@ export function NeuralBuilderSection() {
             {RACE_OPTIMIZERS.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
+        <label className="text-sm">
+          <span className="text-muted-foreground">LR schedule</span>
+          <select aria-label="Learning rate schedule" value={lrSchedule} disabled={running} onChange={(event) => setLrSchedule(event.target.value as BuilderLrSchedule)} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+            <option value="constant">constant</option>
+            <option value="step">step (×0.5 / 10 ep)</option>
+            <option value="exponential">exponential (×0.95/ep)</option>
+            <option value="cosine">cosine anneal</option>
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="text-muted-foreground">Gradient clipping</span>
+          <select aria-label="Gradient clipping" value={clipPreset} disabled={running} onChange={(event) => setClipPreset(event.target.value)} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+            <option value="none">none</option>
+            <option value="value-0.5">by value ±0.5</option>
+            <option value="value-0.1">by value ±0.1</option>
+            <option value="norm-1">global norm ≤ 1</option>
+            <option value="norm-0.25">global norm ≤ 0.25</option>
+          </select>
+        </label>
         <button type="button" onClick={train} disabled={running || !validation.ok} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background disabled:opacity-40">
           {running ? "Training…" : "Train built architecture"}
         </button>
@@ -370,7 +410,7 @@ export function NeuralBuilderSection() {
         <div className="mt-6 space-y-4">
           <h3 className="text-sm font-semibold">Matched-condition optimizer race</h3>
           <p className="text-xs text-muted-foreground">
-            Same architecture, data, split, initial weights (seeded), epochs and learning rate for every optimizer — only the update rule changes. AdamW is implemented locally because TensorFlow.js core ships no AdamW (decoupled weight decay 0.01). A single-seed ranking is descriptive, not evidence of general superiority.
+            Same architecture, data, split, initial weights (seeded), epochs, LR schedule and clipping for every optimizer — only the update rule changes. AdamW is implemented locally because TensorFlow.js core ships no AdamW (decoupled weight decay 0.01). A single-seed ranking is descriptive, not evidence of general superiority.
           </p>
           <RaceChart results={raceResult?.results ?? Object.entries(raceLive).map(([optimizer, history]) => ({ optimizer, diverged: false, stepsExecuted: history.length, history, final: history.at(-1) ?? null }))} />
           {raceResult && (

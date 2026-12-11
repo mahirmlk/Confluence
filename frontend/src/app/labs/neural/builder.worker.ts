@@ -1,10 +1,18 @@
 import builderEngine from "./nn-builder-engine.cjs";
 import builderSpec from "./nn-builder-spec.cjs";
+import type { BuilderGradientClip, BuilderLrSchedule } from "./nn-builder-engine.d.cts";
 
 interface BuilderLayer {
   units: number;
   activation: string;
   dropout: number;
+}
+
+interface ScheduleFields {
+  lrSchedule?: BuilderLrSchedule;
+  lrDecay?: number;
+  lrStepEpochs?: number;
+  gradientClip?: BuilderGradientClip | null;
 }
 
 interface TrainMessage {
@@ -17,7 +25,7 @@ interface TrainMessage {
     optimizer: "adam" | "sgd";
     seed: number;
     sampleCount: number;
-  };
+  } & ScheduleFields;
 }
 
 interface RaceMessage {
@@ -30,7 +38,16 @@ interface RaceMessage {
     seed: number;
     sampleCount: number;
     optimizers: string[];
-  };
+  } & ScheduleFields;
+}
+
+function validateScheduleFields(config: ScheduleFields & { learningRate: number; epochs: number }): void {
+  // Engine helpers own the bounds; probe them at the worker boundary too.
+  builderEngine.learningRateAtEpoch(config.lrSchedule ?? "constant", config.learningRate, 0, config.epochs, {
+    decay: config.lrDecay,
+    stepEpochs: config.lrStepEpochs,
+  });
+  builderEngine.validateGradientClip(config.gradientClip as never);
 }
 
 type IncomingMessage = TrainMessage | RaceMessage | { type: "cancel" };
@@ -49,12 +66,14 @@ function emit(payload: Record<string, unknown>, transfer: Transferable[] = []) {
 }
 
 function validateConfig(config: TrainMessage["config"]): void {
-  const configKeys = ["layers", "epochs", "batchSize", "learningRate", "optimizer", "seed", "sampleCount"];
+  const requiredKeys = ["layers", "epochs", "batchSize", "learningRate", "optimizer", "seed", "sampleCount"];
+  const allowedKeys = [...requiredKeys, "lrSchedule", "lrDecay", "lrStepEpochs", "gradientClip"];
   if (!config || typeof config !== "object" || Array.isArray(config)
-    || Object.keys(config).length !== configKeys.length
-    || Object.keys(config).some((key) => !configKeys.includes(key))) {
+    || requiredKeys.some((key) => !(key in config))
+    || Object.keys(config).some((key) => !allowedKeys.includes(key))) {
     throw new Error("A builder configuration with only the supported fields is required.");
   }
+  validateScheduleFields(config);
   const validation = builderSpec.validateArchitecture(config.layers);
   if (!validation.ok) throw new Error(validation.errors.join(" "));
   if (!config.layers.every((layer) => layer && Object.keys(layer).every((key) => ["units", "activation", "dropout"].includes(key)))) {
@@ -88,6 +107,7 @@ async function train(message: TrainMessage) {
           const snapshot = event.snapshot as {
             epoch: number; train_loss: number; validation_loss: number;
             train_accuracy: number; validation_accuracy: number;
+            learning_rate: number; gradient_clip_enabled: boolean; gradient_clip_fraction: number;
           };
           const decisionGrid = event.decision_grid as Float32Array | undefined;
           emit({
@@ -98,6 +118,9 @@ async function train(message: TrainMessage) {
               validation_loss: snapshot.validation_loss,
               train_accuracy: snapshot.train_accuracy,
               validation_accuracy: snapshot.validation_accuracy,
+              learning_rate: snapshot.learning_rate,
+              gradient_clip_enabled: snapshot.gradient_clip_enabled,
+              gradient_clip_fraction: snapshot.gradient_clip_fraction,
             },
             ...(decisionGrid ? { decision_grid: decisionGrid } : {}),
           }, decisionGrid ? [decisionGrid.buffer] : []);
@@ -126,6 +149,9 @@ async function train(message: TrainMessage) {
               validation_loss: last.validation_loss,
               train_accuracy: last.train_accuracy,
               validation_accuracy: last.validation_accuracy,
+              learning_rate: last.learning_rate,
+              gradient_clip_enabled: last.gradient_clip_enabled,
+              gradient_clip_fraction: last.gradient_clip_fraction,
             }
             : null,
         },
@@ -144,12 +170,14 @@ async function race(message: RaceMessage) {
   canceled = false;
   try {
     const config = message.config;
-    const configKeys = ["layers", "epochs", "batchSize", "learningRate", "seed", "sampleCount", "optimizers"];
+    const requiredKeys = ["layers", "epochs", "batchSize", "learningRate", "seed", "sampleCount", "optimizers"];
+    const allowedKeys = [...requiredKeys, "lrSchedule", "lrDecay", "lrStepEpochs", "gradientClip"];
     if (!config || typeof config !== "object" || Array.isArray(config)
-      || Object.keys(config).length !== configKeys.length
-      || Object.keys(config).some((key) => !configKeys.includes(key))) {
+      || requiredKeys.some((key) => !(key in config))
+      || Object.keys(config).some((key) => !allowedKeys.includes(key))) {
       throw new Error("A race configuration with only the supported fields is required.");
     }
+    validateScheduleFields(config);
     const validation = builderSpec.validateArchitecture(config.layers);
     if (!validation.ok) throw new Error(validation.errors.join(" "));
     if (!Number.isInteger(config.epochs) || config.epochs < 10 || config.epochs > 200) throw new Error("Epochs must be between 10 and 200.");

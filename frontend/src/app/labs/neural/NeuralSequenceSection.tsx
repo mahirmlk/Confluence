@@ -54,7 +54,7 @@ function LossChart({ history }: { history: EpochMetric[] }) {
 }
 
 export function NeuralSequenceSection() {
-  const [cellType, setCellType] = useState<"simpleRNN" | "lstm">("simpleRNN");
+  const [cellType, setCellType] = useState<"simpleRNN" | "lstm" | "gru">("simpleRNN");
   const [units, setUnits] = useState(16);
   const [sequenceLength, setSequenceLength] = useState(8);
   const [epochs, setEpochs] = useState(30);
@@ -82,7 +82,7 @@ export function NeuralSequenceSection() {
     setResult(null);
     setSamples([]);
     setError("");
-    setStatus(`Training ${cellType === "simpleRNN" ? "simple RNN" : "LSTM"} on first-token recall…`);
+    setStatus(`Training ${cellType === "simpleRNN" ? "simple RNN" : cellType === "lstm" ? "LSTM" : "GRU"} on first-token recall…`);
     worker.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
       const message = event.data;
       if (message.type === "dataset") {
@@ -138,7 +138,7 @@ export function NeuralSequenceSection() {
 
   return (
     <section className="mt-8 border-t border-border pt-6" aria-labelledby="nn-sequence-title">
-      <h2 id="nn-sequence-title" className="text-lg font-semibold">Sequence models · simple RNN vs LSTM on first-token recall</h2>
+      <h2 id="nn-sequence-title" className="text-lg font-semibold">Sequence models · simple RNN vs LSTM vs GRU on first-token recall</h2>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
         Each sequence is {sequenceLength} symbols (±1) and the label is simply the first symbol — information that must survive every intervening timestep in the recurrent state. A simple RNN overwrites its state each step (watch the hidden-state trace and the per-timestep input gradients fade with distance); an LSTM gates what to keep. Lengthen the sequence and compare.
       </p>
@@ -160,9 +160,10 @@ export function NeuralSequenceSection() {
       <div className="mt-4 flex flex-wrap items-end gap-4">
         <label className="text-sm">
           <span className="text-muted-foreground">Cell</span>
-          <select aria-label="Recurrent cell type" value={cellType} disabled={running} onChange={(event) => setCellType(event.target.value as "simpleRNN" | "lstm")} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+          <select aria-label="Recurrent cell type" value={cellType} disabled={running} onChange={(event) => setCellType(event.target.value as "simpleRNN" | "lstm" | "gru")} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
             <option value="simpleRNN">simple RNN</option>
             <option value="lstm">LSTM</option>
+            <option value="gru">GRU</option>
           </select>
         </label>
         <label className="text-sm">
@@ -242,7 +243,7 @@ export function NeuralSequenceSection() {
               </div>
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">LSTM run: gate-level state inspection (cell/input/forget gates) is not exposed by this lesson; the input-gradient bars above are the comparable BPTT evidence.</p>
+            <p className="text-xs text-muted-foreground">Gated-cell run (LSTM/GRU): gate-level state inspection (cell/input/forget gates for LSTM; update/reset gates for GRU) is not exposed by this lesson; the input-gradient bars above are the comparable BPTT evidence.</p>
           )}
         </div>
       )}
