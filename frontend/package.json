@@ -98,6 +98,7 @@
     "test:embedding-explorer": "node --test tests/embedding-explorer.test.mjs",
     "test:sft-dpo-training": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/sft-dpo-training.test.mjs",
     "test:retrieval-rerank-answer": "node --test tests/retrieval-rerank-answer.test.mjs",
+    "test:learning-paths": "node --test tests/learning-paths.test.mjs",
     "test:tokenizer": "node --test tests/llm/tokenizer-core.test.mjs tests/llm/tokenizer-ui.test.mjs",
     "test:inference-efficiency": "node --test tests/llm/inference-efficiency.test.mjs",
     "test:lora": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/transformer/lora-adapter.test.mjs",

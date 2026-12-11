@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LearningPathsSection } from "./LearningPathsSection";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   LOGISTIC_LESSON_ID,
@@ -179,6 +180,8 @@ export default function LearnPage() {
           </div>
           <ProgressMessage status={storageStatus} />
         </header>
+
+        <LearningPathsSection />
 
         <nav aria-label="Lesson steps" className="grid gap-2 border-y border-border py-3 sm:grid-cols-4">
           {[
