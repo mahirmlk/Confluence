@@ -632,6 +632,15 @@ export function supportsLocalPartialDependence(selection: LocalFirstSelection): 
   return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
 }
 
+/** True when shared Python can safely fit the bounded imbalance diagnostic holdout. */
+export function supportsLocalImbalance(selection: LocalFirstSelection): boolean {
+  if (selection.family !== "classification" || !isLocalBinarySyntheticClassificationDataset(selection.datasetName)
+    || selection.nSamples < 12 || !supportsLocalDiagnosticFit(selection)
+    || !LOCAL_AUTOPSY_CLASSIFIERS.includes(selection.algorithm as typeof LOCAL_AUTOPSY_CLASSIFIERS[number])) return false;
+  if (selection.algorithm !== "knn") return true;
+  return (selection.hyperparameters.n_neighbors ?? 5) < Math.floor(selection.nSamples * 0.75);
+}
+
 /** True when the synthetic subgroup holdout can fit within local pilot limits. */
 export function supportsLocalFairness(selection: LocalFirstSelection): boolean {
   if (selection.family !== "classification" || !isLocalBinarySyntheticClassificationDataset(selection.datasetName)
