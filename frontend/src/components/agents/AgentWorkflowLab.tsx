@@ -8,6 +8,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { GraphBuilderSection } from "./GraphBuilderSection";
 
 const template = getWorkflowDefinition();
 const presets = ["How do workflow traces work?", "Why are tool permissions fixed?", "How do bounded workflows stop?"];
@@ -254,6 +255,8 @@ export function AgentWorkflowLab() {
         </div>
       </section>
 
+      <GraphBuilderSection />
+
       <section className="mt-6 grid gap-5 md:grid-cols-2">
         <article className="rounded-lg border border-border p-5">
           <h2 className="font-semibold">What this experiment teaches</h2>
@@ -263,7 +266,7 @@ export function AgentWorkflowLab() {
         <article className="rounded-lg border border-border p-5">
           <h2 className="font-semibold">Evidence and limitations</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">The result comes from four executed nodes: query normalization, allowlisted lookup, evidence routing and output formatting. Step timing is measured by the worker clock; token use and provider cost are not applicable because no model provider runs.</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">This first slice is a fixed linear template. It does not claim to implement approval flows, retrieval, retries, an editable graph, remote tools or server-side authorization.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">The fixed workflow above is a linear template; the editable graph builder below it adds templates (router, plan-execute, evaluator-retry), approval gates, and bounded retries over the same engine. It still does not implement remote tools, server-side authorization, or a hosted model — execution is a deterministic local simulation.</p>
         </article>
       </section>
     </main>

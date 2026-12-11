@@ -100,6 +100,7 @@
     "test:retrieval-rerank-answer": "node --test tests/retrieval-rerank-answer.test.mjs",
     "test:learning-paths": "node --test tests/learning-paths.test.mjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
+    "test:agent-graph": "node --experimental-strip-types --test src/lib/agents/workflow-graph.test.mjs src/lib/agents/workflow.test.mjs",
     "test:tokenizer": "node --test tests/llm/tokenizer-core.test.mjs tests/llm/tokenizer-ui.test.mjs",
     "test:inference-efficiency": "node --test tests/llm/inference-efficiency.test.mjs",
     "test:lora": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/transformer/lora-adapter.test.mjs",
