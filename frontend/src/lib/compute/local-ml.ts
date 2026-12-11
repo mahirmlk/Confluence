@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-794a2f61dfb1dd228006bea780090e1c8039f59b3ef380220c489ffb4c179af7`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-de0c1b800f9ca566d5684107895785779d419b6b3e7f711e283c4376fb8bfb77`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -482,6 +482,61 @@ export interface ImbalanceResult {
   random_state: number;
   limitations: string[];
 }
+export interface LocalAnomalyRequest {
+  operation: "anomaly";
+  dataset_name: LocalSyntheticClassificationDataset;
+  noise: number;
+  n_samples: number;
+  detector: "isolation-forest" | "lof" | "one-class-svm";
+  contamination: number;
+  n_anomalies: number;
+  random_state: 42;
+}
+export interface AnomalyResult {
+  detector: string;
+  detector_description: string;
+  contamination: number;
+  threshold: number;
+  score_semantics: string;
+  n_train: number;
+  n_holdout_normal: number;
+  n_planted_anomalies: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  roc_auc: number;
+  average_precision: number;
+  confusion: { tp: number; fp: number; fn: number; tn: number };
+  rows: Array<{ index: number; planted_anomaly: boolean; score: number; predicted_anomaly: boolean }>;
+  feature_names: string[];
+}
+export interface LocalActiveLearningRequest {
+  operation: "active-learning";
+  dataset_name: LocalBinarySyntheticClassificationDataset;
+  noise: number;
+  n_samples: number;
+  initial_labeled: number;
+  batch_size: number;
+  rounds: number;
+  random_state: 42;
+}
+export interface ActiveLearningCurvePoint {
+  round: number;
+  labeled_count: number;
+  accuracy: number;
+}
+export interface ActiveLearningResult {
+  strategies: string[];
+  curves: Record<string, ActiveLearningCurvePoint[]>;
+  initial_labeled: number;
+  batch_size: number;
+  rounds: number;
+  n_pool: number;
+  n_test: number;
+  final_accuracy: Record<string, number>;
+  score_semantics: string;
+  feature_names: string[];
+}
 export interface LocalHyperparameterSearchRequest {
   operation: "hyperparameter-search";
   algorithm: LocalAutopsyClassifier;
@@ -898,6 +953,28 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: HyperparameterSearchResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runAnomaly(
+    request: LocalAnomalyRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: AnomalyResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: AnomalyResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runActiveLearning(
+    request: LocalActiveLearningRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: ActiveLearningResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: ActiveLearningResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
