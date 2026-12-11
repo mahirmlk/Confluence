@@ -13,6 +13,7 @@ import { inspectSpan, type SpanInspection } from "../math/span-core.mjs";
 import { inspectSampling, type SamplingInspection } from "../math/sampling-core.mjs";
 import { inspectOptimization, type OptimizationInspection } from "../math/optimization-core.mjs";
 import { inspectMultivariable, type MultivariableInspection } from "../math/multivariable-core.mjs";
+import { inspectMutualInformation, type MutualInformationInspection } from "../math/mutual-information-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
@@ -24,7 +25,7 @@ import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts"
 import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "derivatives", "span-bases", "sampling-statistics", "optimization", "multivariable-calculus", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "derivatives", "span-bases", "sampling-statistics", "optimization", "multivariable-calculus", "mutual-information", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -475,6 +476,25 @@ function validateMultivariable(payload: Record<string, unknown>, provenance: Rec
   } catch { return false; }
 }
 
+function validateMutualInformation(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["joint"])
+    || provenance.algorithm !== "mutual-information" || provenance.seed !== undefined) return false;
+  const { joint } = payload.config;
+  const isRow = (value: unknown): value is number[] => Array.isArray(value) && value.length === 3
+    && Object.keys(value).length === 3 && Object.keys(value).every((key, index) => key === String(index))
+    && value.every((weight) => isFiniteNumber(weight) && weight >= 0 && weight <= 10);
+  if (!Array.isArray(joint) || joint.length !== 3 || !joint.every(isRow)) return false;
+  if (!joint.flat().some((weight: number) => weight > 0)) return false;
+  try {
+    const expected = inspectMutualInformation(joint as number[][]);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validateTextGeneration(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
   const config = payload.config;
@@ -688,6 +708,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateOptimization(payload, envelope.provenance)
                 : envelope.module_id === "multivariable-calculus"
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateMultivariable(payload, envelope.provenance)
+                : envelope.module_id === "mutual-information"
+                  ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateMutualInformation(payload, envelope.provenance)
                   : envelope.module_id === "text-generation"
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
                     : envelope.module_id === "tokenizer-position"
@@ -961,6 +983,23 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
     return {
       compatible: true,
       reason: "Both snapshots use the same deterministic two-variable quadratic calculus with finite-difference checks. Coefficients and points may differ; classification labels are reported per artifact rather than collapsed into a delta.",
+      metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
+    };
+  }
+  if (baseline.module_id === "mutual-information") {
+    const before = baseline.payload.result as unknown as MutualInformationInspection;
+    const after = candidate.payload.result as unknown as MutualInformationInspection;
+    const definitions: Array<[string, number | null, number | null, string]> = [
+      ["Mutual information", before.mutualInformation, after.mutualInformation, "nats"],
+      ["H(X)", before.entropyX, after.entropyX, "nats"],
+      ["H(Y)", before.entropyY, after.entropyY, "nats"],
+      ["H(X, Y)", before.jointEntropy, after.jointEntropy, "nats"],
+      ["H(X | Y)", before.conditionalEntropyXGivenY, after.conditionalEntropyXGivenY, "nats"],
+      ["Normalized MI", before.normalizedMutualInformation, after.normalizedMutualInformation, "ratio"],
+    ];
+    return {
+      compatible: true,
+      reason: "Both snapshots use the same deterministic discrete MI and entropy-decomposition formulas over normalized joint weights. Joints may differ; undefined normalized MI (zero-entropy variable) stays unavailable.",
       metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
     };
   }
