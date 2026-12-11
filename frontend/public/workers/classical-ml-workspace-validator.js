@@ -14,7 +14,7 @@ const CLASSICAL_ML_OPERATIONS = Object.freeze([
   "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients",
   "uploaded-autopsy", "uploaded-permutation", "uploaded-calibration", "uploaded-fairness", "uploaded-robustness",
   "recommendations", "training-errors", "training-playground", "algorithm-race", "benchmark-suite",
-  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "calibration", "fairness",
+  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "calibration", "fairness",
   "robustness", "pipeline", "uploaded-pipeline", "clustering", "clustering-elbow", "decision-path", "prediction-explanation",
   "regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "pca-explore", "dim-reduction",
 ]);
@@ -151,6 +151,8 @@ function validate(request) {
     ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "test_fraction", "random_state", "max_cases", "neighbor_count"]
     : operation === "permutation"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "scoring", "n_repeats", "random_state"]
+    : operation === "counterfactual"
+      ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "immutable_feature_index", "random_state"]
     : operation === "calibration"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "n_bins", "random_state"]
     : operation === "fairness"
@@ -723,29 +725,21 @@ function validate(request) {
   }
   if (operation === "algorithm-race") {
     const datasets = Object.keys(LOCAL_SYNTHETIC_CLASS_COUNTS);
-    const algorithms = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron", "mlp"];
+    const algorithms = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"];
     const classCount = LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name];
     if (!classCount || !datasets.includes(request.dataset_name) || !Array.isArray(request.algorithms)
       || request.algorithms.length < 2 || request.algorithms.length > 6
       || new Set(request.algorithms).size !== request.algorithms.length
       || Array.from(request.algorithms).some((algorithm) => !algorithms.includes(algorithm))) {
-      throw new Error("Local Algorithm Race supports two to six distinct bounded classifiers on nine seeded datasets; Gaussian Process remains excluded by the fit budget.");
+      throw new Error("Local Algorithm Race supports two to six distinct bounded classifiers on nine seeded datasets; Gaussian Process and MLP remain excluded by the fit budget.");
     }
     if (!Number.isInteger(request.n_samples) || request.n_samples < Math.max(20, classCount * 5) || request.n_samples > 400
       || !Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5
       || !Number.isInteger(request.resolution) || request.resolution < 10 || request.resolution > 48) {
       throw new Error(`Local Algorithm Race supports ${Math.max(20, classCount * 5)}–400 rows, noise from 0 to 5, and a 10–48 grid resolution.`);
     }
-    // Conservative pre-runtime proxy for the existing 100-unit, 500-iteration
-    // sklearn MLP: forward/backward fitting over every requested row plus grid
-    // inference, with a 4x operation factor. This is not a measured FLOP/time claim.
-    const mlpNetworkWorkPerRow = 2 * 100 + classCount * 100 + 100 + classCount;
-    const mlpFitPredictionWork = request.algorithms.includes("mlp")
-      ? (request.n_samples * 500 + request.resolution ** 2) * mlpNetworkWorkPerRow * 4
-      : 0;
     const work = request.algorithms.length * (request.n_samples ** 2 + request.resolution ** 2 * request.n_samples * 4)
-      + request.algorithms.filter((algorithm) => ["rbf-svm", "linear-svm", "poly-svm"].includes(algorithm)).length * request.n_samples ** 3 * 5
-      + mlpFitPredictionWork;
+      + request.algorithms.filter((algorithm) => ["rbf-svm", "linear-svm", "poly-svm"].includes(algorithm)).length * request.n_samples ** 3 * 5;
     if (work > 200_000_000) throw new Error("This Algorithm Race exceeds the local fit and surface budget; reduce rows, grid resolution, or selected algorithms.");
     for (const algorithm of request.algorithms) {
       validateUploadedClassifierBudget({ algorithm, hyperparameters: {}, n_samples: request.n_samples, resolution: request.resolution }, classCount);
@@ -754,47 +748,19 @@ function validate(request) {
   }
   if (operation === "benchmark-suite") {
     const datasets = ["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"];
-    const algorithms = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron", "mlp"];
+    const algorithms = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"];
     if (!Array.isArray(request.datasets) || request.datasets.length < 1 || request.datasets.length > 4
       || new Set(request.datasets).size !== request.datasets.length || request.datasets.some((dataset) => !datasets.includes(dataset))
       || !Array.isArray(request.algorithms) || request.algorithms.length < 2 || request.algorithms.length > 6
       || new Set(request.algorithms).size !== request.algorithms.length || request.algorithms.some((algorithm) => !algorithms.includes(algorithm))) {
-      throw new Error("Local Benchmark supports one to four bundled datasets and two to six bounded classifiers; Gaussian Process requires the explicit server fallback.");
+      throw new Error("Local Benchmark supports one to four bundled datasets and two to six bounded classifiers; Gaussian Process and MLP require explicit server fallback.");
     }
     if (!Number.isInteger(request.n_samples) || request.n_samples < 60 || request.n_samples > 400
       || !Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) {
       throw new Error("Local Benchmark supports 60–400 samples and noise from 0 to 5.");
     }
-    if (request.algorithms.includes("mlp") && request.n_samples > 250) {
-      throw new Error("Local Benchmark MLP is limited to 250 rows per dataset; reduce the sample count or remove MLP.");
-    }
     const svmCount = request.algorithms.filter((algorithm) => ["rbf-svm", "linear-svm", "poly-svm"].includes(algorithm)).length;
-    const ensembleEstimators = { "random-forest": 100, "extra-trees": 100, adaboost: 50, "gradient-boosting": 100 };
-    const ensembleFitWork = request.datasets.length * request.algorithms.reduce((total, algorithm) =>
-      total + request.n_samples ** 2 * (ensembleEstimators[algorithm] ?? 0), 0);
-    const classCounts = request.datasets.map((dataset) => {
-      const classCount = LOCAL_SYNTHETIC_CLASS_COUNTS[dataset] ?? LOCAL_BUILTIN_CLASSIFICATION_DATASETS[dataset]?.classCount;
-      if (!classCount) throw new Error("The local benchmark dataset has no reviewed class-count bound.");
-      return classCount;
-    });
-    // LogisticRegression has max_iter=1000; its bounded two-feature optimizer
-    // work scales with rows and classes rather than only with row count squared.
-    const logisticFitWork = request.algorithms.includes("logistic-regression")
-      ? classCounts.reduce((total, classCount) => total + request.n_samples * 1000 * 2 * classCount, 0)
-      : 0;
-    // The existing benchmark factory fixes these defaults. A conservative
-    // quadratic-per-estimator proxy bounds their repeated tree fitting.
-    const perceptronCalibrationWork = request.algorithms.includes("perceptron")
-      ? classCounts.reduce((total, classCount) => total + request.n_samples * 1000 * 3 * 2 * classCount, 0)
-      : 0;
-    const mlpFitPredictionWork = request.algorithms.includes("mlp")
-      ? request.datasets.reduce((total, dataset) => {
-        const classCount = LOCAL_SYNTHETIC_CLASS_COUNTS[dataset] ?? LOCAL_BUILTIN_CLASSIFICATION_DATASETS[dataset]?.classCount;
-        return total + request.n_samples * 500 * 4 * (2 * 100 + classCount * 100 + 100 + classCount);
-      }, 0)
-      : 0;
-    const work = request.datasets.length * (request.algorithms.length * request.n_samples ** 2 + svmCount * request.n_samples ** 3 * 5)
-      + ensembleFitWork + logisticFitWork + perceptronCalibrationWork + mlpFitPredictionWork;
+    const work = request.datasets.length * (request.algorithms.length * request.n_samples ** 2 + svmCount * request.n_samples ** 3 * 5);
     if (work > 600_000_000) throw new Error("This Benchmark selection exceeds the local fit budget; reduce datasets, rows, or selected algorithms.");
     return { ...request, operation, algorithms: [...request.algorithms], datasets: [...request.datasets] };
   }
@@ -909,6 +875,50 @@ function validate(request) {
     if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
     if (!Number.isInteger(request.n_bins) || request.n_bins < 2 || request.n_bins > 20) throw new Error("Choose between 2 and 20 reliability bins.");
     if (request.random_state !== 42) throw new Error("The local calibration pilot uses the reviewed seed 42.");
+    if (request.algorithm === "knn") {
+      const n = request.hyperparameters.n_neighbors ?? 5;
+      if (!Number.isInteger(n) || n < 1 || n > 30 || n >= Math.floor(request.n_samples * 0.75)) throw new Error("KNN neighbors must be lower than the training rows in the stratified 75/25 split.");
+    }
+    if (request.algorithm === "decision-tree") {
+      const depth = request.hyperparameters.max_depth ?? 5;
+      if (!Number.isInteger(depth) || depth < 1 || depth > 20) throw new Error("Tree depth must be an integer from 1 to 20.");
+    }
+    if (request.algorithm === "random-forest") {
+      const trees = request.hyperparameters.n_estimators ?? 100;
+      if (!Number.isInteger(trees) || trees < 1 || trees > 100) throw new Error("Random Forest tree count must be an integer from 1 to 100.");
+    }
+    if (request.algorithm === "logistic-regression") {
+      const c = request.hyperparameters.C ?? 1;
+      if (!Number.isFinite(c) || c <= 0 || c > 10000) throw new Error("Logistic-regression C must be a finite value between 0 and 10,000.");
+    }
+    if (request.algorithm === "gaussian-nb") {
+      const v = request.hyperparameters.var_smoothing ?? 1e-9;
+      if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("Gaussian Naive Bayes var_smoothing must be between 0 and 1.");
+    }
+    validateSyntheticDiagnosticClassifier(request);
+    return { ...request, operation, dataset_name: request.dataset_name };
+  }
+  if (operation === "counterfactual") {
+    const supported = LOCAL_AUTOPSY_CLASSIFIERS;
+    const classCount = Object.hasOwn(LOCAL_SYNTHETIC_CLASS_COUNTS, request.dataset_name)
+      ? LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name]
+      : null;
+    if (classCount !== 2 || !supported.includes(request.algorithm)) {
+      throw new Error("Local counterfactual search supports 13 bounded shared classifiers on the seven seeded binary synthetic datasets; Gaussian Process and MLP remain excluded by the fit budget.");
+    }
+    const keys = LOCAL_CLASSIFIER_PARAMETER_KEYS[request.algorithm];
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype
+      || Object.keys(request.hyperparameters).some((key) => !keys.includes(key))) {
+      throw new Error("Local counterfactual search received unsupported hyperparameters.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 12 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 12 and ${MAX_SAMPLES} samples for local counterfactual search.`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
+    if (request.immutable_feature_index !== null && request.immutable_feature_index !== 0 && request.immutable_feature_index !== 1) {
+      throw new Error("Immutable feature must be null, 0 or 1 for the two-feature synthetic fixtures.");
+    }
+    if (request.random_state !== 42) throw new Error("The local counterfactual pilot uses the reviewed seed 42.");
     if (request.algorithm === "knn") {
       const n = request.hyperparameters.n_neighbors ?? 5;
       if (!Number.isInteger(n) || n < 1 || n > 30 || n >= Math.floor(request.n_samples * 0.75)) throw new Error("KNN neighbors must be lower than the training rows in the stratified 75/25 split.");
