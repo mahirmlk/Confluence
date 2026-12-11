@@ -69,6 +69,7 @@
     "test:counterfactual-worker-route": "node --test tests/counterfactual-worker-route.test.mjs",
     "test:partial-dependence-worker-route": "node --test tests/partial-dependence-worker-route.test.mjs",
     "test:imbalance-worker-route": "node --test tests/imbalance-worker-route.test.mjs",
+    "test:hyperparameter-search-worker-route": "node --test tests/hyperparameter-search-worker-route.test.mjs",
     "test:model-autopsy-artifact": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/model-autopsy-artifact.test.mjs",
     "test:model-autopsy-replay": "node --test tests/workspace/saved-model-autopsy-replay.test.cjs",
     "test:evaluation-suite": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/evaluation-suite.test.mjs",
