@@ -25,7 +25,7 @@ test("catalogued dedicated-worker routes expose executable versioned config sche
     "agent-workflow", "agent-evaluation",
     "neural-network",
     "pipeline-engineering", "logistic-regression",
-    "generative-diffusion", "flow-matching", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "derivatives", "span-bases", "forecasting", "reinforcement-learning",
+    "generative-diffusion", "flow-matching", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "derivatives", "span-bases", "sampling-statistics", "forecasting", "reinforcement-learning",
     "retrieval", "text-generation", "computer-vision", "inference-efficiency",
   ];
   for (const moduleId of schemaModules) {
@@ -60,6 +60,9 @@ test("catalogued dedicated-worker routes expose executable versioned config sche
   assert.deepEqual(validateLabConfig("span-bases", 1, { a: [2, 0], b: [1, 1], alpha: 1.5, beta: -0.5, target: [3, 1] }), { valid: true, version: 1 });
   assert.equal(validateLabConfig("span-bases", 1, { a: [2, 0], b: [1, 1], alpha: 3.5, beta: -0.5, target: [3, 1] }).valid, false);
   assert.equal(validateLabConfig("span-bases", 1, { a: [2, 0], b: [1, 1], alpha: 1.5, beta: -0.5, target: [3, 1], executable: "run()" }).valid, false);
+  assert.deepEqual(validateLabConfig("sampling-statistics", 1, { mean: 0, stdDev: 2, sampleSize: 25, seed: 42 }), { valid: true, version: 1 });
+  assert.equal(validateLabConfig("sampling-statistics", 1, { mean: 0, stdDev: 2, sampleSize: 1, seed: 42 }).valid, false);
+  assert.equal(validateLabConfig("sampling-statistics", 1, { mean: 0, stdDev: 0, sampleSize: 25, seed: 42 }).valid, false);
   assert.deepEqual(validateLabConfig("flow-matching", 1, { options: { targetId: "two-blobs", particleCount: 256, steps: 24, method: "midpoint", seed: 42 } }), { valid: true, version: 1 });
   assert.equal(validateLabConfig("flow-matching", 1, { options: { targetId: "two-blobs", particleCount: 256, steps: 24, method: "rk4", seed: 42 } }).valid, false);
   assert.equal(validateLabConfig("flow-matching", 1, { options: { targetId: "two-blobs", particleCount: 16, steps: 24, method: "euler", seed: 42 } }).valid, false);

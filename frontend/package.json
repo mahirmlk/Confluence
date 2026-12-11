@@ -89,6 +89,7 @@
     "test:binomial-core": "node --test tests/math/binomial-core.test.mjs",
     "test:derivatives-core": "node --test tests/math/derivatives-core.test.mjs",
     "test:span-core": "node --test tests/math/span-core.test.mjs",
+    "test:sampling-core": "node --test tests/math/sampling-core.test.mjs",
     "test:rl": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/rl/gridworld.test.mjs",
     "generate-types": "openapi-typescript http://localhost:8000/openapi.json -o src/lib/api/types.ts",
     "generate-cloud-types": "npm --prefix ../api run export-cloud-openapi && openapi-typescript ../api/cloud-openapi.generated.json -o src/lib/api/cloud-types.ts"

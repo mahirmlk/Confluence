@@ -49,7 +49,7 @@ test("public module catalog is sourced from the shared registry and preserves it
   assert.deepEqual(executableSchemaModules, [
     "agent-evaluation", "agent-guardrails", "agent-workflow", "bayes", "chain-rule", "classical-ml-workspace", "computer-vision", "derivatives", "discrete-probability", "flow-matching", "forecasting", "generative-diffusion",
     "inference-efficiency", "info-theory", "logistic-regression", "matrices", "matrix-svd", "neural-network", "pipeline-engineering",
-    "reinforcement-learning", "retrieval", "span-bases", "text-generation", "tokenizer-position", "transformer-microscope", "vectors",
+    "reinforcement-learning", "retrieval", "sampling-statistics", "span-bases", "text-generation", "tokenizer-position", "transformer-microscope", "vectors",
   ]);
 });
 
