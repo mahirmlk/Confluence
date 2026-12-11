@@ -33,6 +33,7 @@
     "test:experiment-engine": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/compute/experiment-engine.test.mjs",
     "test:retrieval-engine-route": "node --test tests/retrieval-route.test.mjs",
     "test:rag-ingestion": "node --test tests/retrieval/ingestion-core.test.mjs",
+    "test:embedding-core": "node --test tests/retrieval/embedding-core.test.mjs",
     "test:prediction-explanation-local-route": "node --test tests/prediction-explanation-local-route.test.mjs",
     "test:pipeline-engine-route": "node --test tests/pipeline-engine-route-contract.test.cjs",
     "test:logistic-engine-route": "node --test tests/logistic-engine-route-contract.test.cjs",

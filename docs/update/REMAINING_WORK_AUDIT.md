@@ -30,7 +30,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #58 | `codex/p1-ml02-pdp-ice` | ML-02 | Python ml-core v0.1.67 PDP/ICE kernel + worker op + /app panel: training-quantile grid, holdout ICE curves, PDP mean + spread, proba/decision-function semantics. Tests: native 4/4, worker-route 1/1, pins updated. |
 | #59 | `codex/p1-ml03-imbalance` | ML-03 | Python ml-core v0.1.68 imbalance kernel + worker op + /app panel: train-only prevalence/resampling/class-weight, threshold sweep, PR/ROC, cost matrix, baseline. Tests: native 6/6, worker-route 1/1, pins updated. |
 | #60 | `codex/p1-ml03-hyperparameter-search` | ML-03 | Python ml-core v0.1.69 single-parameter search kernel + worker op + /app panel: shared 60/20/20 splits, validation-only selection, untouched-test refit report, trace chart. Tests: native 3/3, worker-route 1/1, pins updated. |
-| — | `codex/p3-rag-ingestion` | RAG-01 | `/labs/retrieval/ingestion`: local .txt/.md upload (bounded, binary-rejected, page-memory only) → same chunker/BM25 over user corpus → immutable delete with index rebuild. Tests: ingestion 5/5, retrieval core 11/11 regression. |
+| #61 | `codex/p3-rag-ingestion` | RAG-01 | `/labs/retrieval/ingestion`: local .txt/.md upload (bounded, binary-rejected, page-memory only) → same chunker/BM25 over user corpus → immutable delete with index rebuild. Tests: ingestion 5/5, retrieval core 11/11 regression. |
+| — | `codex/p3-embedding-explorer` | RAG-01/02 | Signed token-hashing embeddings (labeled teaching surrogate, not neural) + cosine dense search + BM25/dense RRF hybrid with per-source ranks, wired into the ingestion page modes. Tests: embedding 5/5, retrieval regressions green. |
 
 ## Requirement-by-requirement gaps
 
@@ -111,8 +112,8 @@ Next: `codex/p3-embedding-explorer` (local typed-array search over authored vect
 
 ### RAG-01…RAG-04 · `partial` (fixed authored corpus + local user ingestion, BM25 only)
 Evidence: `/labs/retrieval` deterministic chunking with source offsets, BM25 + term contributions, multi-query fusion, byte-budget packing, curated graph, Recall@k/P@k/MRR/nDCG on labeled queries; `/labs/retrieval/ingestion` local .txt/.md upload (bounded, binary-rejected, page-memory only), same chunker/BM25 over user corpus, immutable delete with index rebuild (deleted text verifiably unsearchable), palette + lab discoverability links.
-Gaps: PDF parsing (deliberately excluded), persistence across reload, dense embeddings + hybrid RRF comparison, reranker (real cross-encoder or labeled lexical), HNSW/IVF (local bounded or labeled simulation), generation + citation mapping + faithfulness eval, prompt-injection sandbox cases.
-Next: `codex/p3-embedding-explorer` (dense vectors over authored + user chunks), then hybrid/RRF comparison.
+Gaps: PDF parsing (deliberately excluded), persistence across reload, real neural embeddings (hashing surrogate shipped — BM25/dense/hybrid RRF comparison over user chunks with both source ranks visible), reranker (real cross-encoder or labeled lexical), HNSW/IVF (local bounded or labeled simulation), generation + citation mapping + faithfulness eval, prompt-injection sandbox cases.
+Next: real embedding model behind the same interfaces (pinned Transformers.js/ONNX, license-checked), then reranking/generation slices.
 
 ### AGENT-01…AGENT-04 · `partial` (fixed workflow + guardrails lesson)
 Evidence: `/labs/agents` bounded lookup workflow with trace/replay/cancel; `/labs/agents/guardrails` in-memory MCP-shaped policy lesson (explicitly non-wire-compatible); `/labs/agent-evaluation` fixed 4-case suite + regression gate.
