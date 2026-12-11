@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { LearningPathsSection } from "./LearningPathsSection";
+import { ChallengesSection } from "./ChallengesSection";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   LOGISTIC_LESSON_ID,
@@ -182,6 +183,8 @@ export default function LearnPage() {
         </header>
 
         <LearningPathsSection />
+
+        <ChallengesSection />
 
         <nav aria-label="Lesson steps" className="grid gap-2 border-y border-border py-3 sm:grid-cols-4">
           {[
