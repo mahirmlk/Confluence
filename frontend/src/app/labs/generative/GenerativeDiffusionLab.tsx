@@ -10,6 +10,7 @@ import { LabModeSwitcher, type LabViewMode } from "@/components/labs/LabModeSwit
 import type { JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
 import { FlowMatchingSection } from "./FlowMatchingSection";
 import { GanSection, VaeSection } from "./VaeGanSections";
+import { GuidanceSection } from "./GuidanceSection";
 import {
   DEFAULT_MIXTURE,
   posteriorComponentProbabilities,
@@ -579,6 +580,7 @@ export default function GenerativeDiffusionLab() {
             <FlowMatchingSection />
             <VaeSection />
             <GanSection />
+            <GuidanceSection />
           </div>
         </div>
       </div>
