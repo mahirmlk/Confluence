@@ -19,6 +19,11 @@ const STATIC_PAGES = [
   { label: "Attention paper", href: "/research/attention", hint: "Research" },
   { label: "ResNet paper", href: "/research/resnet", hint: "Research" },
   { label: "LoRA paper", href: "/research/lora", hint: "Research" },
+  { label: "FlashAttention paper", href: "/research/flash-attention", hint: "Research" },
+  { label: "DDPM paper", href: "/research/ddpm", hint: "Research" },
+  { label: "DPO paper", href: "/research/dpo", hint: "Research" },
+  { label: "Mixture of Experts paper", href: "/research/moe", hint: "Research" },
+  { label: "Flow Matching paper", href: "/research/flow-matching", hint: "Research" },
 ];
 
 const PALETTE_PAGES = Object.freeze([
