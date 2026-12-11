@@ -7,6 +7,7 @@ import { inspectMatrixSvd, type MatrixSvdInspection } from "../math/matrix-svd-c
 import { inspectInfoTheory, type InfoTheoryInspection } from "../math/info-theory-core.mjs";
 import { inspectBayes, type BayesInspection } from "../math/bayes-core.mjs";
 import { inspectChainRule, type ChainRuleInspection } from "../math/chain-rule-core.mjs";
+import { inspectBinomial, type BinomialInspection } from "../math/binomial-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
@@ -18,7 +19,7 @@ import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts"
 import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -362,6 +363,23 @@ function validateChainRule(payload: Record<string, unknown>, provenance: Record<
   } catch { return false; }
 }
 
+function validateBinomial(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["n", "p", "k"])
+    || provenance.algorithm !== "discrete-probability" || provenance.seed !== undefined) return false;
+  const { n, p, k } = payload.config;
+  if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > 30) return false;
+  if (!isFiniteNumber(p) || !(p > 0 && p < 1)) return false;
+  if (!Number.isInteger(k) || (k as number) < 0 || (k as number) > (n as number)) return false;
+  try {
+    const expected = inspectBinomial(n as number, p as number, k as number);
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validateTextGeneration(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
   const config = payload.config;
@@ -563,6 +581,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateBayes(payload, envelope.provenance)
                 : envelope.module_id === "chain-rule"
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateChainRule(payload, envelope.provenance)
+                : envelope.module_id === "discrete-probability"
+                  ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateBinomial(payload, envelope.provenance)
                   : envelope.module_id === "text-generation"
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
                     : envelope.module_id === "tokenizer-position"
@@ -736,6 +756,23 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
     return {
       compatible: true,
       reason: "Both snapshots use the same deterministic scalar chain-rule and finite-difference formulas. Scalars and activations may differ; dead-ReLU zero gradients are compared as measured zeros, not missing values.",
+      metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
+    };
+  }
+  if (baseline.module_id === "discrete-probability") {
+    const before = baseline.payload.result as unknown as BinomialInspection;
+    const after = candidate.payload.result as unknown as BinomialInspection;
+    const definitions: Array<[string, number | null, number | null, string]> = [
+      [`P(X = k)`, before.probabilityExactlyK, after.probabilityExactlyK, "probability"],
+      [`P(X ≤ k)`, before.cdfThroughK, after.cdfThroughK, "probability"],
+      [`P(X ≥ k)`, before.tailAtLeastK, after.tailAtLeastK, "probability"],
+      ["Mean", before.mean, after.mean, "successes"],
+      ["Variance", before.variance, after.variance, "successes²"],
+      ["Standard deviation", before.stdDev, after.stdDev, "successes"],
+    ];
+    return {
+      compatible: true,
+      reason: "Both snapshots use the same deterministic exact binomial recurrence. n, p and k may differ; comparisons are of the computed quantities themselves, not of sampled frequencies.",
       metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
     };
   }

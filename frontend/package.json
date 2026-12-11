@@ -86,6 +86,7 @@
     "test:info-theory-core": "node --test tests/math/info-theory-core.test.mjs",
     "test:bayes-core": "node --test tests/math/bayes-core.test.mjs",
     "test:chain-rule-core": "node --test tests/math/chain-rule-core.test.mjs",
+    "test:binomial-core": "node --test tests/math/binomial-core.test.mjs",
     "test:rl": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/rl/gridworld.test.mjs",
     "generate-types": "openapi-typescript http://localhost:8000/openapi.json -o src/lib/api/types.ts",
     "generate-cloud-types": "npm --prefix ../api run export-cloud-openapi && openapi-typescript ../api/cloud-openapi.generated.json -o src/lib/api/cloud-types.ts"

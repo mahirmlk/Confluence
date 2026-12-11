@@ -25,7 +25,7 @@ test("catalogued dedicated-worker routes expose executable versioned config sche
     "agent-workflow", "agent-evaluation",
     "neural-network",
     "pipeline-engineering", "logistic-regression",
-    "generative-diffusion", "flow-matching", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "forecasting", "reinforcement-learning",
+    "generative-diffusion", "flow-matching", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "forecasting", "reinforcement-learning",
     "retrieval", "text-generation", "computer-vision", "inference-efficiency",
   ];
   for (const moduleId of schemaModules) {
@@ -51,6 +51,9 @@ test("catalogued dedicated-worker routes expose executable versioned config sche
   assert.deepEqual(validateLabConfig("chain-rule", 1, { x: 2, w: 3, b: 1, target: 4, lr: 0.1, activation: "identity" }), { valid: true, version: 1 });
   assert.equal(validateLabConfig("chain-rule", 1, { x: 2, w: 3, b: 1, target: 4, lr: 0.1, activation: "gelu" }).valid, false);
   assert.equal(validateLabConfig("chain-rule", 1, { x: 6, w: 3, b: 1, target: 4, lr: 0.1, activation: "relu" }).valid, false);
+  assert.deepEqual(validateLabConfig("discrete-probability", 1, { n: 10, p: 0.3, k: 5 }), { valid: true, version: 1 });
+  assert.equal(validateLabConfig("discrete-probability", 1, { n: 10, p: 0.3, k: 11 }).valid, false);
+  assert.equal(validateLabConfig("discrete-probability", 1, { n: 31, p: 0.3, k: 5 }).valid, false);
   assert.deepEqual(validateLabConfig("flow-matching", 1, { options: { targetId: "two-blobs", particleCount: 256, steps: 24, method: "midpoint", seed: 42 } }), { valid: true, version: 1 });
   assert.equal(validateLabConfig("flow-matching", 1, { options: { targetId: "two-blobs", particleCount: 256, steps: 24, method: "rk4", seed: 42 } }).valid, false);
   assert.equal(validateLabConfig("flow-matching", 1, { options: { targetId: "two-blobs", particleCount: 16, steps: 24, method: "euler", seed: 42 } }).valid, false);
