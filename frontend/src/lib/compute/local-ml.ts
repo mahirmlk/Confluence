@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-8fe6e52f2e74abbd9a520317fdb0b529583c9da3a8c1256c39a1463ed90eb484`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-5f7ff05dcd726c9213cc626a3b966ae2f318ab65e29ed04e07d53c69672c5af6`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -405,6 +405,34 @@ export interface CounterfactualResult {
   best_attempt: CounterfactualCandidate | null;
   limitations: string[];
 }
+export interface LocalPartialDependenceRequest {
+  operation: "partial-dependence";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalBinarySyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  feature_index: number;
+  grid_points: number;
+  random_state: 42;
+}
+export interface PartialDependenceResult {
+  feature_index: number;
+  feature: string;
+  feature_names: string[];
+  grid_values: number[];
+  pdp_values: number[];
+  ice_std: number[];
+  ice_curves: number[][];
+  score_semantics: "predicted_probability_class_1" | "decision_function";
+  test_fraction: number;
+  split: string;
+  n_train: number;
+  n_test: number;
+  grid_source: string;
+  random_state: number;
+  limitations: string[];
+}
 export interface LocalCalibrationRequest {
   operation: "calibration";
   algorithm: LocalAutopsyClassifier;
@@ -753,6 +781,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: CounterfactualResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runPartialDependence(
+    request: LocalPartialDependenceRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: PartialDependenceResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: PartialDependenceResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
