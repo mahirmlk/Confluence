@@ -84,14 +84,14 @@ export function SearchPalette({ open, onClose }: SearchPaletteProps) {
             inputRef.current?.focus();
           }}
           onKeyDown={onKeyDown}
-          className="fixed left-1/2 top-[14vh] z-[71] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden border border-black/10 bg-white/90 shadow-[0_24px_80px_rgba(0,0,0,0.18)] backdrop-blur-2xl max-sm:top-[6vh]"
-          style={{ borderRadius: 14 }}
+          className="chrome-blur fixed left-1/2 top-[14vh] z-[71] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden border border-border bg-card/90 shadow-dialog max-sm:top-[6vh]"
+          style={{ borderRadius: 20 }}
         >
           <Dialog.Title className="sr-only">Search Confluence</Dialog.Title>
           <Dialog.Description id="confluence-command-palette-description" className="sr-only">
             Search existing pages and algorithms. Use the arrow keys to move through results and Enter to open one.
           </Dialog.Description>
-          <div className="flex items-center gap-3 border-b border-black/[0.08] px-5">
+          <div className="flex items-center gap-3 border-b border-border px-5">
           <svg
             width="16"
             height="16"
@@ -117,7 +117,7 @@ export function SearchPalette({ open, onClose }: SearchPaletteProps) {
             aria-activedescendant={totalRows > 0 ? `confluence-command-result-${active}` : undefined}
             className="font-ui h-14 w-full bg-transparent text-[15px] max-md:text-[16px] text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
-          <kbd className="font-mono hidden shrink-0 border border-black/10 bg-black/[0.03] px-1.5 py-0.5 text-[10px] tracking-wider text-muted-foreground sm:block" style={{ borderRadius: 4 }}>
+          <kbd className="font-mono hidden shrink-0 border border-border bg-foreground/[0.03] px-1.5 py-0.5 text-[10px] tracking-wider text-muted-foreground sm:block" style={{ borderRadius: 6 }}>
             ESC
           </kbd>
           </div>
@@ -143,14 +143,14 @@ export function SearchPalette({ open, onClose }: SearchPaletteProps) {
                       onMouseEnter={() => setActive(i)}
                       onClick={() => goAlgo(a.name)}
                       className={`font-ui flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-100 ${
-                        active === i ? "bg-black/[0.05]" : "bg-transparent"
+                        active === i ? "bg-foreground/[0.06]" : "bg-transparent"
                       }`}
-                      style={{ borderRadius: 8 }}
+                      style={{ borderRadius: 12 }}
                     >
                       <span className="min-w-0 flex-1 truncate text-[0.95rem] font-medium tracking-[-0.01em] text-foreground">
                         {a.label}
                       </span>
-                      <span className="font-mono shrink-0 text-[10px] tracking-[0.1em] text-muted-foreground uppercase">
+                      <span className="font-ui shrink-0 text-[11px] text-muted-foreground">
                         {FAMILY_LABEL[a.family]}
                       </span>
                     </button>
@@ -176,14 +176,14 @@ export function SearchPalette({ open, onClose }: SearchPaletteProps) {
                         onClick={onClose}
                         onMouseEnter={() => setActive(idx)}
                         className={`font-ui flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-100 ${
-                          active === idx ? "bg-black/[0.05]" : "bg-transparent"
+                          active === idx ? "bg-foreground/[0.06]" : "bg-transparent"
                         }`}
-                        style={{ borderRadius: 8 }}
+                        style={{ borderRadius: 12 }}
                       >
                         <span className="min-w-0 flex-1 truncate text-[0.95rem] font-medium tracking-[-0.01em] text-foreground">
                           {p.label}
                         </span>
-                        <span className="font-mono shrink-0 text-[10px] tracking-[0.1em] text-muted-foreground uppercase">
+                        <span className="font-ui shrink-0 text-[11px] text-muted-foreground">
                           {p.hint}
                         </span>
                       </Link>
@@ -195,7 +195,7 @@ export function SearchPalette({ open, onClose }: SearchPaletteProps) {
           )}
           </div>
 
-          <div className="font-mono hidden items-center gap-4 border-t border-black/[0.08] px-5 py-2.5 text-[10px] tracking-[0.1em] text-muted-foreground uppercase sm:flex">
+          <div className="font-ui hidden items-center gap-4 border-t border-border px-5 py-2.5 text-[11px] text-muted-foreground sm:flex">
           <span>↑↓ navigate</span>
           <span>↵ open</span>
           <span>esc close</span>

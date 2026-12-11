@@ -16,10 +16,10 @@ export default function LabsPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Navbar />
-      <main id="main" className="mx-auto w-full max-w-6xl px-5 pb-20 pt-24 sm:px-8">
+      <main id="main" className="mx-auto w-full max-w-(--nav-max) px-5 pb-24 pt-28 sm:px-8">
         <header className="max-w-3xl">
-          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Confluence · Interactive catalog</p>
-          <h1 className="mt-3 font-display text-4xl font-semibold tracking-tight sm:text-5xl">Labs built around measured work</h1>
+          <p className="font-ui text-sm font-medium text-muted-foreground">Confluence · Interactive catalog</p>
+          <h1 className="mt-3 font-display text-4xl font-semibold leading-[1.05] tracking-[-0.02em] sm:text-5xl">Labs built around measured work</h1>
           <p className="mt-4 max-w-2xl text-base leading-7 text-muted-foreground">
             Open a lab to inspect the computation, its evidence, and its limits. Local execution details below describe the shipped route; they do not imply a pretrained model or a hosted service.
           </p>
@@ -29,20 +29,23 @@ export default function LabsPage() {
           {categories.map((category) => {
             const labs = LAB_MODULES.filter((lab) => lab.category === category);
             return (
-              <section key={category} aria-labelledby={`labs-${category.toLowerCase().replaceAll(" ", "-")}`}>
-                <h2 id={`labs-${category.toLowerCase().replaceAll(" ", "-")}`} className="font-display text-xl font-semibold">{category}</h2>
+              <section key={category} aria-labelledby={`labs-${category.toLowerCase().replaceAll(" ", "-")}`} className="content-auto scroll-reveal">
+                <div className="flex items-center gap-4">
+                  <h2 id={`labs-${category.toLowerCase().replaceAll(" ", "-")}`} className="font-display text-xl font-semibold tracking-[-0.01em]">{category}</h2>
+                  <span aria-hidden="true" className="h-px flex-1 bg-border" />
+                </div>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {labs.map((lab) => (
-                    <article key={lab.id} className="flex min-h-52 flex-col rounded-xl border border-border bg-card p-5 transition-colors hover:border-foreground/30 hover:bg-accent/40">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{COMPUTE_LABELS[lab.compute]}</span>
+                    <article key={lab.id} className="surface-card flex min-h-52 flex-col rounded-xl p-5 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 motion-reduce:transform-none motion-reduce:transition-none">
+                      <span className="font-ui text-xs font-medium text-muted-foreground">{COMPUTE_LABELS[lab.compute]}</span>
                       <LabRouteReadiness engine={lab.compute} />
-                      <h3 className="mt-3 font-display text-lg font-semibold"><Link href={lab.href} className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{lab.title}</Link></h3>
+                      <h3 className="mt-3 font-display text-lg font-semibold tracking-[-0.01em]"><Link href={lab.href} className="rounded-sm decoration-foreground/30 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{lab.title}</Link></h3>
                       <p className="mt-2 text-sm leading-6 text-muted-foreground">{lab.description}</p>
                       <p className="mt-3 border-t border-border pt-3 text-xs leading-5 text-muted-foreground">Evidence: {lab.evidence}</p>
                       {lab.learningLink && <Link href={lab.learningLink.href} className="mt-2 self-start text-xs text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{lab.learningLink.label}</Link>}
-                      {lab.capabilities && <details className="mt-2 rounded-md border border-border/70 px-2.5 py-2 text-[10px] leading-5 text-muted-foreground">
-                        <summary className="cursor-pointer font-medium text-foreground">Run details</summary>
-                        <dl className="mt-2 space-y-1.5">
+                      {lab.capabilities && <details className="mt-2 rounded-md border border-border bg-surface/70 px-2.5 py-2 text-[10px] leading-5 text-muted-foreground">
+                        <summary className="cursor-pointer rounded-sm font-medium text-foreground transition-colors duration-150 hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Run details</summary>
+                        <dl className="mt-2 space-y-1.5 tabular-nums">
                           <div><dt className="inline font-semibold text-foreground">Modes: </dt><dd className="inline">{lab.capabilities.supportedModes.join(" · ")}</dd></div>
                           <div><dt className="inline font-semibold text-foreground">Default preset: </dt><dd className="inline">{lab.capabilities.defaultPresetId}</dd></div>
                           <div><dt className="inline font-semibold text-foreground">Learning context: </dt><dd className="inline">{lab.capabilities.lessonRoute === lab.href ? "Explanations are integrated into this lab." : <Link href={lab.capabilities.lessonRoute} className="underline underline-offset-2">Open the linked lesson</Link>}</dd></div>
@@ -58,7 +61,7 @@ export default function LabsPage() {
                           <div><dt className="inline font-semibold text-foreground">Model/compute: </dt><dd className="inline">{lab.capabilities.modelRevision}</dd></div>
                         </dl>
                       </details>}
-                      <Link href={lab.href} className="mt-auto self-start pt-3 text-xs font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Open lab</Link>
+                      <Link href={lab.href} className="mt-auto self-start pt-3 text-xs font-semibold text-foreground/80 underline decoration-foreground/30 underline-offset-4 transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Open lab</Link>
                     </article>
                   ))}
                 </div>
