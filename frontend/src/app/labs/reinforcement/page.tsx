@@ -17,6 +17,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { DeepRlSection } from "./DeepRlSection";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 
 const arrows: Record<Action, string> = { up: "↑", right: "→", down: "↓", left: "←" };
@@ -325,6 +326,7 @@ export default function ReinforcementLabPage() {
             </section>
           </div>
         </div>
+        <DeepRlSection config={config} />
         <section className="mt-5 rounded-2xl border border-[#d8ded8] bg-white p-5 text-sm leading-6 text-slate-700 shadow-sm sm:p-6">
           <h2 className="text-lg font-semibold text-slate-900">Reading the experiment</h2>
           <p className="mt-2">The planner knows the transition model and computes expected returns. TD control does not consult that model to select its updates; it samples transitions and changes one state-action value at a time. α controls the update size and ε controls exploratory action selection during training. Terminal transitions use target <span className="font-mono">r</span>, with no bootstrap term.</p>
