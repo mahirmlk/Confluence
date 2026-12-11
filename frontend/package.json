@@ -17,6 +17,7 @@
     "test:local-python-code": "node --test tests/local-python-code.test.mjs",
     "test:neural": "node --test tests/neural-engine.test.cjs",
     "test:neural-builder": "node --test tests/neural-builder.test.cjs",
+    "test:neural-optimizer-race": "node --test tests/neural-optimizer-race.test.cjs",
     "test:neural-activations": "node --test tests/neural-activation-substitution.test.cjs",
     "test:representation": "node --test tests/representation-debugger.test.cjs",
     "test:workspace": "node --test scripts/test-guest-runs.cjs",

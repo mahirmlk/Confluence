@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import builderSpec from "./nn-builder-spec.cjs";
 import type { BuilderLayerSpec } from "./nn-builder-spec.d.cts";
+import type { BuilderOptimizerName } from "./nn-builder-engine.d.cts";
 
 type EpochMetric = {
   epoch: number;
@@ -11,6 +12,68 @@ type EpochMetric = {
   train_accuracy: number;
   validation_accuracy: number;
 };
+
+type RaceEntry = {
+  optimizer: string;
+  diverged: boolean;
+  stepsExecuted: number;
+  history: EpochMetric[];
+  final: EpochMetric | null;
+};
+
+type RaceResult = {
+  results: RaceEntry[];
+  winner: string | null;
+  winningValidationLoss: number | null;
+  train_count: number;
+  validation_count: number;
+  runtime: { tensorflowjs_version: string; backend: string; seed: number };
+};
+
+const RACE_OPTIMIZERS = ["sgd", "momentum", "rmsprop", "adam", "adamw"] as const;
+const RACE_COLORS: Record<string, string> = {
+  sgd: "#2563eb",
+  momentum: "#7c3aed",
+  rmsprop: "#059669",
+  adam: "#d97706",
+  adamw: "#dc2626",
+};
+
+function RaceChart({ results }: { results: RaceEntry[] }) {
+  const width = 520;
+  const height = 200;
+  const margins = { left: 40, right: 12, top: 10, bottom: 24 };
+  const finiteValues = results.flatMap((entry) => entry.history.map((row) => row.validation_loss)).filter((v) => Number.isFinite(v));
+  if (finiteValues.length < 2) return null;
+  const maxEpoch = Math.max(...results.map((entry) => entry.history.length), 2);
+  const maxLoss = Math.max(...finiteValues, 0.1) * 1.1;
+  const px = (epoch: number) => margins.left + ((epoch - 1) / Math.max(maxEpoch - 1, 1)) * (width - margins.left - margins.right);
+  const py = (value: number) => margins.top + (1 - Math.min(1, Math.max(0, value / maxLoss))) * (height - margins.top - margins.bottom);
+  const pathFor = (entry: RaceEntry) => entry.history
+    .filter((row) => Number.isFinite(row.validation_loss))
+    .map((row, index) => `${index === 0 ? "M" : "L"} ${px(row.epoch).toFixed(1)} ${py(row.validation_loss).toFixed(1)}`)
+    .join(" ");
+  return (
+    <figure aria-labelledby="race-caption">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-labelledby="race-title race-desc">
+        <title id="race-title">Optimizer race validation loss trajectories</title>
+        <desc id="race-desc">Validation loss per epoch for SGD, momentum, RMSProp, Adam and AdamW trained on identical data, splits, initial weights and budgets. Lines stop where a run diverged to non-finite loss.</desc>
+        <rect width={width} height={height} fill="var(--background)" />
+        <line x1={margins.left} x2={width - margins.right} y1={height - margins.bottom} y2={height - margins.bottom} stroke="currentColor" strokeOpacity="0.35" />
+        <text x={margins.left} y={height - 6} className="fill-muted-foreground" fontSize="10">epoch 1</text>
+        <text x={width - margins.right} y={height - 6} textAnchor="end" className="fill-muted-foreground" fontSize="10">epoch {maxEpoch}</text>
+        {results.map((entry) => (
+          <path key={entry.optimizer} d={pathFor(entry)} fill="none" stroke={RACE_COLORS[entry.optimizer] ?? "#111827"} strokeWidth="2" />
+        ))}
+      </svg>
+      <figcaption id="race-caption" className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        {results.map((entry) => (
+          <span key={entry.optimizer}><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: RACE_COLORS[entry.optimizer] }} />{entry.optimizer}{entry.diverged ? " (diverged)" : ""}</span>
+        ))}
+      </figcaption>
+    </figure>
+  );
+}
 
 type BuilderResult = {
   train_count: number;
@@ -68,11 +131,13 @@ export function NeuralBuilderSection() {
   const [layers, setLayers] = useState<BuilderLayerSpec[]>(DEFAULT_LAYERS);
   const [epochs, setEpochs] = useState(40);
   const [learningRate, setLearningRate] = useState(0.08);
-  const [optimizer, setOptimizer] = useState<"adam" | "sgd">("adam");
+  const [optimizer, setOptimizer] = useState<BuilderOptimizerName>("adam");
   const [running, setRunning] = useState(false);
   const [history, setHistory] = useState<EpochMetric[]>([]);
   const [result, setResult] = useState<BuilderResult | null>(null);
   const [error, setError] = useState("");
+  const [raceLive, setRaceLive] = useState<Record<string, EpochMetric[]>>({});
+  const [raceResult, setRaceResult] = useState<RaceResult | null>(null);
   const [status, setStatus] = useState<string>("Idle — architecture is validated live before training.");
   const workerRef = useRef<Worker | null>(null);
 
@@ -147,6 +212,66 @@ export function NeuralBuilderSection() {
     workerRef.current?.postMessage({ type: "cancel" });
   };
 
+  const runRace = () => {
+    if (!validation.ok || running) return;
+    workerRef.current?.terminate();
+    const worker = new Worker(new URL("./builder.worker.ts", import.meta.url), { type: "module", name: "confluence-nn-builder" });
+    workerRef.current = worker;
+    setRunning(true);
+    setHistory([]);
+    setResult(null);
+    setRaceResult(null);
+    setRaceLive({});
+    setError("");
+    setStatus("Racing SGD, momentum, RMSProp, Adam and AdamW under matched conditions (same data, split, initial weights and budgets)…");
+    worker.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
+      const message = event.data;
+      if (message.type === "optimizer-epoch") {
+        const optimizerName = String(message.optimizer);
+        const snapshot = message.snapshot as EpochMetric;
+        setRaceLive((current) => ({
+          ...current,
+          [optimizerName]: [...(current[optimizerName] ?? []), snapshot],
+        }));
+        setStatus(`${optimizerName} · epoch ${snapshot.epoch}/${epochs} · validation loss ${Number.isFinite(snapshot.validation_loss) ? snapshot.validation_loss.toFixed(4) : "diverged"}`);
+      } else if (message.type === "race-result") {
+        setRaceResult(message.result as RaceResult);
+        setRunning(false);
+        setStatus("Optimizer race completed under matched conditions.");
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+      } else if (message.type === "error") {
+        setError(String(message.message ?? "Optimizer race failed."));
+        setRunning(false);
+        setStatus("Failed.");
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+      } else if (message.type === "canceled") {
+        setRunning(false);
+        setStatus("Optimizer race canceled.");
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+      }
+    };
+    worker.onerror = () => {
+      setError("The builder worker failed to start.");
+      setRunning(false);
+      setStatus("Failed.");
+    };
+    worker.postMessage({
+      type: "race",
+      config: {
+        layers,
+        epochs,
+        batchSize: 16,
+        learningRate,
+        seed: 42,
+        sampleCount: 160,
+        optimizers: [...RACE_OPTIMIZERS],
+      },
+    });
+  };
+
   return (
     <section className="mt-8 border-t border-border pt-6" aria-labelledby="nn-builder-title">
       <h2 id="nn-builder-title" className="text-lg font-semibold">Architecture builder · small MLP on XOR</h2>
@@ -205,13 +330,15 @@ export function NeuralBuilderSection() {
         </label>
         <label className="text-sm">
           <span className="text-muted-foreground">Optimizer</span>
-          <select aria-label="Builder optimizer" value={optimizer} disabled={running} onChange={(event) => setOptimizer(event.target.value as "adam" | "sgd")} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
-            <option value="adam">Adam</option>
-            <option value="sgd">SGD</option>
+          <select aria-label="Builder optimizer" value={optimizer} disabled={running} onChange={(event) => setOptimizer(event.target.value as BuilderOptimizerName)} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+            {RACE_OPTIMIZERS.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
         <button type="button" onClick={train} disabled={running || !validation.ok} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background disabled:opacity-40">
           {running ? "Training…" : "Train built architecture"}
+        </button>
+        <button type="button" onClick={runRace} disabled={running || !validation.ok} className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-secondary disabled:opacity-40">
+          Race all optimizers
         </button>
         <button type="button" onClick={cancel} disabled={!running} className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-40">
           Cancel
@@ -236,6 +363,34 @@ export function NeuralBuilderSection() {
             Live local computation in a dedicated TensorFlow.js worker (backend {result.runtime.backend}, seed {result.runtime.seed}) · train {result.train_count} / validation {result.validation_count} seeded XOR rows · gradient norms [{result.selected_gradient_norms.map((value) => value.toFixed(4)).join(", ")}]
             {result.selected_forward ? ` · selected-sample probability ${result.selected_forward.probability.toFixed(4)}` : " · per-sample forward inspection is 2-layer-only and omitted here"}
           </p>
+        </div>
+      )}
+
+      {(Object.keys(raceLive).length > 0 || raceResult) && (
+        <div className="mt-6 space-y-4">
+          <h3 className="text-sm font-semibold">Matched-condition optimizer race</h3>
+          <p className="text-xs text-muted-foreground">
+            Same architecture, data, split, initial weights (seeded), epochs and learning rate for every optimizer — only the update rule changes. AdamW is implemented locally because TensorFlow.js core ships no AdamW (decoupled weight decay 0.01). A single-seed ranking is descriptive, not evidence of general superiority.
+          </p>
+          <RaceChart results={raceResult?.results ?? Object.entries(raceLive).map(([optimizer, history]) => ({ optimizer, diverged: false, stepsExecuted: history.length, history, final: history.at(-1) ?? null }))} />
+          {raceResult && (
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[520px] text-left text-sm">
+                <caption className="sr-only">Optimizer race final validation metrics</caption>
+                <thead className="bg-secondary/60 text-xs uppercase tracking-wide text-muted-foreground"><tr><th className="px-3 py-2">Optimizer</th><th className="px-3 py-2">Final validation loss</th><th className="px-3 py-2">Validation accuracy</th><th className="px-3 py-2">Steps</th></tr></thead>
+                <tbody className="divide-y divide-border">
+                  {raceResult.results.map((entry) => (
+                    <tr key={entry.optimizer} className={entry.optimizer === raceResult.winner ? "bg-secondary/70" : undefined}>
+                      <th scope="row" className="px-3 py-2 font-medium">{entry.optimizer}{entry.optimizer === raceResult.winner ? " · winner" : ""}</th>
+                      <td className="px-3 py-2 font-mono">{entry.diverged ? "diverged" : entry.final ? entry.final.validation_loss.toFixed(4) : "—"}</td>
+                      <td className="px-3 py-2 font-mono">{entry.final ? `${(entry.final.validation_accuracy * 100).toFixed(1)}%` : "—"}</td>
+                      <td className="px-3 py-2 font-mono">{entry.stepsExecuted}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </section>
