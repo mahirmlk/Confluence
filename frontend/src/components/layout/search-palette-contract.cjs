@@ -18,6 +18,7 @@ const STATIC_PAGES = [
   { label: "Learn foundations", href: "/learn", hint: "Page" },
   { label: "Attention paper", href: "/research/attention", hint: "Research" },
   { label: "ResNet paper", href: "/research/resnet", hint: "Research" },
+  { label: "LoRA paper", href: "/research/lora", hint: "Research" },
 ];
 
 const PALETTE_PAGES = Object.freeze([

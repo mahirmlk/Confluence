@@ -29,6 +29,7 @@
     "test:grounded-copilot": "node --test tests/workspace/grounded-copilot.test.mjs",
     "test:attention-paper": "node --test tests/research/attention-paper.test.mjs",
     "test:resnet-paper": "node --test tests/research/resnet-paper.test.mjs",
+    "test:lora-paper": "node --test tests/research/lora-paper.test.mjs",
     "test:guest-storage-errors": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/workspace/guest-storage-errors.test.mjs",
     "test:csv-handoff-lifecycle": "node --test tests/csv-handoff-lifecycle.test.mjs",
     "test:theme-preference": "node --test tests/theme-preference.test.mjs",
