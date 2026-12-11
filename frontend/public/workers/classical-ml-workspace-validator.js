@@ -14,7 +14,7 @@ const CLASSICAL_ML_OPERATIONS = Object.freeze([
   "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients",
   "uploaded-autopsy", "uploaded-permutation", "uploaded-calibration", "uploaded-fairness", "uploaded-robustness",
   "recommendations", "training-errors", "training-playground", "algorithm-race", "benchmark-suite",
-  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "calibration", "fairness",
+  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "calibration", "fairness",
   "robustness", "pipeline", "uploaded-pipeline", "clustering", "clustering-elbow", "decision-path", "prediction-explanation",
   "regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "pca-explore", "dim-reduction",
 ]);
@@ -159,6 +159,10 @@ function validate(request) {
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "target_prevalence", "resampling", "class_weight", "threshold", "cost_false_positive", "cost_false_negative", "random_state"]
     : operation === "hyperparameter-search"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "param_name", "param_values", "scoring", "random_state"]
+    : operation === "anomaly"
+      ? ["operation", "dataset_name", "noise", "n_samples", "detector", "contamination", "n_anomalies", "random_state"]
+    : operation === "active-learning"
+      ? ["operation", "dataset_name", "noise", "n_samples", "initial_labeled", "batch_size", "rounds", "random_state"]
     : operation === "calibration"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "n_bins", "random_state"]
     : operation === "fairness"
@@ -1089,6 +1093,50 @@ function validate(request) {
     if (!["accuracy", "balanced_accuracy", "f1_macro"].includes(request.scoring)) throw new Error("Choose accuracy, balanced accuracy or macro F1 scoring.");
     if (request.random_state !== 42) throw new Error("The local hyperparameter-search pilot uses the reviewed seed 42.");
     validateSyntheticDiagnosticClassifier(request);
+    return { ...request, operation, dataset_name: request.dataset_name };
+  }
+  if (operation === "anomaly") {
+    const datasets = ["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"];
+    if (!datasets.includes(request.dataset_name)) {
+      throw new Error("Local anomaly diagnostics support the twelve built-in two-feature datasets (features only; labels are ignored by the detectors).");
+    }
+    if (!["isolation-forest", "lof", "one-class-svm"].includes(request.detector)) {
+      throw new Error("Choose Isolation Forest, LOF, or One-Class SVM as the detector.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 80 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 80 and ${MAX_SAMPLES} samples for anomaly diagnostics.`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
+    if (!Number.isFinite(request.contamination) || request.contamination < 0.01 || request.contamination > 0.4) {
+      throw new Error("Contamination must be between 0.01 and 0.4.");
+    }
+    if (!Number.isInteger(request.n_anomalies) || request.n_anomalies < 4 || request.n_anomalies > 200) {
+      throw new Error("Planted anomaly count must be an integer from 4 to 200.");
+    }
+    if (request.random_state !== 42) throw new Error("The local anomaly pilot uses the reviewed seed 42.");
+    return { ...request, operation, dataset_name: request.dataset_name };
+  }
+  if (operation === "active-learning") {
+    const classCount = Object.hasOwn(LOCAL_SYNTHETIC_CLASS_COUNTS, request.dataset_name)
+      ? LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name]
+      : null;
+    if (classCount !== 2) {
+      throw new Error("Local active learning supports the seven seeded binary synthetic datasets.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 80 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 80 and ${MAX_SAMPLES} samples for active learning.`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
+    if (!Number.isInteger(request.initial_labeled) || request.initial_labeled < 4 || request.initial_labeled > 100) {
+      throw new Error("Initial labeled count must be an integer from 4 to 100.");
+    }
+    if (!Number.isInteger(request.batch_size) || request.batch_size < 1 || request.batch_size > 64) {
+      throw new Error("Batch size must be an integer from 1 to 64.");
+    }
+    if (!Number.isInteger(request.rounds) || request.rounds < 1 || request.rounds > 25) {
+      throw new Error("Rounds must be an integer from 1 to 25.");
+    }
+    if (request.random_state !== 42) throw new Error("The local active-learning pilot uses the reviewed seed 42.");
     return { ...request, operation, dataset_name: request.dataset_name };
   }
   if (operation === "fairness") {

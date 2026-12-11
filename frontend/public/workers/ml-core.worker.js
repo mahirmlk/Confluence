@@ -2,8 +2,8 @@
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = new URL(`/pyodide/v${PYODIDE_VERSION}/full/`, self.location.origin).href;
 const UPSTREAM_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.69/confluence_ml_core-0.1.69-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "794a2f61dfb1dd228006bea780090e1c8039f59b3ef380220c489ffb4c179af7";
+const CORE_WHEEL_URL = "/ml-core/v0.1.70/confluence_ml_core-0.1.70-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "de0c1b800f9ca566d5684107895785779d419b6b3e7f711e283c4376fb8bfb77";
 const MAX_CORE_WHEEL_BYTES = 128 * 1024;
 importScripts("/workers/classical-ml-workspace-validator.js");
 const validate = self.ConfluenceClassicalMlValidator.validate;
@@ -137,7 +137,7 @@ async function getRuntime(requestId) {
 }
 
 async function ensurePackages(pyodide, requestId, algorithm) {
-  const required = ["kmeans", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "calibration", "fairness", "robustness", "pipeline", "uploaded-pipeline", "regression", "dim-reduction", "pca-explore"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
+  const required = ["kmeans", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "calibration", "fairness", "robustness", "pipeline", "uploaded-pipeline", "regression", "dim-reduction", "pca-explore"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
   const missing = required.filter((name) => !loadedPackages.has(name));
   if (!missing.length) return;
   sendProgress(requestId, `Loading required local packages: ${missing.join(", ")}…`);
@@ -148,7 +148,7 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "uploaded-autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "uploaded-permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-pipeline", "uploaded-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation === "uploaded-pipeline" ? "pipeline" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
+  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "uploaded-autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "uploaded-permutation", "calibration", "uploaded-calibration", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-pipeline", "uploaded-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation === "uploaded-pipeline" ? "pipeline" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
   if (request.operation === "dataset-generator-preview") {
     sendProgress(requestId, `Generating ${request.n_samples} seeded ${request.generator} samples in the local worker…`);
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
@@ -1065,6 +1065,76 @@ result = held_out_hyperparameter_search(
     estimator, X, y, ["Feature 1", "Feature 2"],
     param_name=request["param_name"], param_values=request["param_values"],
     scoring=request["scoring"], random_state=request["random_state"],
+)
+json.dumps(result)
+`);
+    pyodide.globals.delete("confluence_request_json");
+    const result = JSON.parse(resultJson);
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", {
+      result,
+      provenance: {
+        engine: "Pyodide Web Worker",
+        pyodide_version: PYODIDE_VERSION,
+        python_version: pyodide.runPython("import sys; sys.version.split()[0]"),
+        scikit_learn_version: pyodide.runPython("import sklearn; sklearn.__version__"),
+        numpy_version: pyodide.runPython("import numpy; numpy.__version__"),
+        scikit_image_version: null,
+        seed: request.random_state,
+        ml_core_sha256: CORE_WHEEL_SHA256,
+      },
+    });
+    return;
+  }
+  if (request.operation === "anomaly") {
+    sendProgress(requestId, `Fitting ${request.detector} on the clean training split and scoring planted anomalies on the untouched holdout locally…`);
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+from confluence_ml.datasets.visualization import generate_builtin_dataset
+from confluence_ml.algorithms.anomaly import held_out_anomaly_diagnostics
+
+request = json.loads(confluence_request_json)
+X, _y = generate_builtin_dataset(request["dataset_name"], n_samples=request["n_samples"], noise=request["noise"])
+result = held_out_anomaly_diagnostics(
+    X, ["Feature 1", "Feature 2"],
+    detector=request["detector"], contamination=request["contamination"],
+    n_anomalies=request["n_anomalies"], random_state=request["random_state"],
+)
+json.dumps(result)
+`);
+    pyodide.globals.delete("confluence_request_json");
+    const result = JSON.parse(resultJson);
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", {
+      result,
+      provenance: {
+        engine: "Pyodide Web Worker",
+        pyodide_version: PYODIDE_VERSION,
+        python_version: pyodide.runPython("import sys; sys.version.split()[0]"),
+        scikit_learn_version: pyodide.runPython("import sklearn; sklearn.__version__"),
+        numpy_version: pyodide.runPython("import numpy; numpy.__version__"),
+        scikit_image_version: null,
+        seed: request.random_state,
+        ml_core_sha256: CORE_WHEEL_SHA256,
+      },
+    });
+    return;
+  }
+  if (request.operation === "active-learning") {
+    sendProgress(requestId, `Running uncertainty-vs-random query rounds from the same seeded labeled start; the holdout is never queried…`);
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+from confluence_ml.datasets.visualization import generate_builtin_dataset
+from confluence_ml.algorithms.active_learning import held_out_active_learning_curve
+
+request = json.loads(confluence_request_json)
+X, y = generate_builtin_dataset(request["dataset_name"], n_samples=request["n_samples"], noise=request["noise"])
+result = held_out_active_learning_curve(
+    X, y, ["Feature 1", "Feature 2"],
+    initial_labeled=request["initial_labeled"], batch_size=request["batch_size"],
+    rounds=request["rounds"], random_state=request["random_state"],
 )
 json.dumps(result)
 `);

@@ -26,6 +26,8 @@ import { PermutationImportancePanel, type PermutationScoring } from "@/component
 import { CounterfactualPanel } from "@/components/metrics/CounterfactualPanel";
 import { PartialDependencePanel } from "@/components/metrics/PartialDependencePanel";
 import { ImbalancePanel } from "@/components/metrics/ImbalancePanel";
+import { AnomalyPanel } from "@/components/metrics/AnomalyPanel";
+import { ActiveLearningPanel } from "@/components/metrics/ActiveLearningPanel";
 import { HyperparameterSearchPanel } from "@/components/metrics/HyperparameterSearchPanel";
 import { LocalCalibrationPanel } from "@/components/metrics/LocalCalibrationPanel";
 import { LocalFairnessPanel } from "@/components/metrics/LocalFairnessPanel";
@@ -84,7 +86,7 @@ import {
 } from "@/lib/api/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@/lib/config";
-import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type ImbalanceResult, type LocalImbalanceRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@/lib/compute/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
@@ -101,7 +103,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "imbalance" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
   if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
@@ -284,6 +286,22 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [imbalanceLoading, setImbalanceLoading] = useState(false);
   const [imbalanceError, setImbalanceError] = useState("");
   const [imbalanceProgress, setImbalanceProgress] = useState("");
+  const [anomalyResult, setAnomalyResult] = useState<AnomalyResult | null>(null);
+  const [anomalyProvenance, setAnomalyProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [anomalyDetector, setAnomalyDetector] = useState<LocalAnomalyRequest["detector"]>("isolation-forest");
+  const [anomalyContamination, setAnomalyContamination] = useState(0.1);
+  const [anomalyCount, setAnomalyCount] = useState(24);
+  const [anomalyLoading, setAnomalyLoading] = useState(false);
+  const [anomalyError, setAnomalyError] = useState("");
+  const [anomalyProgress, setAnomalyProgress] = useState("");
+  const [activeLearningResult, setActiveLearningResult] = useState<ActiveLearningResult | null>(null);
+  const [activeLearningProvenance, setActiveLearningProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [activeLearningInitial, setActiveLearningInitial] = useState(12);
+  const [activeLearningBatch, setActiveLearningBatch] = useState(8);
+  const [activeLearningRounds, setActiveLearningRounds] = useState(10);
+  const [activeLearningLoading, setActiveLearningLoading] = useState(false);
+  const [activeLearningError, setActiveLearningError] = useState("");
+  const [activeLearningProgress, setActiveLearningProgress] = useState("");
   const [hyperparameterSearchResult, setHyperparameterSearchResult] = useState<HyperparameterSearchResult | null>(null);
   const [hyperparameterSearchProvenance, setHyperparameterSearchProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [hyperparameterParamName, setHyperparameterParamName] = useState("C");
@@ -352,6 +370,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const partialDependenceGenerationRef = useRef(0);
   const imbalanceRequestRef = useRef<number | string | null>(null);
   const imbalanceGenerationRef = useRef(0);
+  const anomalyRequestRef = useRef<number | string | null>(null);
+  const anomalyGenerationRef = useRef(0);
+  const activeLearningRequestRef = useRef<number | string | null>(null);
+  const activeLearningGenerationRef = useRef(0);
   const hyperparameterSearchRequestRef = useRef<number | string | null>(null);
   const hyperparameterSearchGenerationRef = useRef(0);
   const calibrationRequestRef = useRef<number | string | null>(null);
@@ -2869,6 +2891,130 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setImbalanceProgress("Local imbalance diagnostics canceled.");
   }, [cancelLocalRequest]);
 
+  const fetchLocalAnomaly = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig) return;
+    if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setAnomalyError("Anomaly diagnostics currently support the seeded synthetic fixtures (features only). Mapped CSV and custom-point sources are not eligible yet.");
+      setActivePanel("anomaly");
+      return;
+    }
+    if (guestRunConfig.n_samples < 80) {
+      setAnomalyError("Anomaly diagnostics need at least 80 samples for a clean train split plus holdout. Increase the sample count and rerun locally.");
+      setActivePanel("anomaly");
+      return;
+    }
+    const generation = ++anomalyGenerationRef.current;
+    setAnomalyResult(null);
+    setAnomalyProvenance(null);
+    setAnomalyError("");
+    setAnomalyProgress("Starting local anomaly diagnostics…");
+    setAnomalyLoading(true);
+    setActivePanel("anomaly");
+    let requestId: number | string | null = null;
+    try {
+      const request: LocalAnomalyRequest = {
+        operation: "anomaly",
+        dataset_name: guestRunConfig.dataset_name as LocalAnomalyRequest["dataset_name"],
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        detector: anomalyDetector,
+        contamination: anomalyContamination,
+        n_anomalies: anomalyCount,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<AnomalyResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === anomalyGenerationRef.current) setAnomalyProgress(message);
+      });
+      requestId = run.requestId;
+      anomalyRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === anomalyGenerationRef.current) {
+        setAnomalyResult(output.result);
+        setAnomalyProvenance(output.provenance);
+        setAnomalyProgress("Local anomaly diagnostics completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === anomalyGenerationRef.current) {
+        setAnomalyError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || anomalyRequestRef.current === requestId) {
+        anomalyRequestRef.current = null;
+        if (generation === anomalyGenerationRef.current) setAnomalyLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, anomalyDetector, anomalyContamination, anomalyCount, runCataloguedLocal]);
+
+  const cancelLocalAnomaly = useCallback(() => {
+    anomalyGenerationRef.current++;
+    if (anomalyRequestRef.current !== null) cancelLocalRequest(anomalyRequestRef.current);
+    anomalyRequestRef.current = null;
+    setAnomalyLoading(false);
+    setAnomalyProgress("Local anomaly diagnostics canceled.");
+  }, [cancelLocalRequest]);
+
+  const fetchLocalActiveLearning = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setActiveLearningError("Active learning currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass data sources are not eligible yet.");
+      setActivePanel("active-learning");
+      return;
+    }
+    if (guestRunConfig.n_samples < 80) {
+      setActiveLearningError("Active learning needs at least 80 samples for pool plus holdout. Increase the sample count and rerun locally.");
+      setActivePanel("active-learning");
+      return;
+    }
+    const generation = ++activeLearningGenerationRef.current;
+    setActiveLearningResult(null);
+    setActiveLearningProvenance(null);
+    setActiveLearningError("");
+    setActiveLearningProgress("Starting local active-learning curves…");
+    setActiveLearningLoading(true);
+    setActivePanel("active-learning");
+    let requestId: number | string | null = null;
+    try {
+      const request: LocalActiveLearningRequest = {
+        operation: "active-learning",
+        dataset_name: guestRunConfig.dataset_name as LocalActiveLearningRequest["dataset_name"],
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        initial_labeled: activeLearningInitial,
+        batch_size: activeLearningBatch,
+        rounds: activeLearningRounds,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<ActiveLearningResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === activeLearningGenerationRef.current) setActiveLearningProgress(message);
+      });
+      requestId = run.requestId;
+      activeLearningRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === activeLearningGenerationRef.current) {
+        setActiveLearningResult(output.result);
+        setActiveLearningProvenance(output.provenance);
+        setActiveLearningProgress("Local active-learning curves completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === activeLearningGenerationRef.current) {
+        setActiveLearningError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || activeLearningRequestRef.current === requestId) {
+        activeLearningRequestRef.current = null;
+        if (generation === activeLearningGenerationRef.current) setActiveLearningLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, activeLearningInitial, activeLearningBatch, activeLearningRounds, runCataloguedLocal]);
+
+  const cancelLocalActiveLearning = useCallback(() => {
+    activeLearningGenerationRef.current++;
+    if (activeLearningRequestRef.current !== null) cancelLocalRequest(activeLearningRequestRef.current);
+    activeLearningRequestRef.current = null;
+    setActiveLearningLoading(false);
+    setActiveLearningProgress("Local active-learning curves canceled.");
+  }, [cancelLocalRequest]);
+
   const fetchLocalHyperparameterSearch = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
     const tunableParams = [...(localClassifierParameterKeys(guestRunConfig.algorithm) ?? [])];
@@ -3676,6 +3822,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalHyperparameterSearch} aria-expanded={activePanel === "hyperparameter-search"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Sweep one hyperparameter on validation and report untouched-test metrics locally">
               Search
             </button>
+            <button onClick={fetchLocalAnomaly} aria-expanded={activePanel === "anomaly"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Fit a novelty detector on clean training rows and score planted anomalies on the holdout locally">
+              Anomaly
+            </button>
+            <button onClick={fetchLocalActiveLearning} aria-expanded={activePanel === "active-learning"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compare uncertainty sampling against random querying on holdout accuracy locally">
+              Active learning
+            </button>
           </>
         )}
 
@@ -4066,6 +4218,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "imbalance" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <ImbalancePanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={imbalanceResult} provenance={imbalanceProvenance} targetPrevalence={imbalancePrevalence} resampling={imbalanceResampling} classWeight={imbalanceClassWeight} threshold={imbalanceThreshold} costFalsePositive={imbalanceCostFp} costFalseNegative={imbalanceCostFn} loading={imbalanceLoading} error={imbalanceError} progress={imbalanceProgress} onTargetPrevalenceChange={setImbalancePrevalence} onResamplingChange={setImbalanceResampling} onClassWeightChange={setImbalanceClassWeight} onThresholdChange={setImbalanceThreshold} onCostFalsePositiveChange={setImbalanceCostFp} onCostFalseNegativeChange={setImbalanceCostFn} onRun={fetchLocalImbalance} onCancel={cancelLocalImbalance} />}
               {activePanel === "imbalance" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local imbalance diagnostics currently support the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
               {activePanel === "imbalance" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before measuring imbalance effects.</p>}
+              {activePanel === "anomaly" && guestRunRequestMatchesDisplayedResult && isLocalSyntheticClassificationDataset(guestRunConfig?.dataset_name ?? "") && <AnomalyPanel inputDescription={`Seeded ${guestRunConfig?.dataset_name} fixture · noise ${guestRunConfig?.noise} (${localBuiltin2dDatasetCapability(guestRunConfig?.dataset_name ?? "")?.generatorParameter ?? "generator details unavailable"})`} result={anomalyResult} provenance={anomalyProvenance} detector={anomalyDetector} contamination={anomalyContamination} nAnomalies={anomalyCount} loading={anomalyLoading} error={anomalyError} progress={anomalyProgress} onDetectorChange={setAnomalyDetector} onContaminationChange={setAnomalyContamination} onNAnomaliesChange={setAnomalyCount} onRun={fetchLocalAnomaly} onCancel={cancelLocalAnomaly} />}
+              {activePanel === "anomaly" && guestRunRequestMatchesDisplayedResult && (guestRunConfig?.dataset_name === "uploaded-csv" || !isLocalSyntheticClassificationDataset(guestRunConfig?.dataset_name ?? "")) && <p className="text-xs text-muted-foreground" role="status">Local anomaly diagnostics currently support the seeded synthetic fixtures. Mapped CSV and custom-point sources are not eligible yet.</p>}
+              {activePanel === "anomaly" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before fitting a novelty detector.</p>}
+              {activePanel === "active-learning" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <ActiveLearningPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={activeLearningResult} provenance={activeLearningProvenance} initialLabeled={activeLearningInitial} batchSize={activeLearningBatch} rounds={activeLearningRounds} loading={activeLearningLoading} error={activeLearningError} progress={activeLearningProgress} onInitialLabeledChange={setActiveLearningInitial} onBatchSizeChange={setActiveLearningBatch} onRoundsChange={setActiveLearningRounds} onRun={fetchLocalActiveLearning} onCancel={cancelLocalActiveLearning} />}
+              {activePanel === "active-learning" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local active learning currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
+              {activePanel === "active-learning" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before running active-learning curves.</p>}
               {activePanel === "hyperparameter-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <HyperparameterSearchPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} tunableParams={[...(localClassifierParameterKeys(guestRunConfig.algorithm) ?? [])]} paramName={hyperparameterParamName} candidatesText={hyperparameterCandidatesText} scoring={hyperparameterScoring} result={hyperparameterSearchResult} provenance={hyperparameterSearchProvenance} loading={hyperparameterSearchLoading} error={hyperparameterSearchError} progress={hyperparameterSearchProgress} onParamNameChange={setHyperparameterParamName} onCandidatesChange={setHyperparameterCandidatesText} onScoringChange={setHyperparameterScoring} onRun={fetchLocalHyperparameterSearch} onCancel={cancelLocalHyperparameterSearch} />}
               {activePanel === "hyperparameter-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && !isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <p className="text-xs text-muted-foreground" role="status">Local hyperparameter search currently supports the seeded synthetic classification fixtures. Mapped CSV and custom-point sources are not eligible yet.</p>}
               {activePanel === "hyperparameter-search" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before searching hyperparameters.</p>}

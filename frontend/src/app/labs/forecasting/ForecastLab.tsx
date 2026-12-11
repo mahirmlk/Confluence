@@ -9,6 +9,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import type { AnomalyResult, ForecastConfig, ForecastResult } from "@/lib/forecast/baselines.mjs";
+import { runWalkForwardEvaluation } from "@/lib/forecast/walkforward.mjs";
 
 const DEFAULT_CONFIG: ForecastConfig = {
   length: 96,
@@ -723,6 +724,42 @@ export default function ForecastLab() {
             {error || (isForecastRunning ? "The local worker is generating the seeded series and computing the chronological holdout…" : "Run a forecast to inspect measured results.")}
           </div>}
         </section>
+
+        {result && (() => {
+          let walkForward: ReturnType<typeof runWalkForwardEvaluation> | null = null;
+          try {
+            walkForward = runWalkForwardEvaluation(result.series, { period: result.config.period });
+          } catch {
+            walkForward = null;
+          }
+          return walkForward ? (
+            <section className="space-y-4 rounded-xl border border-border bg-card p-5 md:p-6" aria-labelledby="walkforward-title">
+              <div>
+                <h2 id="walkforward-title" className="text-lg font-semibold">Walk-forward validation with prediction intervals</h2>
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                  Expanding-window one-step-ahead evaluation over the same series: every origin refits from past values only, and every 90% interval is the empirical quantile of that method&apos;s one-step residuals <em>before</em> the origin — no leakage from the future. Coverage is measured, not assumed. Initial window {walkForward.initialTrain} points, {walkForward.folds.length} folds.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+                  <caption className="mb-2 text-left text-sm font-semibold">Walk-forward one-step errors and interval coverage (nominal 90%)</caption>
+                  <thead><tr className="border-b border-border text-xs text-muted-foreground"><th scope="col" className="py-2 pr-3">Method</th><th scope="col" className="px-3 py-2">MAE ↓</th><th scope="col" className="px-3 py-2">RMSE ↓</th><th scope="col" className="px-3 py-2">Interval coverage</th><th scope="col" className="px-3 py-2">Mean width</th></tr></thead>
+                  <tbody>{walkForward.methods.map((method) => {
+                    const metric = walkForward.metrics[method];
+                    return <tr key={method} className="border-b border-border/70">
+                      <th scope="row" className="py-3 pr-3 font-medium">{method}</th>
+                      <td className="px-3 py-3 font-mono tabular-nums">{metric.mae.toFixed(3)}</td>
+                      <td className="px-3 py-3 font-mono tabular-nums">{metric.rmse.toFixed(3)}</td>
+                      <td className="px-3 py-3 font-mono tabular-nums">{metric.coverage === null ? "unavailable" : `${(metric.coverage * 100).toFixed(1)}% (${metric.coverageCount} folds)`}</td>
+                      <td className="px-3 py-3 font-mono tabular-nums">{metric.meanIntervalWidth === null ? "—" : metric.meanIntervalWidth.toFixed(2)}</td>
+                    </tr>;
+                  })}</tbody>
+                </table>
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">Unlike the single fixed-origin holdout above, walk-forward refits at every step — rankings here can differ, and interval coverage near (not exactly at) 90% is the honest expectation for empirical-residual intervals on noisy data.</p>
+            </section>
+          ) : null;
+        })()}
 
         <section className="space-y-5 rounded-xl border border-border bg-card p-5 md:p-6" aria-labelledby="anomaly-title">
           <div className="flex flex-wrap items-start justify-between gap-3">
