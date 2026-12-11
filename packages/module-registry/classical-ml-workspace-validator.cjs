@@ -14,7 +14,7 @@ const CLASSICAL_ML_OPERATIONS = Object.freeze([
   "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients",
   "uploaded-autopsy", "uploaded-permutation", "uploaded-calibration", "uploaded-fairness", "uploaded-robustness",
   "recommendations", "training-errors", "training-playground", "algorithm-race", "benchmark-suite",
-  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "calibration", "fairness",
+  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "calibration", "fairness",
   "robustness", "pipeline", "uploaded-pipeline", "clustering", "clustering-elbow", "decision-path", "prediction-explanation",
   "regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "pca-explore", "dim-reduction",
 ]);
@@ -157,6 +157,8 @@ function validate(request) {
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "feature_index", "grid_points", "random_state"]
     : operation === "imbalance"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "target_prevalence", "resampling", "class_weight", "threshold", "cost_false_positive", "cost_false_negative", "random_state"]
+    : operation === "hyperparameter-search"
+      ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "param_name", "param_values", "scoring", "random_state"]
     : operation === "calibration"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "n_bins", "random_state"]
     : operation === "fairness"
@@ -1048,6 +1050,44 @@ function validate(request) {
       const v = request.hyperparameters.var_smoothing ?? 1e-9;
       if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("Gaussian Naive Bayes var_smoothing must be between 0 and 1.");
     }
+    validateSyntheticDiagnosticClassifier(request);
+    return { ...request, operation, dataset_name: request.dataset_name };
+  }
+  if (operation === "hyperparameter-search") {
+    const supported = LOCAL_AUTOPSY_CLASSIFIERS;
+    const classCount = Object.hasOwn(LOCAL_SYNTHETIC_CLASS_COUNTS, request.dataset_name)
+      ? LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name]
+      : null;
+    if (!classCount || !supported.includes(request.algorithm)) {
+      throw new Error("Local hyperparameter search supports 13 bounded shared classifiers on the nine seeded synthetic datasets; Gaussian Process and MLP remain excluded by the fit budget.");
+    }
+    const keys = LOCAL_CLASSIFIER_PARAMETER_KEYS[request.algorithm];
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype
+      || Object.keys(request.hyperparameters).some((key) => !keys.includes(key))) {
+      throw new Error("Local hyperparameter search received unsupported hyperparameters.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 20 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 20 and ${MAX_SAMPLES} samples for local hyperparameter search.`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
+    if (!keys.includes(request.param_name)) {
+      throw new Error(`Parameter ${request.param_name} is not tunable for ${request.algorithm} in this bounded search.`);
+    }
+    if (!Array.isArray(request.param_values) || request.param_values.length < 2 || request.param_values.length > 12
+      || request.param_values.some((value) => !Number.isFinite(value))
+      || new Set(request.param_values).size !== request.param_values.length) {
+      throw new Error("Hyperparameter candidates must be 2 to 12 distinct finite numbers.");
+    }
+    const paramBounds = {
+      "n_neighbors": [1, 30, true], "max_depth": [1, 20, true], "n_estimators": [1, 100, true],
+      "degree": [1, 5, true], "C": [0.0001, 10000, false], "var_smoothing": [0, 1, false],
+      "reg_param": [0, 1, false], "alpha": [0.000001, 1000, false], "length_scale": [0.000001, 10000, false],
+    }[request.param_name];
+    if (paramBounds && request.param_values.some((value) => value < paramBounds[0] || value > paramBounds[1] || (paramBounds[2] && !Number.isInteger(value)))) {
+      throw new Error(`Candidate values for ${request.param_name} are outside their bounded range.`);
+    }
+    if (!["accuracy", "balanced_accuracy", "f1_macro"].includes(request.scoring)) throw new Error("Choose accuracy, balanced accuracy or macro F1 scoring.");
+    if (request.random_state !== 42) throw new Error("The local hyperparameter-search pilot uses the reviewed seed 42.");
     validateSyntheticDiagnosticClassifier(request);
     return { ...request, operation, dataset_name: request.dataset_name };
   }

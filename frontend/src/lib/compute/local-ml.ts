@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-2a2dee660493589131a31053b97994542d46f8e10725907c56c462d48378f5e5`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-794a2f61dfb1dd228006bea780090e1c8039f59b3ef380220c489ffb4c179af7`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -482,6 +482,41 @@ export interface ImbalanceResult {
   random_state: number;
   limitations: string[];
 }
+export interface LocalHyperparameterSearchRequest {
+  operation: "hyperparameter-search";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  param_name: string;
+  param_values: number[];
+  scoring: "accuracy" | "balanced_accuracy" | "f1_macro";
+  random_state: 42;
+}
+export interface HyperparameterTrial {
+  index: number;
+  value: number;
+  params: Record<string, number>;
+  validation_score: number;
+}
+export interface HyperparameterSearchResult {
+  param_name: string;
+  param_values: number[];
+  scoring: string;
+  trials: HyperparameterTrial[];
+  best_index: number;
+  best_value: number;
+  best_params: Record<string, number>;
+  best_validation_score: number;
+  test_metrics_refit: { accuracy: number; balanced_accuracy: number; f1_macro: number };
+  n_train: number;
+  n_validation: number;
+  n_test: number;
+  split: string;
+  random_state: number;
+  limitations: string[];
+}
 export interface LocalCalibrationRequest {
   operation: "calibration";
   algorithm: LocalAutopsyClassifier;
@@ -852,6 +887,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: ImbalanceResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runHyperparameterSearch(
+    request: LocalHyperparameterSearchRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: HyperparameterSearchResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: HyperparameterSearchResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
