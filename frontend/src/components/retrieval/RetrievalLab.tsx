@@ -11,6 +11,7 @@ import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "@/lib/retrieval/experiment.mjs";
+import { RerankAnswerSection } from "./RerankAnswerSection";
 
 type RetrievalComputation = {
   index: ReturnType<typeof buildChunkIndex>;
@@ -502,7 +503,9 @@ export function RetrievalLab() {
         </p>
       </section>
 
-      <p className="mt-8 text-center text-xs leading-5 text-muted-foreground">Method: fixed character windows with exact source offsets · BM25 (Robertson–Walker form used above) · binary source-level relevance fixture · no embeddings, reranker, prompt construction, answer generation, uploads, or provider calls.</p>
+      <RerankAnswerSection />
+
+      <p className="mt-8 text-center text-xs leading-5 text-muted-foreground">Method: fixed character windows with exact source offsets · BM25 (Robertson–Walker form above) · deterministic lexical reranker + extractive cited answers (section above) · binary source-level relevance fixture · no neural embeddings/cross-encoder, generative answers, uploads, or provider calls in this lab.</p>
     </div>
   );
 }
