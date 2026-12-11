@@ -14,6 +14,7 @@ const STATIC_PAGES = [
   { label: "Your documents (RAG ingestion)", href: "/labs/retrieval/ingestion", hint: "Tool" },
   { label: "Workspace", href: "/workspace", hint: "Tool" },
   { label: "Evaluation Studio", href: "/evals", hint: "Tool" },
+  { label: "Documentation", href: "/docs", hint: "Page" },
   { label: "Learn foundations", href: "/learn", hint: "Page" },
   { label: "Attention paper", href: "/research/attention", hint: "Research" },
 ];

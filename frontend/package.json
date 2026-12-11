@@ -24,6 +24,7 @@
     "test:workspace": "node --test scripts/test-guest-runs.cjs",
     "test:workspace-route": "node --test tests/workspace/workspace-route.test.mjs",
     "test:experiment-detail-route": "node --test tests/experiments/experiment-detail-route.test.mjs",
+    "test:docs-route": "node --test tests/docs/docs-route.test.mjs",
     "test:evals-route": "node --test tests/evals/evals-route.test.mjs",
     "test:grounded-copilot": "node --test tests/workspace/grounded-copilot.test.mjs",
     "test:attention-paper": "node --test tests/research/attention-paper.test.mjs",
