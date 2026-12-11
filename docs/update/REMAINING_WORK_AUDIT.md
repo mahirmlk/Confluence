@@ -36,7 +36,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #64 | `codex/p2-optimizer-race` | DL-01/DL-03 | Matched-condition SGD/momentum/RMSProp/Adam/custom-AdamW race on the builder path: identical data/split/init/budgets, validation trajectories, divergence early-stop, winner by validation loss, tensor-disposal verified for every optimizer (incl. TF momentum accumulator cleanup). Tests: race 5/5, builder/neural regressions green. |
 | #65 | `codex/p2-sequence-models` | DL-04 | Tiny sequence lesson in the neural lab: simpleRNN vs LSTM on seeded first-token recall (length 3–16), manual RNN unroll verified against TF model, per-timestep BPTT input gradients, disposal-verified (incl. variable-backing-tensor cleanup). Tests: sequence 5/5, neural regressions green. |
 | #66 | `codex/ux-workspace-route` | UX-01, CORE-01 | `/workspace` browser over the existing guest IndexedDB store: project filter, lineage run tree, baseline set, run comparison (changed params + grid metrics), experiment manifest + draft exports, confirmed clear. Tests: route contract 1/1, workspace store 61/61 regression. |
-| — | `codex/ux-evals-route` | EVAL-01, UX-01 | `/evals` Evaluation Studio: saved Autopsy artifacts adapted to versioned suites (coverage + macro metrics), failing-case drilldown, baseline/candidate comparison, regression gate with tolerance/coverage controls; other lab artifacts listed without fabricated metrics. Tests: route contract 1/1, suite/autopsy regressions green. |
+| #67 | `codex/ux-evals-route` | EVAL-01, UX-01 | `/evals` Evaluation Studio: saved Autopsy artifacts adapted to versioned suites (coverage + macro metrics), failing-case drilldown, baseline/candidate comparison, regression gate with tolerance/coverage controls; other lab artifacts listed without fabricated metrics. Tests: route contract 1/1, suite/autopsy regressions green. |
+| — | `codex/ux-experiment-detail` | UX-01, CORE-01 | `/experiments/[id]` detail route over the guest store: notes/tags editing, baseline management, member runs with export, parent/child experiment links, manifest export, honest not-found state; workspace experiment titles deep-link here. Tests: route contract 1/1, workspace store 61/61, production build green. |
 
 ## Requirement-by-requirement gaps
 
@@ -48,8 +49,8 @@ Gaps: browser screenshots/traces (loopback unavailable in authoring env); exact 
 
 ### UX-01 Workspace shell · `partial`
 Evidence: collapsible sidebar, command palette, resizable panels, `/labs` catalog (17 routes at baseline → 18/19 with #41/#42), audience-mode plumbing, PR #40 mobile inspector sheet.
-Gaps: `/experiments/[id]` deep-link detail route and `/docs` route still absent (`/workspace` shipped: project filter, lineage run tree, baseline set, compare with changed-parameter table, run/manifest/draft JSON export, clear-workspace with confirm; `/evals` shipped: Autopsy suite adaptation, failing-case drilldown, regression gate); rendered keyboard/screen-reader/mobile review still open; resizable/fullscreen preferences only partially shared across labs; search covers labs/algorithms but not datasets/lessons/papers uniformly.
-Next: `/experiments/[id]` detail route, then browser a11y pass.
+Gaps: `/docs` route still absent (`/workspace` shipped: project filter, lineage run tree, baseline set, compare with changed-parameter table, run/manifest/draft JSON export, clear-workspace with confirm; `/experiments/[id]` shipped: notes/tags editing, baseline management, member runs, parent/child links, manifest export, honest not-found state; `/evals` shipped: Autopsy suite adaptation, failing-case drilldown, regression gate); rendered keyboard/screen-reader/mobile review still open; resizable/fullscreen preferences only partially shared across labs; search covers labs/algorithms but not datasets/lessons/papers uniformly.
+Next: `/docs` route, then browser a11y pass.
 
 ### UX-02 Audience modes · `partial`
 Evidence: Learn/Explore/Research mode state in `/app` + lab switchers; mode preference tests.

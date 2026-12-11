@@ -293,7 +293,7 @@ export function WorkspaceBrowser() {
               return (
                 <li key={experiment.id} className="rounded-lg border border-border bg-background p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium">{experiment.title}</span>
+                    <Link href={`/experiments/${experiment.id}`} className="font-medium underline-offset-4 hover:underline">{experiment.title}</Link>
                     <span className="text-xs text-muted-foreground">{memberRuns.length} runs · updated {new Date(experiment.updated_at).toLocaleDateString()}</span>
                   </div>
                   {experiment.notes && <p className="mt-1 text-sm text-muted-foreground">{experiment.notes}</p>}
