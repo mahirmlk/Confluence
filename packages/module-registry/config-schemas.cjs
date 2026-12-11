@@ -275,6 +275,16 @@ const CONFIG_SCHEMAS = Object.freeze({
       k: integer(0, 30),
     }),
   }),
+  derivatives: Object.freeze({
+    version: 1,
+    schema: object({
+      a: number(-3, 3),
+      b: number(-3, 3),
+      c: number(-3, 3),
+      d: number(-3, 3),
+      x: number(-3, 3),
+    }),
+  }),
   forecasting: Object.freeze({
     version: 1,
     schema: alternatives(
