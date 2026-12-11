@@ -37,7 +37,7 @@ export function AnomalyPanel({
   const slider = (label: string, value: number, min: number, max: number, step: number, onChange: (next: number) => void, format = (v: number) => v.toFixed(2)) => (
     <label className="text-xs text-muted-foreground">
       {label} <output className="font-mono text-foreground">{format(value)}</output>
-      <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="mt-1 w-full accent-blue-600" />
+      <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="mt-1 w-full accent-[var(--data-blue)]" />
     </label>
   );
 

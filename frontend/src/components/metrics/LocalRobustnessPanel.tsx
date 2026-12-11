@@ -139,7 +139,7 @@ export function LocalRobustnessPanel({
         <p className="text-[10px] text-muted-foreground">Accuracy change: {comparison.accuracy_delta === null ? "unavailable" : `${(comparison.accuracy_delta * 100).toFixed(1)} percentage points`} · selection-rate change: {comparison.selection_rate_delta === null ? "unavailable" : `${(comparison.selection_rate_delta * 100).toFixed(1)} percentage points`} · threshold {threshold.toFixed(2)} · seed {result.random_state}.</p>
 
         {distribution && <figure className="rounded-lg border border-border bg-card p-2" aria-labelledby="shift-histogram-caption">
-          <div className="mb-1 flex justify-center gap-4 text-[10px] text-muted-foreground"><span><i className="mr-1 inline-block h-2 w-2 bg-primary" />Baseline holdout</span><span><i className="mr-1 inline-block h-2 w-2 bg-amber-500" />Shifted holdout</span></div>
+          <div className="mb-1 flex justify-center gap-4 text-[10px] text-muted-foreground"><span><i className="mr-1 inline-block h-2 w-2 bg-primary" />Baseline holdout</span><span><i className="mr-1 inline-block h-2 w-2" style={{ backgroundColor: "var(--data-amber)" }} />Shifted holdout</span></div>
           <svg viewBox="0 0 300 150" className="mx-auto w-full max-w-[340px]" role="img" aria-label={`Baseline and shifted holdout counts for ${distribution.feature}, binned using training quantiles.`}>
             <text x="8" y="12" className="fill-current text-muted-foreground text-[8px]">Rows</text>
             {distribution.baseline_counts.map((count, index) => {
@@ -148,8 +148,8 @@ export function LocalRobustnessPanel({
               const baselineHeight = 100 * count / maximum;
               const shiftedHeight = 100 * distribution.shifted_counts[index] / maximum;
               return <g key={index}>
-                <rect x={x} y={122 - baselineHeight} width="9" height={baselineHeight} className="fill-primary"><title>{`Bin ${index + 1} baseline: ${count} rows`}</title></rect>
-                <rect x={x + 10} y={122 - shiftedHeight} width="9" height={shiftedHeight} className="fill-amber-500"><title>{`Bin ${index + 1} shifted: ${distribution.shifted_counts[index]} rows`}</title></rect>
+                <rect x={x} y={122 - baselineHeight} width="9" height={baselineHeight} className="fill-primary transition-opacity duration-150 hover:opacity-75 motion-reduce:transition-none"><title>{`Bin ${index + 1} baseline: ${count} rows`}</title></rect>
+                <rect x={x + 10} y={122 - shiftedHeight} width="9" height={shiftedHeight} fill="var(--data-amber)" className="transition-opacity duration-150 hover:opacity-75 motion-reduce:transition-none"><title>{`Bin ${index + 1} shifted: ${distribution.shifted_counts[index]} rows`}</title></rect>
                 <text x={x + 9} y="135" textAnchor="middle" className="fill-current text-muted-foreground text-[6px]">{index + 1}</text>
               </g>;
             })}

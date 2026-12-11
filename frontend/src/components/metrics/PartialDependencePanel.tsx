@@ -39,11 +39,11 @@ function PdpChart({ result }: { result: PartialDependenceResult }) {
             </g>
           ))}
           {result.ice_curves.map((curve, index) => (
-            <polyline key={index} points={line(curve)} fill="none" stroke="#94a3b8" strokeWidth="0.8" opacity="0.4" />
+            <polyline key={index} points={line(curve)} fill="none" stroke="var(--muted-foreground)" strokeWidth="0.8" opacity="0.4" />
           ))}
-          <polyline points={line(result.pdp_values)} fill="none" stroke="#2563eb" strokeWidth="2.5" />
+          <polyline points={line(result.pdp_values)} fill="none" stroke="var(--data-blue)" strokeWidth="2.5" />
           {result.pdp_values.map((value, index) => (
-            <circle key={index} cx={toX(result.grid_values[index])} cy={toY(value)} r="3" fill="#2563eb" />
+            <circle key={index} cx={toX(result.grid_values[index])} cy={toY(value)} r="3" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1" className="transition-opacity duration-150 hover:opacity-70 motion-reduce:transition-none"><title>{`${result.feature} = ${result.grid_values[index].toFixed(4)}, PDP ${value.toFixed(4)}`}</title></circle>
           ))}
           <text x={WIDTH - PAD.right} y={HEIGHT - 8} textAnchor="end" className="fill-muted-foreground" fontSize="10">{result.feature} (training quantiles)</text>
           <text x={PAD.left} y={HEIGHT - 8} className="fill-muted-foreground" fontSize="10">{xMin.toFixed(2)}</text>

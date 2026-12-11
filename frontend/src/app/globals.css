@@ -103,6 +103,13 @@
   --accent-foreground:  #f4f4f5;
   --destructive:        #ef4444;
   --ring:               #e4e4e7;
+  /* Chart series in dark mode: brightened for #0a0a0b (chart pass follow-up). */
+  --data-blue:          #60a5fa;
+  --data-cyan:          #22d3ee;
+  --data-green:         #4ade80;
+  --data-amber:         #fbbf24;
+  --data-red:           #f87171;
+  --data-purple:        #a78bfa;
 
   /* ── Foundation elevation, dark (foundation pass) ── */
   --surface-elevated:    #17171b;

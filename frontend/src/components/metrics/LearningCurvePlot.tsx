@@ -15,7 +15,7 @@ interface LearningCurvePlotProps {
   validationScores: number[];
 }
 
-const COLORS = ["#2563eb", "#dc2626"];
+const COLORS = ["var(--data-blue)", "var(--data-red)"];
 const SVG_WIDTH = 320;
 const SVG_HEIGHT = 250;
 const PLOT = { left: 54, top: 22, width: 246, height: 168 };
@@ -107,7 +107,7 @@ export function LearningCurvePlot({ trainSizes, trainScores, validationScores }:
             <g key={series.id}>
               <path d={path} fill="none" stroke={color} strokeWidth="2" />
               {series.points.map(({ px, py, x, y }, pointIndex) => (
-                <circle key={`${series.id}-${pointIndex}`} cx={px} cy={py} r="3" fill={color}>
+                <circle key={`${series.id}-${pointIndex}`} cx={px} cy={py} r="3" fill={color} stroke="var(--background)" strokeWidth="1" className="transition-opacity duration-150 hover:opacity-70 motion-reduce:transition-none">
                   <title>{`${series.label}: ${contract!.xAxis.label} ${formatValue(x)} ${contract!.xAxis.unit}, ${contract!.yAxis.label} ${formatValue(y)}`}</title>
                 </circle>
               ))}

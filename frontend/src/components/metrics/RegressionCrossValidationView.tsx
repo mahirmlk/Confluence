@@ -30,7 +30,7 @@ export function RegressionCrossValidationView({ result, local }: RegressionCross
       <div className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-left text-xs">
           <caption className="sr-only">Regression metrics for each shuffled cross-validation fold</caption>
-          <thead className="bg-muted/40 text-muted-foreground">
+          <thead className="bg-secondary/60 text-muted-foreground">
             <tr>
               <th scope="col" className="px-3 py-2">Fold</th>
               <th scope="col" className="px-3 py-2">R²</th>
@@ -39,10 +39,10 @@ export function RegressionCrossValidationView({ result, local }: RegressionCross
           </thead>
           <tbody>
             {result.folds.map((fold) => (
-              <tr key={fold.fold} className="border-t border-border">
-                <th scope="row" className="px-3 py-2 font-medium">{fold.fold}</th>
-                <td className="px-3 py-2 font-mono">{score(fold.r2)}</td>
-                <td className="px-3 py-2 font-mono">{score(fold.mse)}</td>
+              <tr key={fold.fold} className="border-t border-border transition-colors duration-150 hover:bg-[var(--surface)] motion-reduce:transition-none">
+                <th scope="row" className="px-3 py-2 font-medium tabular-nums">{fold.fold}</th>
+                <td className="px-3 py-2 font-mono tabular-nums">{score(fold.r2)}</td>
+                <td className="px-3 py-2 font-mono tabular-nums">{score(fold.mse)}</td>
               </tr>
             ))}
           </tbody>

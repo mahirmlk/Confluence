@@ -34,14 +34,15 @@ type RaceResult = {
 
 const RACE_OPTIMIZERS = ["sgd", "momentum", "rmsprop", "adam", "adamw"] as const;
 const RACE_COLORS: Record<string, string> = {
-  sgd: "#2563eb",
-  momentum: "#7c3aed",
-  rmsprop: "#059669",
-  adam: "#d97706",
-  adamw: "#dc2626",
+  sgd: "var(--data-blue)",
+  momentum: "var(--data-purple)",
+  rmsprop: "var(--data-green)",
+  adam: "var(--data-amber)",
+  adamw: "var(--data-red)",
 };
 
 function RaceChart({ results }: { results: RaceEntry[] }) {
+  const [highlighted, setHighlighted] = useState<string | null>(null);
   const width = 520;
   const height = 200;
   const margins = { left: 40, right: 12, top: 10, bottom: 24 };
@@ -61,16 +62,27 @@ function RaceChart({ results }: { results: RaceEntry[] }) {
         <title id="race-title">Optimizer race validation loss trajectories</title>
         <desc id="race-desc">Validation loss per epoch for SGD, momentum, RMSProp, Adam and AdamW trained on identical data, splits, initial weights and budgets. Lines stop where a run diverged to non-finite loss.</desc>
         <rect width={width} height={height} fill="var(--background)" />
+        {[0, 0.5, 1].map((fraction) => {
+          const guideY = margins.top + fraction * (height - margins.top - margins.bottom);
+          return <g key={fraction}><line x1={margins.left} x2={width - margins.right} y1={guideY} y2={guideY} stroke="var(--border)" /><text x={margins.left - 6} y={guideY + 3} textAnchor="end" className="fill-muted-foreground" fontSize="9">{(maxLoss * (1 - fraction)).toFixed(2)}</text></g>;
+        })}
         <line x1={margins.left} x2={width - margins.right} y1={height - margins.bottom} y2={height - margins.bottom} stroke="currentColor" strokeOpacity="0.35" />
         <text x={margins.left} y={height - 6} className="fill-muted-foreground" fontSize="10">epoch 1</text>
         <text x={width - margins.right} y={height - 6} textAnchor="end" className="fill-muted-foreground" fontSize="10">epoch {maxEpoch}</text>
-        {results.map((entry) => (
-          <path key={entry.optimizer} d={pathFor(entry)} fill="none" stroke={RACE_COLORS[entry.optimizer] ?? "#111827"} strokeWidth="2" />
-        ))}
+        {results.map((entry) => {
+          const color = RACE_COLORS[entry.optimizer] ?? "var(--foreground)";
+          const lastFinite = [...entry.history].reverse().find((row) => Number.isFinite(row.validation_loss));
+          return (
+            <g key={entry.optimizer} style={{ opacity: highlighted === null || highlighted === entry.optimizer ? 1 : 0.15, transition: "opacity 150ms var(--ease-standard)" }}>
+              <path d={pathFor(entry)} fill="none" stroke={color} strokeWidth="2"><title>{entry.diverged ? `${entry.optimizer} (diverged)` : entry.final ? `${entry.optimizer} final validation loss ${entry.final.validation_loss.toFixed(4)}` : entry.optimizer}</title></path>
+              {lastFinite && <circle cx={px(lastFinite.epoch)} cy={py(lastFinite.validation_loss)} r="3" fill={color} stroke="var(--background)" strokeWidth="1" pointerEvents="none" />}
+            </g>
+          );
+        })}
       </svg>
       <figcaption id="race-caption" className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {results.map((entry) => (
-          <span key={entry.optimizer}><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: RACE_COLORS[entry.optimizer] }} />{entry.optimizer}{entry.diverged ? " (diverged)" : ""}</span>
+          <span key={entry.optimizer} tabIndex={0} className="rounded-sm" onMouseEnter={() => setHighlighted(entry.optimizer)} onMouseLeave={() => setHighlighted(null)} onFocus={() => setHighlighted(entry.optimizer)} onBlur={() => setHighlighted(null)}><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: RACE_COLORS[entry.optimizer] }} />{entry.optimizer}{entry.diverged ? " (diverged)" : ""}</span>
         ))}
       </figcaption>
     </figure>
@@ -99,6 +111,7 @@ const DEFAULT_LAYERS: BuilderLayerSpec[] = [
 ];
 
 function LossChart({ history }: { history: EpochMetric[] }) {
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   if (history.length < 2) return null;
   const width = 520;
   const height = 180;
@@ -111,19 +124,30 @@ function LossChart({ history }: { history: EpochMetric[] }) {
     history.map((row, index) => `${index === 0 ? "M" : "L"} ${px(index).toFixed(1)} ${py(row[key]).toFixed(1)}`).join(" ");
   return (
     <figure aria-labelledby="builder-loss-caption">
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-labelledby="builder-loss-title builder-loss-desc">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-labelledby="builder-loss-title builder-loss-desc" onPointerMove={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); if (!bounds.width) return; const ratio = (((event.clientX - bounds.left) / bounds.width) * width - margins.left) / (width - margins.left - margins.right); setHoverIndex(Math.max(0, Math.min(history.length - 1, Math.round(ratio * (history.length - 1))))); }} onPointerLeave={() => setHoverIndex(null)}>
         <title id="builder-loss-title">Builder training loss over epochs</title>
         <desc id="builder-loss-desc">Train and validation binary cross-entropy per epoch for the architecture built above, trained live in a dedicated TensorFlow.js worker.</desc>
         <rect width={width} height={height} fill="var(--background)" />
+        {[0, 0.5, 1].map((fraction) => { const guideY = margins.top + fraction * (height - margins.top - margins.bottom); return <g key={fraction}><line x1={margins.left} x2={width - margins.right} y1={guideY} y2={guideY} stroke="var(--border)" /><text x={margins.left - 5} y={guideY + 3} textAnchor="end" className="fill-muted-foreground" fontSize="9">{(max * (1 - fraction)).toFixed(2)}</text></g>; })}
         <line x1={margins.left} x2={width - margins.right} y1={height - margins.bottom} y2={height - margins.bottom} stroke="currentColor" strokeOpacity="0.35" />
         <text x={margins.left} y={height - 6} className="fill-muted-foreground" fontSize="10">epoch 1</text>
         <text x={width - margins.right} y={height - 6} textAnchor="end" className="fill-muted-foreground" fontSize="10">epoch {history.at(-1)?.epoch}</text>
-        <path d={pathFor("train_loss")} fill="none" stroke="#2563eb" strokeWidth="2" />
-        <path d={pathFor("validation_loss")} fill="none" stroke="#d97706" strokeWidth="2" />
+        <path d={pathFor("train_loss")} fill="none" stroke="var(--data-blue)" strokeWidth="2" />
+        <path d={pathFor("validation_loss")} fill="none" stroke="var(--data-amber)" strokeWidth="2" />
+        <circle cx={px(history.length - 1)} cy={py(history.at(-1)?.train_loss ?? 0)} r="3" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1" pointerEvents="none" />
+        <circle cx={px(history.length - 1)} cy={py(history.at(-1)?.validation_loss ?? 0)} r="3" fill="var(--data-amber)" stroke="var(--background)" strokeWidth="1" pointerEvents="none" />
+        {hoverIndex !== null && history[hoverIndex] && (
+          <g pointerEvents="none">
+            <line x1={px(hoverIndex)} x2={px(hoverIndex)} y1={margins.top} y2={height - margins.bottom} stroke="var(--border-strong)" strokeWidth="1" />
+            <circle cx={px(hoverIndex)} cy={py(history[hoverIndex].train_loss)} r="3.5" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1.5" />
+            <circle cx={px(hoverIndex)} cy={py(history[hoverIndex].validation_loss)} r="3.5" fill="var(--data-amber)" stroke="var(--background)" strokeWidth="1.5" />
+          </g>
+        )}
       </svg>
+      <p className="mt-1 flex min-h-4 items-center justify-center font-mono text-[11px] tabular-nums text-muted-foreground" aria-hidden={hoverIndex === null ? true : undefined}>{hoverIndex !== null && history[hoverIndex] ? <>epoch {history[hoverIndex].epoch} · train {history[hoverIndex].train_loss.toFixed(4)} · validation {history[hoverIndex].validation_loss.toFixed(4)}</> : null}</p>
       <figcaption id="builder-loss-caption" className="mt-2 flex gap-4 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />train loss</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-amber-600" />validation loss</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-blue)" }} />train loss</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-amber)" }} />validation loss</span>
       </figcaption>
     </figure>
   );
@@ -311,7 +335,7 @@ export function NeuralBuilderSection() {
           <div key={index} className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3">
             <label className="text-sm">
               <span className="flex justify-between gap-3 text-muted-foreground"><span>Layer {index + 1} units</span><output className="font-mono">{layer.units}</output></span>
-              <input aria-label={`Hidden layer ${index + 1} units`} type="range" min={builderSpec.MIN_UNITS} max={builderSpec.MAX_UNITS} step={1} value={layer.units} disabled={running} onChange={(event) => updateLayer(index, { units: Number(event.target.value) })} className="mt-2 w-36 accent-blue-600" />
+              <input aria-label={`Hidden layer ${index + 1} units`} type="range" min={builderSpec.MIN_UNITS} max={builderSpec.MAX_UNITS} step={1} value={layer.units} disabled={running} onChange={(event) => updateLayer(index, { units: Number(event.target.value) })} className="mt-2 w-36 accent-[var(--data-blue)]" />
             </label>
             <label className="text-sm">
               <span className="text-muted-foreground">Activation</span>
@@ -321,7 +345,7 @@ export function NeuralBuilderSection() {
             </label>
             <label className="text-sm">
               <span className="flex justify-between gap-3 text-muted-foreground"><span>Dropout</span><output className="font-mono">{(layer.dropout ?? 0).toFixed(1)}</output></span>
-              <input aria-label={`Hidden layer ${index + 1} dropout rate`} type="range" min={0} max={builderSpec.MAX_DROPOUT} step={0.1} value={layer.dropout ?? 0} disabled={running} onChange={(event) => updateLayer(index, { dropout: Number(event.target.value) })} className="mt-2 w-32 accent-blue-600" />
+              <input aria-label={`Hidden layer ${index + 1} dropout rate`} type="range" min={0} max={builderSpec.MAX_DROPOUT} step={0.1} value={layer.dropout ?? 0} disabled={running} onChange={(event) => updateLayer(index, { dropout: Number(event.target.value) })} className="mt-2 w-32 accent-[var(--data-blue)]" />
             </label>
             <button type="button" aria-label={`Remove hidden layer ${index + 1}`} disabled={running || layers.length <= 1} onClick={() => { setLayers((current) => current.filter((_, i) => i !== index)); setResult(null); setHistory([]); }} className="rounded-md border border-border px-2 py-1.5 text-xs disabled:opacity-40">
               Remove
@@ -349,11 +373,11 @@ export function NeuralBuilderSection() {
       <div className="mt-4 flex flex-wrap items-end gap-4">
         <label className="text-sm">
           <span className="flex justify-between gap-3 text-muted-foreground"><span>Epochs</span><output className="font-mono">{epochs}</output></span>
-          <input aria-label="Builder epochs" type="range" min={10} max={200} step={5} value={epochs} disabled={running} onChange={(event) => setEpochs(Number(event.target.value))} className="mt-2 w-36 accent-blue-600" />
+          <input aria-label="Builder epochs" type="range" min={10} max={200} step={5} value={epochs} disabled={running} onChange={(event) => setEpochs(Number(event.target.value))} className="mt-2 w-36 accent-[var(--data-blue)]" />
         </label>
         <label className="text-sm">
           <span className="flex justify-between gap-3 text-muted-foreground"><span>Learning rate</span><output className="font-mono">{learningRate.toFixed(2)}</output></span>
-          <input aria-label="Builder learning rate" type="range" min={0.01} max={0.3} step={0.01} value={learningRate} disabled={running} onChange={(event) => setLearningRate(Number(event.target.value))} className="mt-2 w-36 accent-blue-600" />
+          <input aria-label="Builder learning rate" type="range" min={0.01} max={0.3} step={0.01} value={learningRate} disabled={running} onChange={(event) => setLearningRate(Number(event.target.value))} className="mt-2 w-36 accent-[var(--data-blue)]" />
         </label>
         <label className="text-sm">
           <span className="text-muted-foreground">Optimizer</span>

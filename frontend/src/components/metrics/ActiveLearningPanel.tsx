@@ -28,15 +28,15 @@ function CurveChart({ result }: { result: ActiveLearningResult }) {
               <text x={PAD.left - 6} y={toY(tick) + 4} textAnchor="end" className="fill-muted-foreground" fontSize="10">{tick.toFixed(1)}</text>
             </g>
           ))}
-          <polyline points={line(points)} fill="none" stroke="#2563eb" strokeWidth="2.5" />
-          <polyline points={line(randomPoints)} fill="none" stroke="#d97706" strokeWidth="2.5" strokeDasharray="5 3" />
+          <polyline points={line(points)} fill="none" stroke="var(--data-blue)" strokeWidth="2.5" />
+          <polyline points={line(randomPoints)} fill="none" stroke="var(--data-amber)" strokeWidth="2.5" strokeDasharray="5 3" />
           <text x={WIDTH - PAD.right} y={HEIGHT - 8} textAnchor="end" className="fill-muted-foreground" fontSize="10">{maxLabeled} labeled</text>
           <text x={PAD.left} y={HEIGHT - 8} className="fill-muted-foreground" fontSize="10">{result.initial_labeled}</text>
         </svg>
       </div>
       <figcaption id="al-curve-caption" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />uncertainty (margin)</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-amber-600" />random</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-blue)" }} />uncertainty (margin)</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed" style={{ borderColor: "var(--data-amber)" }} />random</span>
         <span>y: holdout accuracy (never queried)</span>
       </figcaption>
     </figure>
@@ -77,7 +77,7 @@ export function ActiveLearningPanel({
   const slider = (label: string, value: number, min: number, max: number, step: number, onChange: (next: number) => void, format = (v: number) => `${v}`) => (
     <label className="text-xs text-muted-foreground">
       {label} <output className="font-mono text-foreground">{format(value)}</output>
-      <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="mt-1 w-full accent-blue-600" />
+      <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="mt-1 w-full accent-[var(--data-blue)]" />
     </label>
   );
 

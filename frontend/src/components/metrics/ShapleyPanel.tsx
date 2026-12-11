@@ -33,7 +33,7 @@ export function ShapleyPanel({
   const slider = (label: string, value: number, min: number, max: number, step: number, onChange: (next: number) => void, format = (v: number) => `${v}`) => (
     <label className="text-xs text-muted-foreground">
       {label} <output className="font-mono text-foreground">{format(value)}</output>
-      <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="mt-1 w-full accent-blue-600" />
+      <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="mt-1 w-full accent-[var(--data-blue)]" />
     </label>
   );
   const maxAbs = result ? Math.max(...result.contributions.map((c) => Math.abs(c.shapley_value)), 1e-12) : 1;
@@ -85,11 +85,12 @@ export function ShapleyPanel({
                 <span className="w-28 shrink-0 font-medium">{contribution.feature} <span className="font-mono text-muted-foreground">(x={contribution.sample_value.toFixed(2)})</span></span>
                 <div className="relative h-3 flex-1 rounded bg-secondary">
                   <div
-                    className={`absolute top-0 h-3 rounded ${contribution.shapley_value >= 0 ? "bg-blue-600" : "bg-amber-600"}`}
+                    className="absolute top-0 h-3 rounded"
                     style={{
                       width: `${Math.max(1, (Math.abs(contribution.shapley_value) / maxAbs) * 100)}%`,
                       left: contribution.shapley_value >= 0 ? "50%" : undefined,
                       right: contribution.shapley_value >= 0 ? undefined : "50%",
+                      backgroundColor: contribution.shapley_value >= 0 ? "var(--data-blue)" : "var(--data-amber)",
                     }}
                   />
                   <div className="absolute left-1/2 top-0 h-3 w-px bg-foreground/40" />

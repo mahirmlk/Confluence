@@ -64,7 +64,7 @@ export function FittedCalibrationPanel({
         </label>
         <label className="text-xs text-muted-foreground">
           Reliability bins <output className="font-mono text-foreground">{nBins}</output>
-          <input aria-label="Reliability bins" type="range" min={5} max={20} step={1} value={nBins} onChange={(event) => onNBinsChange(Number(event.target.value))} className="mt-1 w-full accent-blue-600" />
+          <input aria-label="Reliability bins" type="range" min={5} max={20} step={1} value={nBins} onChange={(event) => onNBinsChange(Number(event.target.value))} className="mt-1 w-full accent-[var(--data-blue)]" />
         </label>
       </div>
 
@@ -97,15 +97,15 @@ export function FittedCalibrationPanel({
                 <line x1={plot.px(0)} y1={plot.py(0)} x2={plot.px(1)} y2={plot.py(1)} stroke="currentColor" strokeOpacity="0.35" strokeDasharray="4 3" />
                 <line x1={plot.pad.left} x2={plot.width - plot.pad.right} y1={plot.py(0)} y2={plot.py(0)} stroke="currentColor" strokeOpacity="0.2" />
                 <line x1={plot.pad.left} x2={plot.pad.left} y1={plot.pad.top} y2={plot.height - plot.pad.bottom} stroke="currentColor" strokeOpacity="0.2" />
-                <polyline points={plot.raw} fill="none" stroke="#d97706" strokeWidth="2.5" />
-                <polyline points={plot.fitted} fill="none" stroke="#2563eb" strokeWidth="2.5" />
+                <polyline points={plot.raw} fill="none" stroke="var(--data-amber)" strokeWidth="2.5" />
+                <polyline points={plot.fitted} fill="none" stroke="var(--data-blue)" strokeWidth="2.5" />
                 <text x={plot.width - plot.pad.right} y={plot.height - 8} textAnchor="end" className="fill-muted-foreground" fontSize="10">mean predicted</text>
                 <text x={plot.pad.left} y={plot.height - 8} className="fill-muted-foreground" fontSize="10">0</text>
               </svg>
             </div>
             <figcaption id="fitted-cal-caption" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-amber-600" />raw model</span>
-              <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />fitted ({result.method})</span>
+              <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-amber)" }} />raw model</span>
+              <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-blue)" }} />fitted ({result.method})</span>
               <span>dashed: perfect calibration</span>
             </figcaption>
           </figure>

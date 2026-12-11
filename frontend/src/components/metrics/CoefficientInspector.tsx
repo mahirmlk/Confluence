@@ -40,26 +40,22 @@ export function CoefficientInspector({ coefficients, intercept, featureNames, mo
           const isPositive = coef >= 0;
 
           return (
-            <div key={i} className="flex items-center gap-2">
+            <div key={i} className="flex items-center gap-2 rounded-sm px-1 -mx-1 transition-colors duration-150 hover:bg-[var(--surface)] motion-reduce:transition-none" title={`${name}: ${modelType === "tree" ? `${(coef * 100).toFixed(1)}%` : coef.toFixed(3)}`}>
               <span className="text-[10px] font-mono text-muted-foreground w-20 truncate">{name}</span>
-              <div className="flex-1 h-4 bg-muted/30 rounded-sm overflow-hidden relative">
+              <div className="flex-1 h-4 bg-secondary/60 rounded-sm overflow-hidden relative">
                 {modelType === "linear" ? (
                   <div className="absolute top-0 bottom-0 left-1/2 w-px bg-border" />
                 ) : null}
                 <div
-                  className={`absolute top-0 bottom-0 rounded-sm ${
-                    modelType === "tree" ? "bg-primary" : isPositive ? "bg-blue-500" : "bg-red-400"
-                  }`}
-                  style={
-                    modelType === "tree"
-                      ? { left: 0, width: `${pct}%` }
-                      : isPositive
-                      ? { left: "50%", width: `${pct / 2}%` }
-                      : { right: "50%", width: `${pct / 2}%` }
-                  }
+                  className="absolute top-0 bottom-0 rounded-sm"
+                  style={modelType === "tree"
+                    ? { left: 0, width: `${pct}%`, backgroundColor: "var(--primary)" }
+                    : isPositive
+                    ? { left: "50%", width: `${pct / 2}%`, backgroundColor: "var(--data-blue)" }
+                    : { right: "50%", width: `${pct / 2}%`, backgroundColor: "var(--data-red)" }}
                 />
               </div>
-              <span className="text-[10px] font-mono text-foreground w-14 text-right">
+              <span className="text-[10px] font-mono tabular-nums text-foreground w-14 text-right">
                 {modelType === "tree" ? `${(coef * 100).toFixed(1)}%` : coef.toFixed(3)}
               </span>
             </div>
