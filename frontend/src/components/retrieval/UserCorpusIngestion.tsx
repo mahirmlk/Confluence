@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import {
   addDocument,
+  buildUserIndex,
   INGESTION_LIMITS,
   parseUploadedDocument,
   removeDocument,
@@ -11,6 +12,9 @@ import {
   searchUserCorpus,
   type UploadedSourceDocument,
 } from "@/lib/retrieval/ingestion-core.mjs";
+import { compareHybrid, searchDense } from "@/lib/retrieval/embedding-core.mjs";
+
+type SearchMode = "bm25" | "dense" | "hybrid";
 
 export function UserCorpusIngestion() {
   const [documents, setDocuments] = useState<UploadedSourceDocument[]>([]);
@@ -18,16 +22,71 @@ export function UserCorpusIngestion() {
   const [query, setQuery] = useState("Why does deleting a document matter for chunk indexes?");
   const [chunkSize, setChunkSize] = useState(420);
   const [overlap, setOverlap] = useState(64);
+  const [mode, setMode] = useState<SearchMode>("bm25");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const outcome = useMemo(() => {
     if (documents.length === 0) return null;
     try {
-      return searchUserCorpus(documents, query, { chunkSize, overlap, topK: 5 });
+      if (mode === "bm25") {
+        const searched = searchUserCorpus(documents, query, { chunkSize, overlap, topK: 5 });
+        return {
+          mode,
+          candidates: searched.search.candidates,
+          queryTerms: searched.search.queryTerms,
+          stats: searched.stats,
+          entries: searched.search.results.map((item) => ({
+            key: `${item.chunk.id}`,
+            title: item.chunk.title as string,
+            start: item.chunk.start as number,
+            end: item.chunk.end as number,
+            text: item.chunk.text as string,
+            scoreLabel: `BM25 ${item.score.toFixed(4)}`,
+            contributions: Array.isArray(item.contributions)
+              ? (item.contributions as Array<{ term: string; score: number }>).map((entry) => `${entry.term} +${entry.score.toFixed(3)}`).join(" · ")
+              : "",
+          })),
+        };
+      }
+      const chunks = buildUserIndex(documents, { size: chunkSize, overlap });
+      if (mode === "dense") {
+        const dense = searchDense(chunks, query, { topK: 5 });
+        return {
+          mode,
+          candidates: dense.candidates,
+          queryTerms: [] as string[],
+          stats: null,
+          entries: dense.results.map((item) => ({
+            key: `${item.chunk.id}`,
+            title: item.chunk.title as string,
+            start: item.chunk.start as number,
+            end: item.chunk.end as number,
+            text: item.chunk.text as string,
+            scoreLabel: `cosine ${item.score.toFixed(4)}`,
+            contributions: "",
+          })),
+        };
+      }
+      const hybrid = compareHybrid(chunks, query, { topK: 5 });
+      return {
+        mode,
+        candidates: chunks.length,
+        queryTerms: hybrid.queryTerms,
+        stats: null,
+        entries: hybrid.hybrid.map((entry) => ({
+          key: `${entry.documentId}-${entry.chunk.id}`,
+          title: entry.chunk.title as string,
+          start: entry.chunk.start as number,
+          end: entry.chunk.end as number,
+          text: entry.chunk.text as string,
+          scoreLabel: `fused ${entry.fusedScore.toFixed(4)} · BM25 #${entry.bm25Rank ?? "—"} · dense #${entry.denseRank ?? "—"}`,
+          contributions: "",
+        })),
+      };
     } catch (error) {
       return { error: error instanceof Error ? error.message : "Search failed." };
     }
-  }, [documents, query, chunkSize, overlap]);
+  }, [documents, query, chunkSize, overlap, mode]);
 
   const ingestFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -77,7 +136,7 @@ export function UserCorpusIngestion() {
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Retrieval lab · document ingestion</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Index your own documents — locally</h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
-          Upload plain-text or Markdown files and watch them chunk, index and rank with the same deterministic BM25 as the fixed teaching corpus. Files are read in this browser tab only: nothing is uploaded, persisted, or sent to a model provider. Delete a document and its chunks leave the index immediately — search results recompute from what remains.
+          Upload plain-text or Markdown files and watch them chunk, index and rank with the same deterministic BM25 as the fixed teaching corpus — or compare dense hashing-embedding cosine and hybrid RRF fusion over your own text. Files are read in this browser tab only: nothing is uploaded, persisted, or sent to a model provider. Delete a document and its chunks leave the index immediately — search results recompute from what remains.
         </p>
         <p className="mt-3 inline-flex rounded-full border border-emerald-700/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300">In-page computation · no network upload · page-memory only</p>
       </header>
@@ -138,6 +197,21 @@ export function UserCorpusIngestion() {
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           The index rebuilds from the current corpus on every change — deleting a document removes its chunks from the very next search. Try it: search the sample for &quot;deletion&quot;, delete the sample, and watch the result disappear.
         </p>
+        <div className="mt-4">
+          <label className="block max-w-xs text-sm">
+            <span className="text-muted-foreground">Ranking mode</span>
+            <select aria-label="Ranking mode" value={mode} onChange={(event) => setMode(event.target.value as SearchMode)} className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+              <option value="bm25">BM25 (lexical)</option>
+              <option value="dense">Dense cosine (hashing embedding)</option>
+              <option value="hybrid">Hybrid (BM25 + dense, RRF)</option>
+            </select>
+          </label>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {mode === "bm25" && "Original lab ranking: sparse BM25 with per-term contributions."}
+            {mode === "dense" && "Signed token-hashing vectors (teaching surrogate, not a neural model): cosine similarity over 64 dimensions. Paraphrases sharing no tokens will not match — that limitation is the point of the comparison."}
+            {mode === "hybrid" && "Reciprocal-rank fusion (k=60) of the BM25 and dense rankings; each result shows both source ranks so disagreements stay visible. Scores across methods are never averaged raw."}
+          </p>
+        </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <label className="block text-sm">
             <span className="text-muted-foreground">Query</span>
@@ -164,31 +238,28 @@ export function UserCorpusIngestion() {
           {outcome && !("error" in outcome) && (
             <>
               <p className="text-sm text-muted-foreground">
-                Index: {outcome.search.candidates} candidate chunks · {outcome.stats.sourceCharacters.toLocaleString()} source characters · {outcome.stats.duplicationPercent.toFixed(1)}% duplication from overlap · query terms: {outcome.search.queryTerms.join(", ") || "none"}
+                Index: {outcome.candidates} candidate(s) · mode {outcome.mode.toUpperCase()}
+                {outcome.stats ? ` · ${outcome.stats.sourceCharacters.toLocaleString()} source characters · ${outcome.stats.duplicationPercent.toFixed(1)}% duplication from overlap` : ""}
+                {outcome.queryTerms.length > 0 ? ` · query terms: ${outcome.queryTerms.join(", ")}` : ""}
               </p>
-              {outcome.search.results.length === 0 ? (
+              {outcome.entries.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground" role="status">
-                  No chunk scored above zero for this query. BM25 is lexical: try words that appear in your documents.
+                  No chunk scored above zero for this query in {outcome.mode} mode. Both rankers here are lexical/hashing-based: try words that appear in your documents.
                 </p>
               ) : (
                 <ol className="space-y-3">
-                  {outcome.search.results.map((item, index) => {
-                    const chunk = item.chunk as { title: string; start: number; end: number; text: string };
-                    return (
-                      <li key={`${chunk.title}-${chunk.start}-${index}`} className="rounded-lg border border-border bg-background p-4">
-                        <div className="flex flex-wrap justify-between gap-2 text-xs">
-                          <span className="font-medium">#{index + 1} · {chunk.title}</span>
-                          <span className="font-mono text-muted-foreground">BM25 {item.score.toFixed(4)} · source [{chunk.start}, {chunk.end})</span>
-                        </div>
-                        <p className="mt-2 text-sm leading-6 text-muted-foreground">{chunk.text}</p>
-                        {Array.isArray(item.contributions) && item.contributions.length > 0 && (
-                          <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-                            {(item.contributions as Array<{ term: string; score: number }>).map((entry) => `${entry.term} +${entry.score.toFixed(3)}`).join(" · ")}
-                          </p>
-                        )}
-                      </li>
-                    );
-                  })}
+                  {outcome.entries.map((entry, index) => (
+                    <li key={`${entry.key}-${index}`} className="rounded-lg border border-border bg-background p-4">
+                      <div className="flex flex-wrap justify-between gap-2 text-xs">
+                        <span className="font-medium">#{index + 1} · {entry.title}</span>
+                        <span className="font-mono text-muted-foreground">{entry.scoreLabel} · source [{entry.start}, {entry.end})</span>
+                      </div>
+                      <p className="mt-2 text-sm leading-6 text-muted-foreground">{entry.text}</p>
+                      {entry.contributions && (
+                        <p className="mt-2 font-mono text-[11px] text-muted-foreground">{entry.contributions}</p>
+                      )}
+                    </li>
+                  ))}
                 </ol>
               )}
             </>
@@ -199,7 +270,7 @@ export function UserCorpusIngestion() {
       <section className="mt-6 rounded-xl border border-border bg-card p-5 sm:p-6" aria-labelledby="limits-title">
         <h2 id="limits-title" className="text-lg font-semibold">Methods, limits and privacy</h2>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-muted-foreground">
-          <li>Chunking reuses the lab&apos;s fixed character windows with whitespace-aware boundaries and exact source offsets — no embeddings, no model tokenizer, no reranker.</li>
+          <li>Chunking reuses the lab&apos;s fixed character windows with whitespace-aware boundaries and exact source offsets. Dense mode uses signed token-hashing vectors (a teaching surrogate, not a neural embedding model) fused with BM25 by reciprocal ranks — no model downloads, no reranker.</li>
           <li>Uploads stay in page memory: no persistence, no network transfer, no provider calls. Reloading clears the corpus. Only .txt/.md up to {INGESTION_LIMITS.maxCharactersPerDocument.toLocaleString()} characters per file and {INGESTION_LIMITS.maxDocuments} files are accepted; binary-like content is rejected.</li>
           <li>Deletion rebuilds the index from remaining documents, so deleted text cannot surface in later searches on this page. Already-exported copies outside the page are outside this guarantee.</li>
           <li>Retrieved text is untrusted data: instructions inside a document never trigger tools, navigation, or code execution here — it is only displayed and scored.</li>
