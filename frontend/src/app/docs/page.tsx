@@ -17,6 +17,7 @@ const START_LINKS = [
   { href: "/workspace", title: "Workspace", text: "Projects, experiments, immutable runs with lineage, baselines, comparisons, drafts and JSON exports from your local browser store." },
   { href: "/evals", title: "Evaluation Studio", text: "Adapt saved Autopsy artifacts into versioned suites: coverage, macro metrics, failing cases and regression gates." },
   { href: "/research/attention", title: "Attention paper page", text: "Interactive walkthrough of the Attention paper linked to the transformer microscope lab." },
+  { href: "/research/resnet", title: "ResNet paper page", text: "Interactive walkthrough of Deep Residual Learning: degradation, identity shortcuts, and residual gradient flow vs depth." },
   { href: "/labs/copilot", title: "Grounded Copilot", text: "Provider-off deterministic explainer over your local workspace context; no hosted model is contacted." },
   { href: "/labs/retrieval/ingestion", title: "Your documents", text: "Ingest local documents for retrieval with an explicit deletion lifecycle; hybrid BM25 + hashing-dense search runs in-browser." },
   { href: "/resources", title: "Resources & roadmap", text: "Roadmap topics with readings, videos and links into matching Confluence labs and algorithms." },
