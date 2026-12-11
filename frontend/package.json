@@ -22,6 +22,7 @@
     "test:neural-activations": "node --test tests/neural-activation-substitution.test.cjs",
     "test:representation": "node --test tests/representation-debugger.test.cjs",
     "test:workspace": "node --test scripts/test-guest-runs.cjs",
+    "test:workspace-route": "node --test tests/workspace/workspace-route.test.mjs",
     "test:grounded-copilot": "node --test tests/workspace/grounded-copilot.test.mjs",
     "test:attention-paper": "node --test tests/research/attention-paper.test.mjs",
     "test:guest-storage-errors": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/workspace/guest-storage-errors.test.mjs",
