@@ -32,6 +32,11 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/research/attention": "../src/app/research/attention/page.tsx",
     "/research/resnet": "../src/app/research/resnet/page.tsx",
     "/research/lora": "../src/app/research/lora/page.tsx",
+    "/research/flash-attention": "../src/app/research/flash-attention/page.tsx",
+    "/research/ddpm": "../src/app/research/ddpm/page.tsx",
+    "/research/dpo": "../src/app/research/dpo/page.tsx",
+    "/research/moe": "../src/app/research/moe/page.tsx",
+    "/research/flow-matching": "../src/app/research/flow-matching/page.tsx",
     "/labs/neural": "../src/app/labs/neural/page.tsx",
     "/labs/ml/logistic-regression": "../src/app/labs/ml/logistic-regression/page.tsx",
     "/labs/ml/classical": "../src/app/labs/ml/classical/page.tsx",
@@ -67,7 +72,7 @@ test("palette pages point only to routes that exist in the current app", () => {
   const staticPages = [
     ["Home", "/"], ["Interactive labs", "/labs"], ["Launch ML visualizer", "/app"],
     ["Algorithm encyclopedia", "/algorithms"], ["Learning resources", "/resources"],
-    ["Dataset Studio", "/datasets"], ["Grounded Copilot", "/labs/copilot"], ["Your documents (RAG ingestion)", "/labs/retrieval/ingestion"], ["Workspace", "/workspace"], ["Evaluation Studio", "/evals"], ["Documentation", "/docs"], ["Learn foundations", "/learn"], ["Attention paper", "/research/attention"], ["ResNet paper", "/research/resnet"], ["LoRA paper", "/research/lora"],
+    ["Dataset Studio", "/datasets"], ["Grounded Copilot", "/labs/copilot"], ["Your documents (RAG ingestion)", "/labs/retrieval/ingestion"], ["Workspace", "/workspace"], ["Evaluation Studio", "/evals"], ["Documentation", "/docs"], ["Learn foundations", "/learn"], ["Attention paper", "/research/attention"], ["ResNet paper", "/research/resnet"], ["LoRA paper", "/research/lora"], ["FlashAttention paper", "/research/flash-attention"], ["DDPM paper", "/research/ddpm"], ["DPO paper", "/research/dpo"], ["Mixture of Experts paper", "/research/moe"], ["Flow Matching paper", "/research/flow-matching"],
   ];
   assert.deepEqual(PALETTE_PAGES.map(({ label, href }) => [label, href]), [
     ...staticPages,
