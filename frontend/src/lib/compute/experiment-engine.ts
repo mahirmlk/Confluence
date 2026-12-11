@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "discrete-probability" | "derivatives" | "span-bases" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "discrete-probability" | "derivatives" | "span-bases" | "sampling-statistics" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -449,6 +449,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded derivatives worker is available; results use analytic polynomial derivatives verified by finite differences."
         : experiment.moduleId === "span-bases"
           ? "The bounded span worker is available; results use exact 2D linear-combination and determinant formulas."
+        : experiment.moduleId === "sampling-statistics"
+          ? "The bounded sampling worker runs 200 seeded experiments and compares them with exact sigma/sqrt(n) theory."
           : experiment.moduleId === "forecasting"
             ? "The bounded forecasting worker is available; it reuses the seeded chronological baselines and training-only robust detector."
             : experiment.moduleId === "reinforcement-learning"
@@ -503,6 +505,8 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the derivatives lesson's declared coefficient and point bounds; execution time and memory are not estimated for this device."
         : labModule.id === "span-bases"
           ? "This is the span lesson's declared vector and coefficient bounds; execution time and memory are not estimated for this device."
+        : labModule.id === "sampling-statistics"
+          ? "This is the sampling lesson's declared parameter bounds with 200 seeded replicates; execution time and memory are not estimated for this device."
           : labModule.id === "forecasting"
             ? "This is the forecasting module's declared series, seasonal-period, and training-fraction bound; execution time and memory are not estimated for this device."
             : labModule.id === "reinforcement-learning"
@@ -660,6 +664,17 @@ export class JavaScriptEngine implements ComputeEngine {
           beta: experiment.request.beta,
           target: experiment.request.target,
           }
+        : moduleId === "sampling-statistics"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          mean: experiment.request.mean,
+          stdDev: experiment.request.stdDev,
+          sampleSize: experiment.request.sampleSize,
+          seed: experiment.request.seed,
+          }
           : {
             type: "run",
             request_id: requestId,
@@ -745,6 +760,13 @@ export class JavaScriptEngine implements ComputeEngine {
       return [request.vectorA, request.vectorB].every((vector) => Array.isArray(vector) && Object.getPrototypeOf(vector) === Array.prototype
         && Object.keys(vector).length === 2 && Object.keys(vector).every((key, index) => key === String(index)) && vector.length === 2
         && vector.every((component) => typeof component === "number" && Number.isFinite(component) && Math.abs(component) <= 5));
+    }
+    if (moduleId === "sampling-statistics") {
+      if (Object.keys(request).length !== 4 || !["mean", "stdDev", "sampleSize", "seed"].every((key) => Object.hasOwn(request, key))) return false;
+      return typeof request.mean === "number" && Number.isFinite(request.mean) && Math.abs(request.mean) <= 5
+        && typeof request.stdDev === "number" && Number.isFinite(request.stdDev) && request.stdDev >= 0.1 && request.stdDev <= 5
+        && Number.isInteger(request.sampleSize) && (request.sampleSize as number) >= 2 && (request.sampleSize as number) <= 200
+        && Number.isInteger(request.seed) && (request.seed as number) >= 0 && (request.seed as number) <= 9_999;
     }
     if (moduleId === "span-bases") {
       if (Object.keys(request).length !== 5 || !["a", "b", "alpha", "beta", "target"].every((key) => Object.hasOwn(request, key))) return false;

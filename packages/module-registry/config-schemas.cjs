@@ -295,6 +295,15 @@ const CONFIG_SCHEMAS = Object.freeze({
       target: array(number(-5, 5), 2, 2),
     }),
   }),
+  "sampling-statistics": Object.freeze({
+    version: 1,
+    schema: object({
+      mean: number(-5, 5),
+      stdDev: number(0.1, 5),
+      sampleSize: integer(2, 200),
+      seed: integer(0, 9_999),
+    }),
+  }),
   forecasting: Object.freeze({
     version: 1,
     schema: alternatives(
