@@ -11,6 +11,7 @@ const STATIC_PAGES = [
   { label: "Learning resources", href: "/resources", hint: "Page" },
   { label: "Dataset Studio", href: "/datasets", hint: "Tool" },
   { label: "Grounded Copilot", href: "/labs/copilot", hint: "Tool" },
+  { label: "Your documents (RAG ingestion)", href: "/labs/retrieval/ingestion", hint: "Tool" },
   { label: "Learn foundations", href: "/learn", hint: "Page" },
   { label: "Attention paper", href: "/research/attention", hint: "Research" },
 ];
