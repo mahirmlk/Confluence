@@ -14,7 +14,7 @@ const CLASSICAL_ML_OPERATIONS = Object.freeze([
   "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients",
   "uploaded-autopsy", "uploaded-permutation", "uploaded-calibration", "uploaded-fairness", "uploaded-robustness",
   "recommendations", "training-errors", "training-playground", "algorithm-race", "benchmark-suite",
-  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "shapley", "calibration", "fairness",
+  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "shapley", "fitted-calibration", "calibration", "fairness",
   "robustness", "pipeline", "uploaded-pipeline", "clustering", "clustering-elbow", "decision-path", "prediction-explanation",
   "regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "pca-explore", "dim-reduction",
 ]);
@@ -165,6 +165,8 @@ function validate(request) {
       ? ["operation", "dataset_name", "noise", "n_samples", "initial_labeled", "batch_size", "rounds", "random_state"]
     : operation === "shapley"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "sample_index", "background_size", "random_state"]
+    : operation === "fitted-calibration"
+      ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "method", "n_bins", "random_state"]
     : operation === "calibration"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "n_bins", "random_state"]
     : operation === "fairness"
@@ -1168,6 +1170,49 @@ function validate(request) {
     if (request.algorithm === "knn") {
       const n = request.hyperparameters.n_neighbors ?? 5;
       if (!Number.isInteger(n) || n < 1 || n > 30 || n >= Math.floor(request.n_samples * 0.75)) throw new Error("KNN neighbors must be lower than the training rows in the stratified 75/25 split.");
+    }
+    if (request.algorithm === "decision-tree") {
+      const depth = request.hyperparameters.max_depth ?? 5;
+      if (!Number.isInteger(depth) || depth < 1 || depth > 20) throw new Error("Tree depth must be an integer from 1 to 20.");
+    }
+    if (request.algorithm === "random-forest") {
+      const trees = request.hyperparameters.n_estimators ?? 100;
+      if (!Number.isInteger(trees) || trees < 1 || trees > 100) throw new Error("Random Forest tree count must be an integer from 1 to 100.");
+    }
+    if (request.algorithm === "logistic-regression") {
+      const c = request.hyperparameters.C ?? 1;
+      if (!Number.isFinite(c) || c <= 0 || c > 10000) throw new Error("Logistic-regression C must be a finite value between 0 and 10,000.");
+    }
+    if (request.algorithm === "gaussian-nb") {
+      const v = request.hyperparameters.var_smoothing ?? 1e-9;
+      if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("Gaussian Naive Bayes var_smoothing must be between 0 and 1.");
+    }
+    validateSyntheticDiagnosticClassifier(request);
+    return { ...request, operation, dataset_name: request.dataset_name };
+  }
+  if (operation === "fitted-calibration") {
+    const supported = LOCAL_AUTOPSY_CLASSIFIERS;
+    const classCount = Object.hasOwn(LOCAL_SYNTHETIC_CLASS_COUNTS, request.dataset_name)
+      ? LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name]
+      : null;
+    if (classCount !== 2 || !supported.includes(request.algorithm)) {
+      throw new Error("Local fitted calibration supports 13 bounded shared classifiers on the seven seeded binary synthetic datasets; Gaussian Process and MLP remain excluded by the fit budget.");
+    }
+    const keys = LOCAL_CLASSIFIER_PARAMETER_KEYS[request.algorithm];
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype
+      || Object.keys(request.hyperparameters).some((key) => !keys.includes(key))) {
+      throw new Error("Local fitted calibration received unsupported hyperparameters.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 100 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 100 and ${MAX_SAMPLES} samples for fitted calibration (60/20/20 train/calibration/test splits).`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
+    if (!["sigmoid", "isotonic"].includes(request.method)) throw new Error("Choose sigmoid (Platt) or isotonic as the calibration method.");
+    if (!Number.isInteger(request.n_bins) || request.n_bins < 2 || request.n_bins > 20) throw new Error("Bin count must be an integer from 2 to 20.");
+    if (request.random_state !== 42) throw new Error("The local fitted-calibration pilot uses the reviewed seed 42.");
+    if (request.algorithm === "knn") {
+      const n = request.hyperparameters.n_neighbors ?? 5;
+      if (!Number.isInteger(n) || n < 1 || n > 30 || n >= Math.floor(request.n_samples * 0.6)) throw new Error("KNN neighbors must be lower than the training rows in the 60% train split.");
     }
     if (request.algorithm === "decision-tree") {
       const depth = request.hyperparameters.max_depth ?? 5;

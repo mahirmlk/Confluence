@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-3fc1bb5d0e523de8db32c6b920b9ea31d41d513935bb276010f1f801027401d8`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-5300bd468f0445e5d7079a78e150fd1d95740be692b7667b5ccb8c6e375bce39`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -573,6 +573,47 @@ export interface ShapleyResult {
   limitations: string[];
   feature_names: string[];
 }
+export interface LocalFittedCalibrationRequest {
+  operation: "fitted-calibration";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalBinarySyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  method: "sigmoid" | "isotonic";
+  n_bins: number;
+  random_state: 42;
+}
+export interface FittedCalibrationSide {
+  ece: number;
+  brier: number;
+  log_loss: number;
+  accuracy_at_0_5: number;
+}
+export interface FittedCalibrationBin {
+  bin: number;
+  lower: number;
+  upper: number;
+  count: number;
+  mean_predicted: number | null;
+  empirical_rate: number | null;
+}
+export interface FittedCalibrationResult {
+  method: string;
+  method_description: string;
+  score_semantics: string;
+  n_bins: number;
+  n_train: number;
+  n_calibration: number;
+  n_test: number;
+  raw: FittedCalibrationSide;
+  fitted: FittedCalibrationSide;
+  raw_bins: FittedCalibrationBin[];
+  fitted_bins: FittedCalibrationBin[];
+  ece_improvement: number;
+  brier_improvement: number;
+  feature_names: string[];
+}
 export interface LocalHyperparameterSearchRequest {
   operation: "hyperparameter-search";
   algorithm: LocalAutopsyClassifier;
@@ -1022,6 +1063,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: ShapleyResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runFittedCalibration(
+    request: LocalFittedCalibrationRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: FittedCalibrationResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: FittedCalibrationResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 

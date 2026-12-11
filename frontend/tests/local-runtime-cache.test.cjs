@@ -16,7 +16,7 @@ const computeWorkerHash = crypto.createHash("sha256").update(workerBytes).digest
 
 test("runtime asset cache is pinned to Pyodide and the versioned shared core wheel", () => {
   assert.match(serviceWorker, /PYODIDE_VERSION = "0\.27\.7"/);
-  assert.match(serviceWorker, /CORE_WHEEL_PATH = "\/ml-core\/v0\.1\.71\/confluence_ml_core-0\.1\.71-py3-none-any\.whl"/);
+  assert.match(serviceWorker, /CORE_WHEEL_PATH = "\/ml-core\/v0\.1\.72\/confluence_ml_core-0\.1\.72-py3-none-any\.whl"/);
   assert.match(worker, /MAX_CORE_WHEEL_BYTES = 128 \* 1024/u);
   assert.match(worker, /readBoundedResponse\(wheelResponse, MAX_CORE_WHEEL_BYTES\)/u);
   assert.match(serviceWorker, /CLASSICAL_ML_VALIDATOR_PATH = "\/workers\/classical-ml-workspace-validator\.js"/);
@@ -42,9 +42,9 @@ test("runtime asset cache is pinned to Pyodide and the versioned shared core whe
   assert.match(serviceWorker, /cache\.put\(event\.request, response\.clone\(\)\)/);
   assert.match(serviceWorker, /Cache Storage can be denied or exhausted/);
   assert.match(serviceWorker, /if \(cache\) await cache\.put/);
-  assert.match(serviceWorker, /confluence-local-runtime-pyodide-\$\{PYODIDE_VERSION\}-core-0\.1\.71/);
+  assert.match(serviceWorker, /confluence-local-runtime-pyodide-\$\{PYODIDE_VERSION\}-core-0\.1\.72/);
   assert.match(serviceWorker, /name\.startsWith\("confluence-local-runtime-pyodide-"\)/);
-  assert.match(serviceWorker, /const CACHE_NAME = `confluence-local-runtime-pyodide-\$\{PYODIDE_VERSION\}-core-0\.1\.71`/);
+  assert.match(serviceWorker, /const CACHE_NAME = `confluence-local-runtime-pyodide-\$\{PYODIDE_VERSION\}-core-0\.1\.72`/);
   assert.match(serviceWorker, /const COMPUTE_WORKER_CACHE_NAME = `confluence-local-runtime-worker-\$\{COMPUTE_WORKER_SHA256\}`/);
   assert.match(serviceWorker, /const VALIDATOR_CACHE_NAME = `confluence-local-validator-\$\{VALIDATOR_CACHE_VERSION\}`/);
   assert.match(serviceWorker, /name\.startsWith\("confluence-local-runtime-worker-"\) && name !== COMPUTE_WORKER_CACHE_NAME/);
