@@ -285,6 +285,16 @@ const CONFIG_SCHEMAS = Object.freeze({
       x: number(-3, 3),
     }),
   }),
+  "span-bases": Object.freeze({
+    version: 1,
+    schema: object({
+      a: array(number(-5, 5), 2, 2),
+      b: array(number(-5, 5), 2, 2),
+      alpha: number(-3, 3),
+      beta: number(-3, 3),
+      target: array(number(-5, 5), 2, 2),
+    }),
+  }),
   forecasting: Object.freeze({
     version: 1,
     schema: alternatives(

@@ -9,6 +9,7 @@ import { inspectBayes, type BayesInspection } from "../math/bayes-core.mjs";
 import { inspectChainRule, type ChainRuleInspection } from "../math/chain-rule-core.mjs";
 import { inspectBinomial, type BinomialInspection } from "../math/binomial-core.mjs";
 import { inspectDerivatives, type DerivativesInspection } from "../math/derivatives-core.mjs";
+import { inspectSpan, type SpanInspection } from "../math/span-core.mjs";
 import { runSamplingExperiment, type SamplingOptions, type SamplingResult } from "../transformer/sampling.mjs";
 import { MAX_INPUT_BYTES, MAX_MERGES } from "../llm/tokenizer-core.mjs";
 import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../llm/tokenizer-experiment.mjs";
@@ -20,7 +21,7 @@ import { compareSpecializedLabArtifacts } from "./specialized-lab-comparison.ts"
 import { compareModelAutopsyArtifacts, validateModelAutopsyArtifactEnvelope } from "./model-autopsy-artifact.ts";
 
 export const GUEST_LAB_ARTIFACT_MODULES = [
-  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "derivatives", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
+  "generative-diffusion", "reinforcement-learning", "agent-workflow", "agent-evaluation", "neural-network", "pipeline-engineering", "forecasting", "forecast-anomaly", "vectors", "matrices", "matrix-svd", "info-theory", "bayes", "chain-rule", "discrete-probability", "derivatives", "span-bases", "text-generation", "tokenizer-position", "retrieval", "inference-efficiency", "computer-vision", "transformer-microscope", "model-autopsy",
 ] as const;
 export type GuestLabArtifactModule = (typeof GUEST_LAB_ARTIFACT_MODULES)[number];
 
@@ -397,6 +398,25 @@ function validateDerivatives(payload: Record<string, unknown>, provenance: Recor
   } catch { return false; }
 }
 
+function validateSpan(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
+  if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)
+    || !keysAre(payload.config, ["a", "b", "alpha", "beta", "target"])
+    || provenance.algorithm !== "span-bases" || provenance.seed !== undefined) return false;
+  const { a, b, alpha, beta, target } = payload.config;
+  const isVector = (value: unknown): value is [number, number] => Array.isArray(value) && value.length === 2
+    && Object.keys(value).length === 2 && Object.keys(value).every((key, index) => key === String(index))
+    && value.every((component) => isFiniteNumber(component) && Math.abs(component) <= 5);
+  if (!isVector(a) || !isVector(b) || !isVector(target)) return false;
+  if (!isFiniteNumber(alpha) || Math.abs(alpha) > 3 || !isFiniteNumber(beta) || Math.abs(beta) > 3) return false;
+  try {
+    const expected = inspectSpan({ a, b, alpha, beta, target });
+    const canonicalize = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(canonicalize)
+      : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])) : value;
+    return JSON.stringify(canonicalize(payload.result)) === JSON.stringify(canonicalize(expected));
+  } catch { return false; }
+}
+
 function validateTextGeneration(payload: Record<string, unknown>, provenance: Record<string, unknown>): boolean {
   if (!keysAre(payload, ["config", "result"]) || !isRecord(payload.config) || !isRecord(payload.result)) return false;
   const config = payload.config;
@@ -602,6 +622,8 @@ export async function validateGuestLabRunArtifact(value: unknown): Promise<RunAr
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateBinomial(payload, envelope.provenance)
                 : envelope.module_id === "derivatives"
                   ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateDerivatives(payload, envelope.provenance)
+                : envelope.module_id === "span-bases"
+                  ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateSpan(payload, envelope.provenance)
                   : envelope.module_id === "text-generation"
                     ? envelope.engine_id === "JavaScriptEngine" && envelope.execution_mode === "live-local" && envelope.config_field === "config" && validateTextGeneration(payload, envelope.provenance)
                     : envelope.module_id === "tokenizer-position"
@@ -809,6 +831,23 @@ export function compareGuestLabRunArtifacts(baseline: RunArtifactEnvelope, candi
     return {
       compatible: true,
       reason: "Both snapshots use the same deterministic polynomial derivative and finite-difference formulas. Coefficients and evaluation points may differ; critical-point counts are reported in each artifact, not collapsed into a delta.",
+      metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
+    };
+  }
+  if (baseline.module_id === "span-bases") {
+    const before = baseline.payload.result as unknown as SpanInspection;
+    const after = candidate.payload.result as unknown as SpanInspection;
+    const definitions: Array<[string, number | null, number | null, string]> = [
+      ["Combination x₁", before.combination[0], after.combination[0], "dimensionless"],
+      ["Combination x₂", before.combination[1], after.combination[1], "dimensionless"],
+      ["Determinant", before.determinant, after.determinant, "dimensionless"],
+      ["Span area |det|", before.area, after.area, "dimensionless"],
+      ["Target coordinate α", before.coordinates?.[0] ?? null, after.coordinates?.[0] ?? null, "dimensionless"],
+      ["Target coordinate β", before.coordinates?.[1] ?? null, after.coordinates?.[1] ?? null, "dimensionless"],
+    ];
+    return {
+      compatible: true,
+      reason: "Both snapshots use the same deterministic 2D combination, determinant-as-area and Cramer-coordinate formulas. Vectors and coefficients may differ; dependent snapshots report unavailable coordinates instead of numeric substitutes.",
       metrics: definitions.map(([name, left, right, unit]) => ({ name, baseline: left, candidate: right, delta: left === null || right === null ? null : right - left, unit })),
     };
   }
