@@ -57,23 +57,13 @@ export function Algorithms() {
                 Algorithms, without the black box.
               </h2>
               <p className="font-ui mt-5 max-w-2xl text-[1.05rem] leading-relaxed text-muted-foreground">
-                Every model runs for real, server-side. Filter by family or search
+                Every model runs for real, in your browser. Filter by family or search
                 to find the one you want to take apart.
               </p>
             </div>
-            <figure className="m-0 hidden border border-border bg-white p-4 lg:block">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/illustrations/algorithms-visual.svg"
-                alt="Schematic taxonomy diagram grouping algorithm families around machine learning"
-                className="h-auto w-full"
-                loading="lazy"
-                decoding="async"
-              />
-              <figcaption className="sr-only">
-                Conceptual taxonomy only. Node positions carry no measured meaning.
-              </figcaption>
-            </figure>
+            <p className="hidden max-w-xs text-sm leading-6 text-muted-foreground lg:block">
+              {ALGORITHMS.length} algorithms across 4 families — each opens with its formula, parameters, and a runnable experiment.
+            </p>
           </div>
         </Reveal>
 
@@ -88,12 +78,11 @@ export function Algorithms() {
                     type="button"
                     onClick={() => setFamily(f.id)}
                     aria-pressed={active}
-                    className={`font-ui h-10 max-md:min-h-[44px] max-md:shrink-0 max-md:px-5 border px-4 text-[0.85rem] font-medium transition-all duration-150 active:scale-[0.97] ${
+                    className={`font-ui h-10 max-md:min-h-[44px] max-md:shrink-0 max-md:px-5 rounded-full border px-4 text-[0.85rem] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground ${
                       active
-                        ? "border-[#151515] bg-[#151515] text-white"
-                        : "border-border bg-white text-muted-foreground hover:border-[#1b1b1b] hover:text-foreground"
+                        ? "border-foreground bg-foreground text-background shadow-card"
+                        : "border-border bg-white text-muted-foreground hover:border-foreground/40 hover:text-foreground"
                     }`}
-                    style={{ borderRadius: 4 }}
                   >
                     {f.label}
                   </button>
@@ -111,8 +100,7 @@ export function Algorithms() {
                 placeholder="Filter list..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="font-ui h-10 max-md:min-h-[44px] max-md:text-[16px] w-full border border-border bg-white pr-4 pl-4 text-sm text-foreground transition-colors placeholder:text-muted-foreground focus:border-[#1b1b1b] focus:outline-none"
-                style={{ borderRadius: 4 }}
+                className="font-ui h-10 max-md:min-h-[44px] max-md:text-[16px] w-full rounded-full border border-border bg-white pr-4 pl-4 text-sm text-foreground shadow-hairline transition-colors placeholder:text-muted-foreground focus:border-foreground/50 focus:outline-none"
               />
             </div>
           </div>

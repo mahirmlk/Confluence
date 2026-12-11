@@ -46,10 +46,10 @@ export function Navbar() {
 
   return (
     <header
-      className={`fixed top-0 right-0 left-0 z-50 transition-[background-color,border-color] duration-200 ${
+      className={`fixed top-0 right-0 left-0 z-50 border-b transition-[background-color,border-color,box-shadow] duration-200 ${
         isScrolled || mobileOpen
-          ? "chrome-blur border-b border-glass bg-background/70 shadow-hairline"
-          : "border-b border-transparent bg-transparent"
+          ? "chrome-blur border-border/70 bg-background/75 shadow-hairline"
+          : "border-border/50 bg-background/40 backdrop-blur-[2px]"
       }`}
     >
       <a
@@ -64,19 +64,29 @@ export function Navbar() {
       >
         <Link
           href="/"
-          className="font-display text-[15px] font-extrabold tracking-[-0.01em] text-foreground transition-opacity duration-150 hover:opacity-70"
+          className="group flex items-center gap-2.5 transition-opacity duration-150 hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground"
+          aria-label="Confluence home"
         >
-          CONFLUENCE
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true" className="shrink-0">
+            <path d="M2 5 C8 5, 10 10, 13 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            <path d="M2 13 L13 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            <path d="M2 21 C8 21, 10 16, 13 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="20" cy="13" r="3.2" fill="currentColor" />
+          </svg>
+          <span className="font-display text-[17px] font-bold tracking-[var(--tracking-display)] text-foreground">Confluence</span>
         </Link>
 
-        {/* Desktop nav — centered, quiet, Apple-like */}
-        <div className="hidden flex-1 items-center justify-center gap-1 md:flex">
-          {NAV_LINKS.map((link) => (
+        {/* Desktop nav — left-aligned editorial index beside the masthead */}
+        <div className="ml-10 hidden flex-1 items-center gap-1 md:flex">
+          {NAV_LINKS.map((link, index) => (
             <Link
               key={link.href}
               href={link.href}
-              className="font-ui rounded-full px-3.5 py-1.5 text-sm font-normal tracking-[-0.01em] text-foreground/70 transition-colors duration-200 hover:bg-foreground/[0.05] hover:text-foreground focus-visible:bg-foreground/[0.06]"
+              className="group font-ui rounded-full px-3.5 py-1.5 text-sm font-normal tracking-[-0.01em] text-foreground/70 transition-colors duration-200 hover:bg-foreground/[0.05] hover:text-foreground focus-visible:bg-foreground/[0.06]"
             >
+              <span aria-hidden="true" className="mr-1.5 font-mono text-[10px] tabular-nums text-muted-foreground transition-colors group-hover:text-foreground">
+                {String(index + 1).padStart(2, "0")}
+              </span>
               {link.label}
             </Link>
           ))}

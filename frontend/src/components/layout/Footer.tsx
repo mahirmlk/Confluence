@@ -74,8 +74,14 @@ export function Footer() {
         <div className="grid gap-12 lg:grid-cols-[1.3fr_2fr]">
           {/* Brand + status */}
           <div>
-            <p className="font-display text-[15px] font-extrabold tracking-[-0.01em] text-foreground">
-              CONFLUENCE
+            <p className="flex items-center gap-2.5 font-display text-[17px] font-bold tracking-[var(--tracking-display)] text-foreground">
+              <svg width="22" height="22" viewBox="0 0 26 26" fill="none" aria-hidden="true" className="shrink-0">
+                <path d="M2 5 C8 5, 10 10, 13 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M2 13 L13 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M2 21 C8 21, 10 16, 13 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                <circle cx="20" cy="13" r="3.2" fill="currentColor" />
+              </svg>
+              Confluence
             </p>
             <p className="font-ui mt-4 max-w-xs text-[0.9rem] max-md:text-base leading-relaxed text-muted-foreground">
               Explore supported experiments computed in your browser, inspect the evidence, and keep guest runs on this device. Account sync is a separate, explicit action.
