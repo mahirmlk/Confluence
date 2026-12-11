@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import builderSpec from "./nn-builder-spec.cjs";
 import type { BuilderLayerSpec } from "./nn-builder-spec.d.cts";
-import type { BuilderOptimizerName, BuilderLrSchedule, BuilderGradientClip } from "./nn-builder-engine.d.cts";
+import type { BuilderOptimizerName, BuilderLrSchedule, BuilderGradientClip, BuilderNormalization, BuilderInitializer } from "./nn-builder-engine.d.cts";
 
 type EpochMetric = {
   epoch: number;
@@ -135,6 +135,8 @@ export function NeuralBuilderSection() {
   const [learningRate, setLearningRate] = useState(0.08);
   const [optimizer, setOptimizer] = useState<BuilderOptimizerName>("adam");
   const [lrSchedule, setLrSchedule] = useState<BuilderLrSchedule>("constant");
+  const [normalization, setNormalization] = useState<BuilderNormalization>("none");
+  const [initializer, setInitializer] = useState<BuilderInitializer>("glorotUniform");
   const [clipPreset, setClipPreset] = useState<string>("none");
   const gradientClip: BuilderGradientClip | null = clipPreset === "none"
     ? null
@@ -221,6 +223,8 @@ export function NeuralBuilderSection() {
         lrDecay: lrSchedule === "step" ? 0.5 : 0.95,
         lrStepEpochs: 10,
         gradientClip,
+        normalization,
+        initializer,
       },
     });
   };
@@ -288,6 +292,8 @@ export function NeuralBuilderSection() {
         lrDecay: lrSchedule === "step" ? 0.5 : 0.95,
         lrStepEpochs: 10,
         gradientClip,
+        normalization,
+        initializer,
         optimizers: [...RACE_OPTIMIZERS],
       },
     });
@@ -297,7 +303,7 @@ export function NeuralBuilderSection() {
     <section className="mt-8 border-t border-border pt-6" aria-labelledby="nn-builder-title">
       <h2 id="nn-builder-title" className="text-lg font-semibold">Architecture builder · small MLP on XOR</h2>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-        Assemble your own bounded network: 1–4 hidden dense layers (2–32 units, tanh/relu/sigmoid/linear, optional dropout) between the 2 inputs and the fixed sigmoid output. Shapes and parameter counts are validated live from the same specification the TensorFlow.js worker trains — invalid architectures cannot start. Training runs in a dedicated local worker on the same seeded XOR fixture; dropout is active during training only (TensorFlow.js semantics).
+        Assemble your own bounded network: 1–4 hidden dense layers (2–32 units, tanh/relu/sigmoid/linear, optional dropout) between the 2 inputs and the fixed sigmoid output. Shapes and parameter counts are validated live from the same specification the TensorFlow.js worker trains — invalid architectures cannot start. Training runs in a dedicated local worker on the same seeded XOR fixture; dropout is active during training only (TensorFlow.js semantics). Optional batch/layer normalization (linear → norm → activation) and initializer choices are measured live too — try zeros initialization and watch every hidden unit stay identical (symmetry never breaks, accuracy sticks at chance).
       </p>
 
       <div className="mt-4 space-y-3">
@@ -362,6 +368,23 @@ export function NeuralBuilderSection() {
             <option value="step">step (×0.5 / 10 ep)</option>
             <option value="exponential">exponential (×0.95/ep)</option>
             <option value="cosine">cosine anneal</option>
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="text-muted-foreground">Normalization</span>
+          <select aria-label="Normalization" value={normalization} disabled={running} onChange={(event) => setNormalization(event.target.value as BuilderNormalization)} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+            <option value="none">none</option>
+            <option value="batch">batch norm</option>
+            <option value="layer">layer norm</option>
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="text-muted-foreground">Initializer</span>
+          <select aria-label="Weight initializer" value={initializer} disabled={running} onChange={(event) => setInitializer(event.target.value as BuilderInitializer)} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+            <option value="glorotUniform">glorot uniform</option>
+            <option value="heNormal">he normal</option>
+            <option value="orthogonal">orthogonal</option>
+            <option value="zeros">zeros (symmetry trap)</option>
           </select>
         </label>
         <label className="text-sm">
