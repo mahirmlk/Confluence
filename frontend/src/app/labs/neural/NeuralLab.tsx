@@ -5,6 +5,7 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import inspection from "./neural-inspection.cjs";
 import { NeuralBuilderSection } from "./NeuralBuilderSection";
+import { NeuralSequenceSection } from "./NeuralSequenceSection";
 import representationDebugger from "./representation-debugger.cjs";
 import lessonManifest from "./xor-lesson-manifest.cjs";
 import type { LessonManifest } from "./lesson-contract.cjs";
@@ -938,6 +939,8 @@ export function NeuralLab() {
         </section>
 
         <NeuralBuilderSection />
+
+        <NeuralSequenceSection />
       </main>
     </div>
   );
