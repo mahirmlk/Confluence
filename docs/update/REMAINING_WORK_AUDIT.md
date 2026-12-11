@@ -29,7 +29,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #57 | `codex/p1-ml02-counterfactuals` | ML-02 | Python ml-core v0.1.66 counterfactual kernel + Pyodide worker op + /app panel: first misclassified holdout sample, minimal single-feature flip over training quantiles, immutable feature, honest no-flip states. Tests: native 5/5, worker-route 1/1, runtime-cache/result-cache pins updated. |
 | #58 | `codex/p1-ml02-pdp-ice` | ML-02 | Python ml-core v0.1.67 PDP/ICE kernel + worker op + /app panel: training-quantile grid, holdout ICE curves, PDP mean + spread, proba/decision-function semantics. Tests: native 4/4, worker-route 1/1, pins updated. |
 | #59 | `codex/p1-ml03-imbalance` | ML-03 | Python ml-core v0.1.68 imbalance kernel + worker op + /app panel: train-only prevalence/resampling/class-weight, threshold sweep, PR/ROC, cost matrix, baseline. Tests: native 6/6, worker-route 1/1, pins updated. |
-| — | `codex/p1-ml03-hyperparameter-search` | ML-03 | Python ml-core v0.1.69 single-parameter search kernel + worker op + /app panel: shared 60/20/20 splits, validation-only selection, untouched-test refit report, trace chart. Tests: native 3/3, worker-route 1/1, pins updated. |
+| #60 | `codex/p1-ml03-hyperparameter-search` | ML-03 | Python ml-core v0.1.69 single-parameter search kernel + worker op + /app panel: shared 60/20/20 splits, validation-only selection, untouched-test refit report, trace chart. Tests: native 3/3, worker-route 1/1, pins updated. |
+| — | `codex/p3-rag-ingestion` | RAG-01 | `/labs/retrieval/ingestion`: local .txt/.md upload (bounded, binary-rejected, page-memory only) → same chunker/BM25 over user corpus → immutable delete with index rebuild. Tests: ingestion 5/5, retrieval core 11/11 regression. |
 
 ## Requirement-by-requirement gaps
 
@@ -108,10 +109,10 @@ Evidence: `/labs/tokenizer` byte-BPE + positions; `/labs/transformer` fixed-weig
 Gaps: embedding explorer with real sentence vectors + nearest neighbours; pretrained small model via Transformers.js/ONNX with pinned revision/license and honest unavailable-internals labeling; live KV-cache on/off measurements; mechanistic interpretability (logit lens, patching, ablation); SFT/DPO/GRPO lessons beyond toy math; WebGPU probe/fallback reporting.
 Next: `codex/p3-embedding-explorer` (local typed-array search over authored vectors first), `codex/p3-sft-dpo-math` (bounded real runs on the tiny transformer).
 
-### RAG-01…RAG-04 · `partial` (fixed authored corpus, BM25 only)
-Evidence: `/labs/retrieval` deterministic chunking with source offsets, BM25 + term contributions, multi-query fusion, byte-budget packing, curated graph, Recall@k/P@k/MRR/nDCG on labeled queries.
-Gaps: user document ingestion (safe parsing, consent, deletion→index invalidation), dense embeddings + hybrid RRF comparison, reranker (real cross-encoder or labeled lexical), HNSW/IVF (local bounded or labeled simulation), query rewriting, generation + citation mapping + faithfulness eval, prompt-injection sandbox cases.
-Next: `codex/p3-rag-ingestion` (local text/MD upload → chunks → BM25, deletion lifecycle), then dense-embedding slice.
+### RAG-01…RAG-04 · `partial` (fixed authored corpus + local user ingestion, BM25 only)
+Evidence: `/labs/retrieval` deterministic chunking with source offsets, BM25 + term contributions, multi-query fusion, byte-budget packing, curated graph, Recall@k/P@k/MRR/nDCG on labeled queries; `/labs/retrieval/ingestion` local .txt/.md upload (bounded, binary-rejected, page-memory only), same chunker/BM25 over user corpus, immutable delete with index rebuild (deleted text verifiably unsearchable), palette + lab discoverability links.
+Gaps: PDF parsing (deliberately excluded), persistence across reload, dense embeddings + hybrid RRF comparison, reranker (real cross-encoder or labeled lexical), HNSW/IVF (local bounded or labeled simulation), generation + citation mapping + faithfulness eval, prompt-injection sandbox cases.
+Next: `codex/p3-embedding-explorer` (dense vectors over authored + user chunks), then hybrid/RRF comparison.
 
 ### AGENT-01…AGENT-04 · `partial` (fixed workflow + guardrails lesson)
 Evidence: `/labs/agents` bounded lookup workflow with trace/replay/cancel; `/labs/agents/guardrails` in-memory MCP-shaped policy lesson (explicitly non-wire-compatible); `/labs/agent-evaluation` fixed 4-case suite + regression gate.

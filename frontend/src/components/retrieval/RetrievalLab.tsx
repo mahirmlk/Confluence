@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assembleContext, buildChunkIndex, countByteTokens, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph } from "@/lib/retrieval/core.mjs";
 import { corpus, guidedQueries } from "@/lib/retrieval/corpus.mjs";
@@ -490,6 +491,15 @@ export function RetrievalLab() {
           setTopic("all");
           setSelectedChunkId(null);
         }} className="min-h-11 rounded-full bg-foreground px-5 text-sm font-medium text-background transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">Load boundary preset</button>
+      </section>
+
+      <section aria-labelledby="your-docs-title" className="mt-8 rounded-2xl border border-border bg-card p-5 md:p-7">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">Your own documents</p>
+        <h2 id="your-docs-title" className="mt-1 text-lg font-semibold text-foreground">Try ingestion: chunk and search files you supply</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">The corpus above is a fixed teaching fixture. On the ingestion page you can add your own .txt/.md files (read locally, never uploaded), watch them chunk and rank, and delete them with immediate index invalidation.</p>
+        <p className="mt-3">
+          <Link href="/labs/retrieval/ingestion" className="inline-block rounded-full bg-foreground px-5 py-2.5 text-sm font-medium text-background transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Open document ingestion →</Link>
+        </p>
       </section>
 
       <p className="mt-8 text-center text-xs leading-5 text-muted-foreground">Method: fixed character windows with exact source offsets · BM25 (Robertson–Walker form used above) · binary source-level relevance fixture · no embeddings, reranker, prompt construction, answer generation, uploads, or provider calls.</p>
