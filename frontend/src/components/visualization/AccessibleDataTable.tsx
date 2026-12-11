@@ -34,7 +34,7 @@ export function AccessibleDataTable({
         <thead>
           <tr>
             {columns.map((column) => (
-              <th key={column.id} scope="col" className="p-1">
+              <th key={column.id} scope="col" className="p-1 font-medium text-muted-foreground">
                 {column.label}{column.unit ? ` (${column.unit})` : ""}
               </th>
             ))}
@@ -42,10 +42,10 @@ export function AccessibleDataTable({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id} className="border-t border-border">
+            <tr key={row.id} className="border-t border-border transition-colors duration-150 hover:bg-[var(--surface)] motion-reduce:transition-none">
               {row.cells.map((cell, index) => rowHeaderColumn === index
-                ? <th key={columns[index].id} scope="row" className="p-1 font-normal">{cell}</th>
-                : <td key={columns[index].id} className="p-1">{cell}</td>)}
+                ? <th key={columns[index].id} scope="row" className="p-1 font-normal tabular-nums">{cell}</th>
+                : <td key={columns[index].id} className="p-1 tabular-nums">{cell}</td>)}
             </tr>
           ))}
         </tbody>

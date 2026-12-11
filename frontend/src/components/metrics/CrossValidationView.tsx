@@ -17,7 +17,7 @@ interface CrossValidationViewProps {
   local?: boolean;
 }
 
-function FoldCanvas({ grid, contourLines }: { grid: number[][]; contourLines: number[][][] }) {
+function FoldCanvas({ grid, contourLines, fold }: { grid: number[][]; contourLines: number[][][]; fold: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const size = 120;
 
@@ -34,9 +34,9 @@ function FoldCanvas({ grid, contourLines }: { grid: number[][]; contourLines: nu
       for (let x = 0; x < cols; x++) {
         const v = Math.max(0, Math.min(1, grid[y][x]));
         const idx = (y * cols + x) * 4;
-        imageData.data[idx] = Math.round(59 + 196 * (1 - v));
-        imageData.data[idx + 1] = Math.round(130 + 125 * (1 - v));
-        imageData.data[idx + 2] = Math.round(246 - 100 * (1 - v));
+        imageData.data[idx] = Math.round(253 - 216 * v);
+        imageData.data[idx + 1] = Math.round(230 - 131 * v);
+        imageData.data[idx + 2] = Math.round(138 + 97 * v);
         imageData.data[idx + 3] = 200;
       }
     }
@@ -65,7 +65,7 @@ function FoldCanvas({ grid, contourLines }: { grid: number[][]; contourLines: nu
     }
   }, [grid, contourLines]);
 
-  return <canvas ref={canvasRef} width={size} height={size} className="rounded border border-border" />;
+  return <canvas ref={canvasRef} width={size} height={size} role="img" aria-label={`Decision surface for fold ${fold}`} className="rounded border border-border transition-transform duration-150 hover:scale-[1.03] motion-reduce:transition-none" />;
 }
 
 export function CrossValidationView({ folds, meanAccuracy, stdAccuracy, local = false }: CrossValidationViewProps) {
@@ -83,7 +83,7 @@ export function CrossValidationView({ folds, meanAccuracy, stdAccuracy, local = 
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
         {folds.map((fold) => (
           <div key={fold.fold} className="flex flex-col items-center gap-1">
-            <FoldCanvas grid={fold.grid} contourLines={fold.contour_lines} />
+            <FoldCanvas grid={fold.grid} contourLines={fold.contour_lines} fold={fold.fold} />
             <span className="text-[10px] font-mono text-muted-foreground">
               Fold {fold.fold}: {(fold.accuracy * 100).toFixed(1)}%
             </span>

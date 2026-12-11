@@ -23,6 +23,7 @@ type SequenceResult = {
 };
 
 function LossChart({ history }: { history: EpochMetric[] }) {
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   if (history.length < 2) return null;
   const width = 520;
   const height = 180;
@@ -35,19 +36,30 @@ function LossChart({ history }: { history: EpochMetric[] }) {
     history.map((row, index) => `${index === 0 ? "M" : "L"} ${px(index).toFixed(1)} ${py(row[key]).toFixed(1)}`).join(" ");
   return (
     <figure aria-labelledby="seq-loss-caption">
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-labelledby="seq-loss-title seq-loss-desc">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-labelledby="seq-loss-title seq-loss-desc" onPointerMove={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); if (!bounds.width) return; const ratio = (((event.clientX - bounds.left) / bounds.width) * width - margins.left) / (width - margins.left - margins.right); setHoverIndex(Math.max(0, Math.min(history.length - 1, Math.round(ratio * (history.length - 1))))); }} onPointerLeave={() => setHoverIndex(null)}>
         <title id="seq-loss-title">Sequence training loss over epochs</title>
         <desc id="seq-loss-desc">Train and validation binary cross-entropy per epoch for first-token recall, trained live in a dedicated TensorFlow.js worker.</desc>
         <rect width={width} height={height} fill="var(--background)" />
+        {[0, 0.5, 1].map((fraction) => { const guideY = margins.top + fraction * (height - margins.top - margins.bottom); return <g key={fraction}><line x1={margins.left} x2={width - margins.right} y1={guideY} y2={guideY} stroke="var(--border)" /><text x={margins.left - 5} y={guideY + 3} textAnchor="end" className="fill-muted-foreground" fontSize="9">{(max * (1 - fraction)).toFixed(2)}</text></g>; })}
         <line x1={margins.left} x2={width - margins.right} y1={height - margins.bottom} y2={height - margins.bottom} stroke="currentColor" strokeOpacity="0.35" />
         <text x={margins.left} y={height - 6} className="fill-muted-foreground" fontSize="10">epoch 1</text>
         <text x={width - margins.right} y={height - 6} textAnchor="end" className="fill-muted-foreground" fontSize="10">epoch {history.at(-1)?.epoch}</text>
-        <path d={pathFor("train_loss")} fill="none" stroke="#2563eb" strokeWidth="2" />
-        <path d={pathFor("validation_loss")} fill="none" stroke="#d97706" strokeWidth="2" />
+        <path d={pathFor("train_loss")} fill="none" stroke="var(--data-blue)" strokeWidth="2" />
+        <path d={pathFor("validation_loss")} fill="none" stroke="var(--data-amber)" strokeWidth="2" />
+        <circle cx={px(history.length - 1)} cy={py(history.at(-1)?.train_loss ?? 0)} r="3" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1" pointerEvents="none" />
+        <circle cx={px(history.length - 1)} cy={py(history.at(-1)?.validation_loss ?? 0)} r="3" fill="var(--data-amber)" stroke="var(--background)" strokeWidth="1" pointerEvents="none" />
+        {hoverIndex !== null && history[hoverIndex] && (
+          <g pointerEvents="none">
+            <line x1={px(hoverIndex)} x2={px(hoverIndex)} y1={margins.top} y2={height - margins.bottom} stroke="var(--border-strong)" strokeWidth="1" />
+            <circle cx={px(hoverIndex)} cy={py(history[hoverIndex].train_loss)} r="3.5" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1.5" />
+            <circle cx={px(hoverIndex)} cy={py(history[hoverIndex].validation_loss)} r="3.5" fill="var(--data-amber)" stroke="var(--background)" strokeWidth="1.5" />
+          </g>
+        )}
       </svg>
+      <p className="mt-1 flex min-h-4 items-center justify-center font-mono text-[11px] tabular-nums text-muted-foreground" aria-hidden={hoverIndex === null ? true : undefined}>{hoverIndex !== null && history[hoverIndex] ? <>epoch {history[hoverIndex].epoch} · train {history[hoverIndex].train_loss.toFixed(4)} · validation {history[hoverIndex].validation_loss.toFixed(4)}</> : null}</p>
       <figcaption id="seq-loss-caption" className="mt-2 flex gap-4 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />train loss</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-amber-600" />validation loss</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-blue)" }} />train loss</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-amber)" }} />validation loss</span>
       </figcaption>
     </figure>
   );
@@ -148,7 +160,7 @@ export function NeuralSequenceSection() {
           {samples.map((sample) => (
             <span key={sample.id} className="rounded-md border border-border bg-card px-2 py-1 font-mono text-xs">
               {sample.sequence.map((value, index) => (
-                <span key={index} className={index === 0 ? "font-bold text-blue-700 dark:text-blue-300" : undefined}>{value > 0 ? "+" : "−"}</span>
+                <span key={index} className={index === 0 ? "font-bold" : undefined} style={index === 0 ? { color: "var(--data-blue)" } : undefined}>{value > 0 ? "+" : "−"}</span>
               ))}
               {" → "}{sample.label}
             </span>
@@ -168,19 +180,19 @@ export function NeuralSequenceSection() {
         </label>
         <label className="text-sm">
           <span className="flex justify-between gap-3 text-muted-foreground"><span>Hidden units</span><output className="font-mono">{units}</output></span>
-          <input aria-label="Sequence hidden units" type="range" min={2} max={32} step={1} value={units} disabled={running} onChange={(event) => setUnits(Number(event.target.value))} className="mt-2 w-32 accent-blue-600" />
+          <input aria-label="Sequence hidden units" type="range" min={2} max={32} step={1} value={units} disabled={running} onChange={(event) => setUnits(Number(event.target.value))} className="mt-2 w-32 accent-[var(--data-blue)]" />
         </label>
         <label className="text-sm">
           <span className="flex justify-between gap-3 text-muted-foreground"><span>Sequence length</span><output className="font-mono">{sequenceLength}</output></span>
-          <input aria-label="Sequence length" type="range" min={3} max={16} step={1} value={sequenceLength} disabled={running} onChange={(event) => setSequenceLength(Number(event.target.value))} className="mt-2 w-32 accent-blue-600" />
+          <input aria-label="Sequence length" type="range" min={3} max={16} step={1} value={sequenceLength} disabled={running} onChange={(event) => setSequenceLength(Number(event.target.value))} className="mt-2 w-32 accent-[var(--data-blue)]" />
         </label>
         <label className="text-sm">
           <span className="flex justify-between gap-3 text-muted-foreground"><span>Epochs</span><output className="font-mono">{epochs}</output></span>
-          <input aria-label="Sequence epochs" type="range" min={10} max={200} step={5} value={epochs} disabled={running} onChange={(event) => setEpochs(Number(event.target.value))} className="mt-2 w-32 accent-blue-600" />
+          <input aria-label="Sequence epochs" type="range" min={10} max={200} step={5} value={epochs} disabled={running} onChange={(event) => setEpochs(Number(event.target.value))} className="mt-2 w-32 accent-[var(--data-blue)]" />
         </label>
         <label className="text-sm">
           <span className="flex justify-between gap-3 text-muted-foreground"><span>Learning rate</span><output className="font-mono">{learningRate.toFixed(2)}</output></span>
-          <input aria-label="Sequence learning rate" type="range" min={0.01} max={0.3} step={0.01} value={learningRate} disabled={running} onChange={(event) => setLearningRate(Number(event.target.value))} className="mt-2 w-32 accent-blue-600" />
+          <input aria-label="Sequence learning rate" type="range" min={0.01} max={0.3} step={0.01} value={learningRate} disabled={running} onChange={(event) => setLearningRate(Number(event.target.value))} className="mt-2 w-32 accent-[var(--data-blue)]" />
         </label>
         <button type="button" onClick={train} disabled={running} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background disabled:opacity-40">
           {running ? "Training…" : "Train sequence model"}
@@ -212,7 +224,7 @@ export function NeuralSequenceSection() {
             <div className="mt-2 flex flex-wrap items-end gap-1" role="img" aria-label={`Per-timestep input gradient magnitudes: ${result.input_gradient_norms.map((value) => value.toExponential(1)).join(", ")}`}>
               {result.input_gradient_norms.map((value, index) => (
                 <div key={index} className="flex flex-col items-center gap-1">
-                  <div className="w-6 rounded-t bg-amber-600" style={{ height: `${Math.max(3, (value / gradientMax) * 56)}px` }} />
+                  <div className="w-6 rounded-t transition-opacity duration-150 hover:opacity-75 motion-reduce:transition-none" title={`t${index}: |dL/dx| ${value.toExponential(1)}`} style={{ height: `${Math.max(3, (value / gradientMax) * 56)}px`, backgroundColor: "var(--data-amber)" }} />
                   <span className="font-mono text-[10px] text-muted-foreground">t{index}</span>
                 </div>
               ))}

@@ -85,7 +85,7 @@ export function PermutationImportancePanel({
                     <span className="font-medium">{feature.feature}</span>
                     <span className="font-mono tabular-nums">{feature.importance_mean >= 0 ? "+" : ""}{(feature.importance_mean * 100).toFixed(2)} ± {(feature.importance_repeat_std * 100).toFixed(2)} pp</span>
                   </div>
-                  <div className="relative h-2 border-y border-border bg-muted" aria-hidden="true">
+                  <div className="relative h-2 border-y border-border bg-secondary" aria-hidden="true">
                     <span className="absolute left-1/2 top-0 h-full w-px bg-foreground/60" />
                     <span className={`absolute top-0 h-full ${feature.importance_mean >= 0 ? "left-1/2 bg-primary" : "right-1/2 bg-destructive"}`} style={{ width }} />
                   </div>

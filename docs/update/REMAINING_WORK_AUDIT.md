@@ -59,7 +59,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #87 | `codex/p5-gen-guidance` | GEN-01 | Classifier-free guidance section: exact mixture scores with w=0/w=1 identities asserted, seeded Langevin sampling against the guided score (in-region mass 46%→97–99%, tilt sharpening measured), score-curve plot. Tests: generative-guidance 5/5, vae-gan regression green, production build green. |
 | #88 | `codex/p5-gen-samplers` | GEN-01 | Sampler/NFE comparison section: DDIM (η=0/0.5/1) vs subsequence-ancestral on the analytic mixture with oracle posteriors, W₁/mode-mass/SD by NFE (2–64), oracle framing + learned-ε caveat in-UI. Tests: generative-samplers 6/6, production build green. |
 | #89 | `codex/p2-cv-segmentation` | CV-01 | Learned segmentation section: tiny TF.js encoder–decoder (transposed-conv decoder; no upsampling layer in this build) trained live on seeded masks, validation IoU ~0.96/Dice ~0.98 measured, input/GT/predicted grids, tensor-count-verified. Tests: cv-segmentation 5/5 incl. hand-computed metrics, production build green. |
-| — | `codex/ux-premium-foundation` | UX-01, VIS-03, VIS-04 | Premium Apple-like design foundation (parallel subagent pass, Hallmark-directed): SF/system type stack with tabular numerals + display tracking tokens, sentence-case labels, tokenized elevation/radii/shadows, frosted navbar/search chrome, labs-catalog elevation, native scroll-reveal + content-visibility utilities (reduced-motion safe). Contracts/labels preserved. Tests: typecheck/lint clean, contract suites 22/22, production build green. |
+| #90 | `codex/ux-premium-foundation` | UX-01, VIS-03, VIS-04 | Premium Apple-like design foundation (parallel subagent pass, Hallmark-directed): SF/system type stack with tabular numerals + display tracking tokens, sentence-case labels, tokenized elevation/radii/shadows, frosted navbar/search chrome, labs-catalog elevation, native scroll-reveal + content-visibility utilities (reduced-motion safe). Contracts/labels preserved. Tests: typecheck/lint clean, contract suites 22/22, production build green. |
+| — | `codex/ux-premium-charts` | VIS-01–04, DL-02/03, ML-02 | ML/DL chart premium pass (parallel subagent): tokenized series colors everywhere (zero data hex literals left in scope), decision-surface hover inspector, loss crosshairs, race legend focus-highlighting, gridlines/end-dots/titles, dark-mode `--data-*` overrides added at integration. Tests: neural suites 42/42 + activations/route/p1-slices/heatmap green, production build green. |
 
 ## Requirement-by-requirement gaps
 
@@ -87,12 +88,12 @@ Evidence: `/app` three-mode labels (PR #8); worker provenance (engine/algorithm/
 Gaps: cross-lab provenance contract not unified; API results lack server run-id/revision stamps; replay-vs-live labeling uneven in older labs (agents, RL).
 
 ### VIS-03 Interaction/motion · `partial`
-Evidence: reduced-motion buffering in `/app` streaming; PR #40 focus-managed sheet; flow playback honors reduced motion (#42).
-Gaps: linked selection (confusion cell ↔ sample ↔ attribution ↔ inspector) exists only in Autopsy path; stale-job cancellation coverage varies by lab; accessible data tables missing on several charts.
+Evidence: reduced-motion buffering in `/app` streaming; PR #40 focus-managed sheet; flow playback honors reduced motion (#42); premium motion system (foundation #90: native scroll-reveal via animation-timeline under @supports, transform/opacity only, reduced-motion + no-script safe, content-visibility utility); chart hover interactivity pass (neural decision-surface inspector with exact cell readout, loss-chart crosshairs with reserved-height readouts, race legend focus-dim highlighting keyboard-reachable, end dots + gridlines + titles across metrics/canvas charts — all pointer enhancements over preserved tables/aria, motion-reduce safe).
+Gaps: linked selection (confusion cell ↔ sample ↔ attribution ↔ inspector) exists only in Autopsy path; stale-job cancellation coverage varies by lab.
 
 ### VIS-04 Visualization primitives · `partial`
-Evidence: validated line-series contract + learning-curve chart; `ComputeEstimateNote`; shared worker-event parser.
-Gaps: no visual-regression gallery; heatmap/tensor/network/tree/timeline primitives mostly lab-local; chart-library decision (D3/Plotly/ECharts/React Flow) not yet recorded as ADR.
+Evidence: validated line-series contract + learning-curve chart; `ComputeEstimateNote`; shared worker-event parser; tokenized chart color system (`--data-*` series tokens now with dark-mode overrides, dead `bg-muted` utilities repaired, tabular-nums data type) across metrics/canvas/neural charts.
+Gaps: no visual-regression gallery; heatmap/tensor/network/tree/timeline primitives mostly lab-local; chart-library decision (D3/Plotly/ECharts/React Flow) not yet recorded as ADR; clustering inertia+silhouette still share one normalized plot (small-multiples split recommended by chart pass).
 
 ### CORE-01 Workspace/Time Machine · `partial`
 Evidence: IndexedDB guest store v2–v7 (runs, annotations, baselines, projects, lineage, drafts, outbox), immutable snapshots, replay/compare/export incl. notebook; Hono sync with revision/idempotency (api tests 70/70).

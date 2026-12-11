@@ -34,18 +34,18 @@ function TraceChart({ result }: { result: HyperparameterSearchResult }) {
               <text x={PAD.left - 6} y={toY(tick) + 4} textAnchor="end" className="fill-muted-foreground" fontSize="10">{tick.toFixed(2)}</text>
             </g>
           ))}
-          <polyline points={line} fill="none" stroke="#2563eb" strokeWidth="2.5" />
+          <polyline points={line} fill="none" stroke="var(--data-blue)" strokeWidth="2.5" />
           {result.trials.map((trial, index) => (
-            <circle key={index} cx={toX(trial.value, index)} cy={toY(trial.validation_score)} r="3.5" fill="#2563eb" />
+            <circle key={index} cx={toX(trial.value, index)} cy={toY(trial.validation_score)} r="3.5" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1" className="transition-opacity duration-150 hover:opacity-70 motion-reduce:transition-none"><title>{`${result.param_name} = ${trial.value}, validation ${result.scoring} ${trial.validation_score.toFixed(4)}`}</title></circle>
           ))}
-          {best && <circle cx={toX(best.value, result.best_index)} cy={toY(best.validation_score)} r="8" fill="none" stroke="#15803d" strokeWidth="2" />}
+          {best && <circle cx={toX(best.value, result.best_index)} cy={toY(best.validation_score)} r="8" fill="none" stroke="var(--data-green)" strokeWidth="2" pointerEvents="none" />}
           <text x={WIDTH - PAD.right} y={HEIGHT - 8} textAnchor="end" className="fill-muted-foreground" fontSize="10">{result.param_name}{logScale ? " (log scale)" : ""}</text>
           <text x={PAD.left} y={HEIGHT - 8} className="fill-muted-foreground" fontSize="10">{values[0]}</text>
         </svg>
       </div>
       <figcaption id="trace-caption" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>Validation {result.scoring} per candidate</span>
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full border-2 border-green-700" />selected best: {result.param_name} = {result.best_value}</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full border-2" style={{ borderColor: "var(--data-green)" }} />selected best: {result.param_name} = {result.best_value}</span>
         <span>Test metrics below come from refitting the winner — the test split never selected it.</span>
       </figcaption>
     </figure>

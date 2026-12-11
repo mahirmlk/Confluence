@@ -80,8 +80,8 @@ export function OverlayCanvas({
       ctx.setLineDash([]);
     };
 
-    drawContours(contourLines1, "rgba(59,130,246,0.8)", []);
-    drawContours(contourLines2, "rgba(239,68,68,0.8)", [4, 4]);
+    drawContours(contourLines1, "rgba(37,99,235,0.8)", []);
+    drawContours(contourLines2, "rgba(220,38,38,0.8)", [4, 4]);
 
   }, [grid1, grid2, contourLines1, contourLines2, width, height]);
 

@@ -26,19 +26,19 @@ function SweepChart({ result }: { result: ImbalanceResult }) {
               <text x={PAD.left - 6} y={toY(tick) + 4} textAnchor="end" className="fill-muted-foreground" fontSize="10">{tick.toFixed(1)}</text>
             </g>
           ))}
-          <polyline points={line((row) => row.precision)} fill="none" stroke="#2563eb" strokeWidth="2.5" />
-          <polyline points={line((row) => row.recall)} fill="none" stroke="#d97706" strokeWidth="2.5" />
-          <polyline points={line((row) => row.f1)} fill="none" stroke="#7c3aed" strokeWidth="2.5" strokeDasharray="5 3" />
-          <line x1={toX(result.threshold)} x2={toX(result.threshold)} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="#15803d" strokeWidth="1.5" strokeDasharray="3 3" />
+          <polyline points={line((row) => row.precision)} fill="none" stroke="var(--data-blue)" strokeWidth="2.5" />
+          <polyline points={line((row) => row.recall)} fill="none" stroke="var(--data-amber)" strokeWidth="2.5" />
+          <polyline points={line((row) => row.f1)} fill="none" stroke="var(--data-purple)" strokeWidth="2.5" strokeDasharray="5 3" />
+          <line x1={toX(result.threshold)} x2={toX(result.threshold)} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="var(--data-green)" strokeWidth="1.5" strokeDasharray="3 3" />
           <text x={WIDTH - PAD.right} y={HEIGHT - 8} textAnchor="end" className="fill-muted-foreground" fontSize="10">threshold</text>
           <text x={PAD.left} y={HEIGHT - 8} className="fill-muted-foreground" fontSize="10">0.1</text>
         </svg>
       </div>
       <figcaption id="sweep-caption" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />precision</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-amber-600" />recall</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-violet-600" />F1</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t border-dashed border-green-700" />chosen threshold {result.threshold.toFixed(2)}</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-blue)" }} />precision</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-amber)" }} />recall</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed" style={{ borderColor: "var(--data-purple)" }} />F1</span>
+        <span><span className="mr-1 inline-block h-0 w-3 border-t border-dashed" style={{ borderColor: "var(--data-green)" }} />chosen threshold {result.threshold.toFixed(2)}</span>
       </figcaption>
     </figure>
   );
@@ -91,7 +91,7 @@ export function ImbalancePanel({
   const slider = (label: string, value: number, min: number, max: number, step: number, onChange: (next: number) => void, format = (v: number) => v.toFixed(2)) => (
     <label className="text-xs text-muted-foreground">
       {label} <output className="font-mono text-foreground">{format(value)}</output>
-      <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="mt-1 w-full accent-blue-600" />
+      <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="mt-1 w-full accent-[var(--data-blue)]" />
     </label>
   );
 
