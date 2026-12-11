@@ -27,6 +27,7 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/labs/copilot": "../src/app/labs/copilot/page.tsx",
     "/labs/retrieval/ingestion": "../src/app/labs/retrieval/ingestion/page.tsx",
     "/workspace": "../src/app/workspace/page.tsx",
+    "/evals": "../src/app/evals/page.tsx",
     "/research/attention": "../src/app/research/attention/page.tsx",
     "/labs/neural": "../src/app/labs/neural/page.tsx",
     "/labs/ml/logistic-regression": "../src/app/labs/ml/logistic-regression/page.tsx",
@@ -63,7 +64,7 @@ test("palette pages point only to routes that exist in the current app", () => {
   const staticPages = [
     ["Home", "/"], ["Interactive labs", "/labs"], ["Launch ML visualizer", "/app"],
     ["Algorithm encyclopedia", "/algorithms"], ["Learning resources", "/resources"],
-    ["Dataset Studio", "/datasets"], ["Grounded Copilot", "/labs/copilot"], ["Your documents (RAG ingestion)", "/labs/retrieval/ingestion"], ["Workspace", "/workspace"], ["Learn foundations", "/learn"], ["Attention paper", "/research/attention"],
+    ["Dataset Studio", "/datasets"], ["Grounded Copilot", "/labs/copilot"], ["Your documents (RAG ingestion)", "/labs/retrieval/ingestion"], ["Workspace", "/workspace"], ["Evaluation Studio", "/evals"], ["Learn foundations", "/learn"], ["Attention paper", "/research/attention"],
   ];
   assert.deepEqual(PALETTE_PAGES.map(({ label, href }) => [label, href]), [
     ...staticPages,
