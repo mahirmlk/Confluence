@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "./worker-contract.ts";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-78e67fe069545d822ba8a43de1f05410ab62dd41380abbfcc4c5384aefb4a9fb`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-8fe6e52f2e74abbd9a520317fdb0b529583c9da3a8c1256c39a1463ed90eb484`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -362,6 +362,49 @@ export interface LocalPermutationImportanceRequest {
   n_repeats: number;
   random_state: 42;
 }
+export interface LocalCounterfactualRequest {
+  operation: "counterfactual";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalBinarySyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  immutable_feature_index: number | null;
+  random_state: 42;
+}
+export interface CounterfactualCandidate {
+  changed_feature_index: number;
+  changed_feature: string;
+  from: number;
+  to: number;
+  normalized_distance: number;
+  predicted_label: number;
+  probability_desired_class: number | null;
+  features: number[];
+}
+export interface CounterfactualResult {
+  status: "found" | "no-single-feature-flip" | "no-misclassified-holdout-sample";
+  found: boolean;
+  test_fraction: number;
+  split: string;
+  n_train: number;
+  n_test: number;
+  n_misclassified: number;
+  random_state: number;
+  immutable_feature_index: number | null;
+  sample: {
+    holdout_position: number;
+    original_index: number;
+    features: number[];
+    feature_names: string[];
+    true_label: number;
+    predicted_label: number;
+    probability_true_class: number | null;
+  } | null;
+  counterfactual: CounterfactualCandidate | null;
+  best_attempt: CounterfactualCandidate | null;
+  limitations: string[];
+}
 export interface LocalCalibrationRequest {
   operation: "calibration";
   algorithm: LocalAutopsyClassifier;
@@ -699,6 +742,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: PermutationImportanceResponse; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runCounterfactual(
+    request: LocalCounterfactualRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: CounterfactualResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: CounterfactualResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 

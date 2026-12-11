@@ -2,7 +2,7 @@
  * Bump this revision whenever a fixed worker command changes its result semantics.
  * The cache is session-local and private; it never writes experiment data to disk.
  */
-export const LOCAL_RESULT_CACHE_REVISION = "worker-ml-core-0.1.65-r1";
+export const LOCAL_RESULT_CACHE_REVISION = "worker-ml-core-0.1.66-r1";
 
 export const LOCAL_RESULT_CACHE_LIMITS = {
   entries: 16,

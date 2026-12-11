@@ -25,7 +25,8 @@ Method: UPDATE.md read in full (1047 lines); route/package/API inventories taken
 | #53 | `codex/p2-sampling-statistics` | MATH-01 | `/labs/foundations/sampling-statistics`: 200 seeded experiments vs exact σ/√n theory, empirical coverage of z-intervals, SE curve (catalog 26 → 27). Tests: sampling 6/6, engine 12/12, api 70/70. |
 | #54 | `codex/p2-optimization-contours` | MATH-01 | `/labs/foundations/optimization`: GD vs momentum vs Adam on ill-conditioned quadratic contours, stability-limit divergence, condition number (catalog 27 → 28). Tests: optimization 7/7, engine 12/12, api 70/70. |
 | #55 | `codex/p2-multivariable-calculus` | MATH-01 | `/labs/foundations/multivariable-calculus`: partials/gradient/Hessian classification/stationary solve/directional derivative with FD checks on a two-variable quadratic (catalog 28 → 29). Tests: multivariable 6/6, engine 12/12, api 70/70. |
-| — | `codex/p2-mutual-information` | MATH-01 | `/labs/foundations/mutual-information`: exact discrete MI with decomposition-identity residual check, conditional entropies, normalized MI (catalog 29 → 30). Tests: MI 6/6, engine 12/12, api 70/70. |
+| #56 | `codex/p2-mutual-information` | MATH-01 | `/labs/foundations/mutual-information`: exact discrete MI with decomposition-identity residual check, conditional entropies, normalized MI (catalog 29 → 30). Tests: MI 6/6, engine 12/12, api 70/70. |
+| — | `codex/p1-ml02-counterfactuals` | ML-02 | Python ml-core v0.1.66 counterfactual kernel + Pyodide worker op + /app panel: first misclassified holdout sample, minimal single-feature flip over training quantiles, immutable feature, honest no-flip states. Tests: native 5/5, worker-route 1/1, runtime-cache/result-cache pins updated. |
 
 ## Requirement-by-requirement gaps
 
@@ -82,9 +83,9 @@ Evidence: PR #37 pipeline lab (ColumnTransformer, train-only transforms, selecti
 Gaps: visual DAG editor with node schema/fit-state (current UI is form-based); graph-to-code mapping partial; categorical scope limits.
 
 ### ML-02 Diagnostics/Explainability · `partial`
-Evidence merged: permutation importance (PR #33), calibration (PR #34), subgroup diagnostics (PR #35), shift diagnostics (PR #36), Autopsy (PRs #6/#7).
-Gaps: SHAP (must be verified-compatible or labeled teaching attribution — do not fake), PDP/ICE, counterfactuals, fitted calibration (Platt/isotonic) vs current raw-score reporting, fairness beyond exploratory slices, drift methods beyond PSI-on-bins. Browser parity for all diagnostics unverified.
-Next: `codex/p1-ml02-counterfactuals`, `codex/p1-ml02-pdp-ice` (Python core + worker + UI, following PR #33–36 pattern).
+Evidence merged: permutation importance (PR #33), calibration (PR #34), subgroup diagnostics (PR #35), shift diagnostics (PR #36), Autopsy (PRs #6/#7), single-feature counterfactuals on seeded binary fixtures (ml-core v0.1.66: held-out first misclassified sample, training-quantile search, immutable-feature support, proba-or-prediction semantics, honest no-flip/no-misclassified statuses).
+Gaps: SHAP (must be verified-compatible or labeled teaching attribution — do not fake), PDP/ICE, counterfactuals for mapped CSV/multiclass (synthetic binary only in v1), fitted calibration (Platt/isotonic) vs current raw-score reporting, fairness beyond exploratory slices, drift methods beyond PSI-on-bins. Browser parity for all diagnostics unverified.
+Next: `codex/p1-ml02-pdp-ice` (Python core + worker + UI, following PR #33–36 pattern).
 
 ### ML-03 Training/evaluation extensions · `partial`
 Evidence: leakage toggle (PR #37); CV/learning curves on held-out data.

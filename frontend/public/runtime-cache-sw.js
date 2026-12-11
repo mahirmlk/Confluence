@@ -2,13 +2,13 @@
 const PYODIDE_VERSION = "0.27.7";
 const ASSET_PREFIX = `/pyodide/v${PYODIDE_VERSION}/full/`;
 const UPSTREAM_PREFIX = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_PATH = "/ml-core/v0.1.65/confluence_ml_core-0.1.65-py3-none-any.whl";
+const CORE_WHEEL_PATH = "/ml-core/v0.1.66/confluence_ml_core-0.1.66-py3-none-any.whl";
 const CLASSICAL_ML_VALIDATOR_PATH = "/workers/classical-ml-workspace-validator.js";
 const COMPUTE_WORKER_PATH = "/workers/ml-core.worker.js";
-const COMPUTE_WORKER_SHA256 = "7f35b7455d286e5a2eb406519878b6667ab0aad704d0ef9a038b9ecfad7750f3";
+const COMPUTE_WORKER_SHA256 = "139ca632d65c8ca73c8c9ac808c01bcc0329919f6ff0a90bcdca3ff4c4c540c8";
 const MAX_COMPUTE_WORKER_BYTES = 256 * 1024;
-const VALIDATOR_CACHE_VERSION = "debf348e73dc133ba56805a34a2ced2482d1867669127f89b174c97b2b9f5b00";
-const CACHE_NAME = `confluence-local-runtime-pyodide-${PYODIDE_VERSION}-core-0.1.65`;
+const VALIDATOR_CACHE_VERSION = "72d32c599432bba6d3905f561f61b594d8c8b5d832ca4ed7e0f9014f82f396a5";
+const CACHE_NAME = `confluence-local-runtime-pyodide-${PYODIDE_VERSION}-core-0.1.66`;
 const COMPUTE_WORKER_CACHE_NAME = `confluence-local-runtime-worker-${COMPUTE_WORKER_SHA256}`;
 const VALIDATOR_CACHE_NAME = `confluence-local-validator-${VALIDATOR_CACHE_VERSION}`;
 const ASSET_PATH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,240}$/;
