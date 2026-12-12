@@ -32,6 +32,7 @@ interface CnnResult {
   selected_sample: ShapeSample;
   feature_maps: number[][][];
   occlusion: { baseProbabilities: number[]; drops: number[][] };
+  gradcam: { heatmap: number[][]; classIndex: number; classProbability: number; channelContributions: number[] };
   class_names: string[];
   runtime: { tensorflowjs_version: string; backend: string; seed: number };
 }
@@ -151,7 +152,7 @@ export function CnnSection() {
         Above, kernels are fixed and hand-chosen. Here the filters are <strong>learned</strong>: a small CNN (conv → max-pool → conv → dense-softmax)
         trains in a dedicated worker on 300 seeded 16×16 synthetic images — horizontal bar, vertical bar, plus — with jittered position/size and pixel noise.
         Feature maps and the occlusion map below are computed from the trained network itself (least-confident validation sample, so occlusion has signal);
-        Grad-CAM is not claimed, and no pretrained weights or real photos are involved.
+        Textbook Grad-CAM is not claimed — an exact logit-contribution localization map for this flatten head is shown instead (below), and no pretrained weights or real photos are involved.
       </p>
 
       {datasetPreview.length > 0 && (
@@ -228,6 +229,26 @@ export function CnnSection() {
               ))}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">Measured activations from the trained first convolution (before pooling), applied directly — shapes here are learned edge/bar detectors, not the fixed kernels above.</p>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold">Localization map · logit contributions from conv2 (8×8, max-normalized)</h3>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Exact additive decomposition of the predicted-class logit over conv2 activations (gradient×activation for this flatten head — textbook Grad-CAM GAP pooling degenerates here because per-position head weights cancel under channel averaging; verified during development). Class {result.gradcam.classIndex} at p={result.gradcam.classProbability.toFixed(3)}; channel contributions: [{result.gradcam.channelContributions.map((v) => v.toFixed(2)).join(", ")}].
+            </p>
+            <div className="inline-grid gap-1" style={{ gridTemplateColumns: `repeat(${result.gradcam.heatmap[0]?.length ?? 8}, 22px)` }} role="img" aria-label={`Localization heatmap: ${result.gradcam.heatmap.flat().map((v) => v.toFixed(2)).join(", ")}`}>
+              {result.gradcam.heatmap.flatMap((row, r) => row.map((v, c) => (
+                <span
+                  key={`${r}-${c}`}
+                  className="flex h-[22px] w-[22px] items-center justify-center rounded-sm font-mono text-[9px]"
+                  style={{ backgroundColor: `rgba(220, 38, 38, ${0.08 + v * 0.75})`, color: v > 0.55 ? "#fff" : "inherit" }}
+                  title={`cell r${r} c${c}: ${v.toFixed(3)}`}
+                >
+                  {v.toFixed(1)}
+                </span>
+              )))}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">Positive contributions only (ReLU). Where the map concentrates tells you which spatial evidence the logit actually used — including context the shape does not cover.</p>
           </div>
 
           <div>
