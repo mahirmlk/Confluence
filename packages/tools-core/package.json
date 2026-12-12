@@ -1,0 +1,17 @@
+{
+  "name": "@confluence/tools-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local Python code export generator: seeded classification/regression recreation scripts against the shared ml-core wheel, with per-algorithm parameter filtering and explicit unsupported-configuration declines.",
+  "exports": {
+    "./local-python-code": "./src/local-python-code.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-tools-core.cjs",
+    "test": "node --test tests/tools-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
