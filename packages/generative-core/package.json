@@ -1,0 +1,23 @@
+{
+  "name": "@confluence/generative-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Analytic generative-model cores: 1D diffusion posteriors, flow-matching transport, VAE ELBO, tiny GAN, classifier-free guidance, and sampler/NFE comparison.",
+  "exports": {
+    "./diffusion-core": "./src/diffusion-core.mjs",
+    "./diffusion-ui": "./src/diffusion-ui.mjs",
+    "./flow-core": "./src/flow-core.mjs",
+    "./sampler-core": "./src/sampler-core.mjs",
+    "./vae-core": "./src/vae-core.mjs",
+    "./gan-core": "./src/gan-core.mjs",
+    "./guidance-core": "./src/guidance-core.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-generative-core.cjs",
+    "test": "node --test tests/generative-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
