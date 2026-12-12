@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Browser compute runtime primitives and local capability catalogs: dedicated-worker event binding, runtime asset caching, local runtime probing, bounded result cache, fairness/robustness metrics, classifier/dataset capability+budget catalogs, pipeline holdout evaluation, and the guest lab run-artifact contract with model-autopsy evidence validation.",
+  "description": "Browser compute runtime primitives and local capability catalogs: dedicated-worker event binding, runtime asset caching, local runtime probing, bounded result cache, fairness/robustness metrics, classifier/dataset capability+budget catalogs, pipeline holdout evaluation, the guest lab run-artifact contract with model-autopsy evidence validation, local-first routing decisions, lab route readiness, pipeline notebook export, and the local ML worker client.",
   "exports": {
     "./dedicated-worker-events": "./src/dedicated-worker-events.ts",
     "./runtime-asset-cache": "./src/runtime-asset-cache.ts",
@@ -17,7 +17,11 @@
     "./lab-artifact-contract": "./src/lab-artifact-contract.ts",
     "./specialized-lab-comparison": "./src/specialized-lab-comparison.ts",
     "./model-autopsy-artifact": "./src/model-autopsy-artifact.ts",
-    "./model-autopsy-evaluation": "./src/model-autopsy-evaluation.ts"
+    "./model-autopsy-evaluation": "./src/model-autopsy-evaluation.ts",
+    "./local-first-routing": "./src/local-first-routing.ts",
+    "./lab-route-capability": "./src/lab-route-capability.ts",
+    "./pipeline-notebook-export": "./src/pipeline-notebook-export.ts",
+    "./local-ml": "./src/local-ml.ts"
   },
   "scripts": {
     "sync": "node scripts/sync-compute-core.cjs",

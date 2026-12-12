@@ -20,6 +20,10 @@ const FILES = [
   "specialized-lab-comparison.ts",
   "model-autopsy-artifact.ts",
   "model-autopsy-evaluation.ts",
+  "local-first-routing.ts",
+  "lab-route-capability.ts",
+  "pipeline-notebook-export.ts",
+  "local-ml.ts",
 ];
 // [package-relative specifier, frontend-relative specifier] pairs the
 // sync script translates on copy; parity hashes normalize both forms.
@@ -49,10 +53,16 @@ const SPECIFIER_PAIRS = [
   ["../../retrieval-core/src/experiment.mjs", "../retrieval/experiment.mjs"],
   ["../../vision-core/src/image-ops.ts", "../vision/image-ops.ts"],
   ["../../transformer-core/src/experiment.ts", "../transformer/experiment.ts"],
+  ["../../module-registry/index.cjs", "./lab-registry.cjs"],
+  ["../../schemas/src/run-artifact-envelope", "./run-artifact-envelope"],
+  ["../../schemas/src/worker-contract", "./worker-contract"],
 ];
+// local-ml's frontend form uses the "@/lib/api/client" alias while
+// model-autopsy-artifact uses "../api/client"; canonicalize the alias
+// to the package form before tokenizing pairs.
 const normalize = (text) => SPECIFIER_PAIRS.reduce(
   (acc, [pkg, front], index) => acc.replaceAll(pkg, `SPEC${index}`).replaceAll(front, `SPEC${index}`),
-  text.replace(/\r\n/gu, "\n"),
+  text.replace(/\r\n/gu, "\n").replaceAll("@/lib/api/client", "../../../frontend/src/lib/api/client"),
 );
 const hash = (buf) => createHash("sha256").update(normalize(buf.toString("utf8"))).digest("hex");
 
