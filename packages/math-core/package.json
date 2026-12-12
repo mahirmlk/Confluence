@@ -1,0 +1,29 @@
+{
+  "name": "@confluence/math-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic mathematics foundations kernels: vectors, matrices/SVD, calculus, probability, information theory, sampling, and optimization — pure functions over plain arrays.",
+  "exports": {
+    "./bayes-core": "./src/bayes-core.mjs",
+    "./binomial-core": "./src/binomial-core.mjs",
+    "./chain-rule-core": "./src/chain-rule-core.mjs",
+    "./derivatives-core": "./src/derivatives-core.mjs",
+    "./info-theory-core": "./src/info-theory-core.mjs",
+    "./matrix-core": "./src/matrix-core.mjs",
+    "./matrix-svd-core": "./src/matrix-svd-core.mjs",
+    "./multivariable-core": "./src/multivariable-core.mjs",
+    "./mutual-information-core": "./src/mutual-information-core.mjs",
+    "./optimization-core": "./src/optimization-core.mjs",
+    "./sampling-core": "./src/sampling-core.mjs",
+    "./span-core": "./src/span-core.mjs",
+    "./vector-core": "./src/vector-core.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-math-core.cjs",
+    "test": "node --test tests/math-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
