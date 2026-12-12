@@ -108,6 +108,7 @@
     "test:cv-cnn-detection": "node --test tests/cv-cnn-detection.test.cjs",
     "test:cv-segmentation": "node --test tests/cv-segmentation.test.cjs",
     "test:cv-vit": "node --test tests/cv-vit.test.mjs",
+    "test:cv-multimodal": "node --test tests/cv-multimodal.test.mjs",
     "test:tokenizer": "node --test tests/llm/tokenizer-core.test.mjs tests/llm/tokenizer-ui.test.mjs",
     "test:inference-efficiency": "node --test tests/llm/inference-efficiency.test.mjs",
     "test:lora": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/transformer/lora-adapter.test.mjs",
