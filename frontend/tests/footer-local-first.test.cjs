@@ -5,9 +5,11 @@ const path = require("node:path");
 
 const footer = fs.readFileSync(path.join(__dirname, "../src/components/layout/Footer.tsx"), "utf8");
 
-test("shared footer does not probe API health or make network requests on local-first routes", () => {
+test("shared footer is a static image with a linked maker credit", () => {
   assert.doesNotMatch(footer, /fetch\(|axios\.|API_URL|sendBeacon|XMLHttpRequest/);
   assert.doesNotMatch(footer, /Checking API health|API reachable|API unavailable/);
-  assert.match(footer, /Local compute · supported experiments/);
-  assert.match(footer, /Account sync is a separate, explicit action/);
+  assert.match(footer, /footer-olive-field\.png/);
+  assert.match(footer, /built by/);
+  assert.match(footer, />Mahir Malik<\/a>/);
+  assert.match(footer, /https:\/\/www\.mahirmalik\.in\//);
 });

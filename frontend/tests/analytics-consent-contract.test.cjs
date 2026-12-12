@@ -7,7 +7,6 @@ const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
 const analytics = read("../src/components/GoogleAnalytics.tsx");
 const consent = read("../src/lib/privacy/analytics-consent.ts");
 const control = read("../src/components/privacy/AnalyticsConsentControl.tsx");
-const footer = read("../src/components/layout/Footer.tsx");
 const help = read("../src/components/controls/HelpPanel.tsx");
 
 test("Google Analytics stays off until an explicit persisted browser opt-in", () => {
@@ -31,7 +30,6 @@ test("analytics page views use coarse paths and exclude query strings and automa
   assert.match(analytics, /referrerPolicy="no-referrer"/);
 });
 
-test("analytics controls are available on public pages and the main app help panel", () => {
-  assert.match(footer, /<AnalyticsConsentControl \/>/);
+test("analytics controls remain available in the main app help panel", () => {
   assert.match(help, /<AnalyticsConsentControl \/>/);
 });
