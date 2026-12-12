@@ -1,0 +1,21 @@
+{
+  "name": "@confluence/llm-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "LLM teaching primitives: byte-BPE tokenizer and position encodings, sampling controls/distribution shaping, seeded token sampling over the tiny fixture, and analytic inference-efficiency accounting.",
+  "exports": {
+    "./tokenizer-core": "./src/tokenizer-core.mjs",
+    "./tokenizer-experiment": "./src/tokenizer-experiment.mjs",
+    "./sampling-controls": "./src/sampling-controls.mjs",
+    "./inference-efficiency": "./src/inference-efficiency.mjs",
+    "./sampling": "./src/sampling.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-llm-core.cjs",
+    "test": "node --experimental-strip-types --test tests/llm-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

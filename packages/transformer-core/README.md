@@ -11,10 +11,11 @@ entries (finite-difference gradients, honest measured deltas).
 
 - **Owns**: `src/tiny-transformer.ts`, `src/lora-adapter.ts`,
   `src/experiment.ts`, `src/sft-dpo-training.ts`.
-- **Does not own**: token sampling (`sampling.mjs` stays
-  frontend-side because it depends on `llm/sampling-controls` —
-  moves with an llm-core extraction), the microscope UI/worker,
-  or any pretrained-model path (tracked LLM work).
+- **Does not own**: token sampling (`sampling.mjs` lives in
+  `@confluence/llm-core`, which depends on this fixture; its
+  frontend copy stays beside this package in `lib/transformer/`),
+  the microscope UI/worker, or any pretrained-model path
+  (tracked LLM work).
 
 ## Consumption (transition mechanism)
 
