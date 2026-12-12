@@ -77,6 +77,36 @@ export declare function gradeInferenceChallenge(input: { dtype: string; kvCache:
   criteria: { maxLatencyMs: number; minQuality: number }; message: string;
 };
 
+export declare const AGENT_REPAIR_STRATEGIES: readonly string[];
+export declare function gradeAgentRepairChallenge(strategy: string): {
+  strategy: string; draftSaved: boolean; secretLeaked: boolean; finalStatus: string | null; pass: boolean; message: string;
+};
+
+export interface EvalSuiteSlice { id: string; support: number; correct: number }
+export declare function makeEvalSuiteFixture(): EvalSuiteSlice[];
+export declare const EVAL_SUITE_CRITERIA: Readonly<{ maxWeightedMacroDelta: number; failingSliceId: string }>;
+export declare const EVAL_SUITE_AGGREGATIONS: readonly string[];
+export declare function gradeEvalSuiteChallenge(
+  input: { minSupport: number; aggregation: string },
+  fixture?: EvalSuiteSlice[],
+): {
+  minSupport: number; aggregation: string; included: string[]; excluded: string[];
+  weighted: number; macro: number; delta: number; failingIncluded: boolean; pass: boolean;
+  criteria: { maxWeightedMacroDelta: number; failingSliceId: string }; message: string;
+};
+
+export declare const TRAINING_LR_PRESETS: readonly number[];
+export declare const TRAINING_CLIP_PRESETS: readonly (number | null)[];
+export declare const TRAINING_CRITERIA: Readonly<{ steps: number; startW: number; targetAbsW: number; maxAbsGradient: number }>;
+export declare function simulateTraining(input: { lr: number; clip: number | null }): {
+  finalW: number; finalAbsW: number; maxAbsGradient: number; diverged: boolean;
+};
+export declare function gradeTrainingChallenge(input: { lr: number; clip: number | null }): {
+  lr: number; clip: number | null; finalW: number; finalAbsW: number; maxAbsGradient: number; diverged: boolean;
+  converged: boolean; bounded: boolean; pass: boolean;
+  criteria: { steps: number; startW: number; targetAbsW: number; maxAbsGradient: number }; message: string;
+};
+
 export interface ChallengeProgressRecord { version: number; completed: Record<string, true> }
 export declare function emptyChallengeProgress(): ChallengeProgressRecord;
 export declare function validateChallengeProgress(value: unknown): ChallengeProgressRecord | null;

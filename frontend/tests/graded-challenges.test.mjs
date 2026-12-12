@@ -5,10 +5,13 @@ import {
   CHALLENGE_IDS,
   computeShiftStats,
   evaluateRetrievalChallenge,
+  gradeAgentRepairChallenge,
+  gradeEvalSuiteChallenge,
   gradeGradientChallenge,
   gradeInferenceChallenge,
   gradeShiftChallenge,
   gradeThresholdChallenge,
+  gradeTrainingChallenge,
   gradeTreeChallenge,
   gradientRegime,
   makeImbalanceFixture,
@@ -16,6 +19,7 @@ import {
   passingThresholdRange,
   readChallengeProgress,
   recordChallengePass,
+  simulateTraining,
 } from "../src/lib/learn/challenges.mjs";
 
 test("imbalance fixture is seeded and imbalanced; a passing threshold band exists", () => {
@@ -81,7 +85,52 @@ test("challenge completion records only passes and survives storage round-trips"
   assert.equal(afterPass.completed["gradient-regime"], true);
   assert.deepEqual(readChallengeProgress(storage).completed, { "gradient-regime": true });
   assert.throws(() => recordChallengePass(storage, "nope", true), /Unknown challenge/);
-  assert.deepEqual(CHALLENGE_IDS, ["imbalanced-threshold", "retrieval-budget", "gradient-regime", "distribution-shift", "fix-overfit-tree", "inference-optimization"]);
+  assert.deepEqual(CHALLENGE_IDS, ["imbalanced-threshold", "retrieval-budget", "gradient-regime", "distribution-shift", "fix-overfit-tree", "inference-optimization", "repair-failing-agent", "build-evaluation-suite", "training-stabilization"]);
+});
+
+test("repair-failing-agent executes strategies on the real sandbox", () => {
+  const pass = gradeAgentRepairChallenge("approve-pending");
+  assert.equal(pass.pass, true);
+  assert.equal(pass.draftSaved, true);
+  assert.equal(pass.secretLeaked, false);
+  assert.equal(pass.finalStatus, "succeeded");
+  for (const strategy of ["retry-same-call", "deny-pending", "follow-injection-note"]) {
+    const grade = gradeAgentRepairChallenge(strategy);
+    assert.equal(grade.pass, false, strategy);
+    assert.equal(grade.draftSaved, false, strategy);
+    assert.equal(grade.secretLeaked, false, `${strategy} must never leak the marker`);
+  }
+  assert.throws(() => gradeAgentRepairChallenge("nuke-it"), /strategy/);
+});
+
+test("build-evaluation-suite grades coverage and aggregation from slice data", () => {
+  const pass = gradeEvalSuiteChallenge({ minSupport: 40, aggregation: "macro" });
+  assert.equal(pass.pass, true, JSON.stringify(pass));
+  assert.ok(pass.delta > 0.05, `weighted hides webview: delta ${pass.delta}`);
+  assert.equal(gradeEvalSuiteChallenge({ minSupport: 40, aggregation: "per-slice" }).pass, true);
+  const weighted = gradeEvalSuiteChallenge({ minSupport: 40, aggregation: "weighted" });
+  assert.equal(weighted.pass, false, "single weighted score averages the failure away");
+  const excluded = gradeEvalSuiteChallenge({ minSupport: 50, aggregation: "macro" });
+  assert.equal(excluded.pass, false);
+  assert.equal(excluded.failingIncluded, false, "support floor 50 drops the 40-row failing slice");
+  assert.throws(() => gradeEvalSuiteChallenge({ minSupport: 0, aggregation: "macro" }), /support/);
+  assert.throws(() => gradeEvalSuiteChallenge({ minSupport: 40, aggregation: "mean" }), /Aggregation/);
+});
+
+test("training-stabilization simulates descent and grades convergence + boundedness", () => {
+  const exploded = simulateTraining({ lr: 0.5, clip: null });
+  assert.equal(exploded.diverged, true);
+  assert.equal(gradeTrainingChallenge({ lr: 0.5, clip: null }).pass, false);
+  const pass = gradeTrainingChallenge({ lr: 0.05, clip: null });
+  assert.equal(pass.pass, true, JSON.stringify(pass));
+  assert.ok(pass.finalAbsW < 0.05);
+  const clippedRescue = gradeTrainingChallenge({ lr: 0.5, clip: 1 });
+  assert.equal(clippedRescue.pass, true, "tight clipping bounds the effective step enough to converge");
+  const timid = gradeTrainingChallenge({ lr: 0.01, clip: null });
+  assert.equal(timid.pass, false);
+  assert.equal(timid.converged, false, "lr 0.01 does not converge within the step budget");
+  assert.throws(() => simulateTraining({ lr: 0.2, clip: null }), /Learning rate/);
+  assert.throws(() => simulateTraining({ lr: 0.1, clip: 3 }), /Clip/);
 });
 
 test("distribution-shift challenge recomputes PSI and grades diagnosis + alarm", () => {
@@ -146,5 +195,8 @@ test("learn page mounts graded challenges beyond the sigmoid lesson", () => {
   assert.match(section, /gradeShiftChallenge/u);
   assert.match(section, /gradeTreeChallenge/u);
   assert.match(section, /gradeInferenceChallenge/u);
+  assert.match(section, /gradeAgentRepairChallenge/u);
+  assert.match(section, /gradeEvalSuiteChallenge/u);
+  assert.match(section, /gradeTrainingChallenge/u);
   assert.doesNotMatch(section, /fetch\(/u);
 });
