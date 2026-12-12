@@ -24,6 +24,10 @@ const FILES = [
   "lab-route-capability.ts",
   "pipeline-notebook-export.ts",
   "local-ml.ts",
+  "experiment-engine.ts",
+  "javascript-run-coordinator.ts",
+  "pyodide-run-coordinator.ts",
+  "sandbox-run-coordinator.ts",
 ];
 // [package-relative specifier, frontend-relative specifier] pairs the
 // sync script translates on copy; parity hashes normalize both forms.
@@ -56,6 +60,10 @@ const SPECIFIER_PAIRS = [
   ["../../module-registry/index.cjs", "./lab-registry.cjs"],
   ["../../schemas/src/run-artifact-envelope", "./run-artifact-envelope"],
   ["../../schemas/src/worker-contract", "./worker-contract"],
+  ["../../rl-core/src/gridworld.ts", "../rl/gridworld.ts"],
+  ["./experiment-engine.ts", "./experiment-engine"],
+  ["./local-runtime-probe.ts", "./local-runtime-probe"],
+  ["./local-ml.ts", "./local-ml"],
 ];
 // local-ml's frontend form uses the "@/lib/api/client" alias while
 // model-autopsy-artifact uses "../api/client"; canonicalize the alias
