@@ -1,0 +1,17 @@
+{
+  "name": "@confluence/preferences-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Versioned theme-preference persistence: schema-v1 records with legacy-key migration, failure-tolerant reads/writes over injected storage, and browser wrappers.",
+  "exports": {
+    "./theme-preference": "./src/theme-preference.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-preferences-core.cjs",
+    "test": "node --test tests/preferences-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
