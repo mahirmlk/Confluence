@@ -12,6 +12,7 @@ import { FlowMatchingSection } from "./FlowMatchingSection";
 import { GanSection, VaeSection } from "./VaeGanSections";
 import { GuidanceSection } from "./GuidanceSection";
 import { SamplerSection } from "./SamplerSection";
+import { ImageDiffusionSection } from "./ImageDiffusionSection";
 import {
   DEFAULT_MIXTURE,
   posteriorComponentProbabilities,
@@ -583,6 +584,7 @@ export default function GenerativeDiffusionLab() {
             <GanSection />
             <GuidanceSection />
             <SamplerSection />
+            <ImageDiffusionSection />
           </div>
         </div>
       </div>
