@@ -6,11 +6,26 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const FILES = ["workflow.ts", "workflow-graph.ts", "evaluation.ts", "guardrails.ts", "guardrails-contract.ts"];
-const normalize = (text) => text
-  .replace(/\r\n/gu, "\n")
-  .replaceAll("../../module-registry/index.cjs", "LABREGISTRY")
-  .replaceAll("../compute/lab-registry.cjs", "LABREGISTRY");
+const FILES = [
+  "workflow.ts", "workflow-graph.ts", "evaluation.ts", "guardrails.ts",
+  "guardrails-contract.ts", "guardrails-session.ts",
+  "agent.worker.ts", "evaluation.worker.ts", "guardrails.worker.ts",
+];
+const SPECIFIER_PAIRS = [
+  ["../../module-registry/index.cjs", "../compute/lab-registry.cjs"],
+  ["../../compute-core/src/dedicated-worker-events.ts", "../compute/dedicated-worker-events"],
+  ["../../compute-core/src/experiment-engine.ts", "../compute/experiment-engine"],
+  ["../../compute-core/src/lab-route-capability.ts", "../compute/lab-route-capability"],
+  ["../../schemas/src/worker-contract", "../compute/worker-contract"],
+  ["./guardrails-contract.ts", "./guardrails-contract"],
+  ["./guardrails.ts", "./guardrails"],
+  ["./evaluation.ts", "./evaluation"],
+  ["./workflow.ts", "./workflow"],
+];
+const normalize = (text) => SPECIFIER_PAIRS.reduce(
+  (acc, [pkg, front], index) => acc.replaceAll(pkg, `SPEC${index}`).replaceAll(front, `SPEC${index}`),
+  text.replace(/\r\n/gu, "\n"),
+);
 const hash = (buf) => createHash("sha256").update(normalize(buf.toString("utf8"))).digest("hex");
 
 test("every synced file is byte-identical (EOL-normalized) between package and frontend copy", () => {
@@ -25,7 +40,7 @@ test("package metadata declares exports and sync entry point", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(pkg.name, "@confluence/agent-core");
   assert.equal(pkg.private, true);
-  for (const sub of ["workflow", "workflow-graph", "evaluation", "guardrails", "guardrails-contract"]) {
+  for (const sub of ["workflow", "workflow-graph", "evaluation", "guardrails", "guardrails-contract", "guardrails-session"]) {
     assert.ok(pkg.exports[`./${sub}`], `missing export ./${sub}`);
   }
   assert.match(pkg.scripts.sync, /sync-agent-core/u);
@@ -60,4 +75,19 @@ test("guardrails contract validators run standalone (strict session shapes)", as
   assert.equal(contract.isGuardrailsSessionCommand({ ...valid, action: { type: "nope" } }), false);
   assert.equal(contract.isGuardrailsSessionSnapshot(null), false);
   assert.equal(contract.isGuardrailsSessionSnapshot({}), false);
+});
+
+test("guardrails session coordinator runs standalone (fail-closed without browser capabilities)", async () => {
+  const session = await import("../src/guardrails-session.ts");
+  let spawned = 0;
+  const coordinator = new session.GuardrailsSessionCoordinator(() => {
+    spawned += 1;
+    throw new Error("must not spawn");
+  });
+  await assert.rejects(coordinator.dispatch({ type: "tools/list" }), /JavaScript is unavailable in this browser context/u);
+  assert.equal(spawned, 0, "no worker is spawned when route readiness fails");
+  coordinator.reset();
+  coordinator.dispose();
+  assert.throws(() => session.createGuardrailsWorker(), /Web Workers are unavailable/u);
+  assert.equal(session.MCP_DEMO_LIMITS.maxDraftChars, 160);
 });

@@ -5,24 +5,27 @@ The bounded deterministic agent engine: the fixed typed workflow
 workflow-graph builder and executor (templates, live validation,
 approval gates, bounded retry loops), the fixed agent evaluation
 suite runner, the MCP-shaped guardrail sandbox policy core, and
-the strict guardrails session command/snapshot contract validators.
+the strict guardrails session command/snapshot contract validators,
+and the serialized guardrails session coordinator (with its worker
+entrypoints).
 
 ## Boundary
 
 - **Owns**: `src/workflow.ts`, `src/workflow-graph.ts`,
   `src/evaluation.ts`, `src/guardrails.ts`,
-  `src/guardrails-contract.ts` — pure deterministic execution over
-  curated local records. No DOM, no workers, no model calls, no
-  network. `guardrails-contract.ts` imports the lab registry from
-  `@confluence/module-registry`; the sync script rewrites that
-  specifier to the frontend shim on copy.
-- **Does not own** (yet): worker entrypoints (`agent.worker.ts`,
-  `evaluation.worker.ts`, `guardrails.worker.ts`), the guardrails
-  session/coordinator (`guardrails-session.ts`, which depends on the
-  frontend compute registry), and UI. Those stay frontend-side until
-  a later extraction defines their transport boundary. Wire-compatible
-  MCP transport also remains future work — the guardrails core here is
-  explicitly an in-memory policy sandbox, labeled as such in the lab.
+  `src/guardrails-contract.ts`, `src/guardrails-session.ts` — pure
+  deterministic execution over curated local records. No DOM, no
+  workers spawned at import, no model calls, no network.
+  `guardrails-contract.ts` imports the lab registry from
+  `@confluence/module-registry`; the session coordinator imports
+  compute-core/schemas the same way; the sync script rewrites those
+  specifiers to frontend forms on copy. The three worker
+  entrypoints (`agent.worker.ts`, `evaluation.worker.ts`,
+  `guardrails.worker.ts`) are synced as entrypoint sources (not
+  exported package API — pages load them by URL).
+- **Does not own**: UI. Wire-compatible MCP transport also remains
+  future work — the guardrails core here is explicitly an in-memory
+  policy sandbox, labeled as such in the lab.
 
 ## Consumption (transition mechanism)
 
