@@ -16,11 +16,44 @@ const FILES = [
   "local-classifier-capabilities.ts",
   "local-dataset-capabilities.ts",
   "pipeline-evaluation.ts",
+  "lab-artifact-contract.ts",
+  "specialized-lab-comparison.ts",
+  "model-autopsy-artifact.ts",
+  "model-autopsy-evaluation.ts",
 ];
-const normalize = (text) => text
-  .replace(/\r\n/gu, "\n")
-  .replaceAll("../../schemas/src/worker-contract.ts", "WORKERCONTRACT")
-  .replaceAll("./worker-contract.ts", "WORKERCONTRACT");
+// [package-relative specifier, frontend-relative specifier] pairs the
+// sync script translates on copy; parity hashes normalize both forms.
+const SPECIFIER_PAIRS = [
+  ["../../schemas/src/worker-contract.ts", "./worker-contract.ts"],
+  ["../../schemas/src/run-artifact-envelope.ts", "./run-artifact-envelope.ts"],
+  ["../../evaluation-core/src/evaluation-suite.ts", "./evaluation-suite.ts"],
+  ["../../../frontend/src/lib/api/client", "../api/client"],
+  ["../../forecast-core/src/baselines.mjs", "../forecast/baselines.mjs"],
+  ["../../math-core/src/vector-core.mjs", "../math/vector-core.mjs"],
+  ["../../math-core/src/matrix-core.mjs", "../math/matrix-core.mjs"],
+  ["../../math-core/src/matrix-svd-core.mjs", "../math/matrix-svd-core.mjs"],
+  ["../../math-core/src/info-theory-core.mjs", "../math/info-theory-core.mjs"],
+  ["../../math-core/src/bayes-core.mjs", "../math/bayes-core.mjs"],
+  ["../../math-core/src/chain-rule-core.mjs", "../math/chain-rule-core.mjs"],
+  ["../../math-core/src/binomial-core.mjs", "../math/binomial-core.mjs"],
+  ["../../math-core/src/derivatives-core.mjs", "../math/derivatives-core.mjs"],
+  ["../../math-core/src/span-core.mjs", "../math/span-core.mjs"],
+  ["../../math-core/src/sampling-core.mjs", "../math/sampling-core.mjs"],
+  ["../../math-core/src/optimization-core.mjs", "../math/optimization-core.mjs"],
+  ["../../math-core/src/multivariable-core.mjs", "../math/multivariable-core.mjs"],
+  ["../../math-core/src/mutual-information-core.mjs", "../math/mutual-information-core.mjs"],
+  ["../../llm-core/src/sampling.mjs", "../transformer/sampling.mjs"],
+  ["../../llm-core/src/tokenizer-core.mjs", "../llm/tokenizer-core.mjs"],
+  ["../../llm-core/src/tokenizer-experiment.mjs", "../llm/tokenizer-experiment.mjs"],
+  ["../../llm-core/src/inference-efficiency.mjs", "../llm/inference-efficiency.mjs"],
+  ["../../retrieval-core/src/experiment.mjs", "../retrieval/experiment.mjs"],
+  ["../../vision-core/src/image-ops.ts", "../vision/image-ops.ts"],
+  ["../../transformer-core/src/experiment.ts", "../transformer/experiment.ts"],
+];
+const normalize = (text) => SPECIFIER_PAIRS.reduce(
+  (acc, [pkg, front], index) => acc.replaceAll(pkg, `SPEC${index}`).replaceAll(front, `SPEC${index}`),
+  text.replace(/\r\n/gu, "\n"),
+);
 const hash = (buf) => createHash("sha256").update(normalize(buf.toString("utf8"))).digest("hex");
 
 test("every synced file matches its frontend copy (EOL + contract-specifier normalized)", () => {
@@ -35,7 +68,7 @@ test("package metadata declares exports and sync entry point", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(pkg.name, "@confluence/compute-core");
   assert.equal(pkg.private, true);
-  for (const sub of ["dedicated-worker-events", "runtime-asset-cache", "local-runtime-probe", "local-result-cache", "fairness-metrics", "robustness-metrics", "local-classifier-capabilities", "local-dataset-capabilities", "pipeline-evaluation"]) {
+  for (const sub of ["dedicated-worker-events", "runtime-asset-cache", "local-runtime-probe", "local-result-cache", "fairness-metrics", "robustness-metrics", "local-classifier-capabilities", "local-dataset-capabilities", "pipeline-evaluation", "lab-artifact-contract", "specialized-lab-comparison", "model-autopsy-artifact", "model-autopsy-evaluation"]) {
     assert.ok(pkg.exports[`./${sub}`], `missing export ./${sub}`);
   }
   assert.match(pkg.scripts.sync, /sync-compute-core/u);
@@ -102,4 +135,29 @@ test("capability catalogs run standalone (parameters, budgets, pipeline evaluati
   const key = pipeline.pipelineEvaluationCompatibilityKey(evaluation);
   assert.equal(key, pipeline.pipelineEvaluationCompatibilityKey(evaluation), "compatibility key is stable");
   assert.notEqual(key, pipeline.pipelineEvaluationCompatibilityKey({ ...evaluation, source_row_count: 17 }), "compatibility key reacts to source changes");
+});
+
+test("lab-artifact cluster runs standalone (full cross-package import graph)", async () => {
+  const lab = await import("../src/lab-artifact-contract.ts");
+  assert.equal(lab.GUEST_LAB_ARTIFACT_MODULES.length, 28);
+  for (const moduleId of ["forecasting", "model-autopsy", "transformer-microscope", "generative-diffusion"]) {
+    assert.ok(lab.GUEST_LAB_ARTIFACT_MODULES.includes(moduleId), `missing guest module ${moduleId}`);
+  }
+  await assert.rejects(lab.validateGuestLabRunArtifact(null), /malformed or unsupported/u);
+  assert.equal(typeof lab.compareGuestLabRunArtifacts, "function");
+
+  const specialized = await import("../src/specialized-lab-comparison.ts");
+  assert.equal(specialized.compareSpecializedLabArtifacts([], []), null);
+
+  const autopsy = await import("../src/model-autopsy-artifact.ts");
+  assert.equal(autopsy.MODEL_AUTOPSY_ARTIFACT_VERSION, "model-autopsy-v1");
+  assert.equal(autopsy.validateModelAutopsyArtifactEnvelope({}), false);
+  assert.equal(autopsy.validateModelAutopsyArtifactPayload(null), false);
+  assert.equal(autopsy.validateModelAutopsyArtifactPayload({}), false);
+
+  const evaluation = await import("../src/model-autopsy-evaluation.ts");
+  assert.deepEqual(evaluation.adaptModelAutopsyEvaluation(null), {
+    available: false,
+    reason: "Model Autopsy payload is not valid saved evidence.",
+  });
 });

@@ -10,10 +10,11 @@ used by every saved lab artifact).
 
 - **Owns**: `src/worker-contract.ts`, `src/run-artifact-envelope.ts`
   — pure types and pure validation/serialization helpers, no imports.
-- **Does not own**: `lab-artifact-contract.ts` (imports lab cores
-  across domains; extracts after them), worker transports,
-  coordinators, or UI. Zod-based cloud schemas live with the API
-  package boundary when that extraction lands.
+- **Does not own**: `lab-artifact-contract.ts` (now owned by
+  `@confluence/compute-core`, which imports this package's
+  envelope), worker transports, coordinators, or UI. Zod-based
+  cloud schemas live with the API package boundary when that
+  extraction lands.
 
 ## Consumption (transition mechanism)
 
