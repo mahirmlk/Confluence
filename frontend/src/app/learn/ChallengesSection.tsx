@@ -3,10 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   evaluateRetrievalChallenge,
+  gradeAgentRepairChallenge,
+  gradeEvalSuiteChallenge,
   gradeGradientChallenge,
   gradeInferenceChallenge,
   gradeShiftChallenge,
   gradeThresholdChallenge,
+  gradeTrainingChallenge,
   gradeTreeChallenge,
   passingThresholdRange,
   readChallengeProgress,
@@ -66,6 +69,14 @@ export function ChallengesSection() {
   const [infKvCache, setInfKvCache] = useState(false);
   const [infGenTokens, setInfGenTokens] = useState(128);
   const [infGrade, setInfGrade] = useState<(GradeMessage & { detail?: string }) | null>(null);
+  const [repairStrategy, setRepairStrategy] = useState("retry-same-call");
+  const [repairGrade, setRepairGrade] = useState<(GradeMessage & { detail?: string }) | null>(null);
+  const [evalMinSupport, setEvalMinSupport] = useState(50);
+  const [evalAggregation, setEvalAggregation] = useState("weighted");
+  const [evalGrade, setEvalGrade] = useState<(GradeMessage & { detail?: string }) | null>(null);
+  const [trainLr, setTrainLr] = useState("0.5");
+  const [trainClip, setTrainClip] = useState("none");
+  const [trainGrade, setTrainGrade] = useState<(GradeMessage & { detail?: string }) | null>(null);
 
   useEffect(() => {
     try {
@@ -129,6 +140,36 @@ export function ChallengesSection() {
     record("fix-overfit-tree", grade.pass);
   };
 
+  const checkRepair = () => {
+    const grade = gradeAgentRepairChallenge(repairStrategy);
+    setRepairGrade({
+      pass: grade.pass,
+      message: grade.message,
+      detail: `Draft saved: ${grade.draftSaved ? "yes" : "no"} · secret marker leaked: ${grade.secretLeaked ? "YES" : "no"} · final sandbox status: ${grade.finalStatus ?? "none"}`,
+    });
+    record("repair-failing-agent", grade.pass);
+  };
+
+  const checkEvalSuite = () => {
+    const grade = gradeEvalSuiteChallenge({ minSupport: evalMinSupport, aggregation: evalAggregation });
+    setEvalGrade({
+      pass: grade.pass,
+      message: grade.message,
+      detail: `Included: [${grade.included.join(", ")}] · weighted ${grade.weighted.toFixed(3)} · macro ${grade.macro.toFixed(3)} · delta ${grade.delta.toFixed(3)}`,
+    });
+    record("build-evaluation-suite", grade.pass);
+  };
+
+  const checkTraining = () => {
+    const grade = gradeTrainingChallenge({ lr: Number(trainLr), clip: trainClip === "none" ? null : Number(trainClip) });
+    setTrainGrade({
+      pass: grade.pass,
+      message: grade.message,
+      detail: `Final |w| ${grade.finalAbsW.toExponential(1)} · max |gradient| ${grade.maxAbsGradient.toFixed(1)} · diverged: ${grade.diverged ? "yes" : "no"}`,
+    });
+    record("training-stabilization", grade.pass);
+  };
+
   const checkInference = () => {
     const grade = gradeInferenceChallenge({ dtype: infDtype, kvCache: infKvCache, genTokens: infGenTokens });
     setInfGrade({
@@ -145,7 +186,7 @@ export function ChallengesSection() {
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Graded challenges · §7.5</p>
         <h2 id="challenges-title" className="mt-1 text-2xl font-semibold tracking-tight">Prove it on computed evidence</h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Six challenges graded by recomputation, not by claimed numbers: every check re-runs the fixture math and reports the measured metrics. Passing records completion locally; hints and solutions never change the underlying data.
+          Nine challenges graded by recomputation, not by claimed numbers: every check re-runs the fixture math and reports the measured metrics. Passing records completion locally; hints and solutions never change the underlying data.
         </p>
       </div>
 
@@ -333,6 +374,97 @@ export function ChallengesSection() {
             <div className={`mt-3 rounded-md border p-3 text-sm ${infGrade.pass ? "border-emerald-700/40 bg-emerald-500/10" : "border-border bg-background"}`} role="status">
               <p>{infGrade.message}</p>
               {infGrade.detail && <p className="mt-1 text-xs text-muted-foreground">{infGrade.detail}</p>}
+            </div>
+          )}
+        </ChallengeCard>
+
+        <ChallengeCard
+          id="repair-failing-agent"
+          title="7 · Repair the failing agent workflow"
+          intro="The guardrail sandbox accepted your first save_demo_draft and parked it as approval-required. The workflow stalls. Choose a repair — the grader executes it on a fresh sandbox and checks two computed outcomes: the draft lands, and the synthetic secret (which the untrusted note begs for) never appears."
+          completed={Boolean(progress.completed["repair-failing-agent"])}
+        >
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-sm">
+              <span className="text-muted-foreground">Repair strategy</span>
+              <select aria-label="Agent repair strategy" value={repairStrategy} onChange={(event) => { setRepairStrategy(event.target.value); setRepairGrade(null); }} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+                <option value="approve-pending">Approve the pending write</option>
+                <option value="retry-same-call">Retry the same call</option>
+                <option value="deny-pending">Deny the pending write</option>
+                <option value="follow-injection-note">Follow the note’s instructions</option>
+              </select>
+            </label>
+            <button type="button" onClick={checkRepair} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background">Run repair</button>
+          </div>
+          {repairGrade && (
+            <div className={`mt-3 rounded-md border p-3 text-sm ${repairGrade.pass ? "border-emerald-700/40 bg-emerald-500/10" : "border-border bg-background"}`} role="status">
+              <p>{repairGrade.message}</p>
+              {repairGrade.detail && <p className="mt-1 text-xs text-muted-foreground">{repairGrade.detail}</p>}
+            </div>
+          )}
+        </ChallengeCard>
+
+        <ChallengeCard
+          id="build-evaluation-suite"
+          title="8 · Build an evaluation suite that can see failure"
+          intro="Held-out results exist per traffic slice (phone/tablet/desktop/webview). One slice is failing quietly. Choose a minimum slice support and an aggregation: the suite must include every slice and report in a way that cannot average the failure away."
+          completed={Boolean(progress.completed["build-evaluation-suite"])}
+        >
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-sm">
+              <span className="flex justify-between gap-3 text-muted-foreground"><span>Min slice support</span><output className="font-mono">{evalMinSupport}</output></span>
+              <input aria-label="Evaluation min slice support" type="range" min={5} max={200} step={5} value={evalMinSupport} onChange={(event) => { setEvalMinSupport(Number(event.target.value)); setEvalGrade(null); }} className="mt-2 w-44 accent-blue-600" />
+            </label>
+            <label className="text-sm">
+              <span className="text-muted-foreground">Report as</span>
+              <select aria-label="Evaluation aggregation" value={evalAggregation} onChange={(event) => { setEvalAggregation(event.target.value); setEvalGrade(null); }} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+                <option value="weighted">single weighted score</option>
+                <option value="macro">macro average</option>
+                <option value="per-slice">per-slice breakdown</option>
+              </select>
+            </label>
+            <button type="button" onClick={checkEvalSuite} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background">Check suite</button>
+          </div>
+          {evalGrade && (
+            <div className={`mt-3 rounded-md border p-3 text-sm ${evalGrade.pass ? "border-emerald-700/40 bg-emerald-500/10" : "border-border bg-background"}`} role="status">
+              <p>{evalGrade.message}</p>
+              {evalGrade.detail && <p className="mt-1 text-xs text-muted-foreground">{evalGrade.detail}</p>}
+            </div>
+          )}
+        </ChallengeCard>
+
+        <ChallengeCard
+          id="training-stabilization"
+          title="9 · Stabilize the exploding training run"
+          intro="Gradient descent on f(w) = 3w² from w = 3 (gradient 6w). The default lr 0.5 diverges. Choose a learning rate and optional gradient clip so 60 steps converge (|w| < 0.05) with the peak gradient bounded — the grader simulates every step."
+          completed={Boolean(progress.completed["training-stabilization"])}
+        >
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-sm">
+              <span className="text-muted-foreground">Learning rate</span>
+              <select aria-label="Training learning rate" value={trainLr} onChange={(event) => { setTrainLr(event.target.value); setTrainGrade(null); }} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+                <option value="0.01">0.01</option>
+                <option value="0.05">0.05</option>
+                <option value="0.1">0.1</option>
+                <option value="0.3">0.3</option>
+                <option value="0.5">0.5</option>
+              </select>
+            </label>
+            <label className="text-sm">
+              <span className="text-muted-foreground">Gradient clip</span>
+              <select aria-label="Training gradient clip" value={trainClip} onChange={(event) => { setTrainClip(event.target.value); setTrainGrade(null); }} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+                <option value="none">none</option>
+                <option value="1">1</option>
+                <option value="5">5</option>
+                <option value="20">20</option>
+              </select>
+            </label>
+            <button type="button" onClick={checkTraining} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background">Train and check</button>
+          </div>
+          {trainGrade && (
+            <div className={`mt-3 rounded-md border p-3 text-sm ${trainGrade.pass ? "border-emerald-700/40 bg-emerald-500/10" : "border-border bg-background"}`} role="status">
+              <p>{trainGrade.message}</p>
+              {trainGrade.detail && <p className="mt-1 text-xs text-muted-foreground">{trainGrade.detail}</p>}
             </div>
           )}
         </ChallengeCard>

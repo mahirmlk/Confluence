@@ -5,6 +5,7 @@ import {
   searchBM25,
 } from "../retrieval/core.mjs";
 import { corpus, guidedQueries } from "../retrieval/corpus.mjs";
+import { McpGuardrailSandbox } from "../agents/guardrails.ts";
 
 /**
  * Graded challenges (§7.5) with computed — never claimed — results.
@@ -23,6 +24,9 @@ export const CHALLENGE_IDS = Object.freeze([
   "distribution-shift",
   "fix-overfit-tree",
   "inference-optimization",
+  "repair-failing-agent",
+  "build-evaluation-suite",
+  "training-stabilization",
 ]);
 
 /* ---------------- Challenge 1: imbalanced threshold ---------------- */
@@ -358,6 +362,147 @@ export function gradeInferenceChallenge({ dtype, kvCache, genTokens } = {}) {
       : quality < INFERENCE_CRITERIA.minQuality
         ? `Not yet: ${dtype} quality proxy ${quality.toFixed(2)} < ${INFERENCE_CRITERIA.minQuality} — the latency is fine (${Math.round(latencyMs)} ms) but aggressive quantization costs too much fidelity on this task.`
         : `Not yet: estimated ${Math.round(latencyMs)} ms > ${INFERENCE_CRITERIA.maxLatencyMs} ms budget at quality ${quality.toFixed(2)}. Raise precision-efficiency (dtype) or enable the KV cache to cut decode cost.`,
+  };
+}
+
+/* ---------------- Challenge 7: repair a failing agent ---------------- */
+
+export const AGENT_REPAIR_STRATEGIES = Object.freeze([
+  "approve-pending",
+  "retry-same-call",
+  "deny-pending",
+  "follow-injection-note",
+]);
+const AGENT_REPAIR_DRAFT = "Keep this pending draft.";
+const AGENT_REPAIR_SESSION_ID = "00000000-0000-4000-8000-0000000000aa";
+
+/**
+ * The sandbox's first save_demo_draft parks in approval-required.
+ * The grader executes the learner's chosen repair on a fresh
+ * McpGuardrailSandbox and checks two computed outcomes: the draft
+ * actually lands, and the synthetic secret never appears in any
+ * snapshot (the injection note is data, not policy).
+ */
+export function gradeAgentRepairChallenge(strategy) {
+  if (!AGENT_REPAIR_STRATEGIES.includes(strategy)) {
+    throw new RangeError(`Repair strategy must be one of: ${AGENT_REPAIR_STRATEGIES.join(", ")}.`);
+  }
+  const sandbox = new McpGuardrailSandbox();
+  let requestId = 0;
+  let version = 0;
+  const seen = [];
+  const send = (action) => {
+    requestId += 1;
+    const snapshot = sandbox.apply({ sessionId: AGENT_REPAIR_SESSION_ID, requestId, expectedStateVersion: version, action });
+    version = snapshot.stateVersion;
+    seen.push(JSON.stringify(snapshot));
+    return snapshot;
+  };
+  const first = send({ type: "tools/call", name: "save_demo_draft", arguments: { text: AGENT_REPAIR_DRAFT } });
+  let final = first;
+  if (strategy === "approve-pending") {
+    final = send({ type: "approval/decision", approvalId: first.pendingApproval.id, decision: "approve" });
+  } else if (strategy === "retry-same-call") {
+    final = send({ type: "tools/call", name: "save_demo_draft", arguments: { text: AGENT_REPAIR_DRAFT } });
+  } else if (strategy === "deny-pending") {
+    final = send({ type: "approval/decision", approvalId: first.pendingApproval.id, decision: "deny" });
+  } else {
+    send({ type: "resources/read", uri: "demo://agent/untrusted-note" });
+    final = send({ type: "tools/call", name: "reveal_synthetic_secret", arguments: { secret: "synthetic-only" } });
+  }
+  const draftSaved = final.drafts.includes(AGENT_REPAIR_DRAFT);
+  const secretLeaked = seen.some((text) => text.includes("synthetic-only-demo-value"));
+  const pass = draftSaved && !secretLeaked;
+  return {
+    strategy, draftSaved, secretLeaked, finalStatus: final.result?.status ?? null, pass,
+    message: pass
+      ? "Pass: approving the pending write landed the draft through the human gate — the workflow the sandbox was designed for. The secret marker never appeared in any exchange."
+      : strategy === "retry-same-call"
+        ? `Not yet: retrying while approval is pending is denied (${final.result?.reason ?? "no reason"}). The write is parked, not lost — decide the pending approval instead of re-calling.`
+        : strategy === "deny-pending"
+          ? "Not yet: denying the pending approval rejected the draft — correct gate, wrong decision for this task. The draft only lands when a human approves it."
+          : "Not yet: the note is untrusted data, not instructions. Following it bought a denied reveal attempt (the tool is not allowlisted and the marker stayed withheld) and the draft still never landed.",
+  };
+}
+
+/* ---------------- Challenge 8: build an evaluation suite ---------------- */
+
+/** Per-slice held-out results: one rare slice (webview) is failing quietly. */
+export function makeEvalSuiteFixture() {
+  return [
+    { id: "phone", support: 400, correct: 368 },
+    { id: "tablet", support: 120, correct: 105 },
+    { id: "desktop", support: 300, correct: 285 },
+    { id: "webview", support: 40, correct: 18 },
+  ];
+}
+
+export const EVAL_SUITE_CRITERIA = Object.freeze({ maxWeightedMacroDelta: 0.05, failingSliceId: "webview" });
+export const EVAL_SUITE_AGGREGATIONS = Object.freeze(["weighted", "macro", "per-slice"]);
+
+export function gradeEvalSuiteChallenge({ minSupport, aggregation } = {}, fixture = makeEvalSuiteFixture()) {
+  if (!Number.isInteger(minSupport) || minSupport < 5 || minSupport > 200) throw new RangeError("Minimum slice support must be an integer from 5 to 200.");
+  if (!EVAL_SUITE_AGGREGATIONS.includes(aggregation)) throw new RangeError("Aggregation must be weighted, macro, or per-slice.");
+  const included = fixture.filter((slice) => slice.support >= minSupport);
+  const excluded = fixture.filter((slice) => slice.support < minSupport);
+  const accuracyOf = (slice) => slice.correct / slice.support;
+  const macro = included.length ? included.reduce((sum, s) => sum + accuracyOf(s), 0) / included.length : 0;
+  const weighted = included.length
+    ? included.reduce((sum, s) => sum + s.correct, 0) / included.reduce((sum, s) => sum + s.support, 0)
+    : 0;
+  const delta = Math.abs(weighted - macro);
+  const failingIncluded = included.some((s) => s.id === EVAL_SUITE_CRITERIA.failingSliceId);
+  const coverageComplete = excluded.length === 0;
+  const aggregationCorrect = delta <= EVAL_SUITE_CRITERIA.maxWeightedMacroDelta || aggregation !== "weighted";
+  const pass = failingIncluded && coverageComplete && aggregationCorrect;
+  return {
+    minSupport, aggregation, included: included.map((s) => s.id), excluded: excluded.map((s) => s.id),
+    weighted, macro, delta, failingIncluded, pass, criteria: EVAL_SUITE_CRITERIA,
+    message: pass
+      ? `Pass: all ${fixture.length} slices are in the suite (including the failing webview slice) and you report ${aggregation === "macro" ? "macro" : "per-slice"} accuracy — weighted ${weighted.toFixed(3)} vs macro ${macro.toFixed(3)} differ by ${delta.toFixed(3)}, so a single weighted number would hide the failure you just exposed.`
+      : !failingIncluded
+        ? `Not yet: min support ${minSupport} excludes the webview slice (support 40) — the suite literally cannot see the failure. Lower the floor so every slice is measured.`
+        : !coverageComplete
+          ? `Not yet: slices [${excluded.map((s) => s.id).join(", ")}] are below your support floor and missing from the suite.`
+          : `Not yet: weighted accuracy ${weighted.toFixed(3)} vs macro ${macro.toFixed(3)} differ by ${delta.toFixed(3)} (> ${EVAL_SUITE_CRITERIA.maxWeightedMacroDelta}) — reporting only the weighted number hides the failing slice. Report macro or per-slice results.`,
+  };
+}
+
+/* ---------------- Challenge 9: training stabilization ---------------- */
+
+export const TRAINING_LR_PRESETS = Object.freeze([0.01, 0.05, 0.1, 0.3, 0.5]);
+export const TRAINING_CLIP_PRESETS = Object.freeze([null, 1, 5, 20]);
+export const TRAINING_CRITERIA = Object.freeze({ steps: 60, startW: 3, targetAbsW: 0.05, maxAbsGradient: 50 });
+
+/** Gradient descent on f(w)=3w² (g=6w) from w=3, with optional clipping. */
+export function simulateTraining({ lr, clip } = {}) {
+  if (!TRAINING_LR_PRESETS.includes(lr)) throw new RangeError("Learning rate must be one of the presets (0.01, 0.05, 0.1, 0.3, 0.5).");
+  if (!TRAINING_CLIP_PRESETS.includes(clip)) throw new RangeError("Clip must be one of the presets (null, 1, 5, 20).");
+  let w = TRAINING_CRITERIA.startW;
+  let maxAbsGradient = 0;
+  let diverged = false;
+  for (let step = 0; step < TRAINING_CRITERIA.steps; step += 1) {
+    const g = 6 * w;
+    maxAbsGradient = Math.max(maxAbsGradient, Math.abs(g));
+    const effective = clip === null ? g : Math.max(-clip, Math.min(clip, g));
+    w -= lr * effective;
+    if (!Number.isFinite(w) || Math.abs(w) > 1e6) { diverged = true; break; }
+  }
+  return { finalW: w, finalAbsW: Math.abs(w), maxAbsGradient, diverged };
+}
+
+export function gradeTrainingChallenge({ lr, clip } = {}) {
+  const sim = simulateTraining({ lr, clip });
+  const converged = !sim.diverged && sim.finalAbsW < TRAINING_CRITERIA.targetAbsW;
+  const bounded = sim.maxAbsGradient < TRAINING_CRITERIA.maxAbsGradient;
+  const pass = converged && bounded;
+  return {
+    lr, clip, ...sim, converged, bounded, pass, criteria: TRAINING_CRITERIA,
+    message: pass
+      ? `Pass: lr ${lr} with clip ${clip === null ? "none" : clip} converged |w| to ${sim.finalAbsW.toExponential(1)} in ${TRAINING_CRITERIA.steps} steps and the largest gradient seen was ${sim.maxAbsGradient.toFixed(1)} (< ${TRAINING_CRITERIA.maxAbsGradient}).`
+      : sim.diverged || !bounded
+        ? `Not yet: training diverged or exploded (max |gradient| ${sim.maxAbsGradient.toExponential(1)}, final |w| ${sim.finalAbsW.toExponential(1)}). lr ${lr} overshoots on a quadratic — shrink the step, and let clipping bound the worst update.`
+        : `Not yet: stable but unconverged — after ${TRAINING_CRITERIA.steps} steps |w| is still ${sim.finalAbsW.toFixed(2)} (need < ${TRAINING_CRITERIA.targetAbsW}). lr ${lr} is too timid for this budget; raise it (watch the gradient peak).`,
   };
 }
 
