@@ -1,0 +1,18 @@
+{
+  "name": "@confluence/rl-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Reinforcement-learning teaching kernels: gridworld MDP (transitions, value iteration, tabular Q-learning/SARSA) and bounded DQN + PPO-style policy gradient over the same grid.",
+  "exports": {
+    "./gridworld": "./src/gridworld.ts",
+    "./deep-rl": "./src/deep-rl.ts"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-rl-core.cjs",
+    "test": "node --experimental-strip-types --test tests/rl-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
