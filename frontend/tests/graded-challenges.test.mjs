@@ -3,11 +3,16 @@ import fs from "node:fs";
 import test from "node:test";
 import {
   CHALLENGE_IDS,
+  computeShiftStats,
   evaluateRetrievalChallenge,
   gradeGradientChallenge,
+  gradeInferenceChallenge,
+  gradeShiftChallenge,
   gradeThresholdChallenge,
+  gradeTreeChallenge,
   gradientRegime,
   makeImbalanceFixture,
+  makeShiftFixture,
   passingThresholdRange,
   readChallengeProgress,
   recordChallengePass,
@@ -76,7 +81,59 @@ test("challenge completion records only passes and survives storage round-trips"
   assert.equal(afterPass.completed["gradient-regime"], true);
   assert.deepEqual(readChallengeProgress(storage).completed, { "gradient-regime": true });
   assert.throws(() => recordChallengePass(storage, "nope", true), /Unknown challenge/);
-  assert.deepEqual(CHALLENGE_IDS, ["imbalanced-threshold", "retrieval-budget", "gradient-regime"]);
+  assert.deepEqual(CHALLENGE_IDS, ["imbalanced-threshold", "retrieval-budget", "gradient-regime", "distribution-shift", "fix-overfit-tree", "inference-optimization"]);
+});
+
+test("distribution-shift challenge recomputes PSI and grades diagnosis + alarm", () => {
+  const covariate = computeShiftStats(makeShiftFixture("covariate"));
+  assert.ok(covariate.psi > 1, `covariate PSI ${covariate.psi}`);
+  assert.equal(covariate.diagnosis, "covariate shift");
+  const none = computeShiftStats(makeShiftFixture("none"));
+  assert.ok(none.psi < 0.1, `stable PSI ${none.psi}`);
+  assert.equal(none.diagnosis, "no shift");
+
+  const pass = gradeShiftChallenge({ diagnosis: "covariate shift", threshold: 0.1 });
+  assert.equal(pass.pass, true);
+  assert.equal(pass.alarmFires, true);
+  assert.equal(gradeShiftChallenge({ diagnosis: "no shift", threshold: 0.1 }).pass, false);
+  const silentAlarm = gradeShiftChallenge({ diagnosis: "no shift", threshold: 0.25 }, makeShiftFixture("none"));
+  assert.equal(silentAlarm.pass, false, "correct diagnosis with a deaf alarm still fails");
+  assert.match(silentAlarm.message, /alarm never fires/u);
+  assert.equal(gradeShiftChallenge({ diagnosis: "no shift", threshold: 0.01 }, makeShiftFixture("none")).pass, true);
+  assert.throws(() => gradeShiftChallenge({ diagnosis: "weird", threshold: 0.1 }), /Diagnosis/);
+  assert.throws(() => gradeShiftChallenge({ diagnosis: "no shift", threshold: 5 }), /threshold/);
+});
+
+test("fix-overfit-tree challenge fits a real CART and grades by held-out evidence", () => {
+  const pass = gradeTreeChallenge({ maxDepth: 3, minSamplesLeaf: 5 });
+  assert.equal(pass.pass, true, JSON.stringify(pass));
+  assert.ok(pass.validationAccuracy >= 0.8 && pass.gap <= 0.15);
+  const shallow = gradeTreeChallenge({ maxDepth: 1, minSamplesLeaf: 5 });
+  assert.equal(shallow.pass, false);
+  assert.ok(shallow.validationAccuracy < 0.8, `depth-1 validation ${shallow.validationAccuracy}`);
+  const memorized = gradeTreeChallenge({ maxDepth: 12, minSamplesLeaf: 1 });
+  assert.equal(memorized.pass, false);
+  assert.ok(memorized.gap > 0.15, `pure-leaf gap ${memorized.gap}`);
+  assert.ok(memorized.trainAccuracy > 0.95, "deep pure tree memorizes training labels");
+  assert.throws(() => gradeTreeChallenge({ maxDepth: 0, minSamplesLeaf: 5 }), /Max depth/);
+  assert.throws(() => gradeTreeChallenge({ maxDepth: 3, minSamplesLeaf: 2 }), /Min samples per leaf/);
+});
+
+test("inference-optimization challenge grades the analytic cost model honestly", () => {
+  const pass = gradeInferenceChallenge({ dtype: "fp16", kvCache: true, genTokens: 128 });
+  assert.equal(pass.pass, true);
+  assert.ok(pass.latencyMs <= 1200 && pass.quality >= 0.95);
+  const slow = gradeInferenceChallenge({ dtype: "fp32", kvCache: true, genTokens: 128 });
+  assert.equal(slow.pass, false);
+  assert.ok(slow.latencyMs > 1200 && slow.quality >= 0.95, "fp32 fails on latency, not quality");
+  const cheap = gradeInferenceChallenge({ dtype: "int8", kvCache: true, genTokens: 128 });
+  assert.equal(cheap.pass, false);
+  assert.ok(cheap.quality < 0.95 && cheap.latencyMs <= 1200, "int8 fails on quality, not latency");
+  const long = gradeInferenceChallenge({ dtype: "fp16", kvCache: true, genTokens: 512 });
+  assert.equal(long.pass, false);
+  assert.ok(long.latencyMs > 1200, "long generations blow the budget even optimized");
+  assert.throws(() => gradeInferenceChallenge({ dtype: "fp4", kvCache: true, genTokens: 128 }), /Dtype/);
+  assert.throws(() => gradeInferenceChallenge({ dtype: "fp16", kvCache: true, genTokens: 8 }), /Generated tokens/);
 });
 
 test("learn page mounts graded challenges beyond the sigmoid lesson", () => {
@@ -86,5 +143,8 @@ test("learn page mounts graded challenges beyond the sigmoid lesson", () => {
   assert.match(section, /gradeThresholdChallenge/u);
   assert.match(section, /evaluateRetrievalChallenge/u);
   assert.match(section, /gradeGradientChallenge/u);
+  assert.match(section, /gradeShiftChallenge/u);
+  assert.match(section, /gradeTreeChallenge/u);
+  assert.match(section, /gradeInferenceChallenge/u);
   assert.doesNotMatch(section, /fetch\(/u);
 });

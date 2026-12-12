@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import {
   evaluateRetrievalChallenge,
   gradeGradientChallenge,
+  gradeInferenceChallenge,
+  gradeShiftChallenge,
   gradeThresholdChallenge,
+  gradeTreeChallenge,
   passingThresholdRange,
   readChallengeProgress,
   recordChallengePass,
@@ -53,6 +56,16 @@ export function ChallengesSection() {
   const [clip, setClip] = useState<string>("1");
   const [gradientGrade, setGradientGrade] = useState<GradeMessage>(null);
   const [showGradientSolution, setShowGradientSolution] = useState(false);
+  const [shiftDiagnosis, setShiftDiagnosis] = useState("no shift");
+  const [shiftThreshold, setShiftThreshold] = useState(0.25);
+  const [shiftGrade, setShiftGrade] = useState<(GradeMessage & { detail?: string }) | null>(null);
+  const [treeDepth, setTreeDepth] = useState(3);
+  const [treeMinLeaf, setTreeMinLeaf] = useState("5");
+  const [treeGrade, setTreeGrade] = useState<(GradeMessage & { detail?: string }) | null>(null);
+  const [infDtype, setInfDtype] = useState("fp32");
+  const [infKvCache, setInfKvCache] = useState(false);
+  const [infGenTokens, setInfGenTokens] = useState(128);
+  const [infGrade, setInfGrade] = useState<(GradeMessage & { detail?: string }) | null>(null);
 
   useEffect(() => {
     try {
@@ -96,13 +109,43 @@ export function ChallengesSection() {
     record("gradient-regime", grade.pass);
   };
 
+  const checkShift = () => {
+    const grade = gradeShiftChallenge({ diagnosis: shiftDiagnosis, threshold: shiftThreshold });
+    setShiftGrade({
+      pass: grade.pass,
+      message: grade.message,
+      detail: `Recomputed PSI ${grade.psi.toFixed(2)} · label-rate delta ${grade.labelDelta.toFixed(2)} · computed diagnosis: ${grade.diagnosis}`,
+    });
+    record("distribution-shift", grade.pass);
+  };
+
+  const checkTree = () => {
+    const grade = gradeTreeChallenge({ maxDepth: treeDepth, minSamplesLeaf: Number(treeMinLeaf) });
+    setTreeGrade({
+      pass: grade.pass,
+      message: grade.message,
+      detail: `Train ${(grade.trainAccuracy * 100).toFixed(0)}% · validation ${(grade.validationAccuracy * 100).toFixed(0)}% · gap ${(grade.gap * 100).toFixed(0)} points (depth ${treeDepth}, min leaf ${treeMinLeaf})`,
+    });
+    record("fix-overfit-tree", grade.pass);
+  };
+
+  const checkInference = () => {
+    const grade = gradeInferenceChallenge({ dtype: infDtype, kvCache: infKvCache, genTokens: infGenTokens });
+    setInfGrade({
+      pass: grade.pass,
+      message: grade.message,
+      detail: `Prefill ~${Math.round(grade.prefillMs)} ms · decode ~${Math.round(grade.decodeMs)} ms (${infGenTokens} tokens, KV cache ${infKvCache ? "on" : "off"}) · quality proxy ${grade.quality.toFixed(2)}`,
+    });
+    record("inference-optimization", grade.pass);
+  };
+
   return (
     <section aria-labelledby="challenges-title" className="space-y-4">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Graded challenges · §7.5</p>
         <h2 id="challenges-title" className="mt-1 text-2xl font-semibold tracking-tight">Prove it on computed evidence</h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Three challenges graded by recomputation, not by claimed numbers: every check re-runs the fixture math and reports the measured metrics. Passing records completion locally; hints and solutions never change the underlying data.
+          Six challenges graded by recomputation, not by claimed numbers: every check re-runs the fixture math and reports the measured metrics. Passing records completion locally; hints and solutions never change the underlying data.
         </p>
       </div>
 
@@ -199,6 +242,99 @@ export function ChallengesSection() {
           </div>
           {gradientGrade && <p className={`mt-3 rounded-md border p-3 text-sm ${gradientGrade.pass ? "border-emerald-700/40 bg-emerald-500/10" : "border-border bg-background"}`} role="status">{gradientGrade.message}</p>}
           {showGradientSolution && <p className="mt-2 text-xs text-muted-foreground">Hint: take logs — depth × log(g) decides the regime. g &lt; 1 shrinks geometrically (vanishing with depth); g &gt; 1 grows (exploding); only g ≈ 1 stays stable. Clipping bounds magnitude but cannot fix vanishing — residual paths exist for that (ResNet page).</p>}
+        </ChallengeCard>
+
+        <ChallengeCard
+          id="distribution-shift"
+          title="4 · Diagnose the distribution shift"
+          intro="A model trained on x ~ N(0,1) now serves traffic from a shifted feature distribution while P(y|x) is unchanged. Compute the evidence: call the diagnosis (no shift / covariate shift / label shift) and set a PSI alarm threshold that actually fires on this drift."
+          completed={Boolean(progress.completed["distribution-shift"])}
+        >
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-sm">
+              <span className="text-muted-foreground">Your diagnosis</span>
+              <select aria-label="Shift diagnosis" value={shiftDiagnosis} onChange={(event) => { setShiftDiagnosis(event.target.value); setShiftGrade(null); }} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+                <option value="no shift">no shift</option>
+                <option value="covariate shift">covariate shift</option>
+                <option value="label shift">label shift</option>
+              </select>
+            </label>
+            <label className="text-sm">
+              <span className="flex justify-between gap-3 text-muted-foreground"><span>PSI alarm threshold</span><output className="font-mono">{shiftThreshold.toFixed(2)}</output></span>
+              <input aria-label="Shift PSI threshold" type="range" min={0.05} max={1} step={0.05} value={shiftThreshold} onChange={(event) => { setShiftThreshold(Number(event.target.value)); setShiftGrade(null); }} className="mt-2 w-44 accent-blue-600" />
+            </label>
+            <button type="button" onClick={checkShift} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background">Check diagnosis</button>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">PSI ≥ 0.25 is the conventional “significant shift” alarm. The checker recomputes PSI over 10 training bins plus the label-rate delta.</p>
+          {shiftGrade && (
+            <div className={`mt-3 rounded-md border p-3 text-sm ${shiftGrade.pass ? "border-emerald-700/40 bg-emerald-500/10" : "border-border bg-background"}`} role="status">
+              <p>{shiftGrade.message}</p>
+              {shiftGrade.detail && <p className="mt-1 text-xs text-muted-foreground">{shiftGrade.detail}</p>}
+            </div>
+          )}
+        </ChallengeCard>
+
+        <ChallengeCard
+          id="fix-overfit-tree"
+          title="5 · Fix the overfit tree"
+          intro="A decision tree on seeded noisy XOR blobs (12% label noise). Shallow trees cannot represent the quadrants; deep pure-leaf trees memorize the noise. Choose max depth and minimum leaf size so held-out accuracy ≥ 80% with a train–validation gap ≤ 15 points — the grader fits the real tree every check."
+          completed={Boolean(progress.completed["fix-overfit-tree"])}
+        >
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-sm">
+              <span className="flex justify-between gap-3 text-muted-foreground"><span>Max depth</span><output className="font-mono">{treeDepth}</output></span>
+              <input aria-label="Tree max depth" type="range" min={1} max={12} step={1} value={treeDepth} onChange={(event) => { setTreeDepth(Number(event.target.value)); setTreeGrade(null); }} className="mt-2 w-36 accent-blue-600" />
+            </label>
+            <label className="text-sm">
+              <span className="text-muted-foreground">Min samples per leaf</span>
+              <select aria-label="Tree minimum leaf size" value={treeMinLeaf} onChange={(event) => { setTreeMinLeaf(event.target.value); setTreeGrade(null); }} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+                <option value="1">1 (pure leaves)</option>
+                <option value="3">3</option>
+                <option value="5">5</option>
+                <option value="10">10</option>
+              </select>
+            </label>
+            <button type="button" onClick={checkTree} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background">Fit and check</button>
+          </div>
+          {treeGrade && (
+            <div className={`mt-3 rounded-md border p-3 text-sm ${treeGrade.pass ? "border-emerald-700/40 bg-emerald-500/10" : "border-border bg-background"}`} role="status">
+              <p>{treeGrade.message}</p>
+              {treeGrade.detail && <p className="mt-1 text-xs text-muted-foreground">{treeGrade.detail}</p>}
+            </div>
+          )}
+        </ChallengeCard>
+
+        <ChallengeCard
+          id="inference-optimization"
+          title="6 · Meet the inference budget without gutting quality"
+          intro="Analytic cost model (512-token prompt): pick a dtype and KV-cache setting that keeps estimated latency ≤ 1200 ms at a quality proxy ≥ 0.95 for your generation length. Estimates are comparative, not device measurements — the trade-off is the lesson."
+          completed={Boolean(progress.completed["inference-optimization"])}
+        >
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-sm">
+              <span className="text-muted-foreground">Dtype</span>
+              <select aria-label="Inference dtype" value={infDtype} onChange={(event) => { setInfDtype(event.target.value); setInfGrade(null); }} className="mt-1 block rounded-md border border-border bg-background px-2 py-1.5">
+                <option value="fp32">fp32</option>
+                <option value="fp16">fp16</option>
+                <option value="int8">int8</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={infKvCache} onChange={(event) => { setInfKvCache(event.target.checked); setInfGrade(null); }} className="accent-blue-600" />
+              KV cache
+            </label>
+            <label className="text-sm">
+              <span className="flex justify-between gap-3 text-muted-foreground"><span>Generated tokens</span><output className="font-mono">{infGenTokens}</output></span>
+              <input aria-label="Inference generated tokens" type="range" min={32} max={512} step={32} value={infGenTokens} onChange={(event) => { setInfGenTokens(Number(event.target.value)); setInfGrade(null); }} className="mt-2 w-44 accent-blue-600" />
+            </label>
+            <button type="button" onClick={checkInference} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background">Check configuration</button>
+          </div>
+          {infGrade && (
+            <div className={`mt-3 rounded-md border p-3 text-sm ${infGrade.pass ? "border-emerald-700/40 bg-emerald-500/10" : "border-border bg-background"}`} role="status">
+              <p>{infGrade.message}</p>
+              {infGrade.detail && <p className="mt-1 text-xs text-muted-foreground">{infGrade.detail}</p>}
+            </div>
+          )}
         </ChallengeCard>
       </div>
     </section>
