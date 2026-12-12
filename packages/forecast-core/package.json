@@ -1,0 +1,18 @@
+{
+  "name": "@confluence/forecast-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic forecasting baselines, seasonal-residual anomaly detection, and leakage-free walk-forward validation for seeded synthetic series.",
+  "exports": {
+    "./baselines": "./src/baselines.mjs",
+    "./walkforward": "./src/walkforward.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-forecast-core.cjs",
+    "test": "node --test tests/forecast-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
