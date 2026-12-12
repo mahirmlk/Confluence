@@ -10,8 +10,8 @@ const validatorPath = resolve(__dirname, "../public/workers/classical-ml-workspa
 const localPyodideScriptUrl = "http://localhost/pyodide/v0.27.7/full/pyodide.js";
 const pinnedPyodideScriptUrl = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js";
 const wheelPath = resolve(__dirname, "../public/ml-core/v0.1.72/confluence_ml_core-0.1.72-py3-none-any.whl");
-const source = readFileSync(workerPath, "utf8");
-const validatorSource = readFileSync(validatorPath, "utf8");
+const source = readFileSync(workerPath, "utf8").replace(/\r\n/gu, "\n");
+const validatorSource = readFileSync(validatorPath, "utf8").replace(/\r\n/gu, "\n");
 
 async function waitForComputationCount(harness, expected) {
   const deadline = Date.now() + 1_000;
@@ -337,7 +337,7 @@ test("local clustering accepts the reviewed built-in dataset IDs and uses the sh
     "blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals",
     "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer",
   ];
-  const coreSource = readFileSync(resolve(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/clustering.py"), "utf8");
+  const coreSource = readFileSync(resolve(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/clustering.py"), "utf8").replace(/\r\n/gu, "\n");
 
   for (const [index, dataset_name] of datasets.entries()) {
     const harness = createHarness();
@@ -410,46 +410,30 @@ test("local Algorithm Race delegates seeded holdout models and surfaces to ml-co
   assertSharedBuiltinDatasetGenerator(computeCode);
 });
 
-test("local MLP Algorithm Race reuses the shared seeded estimator within its work budget", async () => {
+test("local Algorithm Race excludes MLP by fit budget before runtime initialization", async () => {
   const harness = createHarness();
   await harness.dispatch({ type: "run", request_id: 211, request: {
     operation: "algorithm-race", algorithms: ["logistic-regression", "mlp"],
     dataset_name: "blobs", noise: 0.3, n_samples: 80, resolution: 40,
   } });
-  const result = harness.messages.find((message) => message.request_id === 211 && message.type === "result");
-  assert.ok(result, JSON.stringify(harness.messages));
-  assert.deepEqual(result.result.results.map((item) => item.algorithm), ["logistic-regression", "mlp"]);
-  assert.equal(result.result.results[1].n_train, 64);
-  assert.equal(result.result.results[1].n_test, 16);
-  assert.equal(result.result.results[1].random_state, 42);
-  assert.equal(result.provenance.scikit_image_version, null);
-  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
-  const computeCode = harness.pythonRuns.find((code) => code.includes("iter_classification_race_from_data"));
-  assert.ok(computeCode, "MLP race dispatches through the existing shared classifier race core");
-  assert.match(computeCode, /iter_classification_race_from_data\(X, y, request\["algorithms"\], request\["resolution"\]\)/u);
-  assertSharedBuiltinDatasetGenerator(computeCode);
+  const error = harness.messages.find((message) => message.request_id === 211 && message.type === "error");
+  assert.ok(error, JSON.stringify(harness.messages));
+  assert.match(error.message, /Gaussian Process and MLP remain excluded by the fit budget/u);
+  assert.equal(harness.computationCount, 0, "excluded MLP race work is rejected before entering shared Python computation");
+  assert.equal(harness.fetchCount, 0, "excluded MLP race work is rejected before Pyodide or the shared wheel loads");
 });
 
-test("local Benchmark Suite reuses the shared MLP benchmark estimator and records the requested sample count", async () => {
+test("local Benchmark Suite excludes MLP to explicit server fallback before runtime initialization", async () => {
   const harness = createHarness();
   await harness.dispatch({ type: "run", request_id: 212, request: {
     operation: "benchmark-suite", algorithms: ["logistic-regression", "mlp"],
     datasets: ["blobs"], noise: 0.3, n_samples: 80,
   } });
-  const result = harness.messages.find((message) => message.request_id === 212 && message.type === "result");
-  assert.ok(result, JSON.stringify(harness.messages));
-  assert.deepEqual(result.result.results.map((item) => item.algorithm), ["logistic-regression", "mlp"]);
-  assert.deepEqual(result.result.datasets, ["blobs"]);
-  assert.equal(result.result.n_samples, 80);
-  assert.equal(result.result.results[1].n_train, 64);
-  assert.equal(result.result.results[1].n_test, 16);
-  assert.equal(result.result.results[1].random_state, 42);
-  assert.equal(result.provenance.scikit_image_version, null);
-  assert.deepEqual(harness.packageLoads, [["scikit-learn"]]);
-  const computeCode = harness.pythonRuns.find((code) => code.includes("run_classification_benchmark"));
-  assert.ok(computeCode, "Benchmark Suite dispatches through the existing shared classifier benchmark core");
-  assert.match(computeCode, /run_classification_benchmark\(X, y, request\["algorithms"\]\)/u);
-  assertSharedBuiltinDatasetGenerator(computeCode);
+  const error = harness.messages.find((message) => message.request_id === 212 && message.type === "error");
+  assert.ok(error, JSON.stringify(harness.messages));
+  assert.match(error.message, /Gaussian Process and MLP require explicit server fallback/u);
+  assert.equal(harness.computationCount, 0, "excluded MLP benchmark work is rejected before entering shared Python computation");
+  assert.equal(harness.fetchCount, 0, "excluded MLP benchmark work is rejected before Pyodide or the shared wheel loads");
 });
 
 test("Benchmark Suite rejects over-budget MLP dataset work before runtime initialization", async () => {
@@ -463,7 +447,7 @@ test("Benchmark Suite rejects over-budget MLP dataset work before runtime initia
   assert.equal(harness.fetchCount, 0, "over-budget work is rejected before Pyodide or the shared wheel loads");
 });
 
-test("Benchmark Suite enforces the MLP row ceiling before runtime initialization", async () => {
+test("Benchmark Suite excludes MLP before the row ceiling is even consulted", async () => {
   const harness = createHarness();
   await harness.dispatch({ type: "run", request_id: 214, request: {
     operation: "benchmark-suite", algorithms: ["mlp", "logistic-regression"],
@@ -471,9 +455,9 @@ test("Benchmark Suite enforces the MLP row ceiling before runtime initialization
   } });
   const error = harness.messages.find((message) => message.request_id === 214 && message.type === "error");
   assert.ok(error, JSON.stringify(harness.messages));
-  assert.match(error.message, /MLP is limited to 250 rows per dataset/u);
-  assert.equal(harness.computationCount, 0, "MLP over-cap work is rejected before entering shared Python computation");
-  assert.equal(harness.fetchCount, 0, "MLP over-cap work is rejected before Pyodide or the shared wheel loads");
+  assert.match(error.message, /Gaussian Process and MLP require explicit server fallback/u);
+  assert.equal(harness.computationCount, 0, "excluded MLP work is rejected before entering shared Python computation");
+  assert.equal(harness.fetchCount, 0, "excluded MLP work is rejected before Pyodide or the shared wheel loads");
 });
 
 test("local Benchmark Suite reuses the shared bounded classifier factory for newly exposed algorithms", async () => {
@@ -491,10 +475,10 @@ test("local Benchmark Suite reuses the shared bounded classifier factory for new
   assert.match(computeCode, /run_classification_benchmark\(X, y, request\["algorithms"\]\)/u);
 });
 
-test("Benchmark Suite applies ensemble fit multipliers and rejects excessive work before runtime initialization", async () => {
+test("Benchmark Suite applies its dataset×algorithm work budget and rejects excessive work before runtime initialization", async () => {
   const harness = createHarness();
   await harness.dispatch({ type: "run", request_id: 216, request: {
-    operation: "benchmark-suite", algorithms: ["extra-trees", "adaboost"],
+    operation: "benchmark-suite", algorithms: ["rbf-svm", "linear-svm", "poly-svm", "extra-trees", "adaboost", "logistic-regression"],
     datasets: ["blobs", "moons", "circles", "iris"], noise: 0.3, n_samples: 400,
   } });
   const error = harness.messages.find((message) => message.request_id === 216 && message.type === "error");
