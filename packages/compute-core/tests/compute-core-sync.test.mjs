@@ -20,6 +20,10 @@ const FILES = [
   "specialized-lab-comparison.ts",
   "model-autopsy-artifact.ts",
   "model-autopsy-evaluation.ts",
+  "local-first-routing.ts",
+  "lab-route-capability.ts",
+  "pipeline-notebook-export.ts",
+  "local-ml.ts",
 ];
 // [package-relative specifier, frontend-relative specifier] pairs the
 // sync script translates on copy; parity hashes normalize both forms.
@@ -49,10 +53,16 @@ const SPECIFIER_PAIRS = [
   ["../../retrieval-core/src/experiment.mjs", "../retrieval/experiment.mjs"],
   ["../../vision-core/src/image-ops.ts", "../vision/image-ops.ts"],
   ["../../transformer-core/src/experiment.ts", "../transformer/experiment.ts"],
+  ["../../module-registry/index.cjs", "./lab-registry.cjs"],
+  ["../../schemas/src/run-artifact-envelope", "./run-artifact-envelope"],
+  ["../../schemas/src/worker-contract", "./worker-contract"],
 ];
+// local-ml's frontend form uses the "@/lib/api/client" alias while
+// model-autopsy-artifact uses "../api/client"; canonicalize the alias
+// to the package form before tokenizing pairs.
 const normalize = (text) => SPECIFIER_PAIRS.reduce(
   (acc, [pkg, front], index) => acc.replaceAll(pkg, `SPEC${index}`).replaceAll(front, `SPEC${index}`),
-  text.replace(/\r\n/gu, "\n"),
+  text.replace(/\r\n/gu, "\n").replaceAll("@/lib/api/client", "../../../frontend/src/lib/api/client"),
 );
 const hash = (buf) => createHash("sha256").update(normalize(buf.toString("utf8"))).digest("hex");
 
@@ -68,7 +78,7 @@ test("package metadata declares exports and sync entry point", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(pkg.name, "@confluence/compute-core");
   assert.equal(pkg.private, true);
-  for (const sub of ["dedicated-worker-events", "runtime-asset-cache", "local-runtime-probe", "local-result-cache", "fairness-metrics", "robustness-metrics", "local-classifier-capabilities", "local-dataset-capabilities", "pipeline-evaluation", "lab-artifact-contract", "specialized-lab-comparison", "model-autopsy-artifact", "model-autopsy-evaluation"]) {
+  for (const sub of ["dedicated-worker-events", "runtime-asset-cache", "local-runtime-probe", "local-result-cache", "fairness-metrics", "robustness-metrics", "local-classifier-capabilities", "local-dataset-capabilities", "pipeline-evaluation", "lab-artifact-contract", "specialized-lab-comparison", "model-autopsy-artifact", "model-autopsy-evaluation", "local-first-routing", "lab-route-capability", "pipeline-notebook-export", "local-ml"]) {
     assert.ok(pkg.exports[`./${sub}`], `missing export ./${sub}`);
   }
   assert.match(pkg.scripts.sync, /sync-compute-core/u);
@@ -160,4 +170,46 @@ test("lab-artifact cluster runs standalone (full cross-package import graph)", a
     available: false,
     reason: "Model Autopsy payload is not valid saved evidence.",
   });
+});
+
+test("routing, readiness, notebook export, and local-ml client run standalone", async () => {
+  const readiness = await import("../src/lab-route-capability.ts");
+  const caps = (over) => ({ javascript: true, worker: true, webAssembly: true, pyodideProbePassed: true, ...over });
+  assert.deepEqual(readiness.resolveLabRouteReadiness("javascript", caps({})), {
+    status: "ready", engine: "javascript",
+    reason: "This lab's JavaScript route is available in the active browser.",
+  });
+  assert.equal(readiness.resolveLabRouteReadiness("javascript", caps({ javascript: false })).status, "unavailable");
+  assert.equal(readiness.resolveLabRouteReadiness("pyodide", caps({ worker: false })).reason, "This browser cannot start the local compute worker required by this route.");
+  assert.equal(readiness.resolveLabRouteReadiness("pyodide", caps({ pyodideProbePassed: false })).status, "unverified");
+  assert.equal(readiness.resolveLabRouteReadiness("pyodide", caps({ pyodideProbeFailed: true })).status, "unavailable");
+  assert.equal(readiness.resolveLabRouteReadiness("sandbox", caps({})).status, "ready");
+
+  const routing = await import("../src/local-first-routing.ts");
+  const knnSelection = {
+    family: "classification", algorithm: "knn", datasetName: "blobs", dataSource: "synthetic",
+    hasUploadedDataset: false, hasCustomDataset: false, nSamples: 100, resolution: 60, noise: 0.2, hyperparameters: {},
+  };
+  assert.equal(routing.supportsLocalFirstRun(knnSelection), true);
+  assert.equal(routing.localFirstRunLimitReason(knnSelection), null);
+  const spectral = { ...knnSelection, algorithm: "spectral" };
+  assert.equal(routing.supportsLocalFirstRun(spectral), false);
+  assert.equal(routing.localFirstRunLimitReason(spectral), "This experiment does not have a local worker route yet.");
+  assert.equal(routing.supportsLocalUploadedClassification("knn"), true);
+  assert.equal(routing.supportsLocalUploadedClassification("spectral"), false);
+
+  const localMl = await import("../src/local-ml.ts");
+  assert.equal(localMl.LOCAL_WORKER_PROTOCOL_VERSION, 3);
+  assert.equal(typeof localMl.LocalMlWorkerClient, "function");
+
+  const notebook = await import("../src/pipeline-notebook-export.ts");
+  assert.equal(typeof notebook.downloadPipelineArtifactNotebook, "function");
+  const schemas = await import("../../schemas/src/run-artifact-envelope.ts");
+  const generic = await schemas.createRunArtifactEnvelope({
+    run_id: "probe-run-1", module_id: "pipeline-engineering", execution_mode: "live-local",
+    created_at: "2026-01-01T00:00:00.000Z", engine_id: "PyodideEngine",
+    provenance: { engine: "Pyodide Web Worker", pyodide_version: "0.28.0", python_version: "3.12.0", scikit_learn_version: "1.6.0", scikit_image_version: null, numpy_version: "2.0.0", seed: 42, ml_core_sha256: "b".repeat(64) },
+    config_field: "config", payload: { config: { algorithm: "knn" }, result: { ok: true } },
+  });
+  assert.throws(() => notebook.createPipelineArtifactNotebook(generic), /mapped CSV Pipeline Engineering artifact is required/u);
 });

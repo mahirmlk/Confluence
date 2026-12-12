@@ -15,7 +15,10 @@
  * -comparison, model-autopsy-artifact/-evaluation) imports packaged
  * lab cores in package source; the SPECIFIER_REWRITES map below
  * translates package-relative specifiers back to frontend-relative
- * ones on copy (parity tests normalize both directions).
+ * ones on copy (parity tests normalize both directions). The same
+ * treatment covers local-ml (type-only api/client alias + schemas
+ * worker-contract), lab-route-capability (type-only lab registry),
+ * and pipeline-notebook-export (type-only schemas envelope).
  */
 
 const fs = require("node:fs");
@@ -35,6 +38,10 @@ const FILES = [
   "specialized-lab-comparison.ts",
   "model-autopsy-artifact.ts",
   "model-autopsy-evaluation.ts",
+  "local-first-routing.ts",
+  "lab-route-capability.ts",
+  "pipeline-notebook-export.ts",
+  "local-ml.ts",
 ];
 
 // Package-relative specifier -> frontend-relative specifier, applied
@@ -42,7 +49,6 @@ const FILES = [
 const SPECIFIER_REWRITES = [
   ["../../schemas/src/run-artifact-envelope.ts", "./run-artifact-envelope.ts"],
   ["../../evaluation-core/src/evaluation-suite.ts", "./evaluation-suite.ts"],
-  ["../../../frontend/src/lib/api/client", "../api/client"],
   ["../../forecast-core/src/baselines.mjs", "../forecast/baselines.mjs"],
   ["../../math-core/src/vector-core.mjs", "../math/vector-core.mjs"],
   ["../../math-core/src/matrix-core.mjs", "../math/matrix-core.mjs"],
@@ -64,13 +70,28 @@ const SPECIFIER_REWRITES = [
   ["../../retrieval-core/src/experiment.mjs", "../retrieval/experiment.mjs"],
   ["../../vision-core/src/image-ops.ts", "../vision/image-ops.ts"],
   ["../../transformer-core/src/experiment.ts", "../transformer/experiment.ts"],
+  ["../../schemas/src/worker-contract.ts", "./worker-contract.ts"],
+  ["../../module-registry/index.cjs", "./lab-registry.cjs"],
+  ["../../schemas/src/run-artifact-envelope", "./run-artifact-envelope"],
+  ["../../schemas/src/worker-contract", "./worker-contract"],
 ];
 const REWRITTEN_FILES = new Set([
   "lab-artifact-contract.ts",
   "specialized-lab-comparison.ts",
   "model-autopsy-artifact.ts",
   "model-autopsy-evaluation.ts",
+  "lab-route-capability.ts",
+  "pipeline-notebook-export.ts",
+  "local-ml.ts",
 ]);
+
+// The two type-only api/client imports use different frontend forms
+// (relative in model-autopsy-artifact, "@/" alias in local-ml), so
+// their reverse rewrites are file-scoped.
+const FILE_SCOPED_REWRITES = {
+  "model-autopsy-artifact.ts": [["../../../frontend/src/lib/api/client", "../api/client"]],
+  "local-ml.ts": [["../../../frontend/src/lib/api/client", "@/lib/api/client"]],
+};
 
 const sourceDir = path.resolve(__dirname, "../src");
 const targetDir = path.resolve(__dirname, "../../../frontend/src/lib/compute");
@@ -85,6 +106,7 @@ for (const file of FILES) {
   }
   if (REWRITTEN_FILES.has(file)) {
     for (const [from, to] of SPECIFIER_REWRITES) contents = contents.replaceAll(from, to);
+    for (const [from, to] of FILE_SCOPED_REWRITES[file] ?? []) contents = contents.replaceAll(from, to);
   }
   fs.writeFileSync(target, contents);
 }
