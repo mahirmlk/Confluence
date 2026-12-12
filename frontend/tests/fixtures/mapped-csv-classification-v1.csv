@@ -1,0 +1,27 @@
+signal left,signal right,target
+,,control
+,,event
+-2.20,-1.95,control
+-2.05,-2.10,control
+-1.90,-1.85,control
+,,control
+-2.15,-2.00,control
+-1.85,-2.15,control
+-2.10,1.90,event
+-1.95,2.10,event
+-1.85,2.00,event
+,,event
+-2.20,2.15,event
+-2.00,1.85,event
+1.90,-2.10,event
+2.10,-1.95,event
+2.00,-1.85,event
+,,event
+2.15,-2.20,event
+1.85,-2.00,event
+1.95,2.05,control
+2.15,1.90,control
+1.85,2.10,control
+,,control
+2.00,1.85,control
+2.10,2.20,control

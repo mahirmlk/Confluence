@@ -3,57 +3,174 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { getWorkflowDefinition, replayAt, type TraceSpan, type WorkflowResult } from "@/lib/agents/workflow";
+import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { GraphBuilderSection } from "./GraphBuilderSection";
 
 const template = getWorkflowDefinition();
 const presets = ["How do workflow traces work?", "Why are tool permissions fixed?", "How do bounded workflows stop?"];
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isWorkflowResult(value: unknown, runId: string): value is WorkflowResult {
+  if (!isRecord(value) || value.runId !== runId
+    || !["succeeded", "failed", "cancelled"].includes(String(value.status))
+    || typeof value.answer !== "string" || value.answer.length > 4096
+    || !Number.isFinite(value.durationMs) || (value.durationMs as number) < 0
+    || value.provenance !== "deterministic-local-simulation"
+    || !Array.isArray(value.trace) || value.trace.length > template.length) return false;
+  if (value.evidence !== null && (!isRecord(value.evidence)
+    || typeof value.evidence.id !== "string" || typeof value.evidence.title !== "string"
+    || typeof value.evidence.excerpt !== "string" || value.evidence.source !== "curated-local")) return false;
+  return value.trace.every((item, index) => {
+    if (!isRecord(item) || !isRecord(item.attributes)) return false;
+    const expected = template[index];
+    if (!expected) return false;
+    const expectedKind = expected.operation === "lookup_curated_record" ? "TOOL"
+      : expected.operation === "route_on_evidence" ? "ROUTER"
+        : expected.operation === "format_answer" ? "OUTPUT" : "CHAIN";
+    return item.schemaVersion === 1
+      && item.spanId === expected.id
+      && item.parentSpanId === expected.parent
+      && item.name === expected.operation
+      && item.spanKind === expectedKind
+      && ["ok", "error", "cancelled"].includes(String(item.status))
+      && Number.isFinite(item.startedAtMs) && Number.isFinite(item.durationMs) && (item.durationMs as number) >= 0
+      && item.attributes.sequence === index + 1
+      && (typeof item.input === "string" || isRecord(item.input));
+  });
+}
+
+function downloadJson(filename: string, contents: string) {
+  const url = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  globalThis.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+interface WorkflowArtifactContext {
+  runId: string;
+  createdAt: string;
+  query: string;
+  provenance: Record<string, unknown>;
+}
+
 export function AgentWorkflowLab() {
   const [query, setQuery] = useState(presets[0]);
   const [result, setResult] = useState<WorkflowResult | null>(null);
+  const [artifactContext, setArtifactContext] = useState<WorkflowArtifactContext | null>(null);
   const [selected, setSelected] = useState(1);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
-  const workerRef = useRef<Worker | null>(null);
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
+  const coordinatorRef = useRef<SandboxRunCoordinator | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
   const requestRef = useRef(0);
 
-  useEffect(() => () => workerRef.current?.terminate(), []);
+  const getCoordinator = () => coordinatorRef.current ?? (coordinatorRef.current = new SandboxRunCoordinator({
+    "agent-workflow": () => new Worker(new URL("../../lib/agents/agent.worker.ts", import.meta.url)),
+    "agent-evaluation": () => new Worker(new URL("../../lib/agents/evaluation.worker.ts", import.meta.url)),
+  }));
+
+  useEffect(() => () => {
+    requestRef.current++;
+    const runId = activeRunIdRef.current;
+    if (runId) void coordinatorRef.current?.cancel(runId);
+  }, []);
 
   const run = () => {
-    workerRef.current?.terminate();
-    const worker = new Worker(new URL("../../lib/agents/agent.worker.ts", import.meta.url));
-    workerRef.current = worker;
     const requestId = ++requestRef.current;
+    const activeRunId = activeRunIdRef.current;
+    if (activeRunId) void coordinatorRef.current?.cancel(activeRunId);
+    activeRunIdRef.current = null;
     setRunning(true);
-    setMessage("");
+    setMessage("Starting the local worker…");
+    setComputeEstimate(null);
     setResult(null);
-    worker.onmessage = (event: MessageEvent<{ type: string; requestId: number; result?: WorkflowResult; message?: string }>) => {
-      if (event.data.requestId !== requestRef.current) return;
-      if (event.data.type === "result" && event.data.result) {
-        setResult(event.data.result);
-        setSelected(1);
-      } else if (event.data.type === "error") setMessage(event.data.message ?? "Workflow failed safely.");
-      setRunning(false);
-      worker.terminate();
-      workerRef.current = null;
-    };
-    worker.onerror = () => {
-      setMessage("The local workflow worker could not complete this run.");
-      setRunning(false);
-      worker.terminate();
-      workerRef.current = null;
-    };
-    worker.postMessage({ type: "run", query, requestId });
+    setArtifactContext(null);
+    const runner = getCoordinator();
+    const runQuery = query;
+    const run = runner.start<{ workflow: unknown }>("agent-workflow", { query: runQuery }, (received) => {
+      if (requestId !== requestRef.current) return;
+      if (received.type === "queued") {
+        setMessage(received.message);
+        return;
+      }
+      if (received.type === "started") {
+        setMessage("The fixed local workflow is running. No model or network service is used.");
+        return;
+      }
+      if (received.type === "error") {
+        setMessage(received.message);
+        return;
+      }
+    }, (estimate) => {
+      if (requestId === requestRef.current) setComputeEstimate(estimate);
+    });
+    activeRunIdRef.current = run.runId;
+    void run.promise.then(({ result: output, provenance }) => {
+      if (requestId !== requestRef.current) return;
+      const workflow = output.workflow;
+      if (!isWorkflowResult(workflow, run.runId)
+        || provenance.algorithm !== "agent-workflow"
+        || provenance.seed !== undefined) {
+        setMessage("The local workflow result did not match its validated run contract.");
+        return;
+      }
+      setResult(workflow);
+      setArtifactContext({ runId: run.runId, createdAt: new Date().toISOString(), query: runQuery, provenance });
+      setSelected(1);
+    }).catch((error: unknown) => {
+      if (requestId !== requestRef.current) return;
+      setMessage(error instanceof DOMException && error.name === "AbortError"
+        ? "The local workflow was canceled by terminating its dedicated worker."
+        : error instanceof Error ? error.message : "The local workflow worker could not complete this run.");
+    }).finally(() => {
+      if (requestId === requestRef.current) {
+        activeRunIdRef.current = null;
+        setRunning(false);
+      }
+    });
   };
 
   const cancel = () => {
-    workerRef.current?.terminate();
-    workerRef.current = null;
+    const runId = activeRunIdRef.current;
+    if (runId) void coordinatorRef.current?.cancel(runId);
+    activeRunIdRef.current = null;
     requestRef.current += 1;
     setRunning(false);
     setMessage("Cancelled. Terminating the dedicated worker prevents any later tool calls.");
   };
 
   const selectedSpan: TraceSpan | null = result ? replayAt(result, selected) : null;
+
+  const exportRun = async () => {
+    if (!result || !artifactContext) return;
+    try {
+      const envelope = await createRunArtifactEnvelope({
+        run_id: artifactContext.runId,
+        module_id: "agent-workflow",
+        execution_mode: "deterministic-simulation",
+        created_at: artifactContext.createdAt,
+        engine_id: "SandboxAgentEngine",
+        config_field: "config",
+        provenance: artifactContext.provenance,
+        payload: { config: { query: artifactContext.query }, result },
+      });
+      downloadJson(`confluence-agent-workflow-${artifactContext.runId}.json`, JSON.stringify(envelope, null, 2));
+      setMessage("Checksummed workflow artifact downloaded with the original query, observed trace and worker provenance.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The workflow artifact could not be exported.");
+    }
+  };
+  const buildArtifact = () => createRunArtifactEnvelope({ run_id: artifactContext!.runId, module_id: "agent-workflow", execution_mode: "deterministic-simulation", created_at: artifactContext!.createdAt, engine_id: "SandboxAgentEngine", config_field: "config", provenance: artifactContext!.provenance, payload: { config: { query: artifactContext!.query }, result: result! } });
 
   return (
     <main className="mx-auto w-full max-w-6xl px-5 py-10 md:px-8">
@@ -84,10 +201,13 @@ export function AgentWorkflowLab() {
             {running && <button type="button" onClick={cancel} className="rounded-md border border-border px-4 py-2 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">Cancel</button>}
           </div>
           {message && <p role="status" className="mt-3 text-sm text-muted-foreground">{message}</p>}
+          {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
           {result && <div className="mt-5 rounded-md bg-surface p-4" aria-live="polite">
             <div className="text-xs uppercase tracking-wide text-muted-foreground">Observed output · {result.status}</div>
             <p className="mt-2 text-sm leading-6">{result.answer}</p>
             {result.evidence && <p className="mt-2 text-xs text-muted-foreground">Source: {result.evidence.title} · curated local record · {result.evidence.id}</p>}
+            <button type="button" onClick={() => void exportRun()} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export checksummed trace JSON</button>
+            {artifactContext && <SaveGuestLabArtifactButton buildEnvelope={buildArtifact} title="Agent workflow" />}
           </div>}
         </div>
 
@@ -135,6 +255,8 @@ export function AgentWorkflowLab() {
         </div>
       </section>
 
+      <GraphBuilderSection />
+
       <section className="mt-6 grid gap-5 md:grid-cols-2">
         <article className="rounded-lg border border-border p-5">
           <h2 className="font-semibold">What this experiment teaches</h2>
@@ -144,7 +266,7 @@ export function AgentWorkflowLab() {
         <article className="rounded-lg border border-border p-5">
           <h2 className="font-semibold">Evidence and limitations</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">The result comes from four executed nodes: query normalization, allowlisted lookup, evidence routing and output formatting. Step timing is measured by the worker clock; token use and provider cost are not applicable because no model provider runs.</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">This first slice is a fixed linear template. It does not claim to implement approval flows, retrieval, retries, an editable graph, remote tools or server-side authorization.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">The fixed workflow above is a linear template; the editable graph builder below it adds templates (router, plan-execute, evaluator-retry), approval gates, and bounded retries over the same engine. It still does not implement remote tools, server-side authorization, or a hosted model — execution is a deterministic local simulation.</p>
         </article>
       </section>
     </main>

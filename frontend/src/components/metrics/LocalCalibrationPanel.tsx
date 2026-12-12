@@ -11,6 +11,7 @@ const yPoint = (value: number) => CHART.top + (1 - value) * CHART.size;
 export function LocalCalibrationPanel({
   result,
   provenance,
+  inputDescription,
   bins,
   loading,
   error,
@@ -21,6 +22,7 @@ export function LocalCalibrationPanel({
 }: {
   result: LocalCalibrationResult | null;
   provenance: LocalRuntimeProvenance | null;
+  inputDescription: string;
   bins: number;
   loading: boolean;
   error: string;
@@ -52,7 +54,7 @@ export function LocalCalibrationPanel({
       <div>
         <h2 id="local-calibration-title" className="text-sm font-semibold text-foreground">Reliability · local holdout</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          The model is refit on 75% of the seeded blobs data. The untouched 25% holdout supplies each point: predicted probability for class {result?.positive_class ?? "1"} on the horizontal axis and observed class frequency on the vertical axis. The diagonal is the ideal reference, not a fitted result.
+          The model is refit on 75% of {inputDescription}. The untouched 25% holdout supplies each point: predicted probability for class {result?.positive_class ?? "1"} on the horizontal axis and observed class frequency on the vertical axis. The diagonal is the ideal reference, not a fitted result.
         </p>
       </div>
 

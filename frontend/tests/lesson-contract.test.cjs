@@ -36,6 +36,193 @@ test("contract reports all missing learning sections in one pass", () => {
   assert.equal(issues.length >= 4, true);
 });
 
+test("regression metrics explain the out-of-fold evaluation boundary", () => {
+  const metrics = fs.readFileSync(path.join(__dirname, "../src/components/metrics/RegressionMetricsDashboard.tsx"), "utf8");
+  assert.match(metrics, /Regression Metrics\{local \? " · local" : ""\}/u);
+  assert.match(metrics, /Each prediction is out of fold; this is not an independent final test set/u);
+  assert.match(metrics, /five folds are not five independent datasets/u);
+});
+
+test("classification metrics explain cross-validation and keep unsupported local cases on-device", () => {
+  const metrics = fs.readFileSync(path.join(__dirname, "../src/components/metrics/MetricsDashboard.tsx"), "utf8");
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  assert.match(metrics, /at most five folds; each prediction comes from a fold that did not train on that row/u);
+  assert.match(metrics, /not an untouched final test set/u);
+  assert.match(page, /Local classification metrics support the nine seeded synthetic datasets and 13 bounded classifiers\. Select Run with server explicitly/u);
+});
+
+test("explicit FastAPI metrics paths clear stale output and expose generation-guarded status", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const classHandler = page.slice(page.indexOf("const fetchClassMetrics = useCallback"), page.indexOf("const fetchRegMetrics = useCallback"));
+  const classLocal = classHandler.slice(classHandler.indexOf("if (localFirstMode && localFirstEligible"), classHandler.lastIndexOf("legacyMetricsControllerRef.current?.abort()"));
+  const classServer = classHandler.slice(classHandler.lastIndexOf("    const generation = ++localMetricsGenerationRef.current;"));
+  const regressionHandler = page.slice(page.indexOf("const fetchRegMetrics = useCallback"), page.indexOf("const fetchClustMetrics = useCallback"));
+  const regressionLocal = regressionHandler.slice(regressionHandler.indexOf("if (localFirstMode && localFirstEligible"), regressionHandler.lastIndexOf("legacyMetricsControllerRef.current?.abort()"));
+  const regressionServer = regressionHandler.slice(regressionHandler.lastIndexOf("    const generation = ++localMetricsGenerationRef.current;"));
+
+  for (const [localBranch, serverBranch, route, setter] of [
+    [classLocal, classServer, "getClassificationMetrics", "setClassMetrics"],
+    [regressionLocal, regressionServer, "getRegressionMetrics", "setRegMetrics"],
+  ]) {
+    assert.match(localBranch, /catch \(error\)[\s\S]*?generation === localMetricsGenerationRef\.current[\s\S]*?setLocalMetricsError/u);
+    assert.match(localBranch, /finally[\s\S]*?if \(generation === localMetricsGenerationRef\.current\) setLocalMetricsLoading\(false\)/u);
+    assert.doesNotMatch(localBranch, /console\.error/u);
+    assert.match(serverBranch, new RegExp(`await ${route}\\(`, "u"));
+    assert.match(serverBranch, new RegExp(`${setter}\\(null\\)`, "u"));
+    assert.match(serverBranch, /setLocalMetricsLoading\(true\)/u);
+    assert.match(serverBranch, /setActivePanel\("metrics"\)/u);
+    assert.ok(serverBranch.indexOf(`${setter}(null)`) < serverBranch.indexOf(`await ${route}(`));
+    assert.ok(serverBranch.indexOf("setLocalMetricsLoading(true)") < serverBranch.indexOf(`await ${route}(`));
+    assert.ok(serverBranch.indexOf('setActivePanel("metrics")') < serverBranch.indexOf(`await ${route}(`));
+    assert.match(serverBranch, /if \(generation === localMetricsGenerationRef\.current\)\s*\{\s*\w+\(data\)/u);
+    assert.match(serverBranch, /finally[\s\S]*?if \(generation === localMetricsGenerationRef\.current\) setLocalMetricsLoading\(false\)/u);
+    assert.doesNotMatch(serverBranch, /console\.error/u);
+  }
+  assert.match(classServer, /getClassificationMetrics\([\s\S]*?controller\.signal/u);
+  assert.match(regressionServer, /getRegressionMetrics\([\s\S]*?controller\.signal/u);
+  assert.match(classServer, /catch \(err\)[\s\S]*?!controller\.signal\.aborted/u);
+  assert.match(regressionServer, /catch \(err\)[\s\S]*?!controller\.signal\.aborted/u);
+  assert.match(page, /Classification evaluation unavailable: \{localMetricsError\}/u);
+  assert.match(page, /Legacy FastAPI classification metrics (?:completed|failed)/u);
+  assert.match(page, /Legacy FastAPI regression metrics (?:completed|failed)/u);
+});
+
+test("remaining explicit FastAPI analysis paths surface failures instead of logging only", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const api = fs.readFileSync(path.join(__dirname, "../src/lib/api/client.ts"), "utf8");
+  const spans = [
+    ["fetchCV", "fetchCoef"],
+    ["fetchCoef", "fetchLC"],
+    ["fetchLC", "fetchRegLC"],
+    ["fetchRegLC", "fetchRegCV"],
+    ["fetchRegCV", "fetchElbow"],
+    ["fetchDecisionPath", null],
+  ];
+
+  assert.match(page, /const runLegacyAnalysis = useCallback[\s\S]*?setAnalysisProgress\(`Running the explicitly selected legacy FastAPI[\s\S]*?catch \(error\)[\s\S]*?setAnalysisError[\s\S]*?finally[\s\S]*?setAnalysisLoading\(false\)/u);
+  assert.match(page, /request: \(signal: AbortSignal\) => Promise<T>/u);
+  assert.match(page, /const value = await request\(controller\.signal\)/u);
+  assert.match(page, /legacyAnalysisControllerRef\.current\?\.abort\(\)/u);
+  for (const route of ["/api/classification/cross-validation", "/api/classification/coefficients", "/api/classification/learning-curve", "/api/regression/cross-validation", "/api/regression/learning-curve", "/api/classification/decision-path"]) {
+    assert.ok(api.includes(`"${route}", request, { signal }`), `${route} should accept cancellation`);
+  }
+  for (const [start, end] of spans) {
+    const startAt = page.indexOf(`const ${start} = useCallback`);
+    const endAt = end ? page.indexOf(`const ${end} = useCallback`, startAt) : page.indexOf("  useEffect(() => {", startAt);
+    const handler = page.slice(startAt, endAt);
+    assert.match(handler, /runLegacyAnalysis\(/u, `${start} should use the visible legacy analysis contract`);
+    assert.doesNotMatch(handler, /console\.error\(err\)/u, `${start} should not hide errors in the console`);
+  }
+});
+
+test("explicit server-backed runs report request failures in the workspace", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const runHandler = page.slice(page.indexOf("const fetchPrediction = useCallback"), page.indexOf("const runLocalCsvPreview = useCallback"));
+  assert.match(runHandler, /setServerError\(""\)/u);
+  assert.match(runHandler, /else setServerError\(err instanceof Error/u);
+  assert.doesNotMatch(runHandler, /console\.error\(err\)/u);
+  assert.match(page, /The explicitly selected legacy server run failed: \{serverError\}/u);
+  assert.match(page, /Send custom points to legacy server API/u);
+  assert.match(page, /if \(!res\.ok\)[\s\S]*?invalid dataset reference[\s\S]*?setServerError/u);
+});
+
+test("restoring a saved configuration cancels all prior-config evaluation handles", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const configEffectStart = page.search(/useLayoutEffect\(\(\) => \{\r?\n\s*if \(previousPreviewConfigKeyRef\.current === previewConfigKey\) return;/u);
+  assert.notEqual(configEffectStart, -1, "config-change invalidation effect should be present");
+  const configEffect = page.slice(configEffectStart);
+  const replayGuard = configEffect.indexOf("if (replayAutoFetchKeyRef.current === previewConfigKey) return;");
+  assert.ok(replayGuard > 0, "config effect should retain the saved replay shortcut");
+  const beforeReplay = configEffect.slice(0, replayGuard);
+  for (const handle of [
+    "legacyMetricsControllerRef.current?.abort()",
+    "elbowAbortRef.current?.abort()",
+    "legacyAnalysisControllerRef.current?.abort()",
+    "cancelLocalRequest(analysisRequestRef.current)",
+    "cancelLocalRequest(localMetricsRequestRef.current)",
+    "cancelLocalRequest(localRequestRef.current)",
+    "cancelLocalRequest(explainRequestRef.current)",
+    "cancelLocalRequest(permutationRequestRef.current)",
+    "cancelLocalRequest(calibrationRequestRef.current)",
+    "cancelLocalRequest(fairnessRequestRef.current)",
+    "cancelLocalRequest(robustnessRequestRef.current)",
+  ]) {
+    assert.ok(beforeReplay.includes(handle), `${handle} must be invalidated before replay returns`);
+  }
+  for (const generation of ["analysisGenerationRef", "localMetricsGenerationRef", "explainGenerationRef", "permutationGenerationRef", "calibrationGenerationRef", "fairnessGenerationRef", "robustnessGenerationRef"]) {
+    assert.ok(beforeReplay.includes(`${generation}.current++`), `${generation} must ignore any late response`);
+  }
+
+  const restoreConfig = page.slice(page.indexOf("const restoreGuestConfig = (config: GuestRunConfig)"), page.indexOf("const guestRunConfig: GuestRunConfig", page.indexOf("const restoreGuestConfig = (config: GuestRunConfig)")));
+  for (const output of ["setClassMetrics(null)", "setRegMetrics(null)", "setClustMetrics(null)", "setCvResult(null)", "setLcResult(null)", "setCoefResult(null)", "setDpResult(null)", "setElbowResult(null)", "setLocalHeldoutMetrics(null)", "setExplainResult(null)", "setExplainProvenance(null)", "setPermutationImportance(null)", "setCalibrationResult(null)", "setFairnessResult(null)", "setRobustnessResult(null)", "setLocalComputeEstimate(null)"]) {
+    assert.ok(restoreConfig.includes(output), `${output} should be cleared when draft settings are restored`);
+  }
+
+  const pointChangeStart = page.indexOf("const handleCustomPointsChange = useCallback");
+  const pointChangeEnd = page.indexOf("const [localCsvInput", pointChangeStart);
+  const pointChange = page.slice(pointChangeStart, pointChangeEnd);
+  assert.match(pointChange, /localMetricsGenerationRef\.current\+\+/u);
+  assert.match(pointChange, /cancelLocalRequest\(localMetricsRequestRef\.current\)/u);
+  assert.match(pointChange, /setLocalMetricsLoading\(false\)/u);
+});
+
+test("regression learning curves and fold metrics use bounded local worker routes", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+  const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/regression.py"), "utf8");
+  const foldView = fs.readFileSync(path.join(__dirname, "../src/components/metrics/RegressionCrossValidationView.tsx"), "utf8");
+  assert.match(page, /operation: "regression-learning-curve"/u);
+  assert.match(page, /runCataloguedLocal<LearningCurveResponse>/u);
+  assert.match(page, /operation: "regression-cross-validation"/u);
+  assert.match(page, /runCataloguedLocal<RegressionCrossValidationResponse>/u);
+  assert.match(page, /Select the server run mode explicitly/u);
+  assert.match(worker, /compute_regression_learning_curve_from_data/u);
+  assert.match(worker, /compute_regression_cross_validation_from_data/u);
+  assert.match(core, /KFold\(n_splits=int\(n_folds\), shuffle=True, random_state=int\(random_state\)\)/u);
+  assert.match(foldView, /folds overlap in training data and are not independent datasets/u);
+  assert.match(foldView, /mean squared error/i);
+});
+
+test("classification learning curves route locally only within reviewed bounds", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+  const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
+  assert.match(page, /operation: "classification-learning-curve"/u);
+  assert.match(page, /runCataloguedLocal<LearningCurveResponse>/u);
+  assert.match(page, /localClassificationLearningCurveLimitReason/u);
+  assert.match(page, /Select the server run mode explicitly to use the legacy API/u);
+  assert.match(worker, /compute_classification_learning_curve_from_data/u);
+  assert.match(core, /StratifiedKFold\(n_splits=split_count, shuffle=True, random_state=42\)/u);
+});
+
+test("classification cross-validation preserves measured fold surfaces and labels local results", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+  const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
+  const view = fs.readFileSync(path.join(__dirname, "../src/components/metrics/CrossValidationView.tsx"), "utf8");
+  assert.match(page, /operation: "classification-cross-validation"/u);
+  assert.match(page, /runCataloguedLocal<ClassificationCrossValidationResponse>/u);
+  assert.match(page, /localClassificationCrossValidationLimitReason/u);
+  assert.match(worker, /compute_classification_cross_validation_from_data/u);
+  assert.match(core, /contour_extractor=|contour_extractor\(/u);
+  assert.match(view, /Each accuracy uses only its held-out fold/u);
+  assert.match(view, /Cross-Validation\{local \? " · local" : ""\}/u);
+});
+
+test("classifier coefficient summaries preserve the fitted model and explain unavailable terms", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
+  const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
+  const view = fs.readFileSync(path.join(__dirname, "../src/components/metrics/CoefficientInspector.tsx"), "utf8");
+  assert.match(page, /operation: "classification-coefficients"/u);
+  assert.match(page, /runCataloguedLocal<CoefficientResponse>/u);
+  assert.match(page, /localClassificationCoefficientsLimitReason/u);
+  assert.match(worker, /compute_classification_coefficients_from_data/u);
+  assert.match(core, /feature_importances_/u);
+  assert.match(view, /does not expose coefficients or impurity-based feature importances/u);
+  assert.match(view, /local \? " · local" : ""/u);
+});
+
 test("contract catches links that point at no rendered experiment view", () => {
   const invalidLink = structuredClone(lesson);
   invalidLink.links[0].view = "future-placeholder";
@@ -47,6 +234,15 @@ test("every lesson deep link has a matching rendered anchor in the neural route"
   const page = fs.readFileSync(path.join(__dirname, "../src/app/labs/neural/NeuralLab.tsx"), "utf8");
   const renderedIds = [...page.matchAll(/id="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(validateLessonManifest(lesson, { viewIds: renderedIds }), []);
+  assert.match(page, /createRunArtifactEnvelope/u);
+  assert.match(page, /module_id: "neural-network"/u);
+  assert.match(page, /config: completedConfig/u, "the export must preserve the config used for the completed run");
+  assert.match(page, /selected_epoch: selectedSnapshot\.epoch/u);
+  assert.match(page, /disabled=\{!exportAvailable\}/u, "partial or canceled checkpoints must not be exported as completed runs");
+  assert.match(page, /new ComputeEngineRegistry\(\)/u, "the neural route must use the shared engine registry");
+  assert.match(page, /new TensorFlowEngine\(/u, "the neural route must use the local TensorFlow engine");
+  assert.match(page, /checkpoint_kind === "epoch"/u, "the chart must consume measured checkpoint events");
+  assert.match(page, /attemptId,/u, "the neural run must retain its bounded attempt identity");
 });
 
 test("malformed step values are reported instead of throwing", () => {
@@ -83,4 +279,58 @@ test("logistic lesson is wired to the existing fixed Pyodide worker and shared P
   assert.match(worker, /prepare_logistic_visualization_features/);
   assert.match(pythonDataset, /random_state=42/);
   assert.match(pythonEstimator, /LogisticRegression\(/);
+});
+
+test("Gaussian Process uncertainty lesson describes and displays measured posterior standard deviation", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const help = fs.readFileSync(path.join(__dirname, "../src/components/controls/HelpPanel.tsx"), "utf8");
+  const diagrams = fs.readFileSync(path.join(__dirname, "../src/components/algorithms/diagrams.tsx"), "utf8");
+  assert.match(page, /grid=\{result\.uncertainty_grid\}/u);
+  assert.match(page, /Measured standard deviation range/u);
+  assert.match(page, /not a calibrated coverage guarantee or observation-noise interval/u);
+  assert.match(help, /latent-function standard deviation/u);
+  assert.match(help, /not a calibrated coverage guarantee/u);
+  assert.match(diagrams, /Illustration: a Gaussian Process gives a posterior distribution over functions; its uncertainty reflects model assumptions and is not a calibrated coverage guarantee by itself/u);
+  assert.doesNotMatch(diagrams, /calibrated uncertainty estimates/u);
+});
+
+test("algorithm encyclopedia distinguishes model probability estimates and neighbor vote share from calibration or confidence", () => {
+  const algorithms = fs.readFileSync(path.join(__dirname, "../src/app/algorithms/page.tsx"), "utf8");
+  assert.match(algorithms, /Maps linear scores to model-estimated class probabilities; calibration must be checked on held-out data/u);
+  assert.match(algorithms, /That estimate is not necessarily calibrated/u);
+  assert.match(algorithms, /learned associations in this model, not causal effects/u);
+  assert.match(algorithms, /A small set of key settings, including regularization strength C, can be tuned/u);
+  assert.doesNotMatch(algorithms, /Outputs calibrated probabilities/u);
+  assert.doesNotMatch(algorithms, /No tuning hyperparameters/u);
+  assert.match(algorithms, /80% neighbor vote share—not necessarily an 80% probability/u);
+  assert.doesNotMatch(algorithms, /80% confidence/u);
+  assert.match(algorithms, /Calibration is not guaranteed: check it by comparing predicted probabilities with observed frequencies on held-out data/u);
+});
+
+test("kernel, boosting, Naive Bayes, and linear-regression lessons state their scientific limits", () => {
+  const algorithms = fs.readFileSync(path.join(__dirname, "../src/app/algorithms/page.tsx"), "utf8");
+  assert.match(algorithms, /Small moves to non-support points that keep them outside the margin do not change that boundary/u);
+  assert.doesNotMatch(algorithms, /All other points can be moved freely/u);
+  assert.match(algorithms, /A separating boundary is not guaranteed when duplicate inputs have conflicting labels/u);
+  assert.match(algorithms, /does not guarantee separation or clinical validity/u);
+  assert.match(algorithms, /its training objective is convex and has a mathematical global optimum; this does not guarantee a numerical solver reaches the exact optimum/u);
+  assert.match(algorithms, /not a calibrated confidence or probability/u);
+  assert.match(algorithms, /feature-space dimension grows combinatorially with the original feature count and degree; it is not simply d/u);
+  assert.match(algorithms, /does not guarantee detection of unseen poses or occlusions/u);
+  assert.match(algorithms, /Each learner's vote weight is derived from its training error/u);
+  assert.match(algorithms, /good class ranking is not guaranteed/u);
+  assert.match(algorithms, /Gaussian errors are not required for BLUE/u);
+  assert.match(algorithms, /does not show that adding a bedroom causes a \$20K increase/u);
+  assert.match(algorithms, /if XᵀX is invertible: w\* = \(XᵀX\)⁻¹Xᵀy; otherwise solve by least squares/u);
+  assert.doesNotMatch(algorithms, /Statistical inference \(confidence intervals, p-values\)/u);
+});
+
+test("MLP regression lesson exposes the existing seeded estimator and local caps", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const help = fs.readFileSync(path.join(__dirname, "../src/components/controls/HelpPanel.tsx"), "utf8");
+  const guestRuns = fs.readFileSync(path.join(__dirname, "../src/lib/workspace/guest-runs.ts"), "utf8");
+  assert.match(guestRuns, /MLPRegressor\(hidden_layer_sizes=\(\$\{h\.hidden_layer_sizes\},\), max_iter=500, random_state=42\)/u);
+  assert.match(page, /MLP Regressor learns a one-hidden-layer nonlinear mapping over 500 iterations/u);
+  assert.match(help, /MLP Regressor: Hidden Width/u);
+  assert.match(help, /not a guarantee that training converged to a global optimum/u);
 });

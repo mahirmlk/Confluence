@@ -1,0 +1,20 @@
+{
+  "name": "@confluence/vision-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Vision primitives: grayscale image ops, bounding-box IoU/NMS/detection evaluation, ViT patch mechanics, and authored-feature multimodal retrieval.",
+  "exports": {
+    "./image-ops": "./src/image-ops.ts",
+    "./detection-core": "./src/detection-core.mjs",
+    "./vit-core": "./src/vit-core.mjs",
+    "./multimodal-core": "./src/multimodal-core.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-vision-core.cjs",
+    "test": "node --experimental-strip-types --test tests/vision-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

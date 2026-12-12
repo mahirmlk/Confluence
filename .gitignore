@@ -29,6 +29,7 @@ Thumbs.db
 
 # Node (root level)
 node_modules/
+/api/cloud-openapi.generated.json
 
 # TypeScript
 *.tsbuildinfo

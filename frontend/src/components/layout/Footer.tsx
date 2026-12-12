@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { API_URL } from "@/lib/config";
+import { AnalyticsConsentControl } from "@/components/privacy/AnalyticsConsentControl";
 
 const FOOTER_COLUMNS: { heading: string; links: { label: string; href: string }[] }[] = [
   {
@@ -64,44 +63,34 @@ const SOCIAL_LINKS = [
 
 export function Footer() {
   const year = new Date().getFullYear();
-  const [systemOk, setSystemOk] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`${API_URL}/health`, { cache: "no-store" })
-      .then((res) => {
-        if (!cancelled) setSystemOk(res.ok);
-      })
-      .catch(() => {
-        if (!cancelled) setSystemOk(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   return (
-    <footer className="border-t border-border bg-background">
+    <footer className="border-t border-border bg-surface">
       <div className="page-shell pt-16 max-md:pt-12 md:pt-20">
         <div className="grid gap-12 lg:grid-cols-[1.3fr_2fr]">
           {/* Brand + status */}
           <div>
-            <p className="font-display text-[15px] font-extrabold tracking-[-0.01em] text-foreground">
-              CONFLUENCE
+            <p className="flex items-center gap-2.5 font-display text-[17px] font-bold tracking-[var(--tracking-display)] text-foreground">
+              <svg width="22" height="22" viewBox="0 0 26 26" fill="none" aria-hidden="true" className="shrink-0">
+                <path d="M2 5 C8 5, 10 10, 13 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M2 13 L13 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M2 21 C8 21, 10 16, 13 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                <circle cx="20" cy="13" r="3.2" fill="currentColor" />
+              </svg>
+              Confluence
             </p>
             <p className="font-ui mt-4 max-w-xs text-[0.9rem] max-md:text-base leading-relaxed text-muted-foreground">
-              An interactive visualization platform powered by real
-              scikit-learn computation. Explore decision boundaries, compare
-              algorithms, and watch models train step by step.
+              Explore supported experiments computed in your browser, inspect the evidence, and keep guest runs on this device. Account sync is a separate, explicit action.
             </p>
-            <p className="font-mono mt-6 inline-flex items-center gap-2.5 border border-border bg-surface px-3.5 py-2 text-[11px] tracking-[0.12em] text-muted-foreground uppercase" style={{ borderRadius: 999 }} role="status" aria-live="polite">
-              <span className={`inline-block h-1.5 w-1.5 rounded-full ${systemOk === null ? "animate-pulse bg-amber-500" : systemOk ? "bg-[#16a34a]" : "bg-red-500"}`} />
-              {systemOk === null ? "Checking API health" : systemOk ? "API reachable" : "API unavailable · local labs available"}
+            <p className="font-ui mt-6 inline-flex items-center gap-2.5 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium text-muted-foreground shadow-hairline">
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-status-ok" aria-hidden="true" />
+              Local compute · supported experiments
             </p>
+            <AnalyticsConsentControl />
             <div className="mt-6 flex items-center gap-2.5">
               {SOCIAL_LINKS.map((s) => (
                 <a
@@ -110,8 +99,7 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={s.label}
-                  className="flex h-9 w-9 max-md:h-11 max-md:w-11 items-center justify-center border border-border text-muted-foreground transition-colors duration-150 hover:border-[#1b1b1b] hover:text-foreground"
-                  style={{ borderRadius: 4 }}
+                  className="flex h-9 w-9 max-md:h-11 max-md:w-11 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-hairline transition-[border-color,background-color,color] duration-150 hover:border-foreground/40 hover:text-foreground"
                 >
                   {s.icon}
                 </a>
@@ -129,7 +117,7 @@ export function Footer() {
                     <li key={link.label}>
                       <Link
                         href={link.href}
-                        className="font-ui text-[0.9rem] max-md:text-base text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                        className="font-ui text-[0.9rem] max-md:text-base text-muted-foreground transition-colors duration-150 hover:text-foreground hover:underline hover:decoration-border-strong hover:underline-offset-4"
                       >
                         {link.label}
                       </Link>
@@ -144,7 +132,7 @@ export function Footer() {
         {/* Giant wordmark */}
         <div aria-hidden="true" className="mt-16 overflow-hidden select-none md:mt-20">
           <p
-            className="font-display bg-gradient-to-b from-[#6e6e73] via-[#2e2e33] to-[#0a0a0b] bg-clip-text text-center text-[13.5vw] leading-[0.85] font-extrabold tracking-[-0.05em] text-transparent lg:text-[10rem]"
+            className="footer-wordmark font-display text-center text-[13.5vw] leading-[0.85] font-extrabold tracking-[-0.05em] lg:text-[10rem]"
           >
             CONFLUENCE
           </p>
@@ -156,7 +144,7 @@ export function Footer() {
             Built for learning how ML actually works.
           </p>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <p className="font-mono text-xs text-muted-foreground">
+            <p className="font-ui text-xs text-muted-foreground">
               © {year} Confluence ·{" "}
               <a
                 href="https://www.mahirmalik.in/"
@@ -171,7 +159,7 @@ export function Footer() {
             <button
               type="button"
               onClick={scrollToTop}
-              className="font-mono group inline-flex items-center gap-2 text-xs tracking-[0.1em] text-muted-foreground uppercase transition-colors hover:text-foreground"
+              className="font-ui group inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
             >
               Back to top
               <span aria-hidden="true" className="inline-block transition-transform duration-150 group-hover:-translate-y-0.5">

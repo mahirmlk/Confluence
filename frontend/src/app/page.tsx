@@ -12,7 +12,7 @@ import { FinalCTA } from "@/components/landing/FinalCTA";
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="landing-tint min-h-screen overflow-x-clip text-foreground">
       <Navbar />
       <main id="main">
         <Hero />

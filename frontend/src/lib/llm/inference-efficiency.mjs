@@ -17,6 +17,12 @@ const LIMITS = {
   ffnMultiplier: [2, 8],
   tileSize: [8, 256],
 };
+const CONFIG_KEYS = [
+  "hiddenSize", "layers", "queryHeads", "kvHeads", "batchSize", "promptTokens",
+  "generatedTokens", "vocabularySize", "ffnMultiplier", "tileSize",
+];
+
+export const INFERENCE_EFFICIENCY_CONTENT_VERSION = "p3-llm04-01";
 
 function boundedInteger(name, value) {
   const [minimum, maximum] = LIMITS[name];
@@ -26,7 +32,12 @@ function boundedInteger(name, value) {
 }
 
 export function validateEfficiencyConfig(config) {
-  if (!config || typeof config !== "object") throw new TypeError("A model configuration is required.");
+  if (!config || typeof config !== "object" || Array.isArray(config)
+    || Object.getPrototypeOf(config) !== Object.prototype
+    || Object.keys(config).length !== CONFIG_KEYS.length
+    || CONFIG_KEYS.some((key) => !Object.hasOwn(config, key))) {
+    throw new TypeError("A complete plain model configuration is required.");
+  }
   for (const key of Object.keys(LIMITS)) boundedInteger(key, config[key]);
   if (!Number.isInteger(config.kvHeads) || config.kvHeads < 1 || config.kvHeads > config.queryHeads) {
     throw new RangeError("kvHeads must be an integer from 1 to queryHeads.");
@@ -140,6 +151,17 @@ export function estimateEfficiency(configInput) {
     causalTileCount,
     precisions,
   };
+}
+
+/** Convert exact integer estimates into portable decimal strings for JSON artifacts. */
+export function serializeEfficiencyEstimate(estimate) {
+  const convert = (value) => {
+    if (typeof value === "bigint") return value.toString(10);
+    if (Array.isArray(value)) return value.map(convert);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, convert(item)]));
+    return value;
+  };
+  return convert(estimate);
 }
 
 export function estimateMemoryAtPrecision(estimate, precisionId) {

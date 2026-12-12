@@ -16,14 +16,16 @@ export function MetricCard({ label, value, format = "decimal" }: MetricCardProps
     : value.toFixed(4);
 
   return (
-    <div className="rounded-lg border border-border bg-card p-3">
+    <div className="rounded-lg border border-border bg-card p-3 transition-colors duration-150 hover:border-[var(--border-strong)] motion-reduce:transition-none">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="text-lg font-mono font-semibold text-foreground">{display}</div>
+      <div className="text-lg font-mono font-semibold tabular-nums text-foreground">{display}</div>
     </div>
   );
 }
 
 interface MetricsDashboardProps {
+  local?: boolean;
+  datasetName?: string;
   metrics?: {
     accuracy: number;
     precision: number;
@@ -35,7 +37,7 @@ interface MetricsDashboardProps {
   };
 }
 
-export function MetricsDashboard({ metrics }: MetricsDashboardProps) {
+export function MetricsDashboard({ metrics, local = false, datasetName = "selected dataset" }: MetricsDashboardProps) {
   if (!metrics) return null;
 
   const { confusion_matrix, roc_curve } = metrics;
@@ -50,7 +52,13 @@ export function MetricsDashboard({ metrics }: MetricsDashboardProps) {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-sm font-semibold text-foreground">Metrics</h2>
+      <div>
+        <h2 className="text-sm font-semibold text-foreground">Metrics{local ? " · local" : ""}</h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          {local ? `Computed in this browser for ${datasetName}. ` : "Computed for the selected classification dataset. "}
+          Scores use stratified cross-validation with at most five folds; each prediction comes from a fold that did not train on that row. The folds are not independent datasets, and this is not an untouched final test set.
+        </p>
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <MetricCard label="Accuracy" value={metrics.accuracy} format="percent" />
         <MetricCard label="Precision" value={metrics.precision} format="percent" />
@@ -77,9 +85,11 @@ export function MetricsDashboard({ metrics }: MetricsDashboardProps) {
                     {row.map((val, j) => (
                       <td
                         key={j}
-                        className={`px-3 py-1 text-center font-bold ${
-                          i === j ? "text-green-500" : "text-red-400"
-                        }`}
+                        className="px-3 py-1 text-center font-bold tabular-nums"
+                        style={{
+                          color: i === j ? "var(--data-green)" : "var(--data-red)",
+                          backgroundColor: i === j ? "color-mix(in oklch, var(--data-green) 10%, transparent)" : "color-mix(in oklch, var(--data-red) 7%, transparent)",
+                        }}
                       >
                         {val}
                       </td>
@@ -96,10 +106,10 @@ export function MetricsDashboard({ metrics }: MetricsDashboardProps) {
           <h3 className="text-xs font-medium text-foreground mb-2">
             ROC Curve{roc_curve.average === "micro" ? " (micro-average)" : ""} {auc !== undefined && `(AUC = ${auc.toFixed(3)})`}
           </h3>
-          <svg viewBox="0 0 200 200" className="w-full max-w-[200px] mx-auto">
+          <svg viewBox="0 0 200 200" className="w-full max-w-[200px] mx-auto" role="img" aria-label={`ROC curve${auc !== undefined ? `, AUC = ${auc.toFixed(3)}` : ""}. Dashed diagonal is chance performance.`}>
             <line x1="20" y1="180" x2="180" y2="180" stroke="var(--border)" strokeWidth="0.5" />
             <line x1="20" y1="180" x2="20" y2="20" stroke="var(--border)" strokeWidth="0.5" />
-            <line x1="20" y1="180" x2="180" y2="20" stroke="gray" strokeWidth="0.5" strokeDasharray="4" />
+            <line x1="20" y1="180" x2="180" y2="20" stroke="var(--muted-foreground)" strokeWidth="0.5" strokeDasharray="4" />
             <polyline
               points={roc_curve.fpr.map((f, i) => {
                 const x = 20 + f * 160;
@@ -107,9 +117,10 @@ export function MetricsDashboard({ metrics }: MetricsDashboardProps) {
                 return `${x},${y}`;
               }).join(" ")}
               fill="none"
-              stroke="#3b82f6"
+              stroke="var(--data-blue)"
               strokeWidth="2"
             />
+            {roc_curve.fpr.length > 0 && <circle cx={20 + roc_curve.fpr[roc_curve.fpr.length - 1] * 160} cy={180 - roc_curve.tpr[roc_curve.tpr.length - 1] * 160} r="2.5" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1" pointerEvents="none" />}
           </svg>
         </div>
       )}

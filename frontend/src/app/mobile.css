@@ -60,7 +60,7 @@
   }
   .mono-label {
     font-size: 0.7rem;
-    letter-spacing: 0.16em;
+    letter-spacing: normal;
     white-space: normal;
   }
   .eyebrow {
@@ -158,6 +158,29 @@
     border-left: 0 !important;
     border-right: 0 !important;
     border-bottom: 0 !important;
+  }
+
+  /* Local analysis inspector: a viewport-anchored, scrollable mobile sheet. */
+  .mobile-analysis-inspector {
+    position: fixed !important;
+    inset: auto 0 0 !important;
+    width: 100% !important;
+    max-height: min(72dvh, calc(100dvh - env(safe-area-inset-top, 0px))) !important;
+    border-radius: 16px 16px 0 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)) !important;
+    overscroll-behavior: contain;
+    transform: translateY(0);
+    transition: transform 180ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mobile-analysis-inspector {
+      transform: none;
+      transition: none;
+    }
   }
 
   /* Larger touch targets for sliders on mobile */

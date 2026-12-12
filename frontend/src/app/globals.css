@@ -1,11 +1,25 @@
+/*
+  Hallmark · foundation pass — existing-design refinement, not a full redesign.
+  stamp: shape foundation-tokens · genre modern-minimal · theme Confluence neutral editorial (preserved)
+  critique: tokens existed, but chrome hardcoded black/white literals, there was no
+  elevation/shadow scale, no overflow-x clip, the hero secondary line was invisible in
+  dark mode, and focus/hover states were ad-hoc per component.
+  waive: middle-dot meta strings retained where contract tests assert the exact
+  strings; landing viz blues left for the chart pass. Labels are sentence case,
+  untracked body face per owner direction (authored uppercase strings elsewhere
+  now render as authored).
+*/
 @import "tailwindcss";
 
 :root {
-  /* Use platform fonts so builds and first paint never depend on Google Fonts. */
-  --font-geist-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-geist-mono: ui-monospace, "Cascadia Code", "Segoe UI Mono", monospace;
-  --font-inter: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-inter-tight: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* Apple-like system type (owner direction): platform stack only — no webfont
+     downloads, so offline/local builds and first paint never depend on a CDN.
+     Variable names preserved; values retuned to the SF/system stack. */
+  --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  --font-geist-sans: var(--font-system);
+  --font-geist-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-inter: var(--font-system);
+  --font-inter-tight: var(--font-system);
 
   /* ── Light (default): neutral editorial system (design.md §4) ── */
   --background:         #ffffff;   /* Pure white page */
@@ -27,7 +41,34 @@
   --accent-foreground:  #171719;
   --destructive:        #dc2626;
   --ring:               #171719;
-  --radius:             4px;       /* Small-radius vocabulary */
+  --radius:             12px;      /* Generous Apple-like base; sm/md/lg/xl derive from it */
+
+  /* ── Foundation elevation (foundation pass; existing names unchanged) ── */
+  --surface-elevated:    #ffffff;
+  --surface-overlay:     #ffffff;
+  --surface-tint:        #f5f5f7;
+  --border-hairline:     rgb(0 0 0 / 0.06);
+  --border-glass:        rgb(0 0 0 / 0.08);
+  --tracking-display:    -0.04em;
+  --status-ok:           #16a34a;
+  --hero-secondary-from: #3a3a40;
+  --hero-secondary-to:   #5c5c63;
+  --wordmark-from:       #6e6e73;
+  --wordmark-via:        #2e2e33;
+  --wordmark-to:         #0a0a0b;
+  --selection-bg:        #171719;
+  --selection-fg:        #ffffff;
+  --shadow-hairline:     0 1px 0 0 rgb(23 23 25 / 0.06);
+  --shadow-card:         0 1px 2px rgb(23 23 25 / 0.04), 0 8px 24px -12px rgb(23 23 25 / 0.10);
+  --shadow-card-hover:   0 1px 2px rgb(23 23 25 / 0.05), 0 16px 40px -16px rgb(23 23 25 / 0.16);
+  --shadow-elevated:     0 2px 4px rgb(23 23 25 / 0.05), 0 24px 64px -24px rgb(23 23 25 / 0.18);
+  --shadow-dialog:       0 8px 16px rgb(23 23 25 / 0.06), 0 32px 96px -16px rgb(23 23 25 / 0.28);
+  --backdrop-blur-panel: blur(16px) saturate(1.5);
+  --scrollbar-thumb:        #d4d4d8;
+  --scrollbar-thumb-hover:  #a1a1aa;
+  --container-max:       1500px;
+  --nav-max:             1120px;
+  color-scheme: light;
 
   /* ── Data colors: ONLY inside ML visualizations, never page chrome ── */
   --data-blue:          #2563eb;
@@ -62,11 +103,56 @@
   --accent-foreground:  #f4f4f5;
   --destructive:        #ef4444;
   --ring:               #e4e4e7;
+  /* Chart series in dark mode: brightened for #0a0a0b (chart pass follow-up). */
+  --data-blue:          #60a5fa;
+  --data-cyan:          #22d3ee;
+  --data-green:         #4ade80;
+  --data-amber:         #fbbf24;
+  --data-red:           #f87171;
+  --data-purple:        #a78bfa;
+
+  /* ── Foundation elevation, dark (foundation pass) ── */
+  --surface-elevated:    #17171b;
+  --surface-overlay:     #1b1b1f;
+  --surface-tint:        #0d0d0f;
+  --border-hairline:     rgb(255 255 255 / 0.07);
+  --border-glass:        rgb(255 255 255 / 0.10);
+  --status-ok:           #4ade80;
+  --hero-secondary-from: #e4e4e7;
+  --hero-secondary-to:   #a1a1aa;
+  --wordmark-from:       #a1a1aa;
+  --wordmark-via:        #e4e4e7;
+  --wordmark-to:         #fafafa;
+  --selection-bg:        #f4f4f5;
+  --selection-fg:        #0a0a0b;
+  --shadow-hairline:     0 1px 0 0 rgb(255 255 255 / 0.06);
+  --shadow-card:         0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px -12px rgb(0 0 0 / 0.45);
+  --shadow-card-hover:   0 1px 2px rgb(0 0 0 / 0.40), 0 16px 40px -16px rgb(0 0 0 / 0.60);
+  --shadow-elevated:     0 2px 4px rgb(0 0 0 / 0.40), 0 24px 64px -24px rgb(0 0 0 / 0.65);
+  --shadow-dialog:       0 8px 16px rgb(0 0 0 / 0.45), 0 32px 96px -16px rgb(0 0 0 / 0.75);
+  --scrollbar-thumb:        #3f3f46;
+  --scrollbar-thumb-hover:  #52525b;
+  color-scheme: dark;
 }
 
 @theme inline {
   --color-background:         var(--background);
   --color-surface:            var(--surface);
+  --color-surface-2:          var(--surface-2);
+  --color-surface-elevated:   var(--surface-elevated);
+  --color-surface-overlay:    var(--surface-overlay);
+  --color-border-strong:      var(--border-strong);
+  --color-border-hairline:    var(--border-hairline);
+  --color-border-glass:       var(--border-glass);
+  --color-surface-tint:       var(--surface-tint);
+  --color-foreground-soft:    var(--foreground-soft);
+  --color-muted-2:            var(--muted-2);
+  --color-status-ok:          var(--status-ok);
+  --shadow-hairline:          var(--shadow-hairline);
+  --shadow-card:              var(--shadow-card);
+  --shadow-card-hover:        var(--shadow-card-hover);
+  --shadow-elevated:          var(--shadow-elevated);
+  --shadow-dialog:            var(--shadow-dialog);
   --color-foreground:         var(--foreground);
   --color-primary:            var(--primary);
   --color-primary-foreground: var(--primary-foreground);
@@ -103,14 +189,18 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 88px;
+  overflow-x: clip;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-inter-tight), var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-system);
+  font-optical-sizing: auto;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  overflow-x: clip;
 }
 
 p {
@@ -118,8 +208,36 @@ p {
 }
 
 ::selection {
-  background: #171719;
-  color: #ffffff;
+  background: var(--selection-bg);
+  color: var(--selection-fg);
+}
+
+/* Thin neutral scrollbar (foundation pass); snap rails opt out in mobile.css. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  border: 3px solid transparent;
+  background-clip: padding-box;
 }
 
 :focus-visible {
@@ -130,15 +248,15 @@ p {
 /* ── Landing redesign system (design.md) ── */
 
 .page-shell {
-  width: min(100% - 3rem, 1500px);
+  width: min(100% - 3rem, var(--container-max));
   margin-inline: auto;
 }
 
 /* Display headline: Inter 800, tight tracking, tight leading */
 .hero-title {
-  font-family: var(--font-inter), var(--font-inter-tight), system-ui, sans-serif;
+  font-family: var(--font-system);
   font-weight: 800;
-  letter-spacing: -0.075em;
+  letter-spacing: var(--tracking-display);
   line-height: 0.87;
   text-wrap: balance;
   color: var(--foreground);
@@ -154,7 +272,7 @@ p {
   padding: 0.06em 0.08em 0.1em 0;
   margin: -0.06em -0.08em -0.1em 0;
   transform: translateY(4px);
-  background-image: linear-gradient(180deg, #3a3a40 0%, #57575d 100%);
+  background-image: linear-gradient(180deg, var(--hero-secondary-from) 0%, var(--hero-secondary-to) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -171,15 +289,15 @@ p {
   .hero-title {
     font-size: clamp(2.9rem, 14vw, 4.5rem);
     line-height: 0.9;
-    letter-spacing: -0.065em;
+    letter-spacing: -0.035em;
   }
 }
 
 /* Section display headings: strong but secondary to the hero */
 .section-title {
-  font-family: var(--font-inter), var(--font-inter-tight), system-ui, sans-serif;
+  font-family: var(--font-system);
   font-weight: 800;
-  letter-spacing: -0.05em;
+  letter-spacing: var(--tracking-display);
   line-height: 0.95;
   text-wrap: balance;
   color: var(--foreground);
@@ -191,7 +309,7 @@ p {
   font-size: clamp(0.95rem, 1.25vw, 1.15rem);
   line-height: 1.55;
   letter-spacing: -0.015em;
-  color: #6f6f6f;
+  color: var(--muted-foreground);
   max-width: 38rem;
 }
 
@@ -204,10 +322,11 @@ p {
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.72rem;
+  box-shadow: var(--shadow-hairline);
+  font-family: var(--font-geist-sans);
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: 0.08em;
+  letter-spacing: normal;
   color: var(--muted-foreground);
   white-space: nowrap;
 }
@@ -216,17 +335,66 @@ p {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #16a34a;
+  background: var(--status-ok);
   flex-shrink: 0;
 }
 
-/* Technical metadata label */
+/* Technical metadata label (owner direction): body face, one step smaller,
+   sentence case, untracked. Older components that authored uppercase strings
+   now render as authored; new copy should be authored in sentence case. */
 .mono-label {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.68rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--font-geist-sans);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: normal;
   color: var(--muted-foreground);
+}
+
+/* ── Foundation surfaces (foundation pass; consumed by nav, palette, labs, footer).
+   Layered as components so Tailwind utilities can still override per-use. ── */
+@layer components {
+  /* Elevated card: hairline border + soft neutral shadow on the card surface. */
+  .surface-card {
+    background: var(--card);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-card);
+  }
+
+  .surface-card:hover {
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  /* Frosted chrome: nav bars and the search palette (blur scoped to chrome,
+     never to large scrolling areas). */
+  .chrome-blur {
+    -webkit-backdrop-filter: var(--backdrop-blur-panel);
+    backdrop-filter: var(--backdrop-blur-panel);
+  }
+
+  /* Footer giant wordmark: tokenized graphite gradient text (dark-aware). */
+  .footer-wordmark {
+    background-image: linear-gradient(
+      180deg,
+      var(--wordmark-from) 0%,
+      var(--wordmark-via) 55%,
+      var(--wordmark-to) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+  }
+
+  /* Subtle neutral tint washing down from the top of the landing page. */
+  .landing-tint {
+    background: linear-gradient(180deg, var(--surface-tint) 0%, var(--background) 340px);
+  }
+
+  /* Below-fold sections: skip offscreen rendering cost (owner perf direction). */
+  .content-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 720px;
+  }
 }
 
 /* Raised headline line: settled slightly lower */
@@ -258,19 +426,54 @@ p {
   transform: scaleX(1);
 }
 
-/* Scroll reveal: fade + 8–16px rise, alive not animated */
+/* Scroll reveal: fade + 8–16px rise, alive not animated.
+   will-change intentionally absent in the resting state (owner perf direction);
+   the transition itself promotes the layer while it runs. */
 .reveal {
   opacity: 0;
   transform: translateY(14px);
   transition:
     opacity 600ms var(--ease-soft),
     transform 600ms var(--ease-soft);
-  will-change: opacity, transform;
 }
 
 .reveal--visible {
   opacity: 1;
   transform: none;
+  will-change: auto;
+}
+
+/* Content must be visible with scripting off. */
+@media (scripting: none) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Scroll-driven reveal (owner direction): native animation-timeline only,
+   progressively enhanced — browsers without support keep the final visible
+   state because the base rule carries no hidden state. Transform + opacity
+   only; reduced motion disables it below. */
+@keyframes scroll-reveal-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@supports (animation-timeline: view()) {
+  .scroll-reveal {
+    animation: scroll-reveal-in linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 45%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-reveal {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* Row arrow nudge */

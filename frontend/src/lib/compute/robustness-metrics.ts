@@ -1,4 +1,4 @@
-import { wilson95, type ProportionWithWilsonInterval } from "@/lib/compute/fairness-metrics";
+import { wilson95, type ProportionWithWilsonInterval } from "./fairness-metrics.ts";
 
 export interface ShiftHoldoutScore {
   probability: number;

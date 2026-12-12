@@ -1,8 +1,30 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { assembleContext, buildChunkIndex, countByteTokens, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph } from "@/lib/retrieval/core.mjs";
-import { corpus, curatedGraphEdges, guidedQueries } from "@/lib/retrieval/corpus.mjs";
+import { corpus, guidedQueries } from "@/lib/retrieval/corpus.mjs";
+import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import type { ExperimentEvent } from "@/lib/compute/worker-contract";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "@/lib/retrieval/experiment.mjs";
+import { RerankAnswerSection } from "./RerankAnswerSection";
+
+type RetrievalComputation = {
+  index: ReturnType<typeof buildChunkIndex>;
+  stats: ReturnType<typeof getIndexStats>;
+  search: ReturnType<typeof searchBM25>;
+  evaluation: ReturnType<typeof evaluateRetrieval> | null;
+  multiQuery: ReturnType<typeof retrieveMultiQuery>;
+  graph: ReturnType<typeof traverseCuratedGraph>;
+};
+const EMPTY_SEARCH: ReturnType<typeof searchBM25> = { queryTerms: [], candidates: 0, results: [] };
+const EMPTY_MULTI_QUERY: ReturnType<typeof retrieveMultiQuery> = { variants: [], results: [] };
+const EMPTY_GRAPH: ReturnType<typeof traverseCuratedGraph> = { seeds: [], nodes: [], edges: [] };
+const EMPTY_STATS = getIndexStats([], corpus);
 
 const DEFAULTS = { queryId: "split-evidence", chunkSize: 420, overlap: 64, topK: 5, topic: "all", k1: 1.2, b: 0.75 };
 
@@ -54,19 +76,23 @@ export function RetrievalLab() {
   const [contextBudget, setContextBudget] = useState(1200);
   const [manualChoices, setManualChoices] = useState<Record<string, "include" | "exclude">>({});
   const [graphDepth, setGraphDepth] = useState(2);
+  const [computation, setComputation] = useState<RetrievalComputation | null>(null);
+  const [computeStatus, setComputeStatus] = useState("Starting the bounded local retrieval worker…");
+  const [computeError, setComputeError] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
+  const [artifactRun, setArtifactRun] = useState<{ requestKey: string; runId: string; completedAt: string; provenance: Record<string, unknown> } | null>(null);
+  const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
 
   const activeGuidedQuery = guidedQueries.find((item) => item.id === queryId) ?? null;
   const query = activeGuidedQuery?.query ?? customQuery;
-  const index = useMemo(() => buildChunkIndex(corpus, { size: chunkSize, overlap }), [chunkSize, overlap]);
-  const stats = useMemo(() => getIndexStats(index, corpus), [index]);
-  const search = useMemo(() => searchBM25(index, query, { topK, topic, k1, b }), [index, query, topK, topic, k1, b]);
-  const evaluation = useMemo(() => activeGuidedQuery
-    ? evaluateRetrieval(search.results, activeGuidedQuery.relevantDocumentIds, topK)
-    : null, [activeGuidedQuery, search.results, topK]);
+  const index = computation?.index ?? [];
+  const stats = computation?.stats ?? EMPTY_STATS;
+  const search = computation?.search ?? EMPTY_SEARCH;
+  const evaluation = computation?.evaluation ?? null;
   const selected = search.results.find((result) => result.chunk.id === selectedChunkId) ?? search.results[0] ?? null;
   const selectedSource = selected ? corpus.find((document) => document.id === selected.chunk.documentId) ?? null : null;
-  const multiQuery = useMemo(() => retrieveMultiQuery(index, query, { topK: 5, perQueryK: 5, topic, k1, b }), [index, query, topic, k1, b]);
-  const graph = useMemo(() => traverseCuratedGraph(query, curatedGraphEdges, corpus, { maxDepth: graphDepth, topic }), [query, graphDepth, topic]);
+  const multiQuery = computation?.multiQuery ?? EMPTY_MULTI_QUERY;
+  const graph = computation?.graph ?? EMPTY_GRAPH;
   const contextCandidates = useMemo(() => {
     const lexical = multiQuery.results.map((result) => ({ ...result, score: result.fusionScore, id: result.chunk.id, method: "multi-query BM25 / RRF" }));
     const graphResults = graph.edges.map((edge) => {
@@ -82,6 +108,58 @@ export function RetrievalLab() {
   }), [manualChoices]);
   const contextA = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "rank", query, compress: true }), [contextCandidates, contextBudget, includedIds, excludedIds, query]);
   const contextB = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "source", query, compress: true }), [contextCandidates, contextBudget, includedIds, excludedIds, query]);
+  const workerConfig = useMemo(() => ({ operation: "retrieve" as const, queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth }), [queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth]);
+  const requestKey = useMemo(() => JSON.stringify(workerConfig), [workerConfig]);
+
+  useEffect(() => {
+    let current = true;
+    const coordinator = coordinatorRef.current ?? (coordinatorRef.current = new JavaScriptRunCoordinator({
+      retrieval: () => new Worker(new URL("./retrieval.worker.ts", import.meta.url), { type: "module", name: "confluence-retrieval" }),
+    }));
+    setComputation(null);
+    setArtifactRun(null);
+    setComputeError("");
+    setComputeEstimate(null);
+    setComputeStatus("Applying the latest controls to the local retrieval run…");
+    let activeRunId: string | null = null;
+    const timer = window.setTimeout(() => {
+      if (!current) return;
+      const run = coordinator.start<RetrievalComputation>("retrieval", workerConfig, (event: ExperimentEvent) => {
+        if (!current) return;
+        if (event.type === "queued") setComputeStatus(event.message);
+        if (event.type === "started") setComputeStatus("Chunking, BM25 scoring, evaluation, query fusion, and graph traversal are running in a dedicated local worker.");
+      }, (estimate) => {
+        if (current) setComputeEstimate(estimate);
+      });
+      activeRunId = run.runId;
+      void run.promise.then(({ result, provenance, completedAt }) => {
+        if (!current) return;
+        setComputation(result);
+        setArtifactRun({ requestKey, runId: run.runId, completedAt, provenance });
+        setComputeStatus(`Computed by the local worker${provenance.worker_elapsed_ms !== undefined ? ` in ${provenance.worker_elapsed_ms} ms` : ""}. Device-specific estimates are not measured.`);
+      }).catch((error: unknown) => {
+        if (!current || (error instanceof DOMException && error.name === "AbortError")) return;
+        setComputeError(error instanceof Error ? error.message : "The local retrieval run failed safely.");
+        setComputeStatus("Local retrieval computation failed.");
+      });
+    }, 120);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+      if (activeRunId) void coordinator.cancel(activeRunId);
+    };
+  }, [workerConfig, requestKey]);
+
+  const activeManualChoices = useMemo(() => Object.fromEntries(
+    Object.entries(manualChoices).filter(([id]) => contextCandidates.some((candidate) => candidate.id === id)),
+  ), [manualChoices, contextCandidates]);
+  const artifactConfig = {
+    contentVersion: RETRIEVAL_EXPERIMENT_VERSION,
+    ...workerConfig,
+    contextBudget,
+    manualChoices: activeManualChoices,
+    selectedChunkId: selected?.chunk.id ?? null,
+  };
 
   const reset = () => {
     setQueryId(DEFAULTS.queryId);
@@ -197,9 +275,30 @@ export function RetrievalLab() {
             </details>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-              <p className="text-xs text-muted-foreground">Changing controls recomputes the chunk index and BM25 ranking locally.</p>
+              <div aria-live="polite" aria-atomic="true" className="min-w-0 text-xs text-muted-foreground">
+                <p>{computeStatus}</p>
+                {computeError && <p role="alert" className="mt-1 text-red-600 dark:text-red-400">{computeError}</p>}
+              </div>
               <button type="button" onClick={reset} className="min-h-10 rounded-full border border-border px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Reset experiment</button>
             </div>
+            {artifactRun?.requestKey === requestKey && computation && <div className="flex flex-wrap items-center justify-end gap-3">
+              <p className="w-full text-xs leading-5 text-muted-foreground sm:text-right">Saving stores this query, ranking, source evidence, context budget and evidence choices only in this browser’s local workspace. Nothing is uploaded.</p>
+              <SaveGuestLabArtifactButton title="Retrieval and context engineering" buildEnvelope={() => createRunArtifactEnvelope({
+                run_id: artifactRun.runId,
+                module_id: "retrieval",
+                execution_mode: "live-local",
+                created_at: artifactRun.completedAt,
+                engine_id: "JavaScriptEngine",
+                provenance: artifactRun.provenance,
+                config_field: "config",
+                payload: {
+                  config: artifactConfig,
+                  result: runRetrievalArtifactExperiment(artifactConfig) as unknown as Record<string, unknown>,
+                },
+              })} />
+              <span className="basis-full text-right text-[11px] text-muted-foreground">Run {artifactRun.runId} · local corpus fixture · no model or provider</span>
+            </div>}
+            {computeEstimate && <div className="mt-3"><ComputeEstimateNote estimate={computeEstimate} /></div>}
           </div>
 
           <aside className="border-t border-border bg-background/60 p-5 md:p-7 xl:border-l xl:border-t-0" aria-labelledby="lesson-title">
@@ -229,7 +328,9 @@ export function RetrievalLab() {
             </div>
             <p className="text-xs text-muted-foreground">{search.candidates} candidate chunks · {search.results.length} matching sources</p>
           </div>
-          {query.trim() === "" ? (
+          {!computation ? (
+            <p className="mt-6 rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">{computeStatus}</p>
+          ) : query.trim() === "" ? (
             <p className="mt-6 rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Enter a query to search the local corpus.</p>
           ) : search.results.length === 0 ? (
             <p className="mt-6 rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">No candidate chunks contain a query term. Try a guided query or a different topic filter.</p>
@@ -393,7 +494,18 @@ export function RetrievalLab() {
         }} className="min-h-11 rounded-full bg-foreground px-5 text-sm font-medium text-background transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">Load boundary preset</button>
       </section>
 
-      <p className="mt-8 text-center text-xs leading-5 text-muted-foreground">Method: fixed character windows with exact source offsets · BM25 (Robertson–Walker form used above) · binary source-level relevance fixture · no embeddings, reranker, prompt construction, answer generation, uploads, or provider calls.</p>
+      <section aria-labelledby="your-docs-title" className="mt-8 rounded-2xl border border-border bg-card p-5 md:p-7">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">Your own documents</p>
+        <h2 id="your-docs-title" className="mt-1 text-lg font-semibold text-foreground">Try ingestion: chunk and search files you supply</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">The corpus above is a fixed teaching fixture. On the ingestion page you can add your own .txt/.md files (read locally, never uploaded), watch them chunk and rank, and delete them with immediate index invalidation.</p>
+        <p className="mt-3">
+          <Link href="/labs/retrieval/ingestion" className="inline-block rounded-full bg-foreground px-5 py-2.5 text-sm font-medium text-background transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Open document ingestion →</Link>
+        </p>
+      </section>
+
+      <RerankAnswerSection />
+
+      <p className="mt-8 text-center text-xs leading-5 text-muted-foreground">Method: fixed character windows with exact source offsets · BM25 (Robertson–Walker form above) · deterministic lexical reranker + extractive cited answers (section above) · binary source-level relevance fixture · no neural embeddings/cross-encoder, generative answers, uploads, or provider calls in this lab.</p>
     </div>
   );
 }

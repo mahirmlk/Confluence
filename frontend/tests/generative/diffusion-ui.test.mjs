@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { buildSchedule, runDiffusionExperiment } from "../../src/app/labs/generative/diffusion-core.mjs";
 import {
   assessSignalRetentionChallenge,
@@ -7,6 +8,11 @@ import {
   DEFAULT_DIFFUSION_PRESET,
   SIGNAL_PRESERVATION_PRESET,
 } from "../../src/app/labs/generative/diffusion-ui.mjs";
+
+const diffusionPage = fs.readFileSync(new URL("../../src/app/labs/generative/GenerativeDiffusionLab.tsx", import.meta.url), "utf8");
+const diffusionWorker = fs.readFileSync(new URL("../../src/app/labs/generative/diffusion.worker.ts", import.meta.url), "utf8");
+const computeEstimateNote = fs.readFileSync(new URL("../../src/components/compute/ComputeEstimateNote.tsx", import.meta.url), "utf8");
+const labModeSwitcher = fs.readFileSync(new URL("../../src/components/labs/LabModeSwitcher.tsx", import.meta.url), "utf8");
 
 test("contrasting presets use bounded parameters and produce different terminal signal retention", () => {
   const defaultSchedule = buildSchedule(DEFAULT_DIFFUSION_PRESET.steps, 0.02, DEFAULT_DIFFUSION_PRESET.betaEnd);
@@ -54,4 +60,41 @@ test("run artifact records reproducible parameters, computed outputs and honest 
   });
   assert.deepEqual(artifact.result, result);
   assert.throws(() => createDiffusionRunArtifact(result, "not-a-date"), /timestamp/);
+});
+
+test("diffusion export uses the shared envelope and preserves simulation provenance", () => {
+  assert.match(diffusionPage, /createRunArtifactEnvelope\(/u);
+  assert.match(diffusionPage, /new JavaScriptRunCoordinator/u);
+  assert.match(diffusionPage, /runner\.start<DiffusionResult>\("generative-diffusion"/u);
+  assert.match(diffusionPage, /coordinatorRef\.current\?\.cancel\(runId\)/u);
+  assert.match(diffusionPage, /<ComputeEstimateNote estimate=\{computeEstimate\}/u);
+  assert.match(computeEstimateNote, /Object\.entries\(estimate\.resourceLimits\)/u);
+  assert.match(computeEstimateNote, /Device-specific run time and peak memory are not measured/u);
+  assert.match(diffusionPage, /module_id: "generative-diffusion"/u);
+  assert.match(diffusionPage, /execution_mode: "deterministic-simulation"/u);
+  assert.match(diffusionPage, /payload: artifact as unknown as Record<string, unknown>/u);
+  for (const field of ["schema_version", "protocol_version", "run_id", "attempt_id", "request_id", "sequence", "timestamp", "source"]) {
+    assert.match(diffusionWorker, new RegExp(`${field}:`, "u"));
+  }
+  assert.match(diffusionWorker, /type: "queued"/u);
+  assert.match(diffusionWorker, /type: "started"/u);
+  assert.match(diffusionWorker, /worker_elapsed_ms:/u);
+  assert.match(diffusionWorker, /hasExactOptions\(message\.options\)/u);
+  assert.match(diffusionWorker, /Object\.keys\(message\)\.length !== 5/u);
+});
+
+test("diffusion Learn and Research views use computed evidence and preserve the analytic limitation", () => {
+  assert.match(diffusionPage, /useState<LabViewMode>\("learn"\)/u);
+  assert.match(diffusionPage, /<LabModeSwitcher mode=\{viewMode\} onModeChange=\{setViewMode\}/u);
+  assert.match(diffusionPage, /Changing views preserves controls, the completed run, and the selected timestep; it does not rerun or reseed/u);
+  assert.match(diffusionPage, /<DiffusionModeContext mode=\{viewMode\}/u);
+  assert.match(diffusionPage, /result\.schedule\.alphaBar\[timestep\]/u);
+  assert.match(diffusionPage, /selectedNoisySummary\.mean/u);
+  assert.match(diffusionPage, /selectedTheory\.mean/u);
+  assert.match(diffusionPage, /In the distribution histogram, blue is the target mixture[\s\S]*trajectory plot, the blue line is one forward path/u);
+  assert.match(diffusionPage, /runtimeProvenance\.algorithm/u);
+  assert.match(diffusionPage, /schedule\.beta\.map\(\(beta, index\)/u);
+  assert.match(diffusionPage, /aria-label="Diffusion lesson limitations"/u);
+  assert.match(diffusionPage, /Reverse sampling starts from the exact final mixture distribution/u);
+  assert.match(labModeSwitcher, /aria-pressed=\{mode === option\}/u);
 });

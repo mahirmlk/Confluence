@@ -33,7 +33,7 @@ function RealPoints() {
     <g>
       {REAL_POINTS.map(([x, y, c], i) =>
         c === 0 ? (
-          <circle key={`a-${i}`} cx={x} cy={y} r={4} fill="#2563eb" opacity={0.85} />
+          <circle key={`a-${i}`} cx={x} cy={y} r={4} style={{ fill: "var(--data-blue)" }} opacity={0.85} />
         ) : (
           <rect
             key={`b-${i}`}
@@ -41,7 +41,7 @@ function RealPoints() {
             y={y - 3.5}
             width={7}
             height={7}
-            fill="#dc2626"
+            style={{ fill: "var(--data-red)" }}
             opacity={0.8}
           />
         )
@@ -57,9 +57,9 @@ function LearningCurve() {
   const [lx, ly] = REAL_CURVE.points[REAL_CURVE.points.length - 1];
   return (
     <svg viewBox="0 0 200 56" className="h-14 w-full" aria-hidden="true">
-      <path d={d} fill="none" stroke="#2563eb" strokeWidth="2" />
-      <circle cx={lx} cy={ly} r="3.5" fill="#2563eb" />
-      <line x1="4" y1="52" x2="196" y2="52" stroke="#e8e8e8" strokeWidth="1" />
+      <path d={d} fill="none" style={{ stroke: "var(--data-blue)" }} strokeWidth="2" />
+      <circle cx={lx} cy={ly} r="3.5" style={{ fill: "var(--data-blue)" }} />
+      <line x1="4" y1="52" x2="196" y2="52" stroke="var(--border)" strokeWidth="1" />
     </svg>
   );
 }
@@ -100,7 +100,7 @@ export function ProductPreview() {
                 Confluence&nbsp;&nbsp;/&nbsp;&nbsp;Logistic Regression
               </p>
               <p className="font-mono ml-auto hidden items-center gap-2 text-[11px] tracking-[0.1em] text-muted-foreground sm:flex">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#16a34a]" />
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--data-green)]" />
                 EXAMPLE
               </p>
             </div>
@@ -119,7 +119,7 @@ export function ProductPreview() {
                       <path
                         d="M 28 0 L 0 0 0 28"
                         fill="none"
-                        stroke="#e8e8e8"
+                        stroke="var(--border)"
                         strokeWidth="1"
                       />
                     </pattern>
@@ -128,14 +128,14 @@ export function ProductPreview() {
                   {REGIONS.class0 && (
                     <polygon
                       points={toSvgPoints(REGIONS.class0)}
-                      fill="#2563eb"
+                      style={{ fill: "var(--data-blue)" }}
                       opacity={0.06}
                     />
                   )}
                   {REGIONS.class1 && (
                     <polygon
                       points={toSvgPoints(REGIONS.class1)}
-                      fill="#dc2626"
+                      style={{ fill: "var(--data-red)" }}
                       opacity={0.05}
                     />
                   )}
@@ -144,7 +144,7 @@ export function ProductPreview() {
                     y1={y1}
                     x2={x2}
                     y2={y2}
-                    stroke="#171719"
+                    stroke="var(--foreground)"
                     strokeWidth="2"
                   />
                   <RealPoints />
@@ -154,9 +154,9 @@ export function ProductPreview() {
                     DECISION BOUNDARY · C = 1.0
                   </p>
                   <p className="font-mono text-[11px] tracking-[0.08em] text-muted-foreground">
-                    <span className="text-[#2563eb]">● CLASS 0</span>
+                    <span className="text-[var(--data-blue)]">● CLASS 0</span>
                     {"  "}
-                    <span className="text-[#dc2626]">■ CLASS 1</span>
+                    <span className="text-[var(--data-red)]">■ CLASS 1</span>
                   </p>
                 </div>
               </div>
@@ -189,8 +189,7 @@ export function ProductPreview() {
                 </div>
                 <Link
                   href="/app"
-                  className="font-ui mt-auto inline-flex h-12 max-md:min-h-[48px] max-md:w-full items-center justify-center border border-[#151515] bg-[#151515] px-[22px] text-[0.95rem] font-medium text-white transition-all duration-150 hover:bg-[#2a2a2a] active:scale-[0.99] max-lg:mt-8"
-                  style={{ borderRadius: 4 }}
+                  className="font-ui mt-auto inline-flex h-12 max-md:min-h-[48px] max-md:w-full items-center justify-center rounded-full bg-foreground px-[22px] text-[0.95rem] font-medium text-background shadow-card transition-[transform,opacity] duration-150 hover:scale-[1.02] hover:opacity-90 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground max-lg:mt-8"
                 >
                   Try it live
                 </Link>

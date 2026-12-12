@@ -1,0 +1,17 @@
+{
+  "name": "@confluence/education-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Authored learning explanations: per-algorithm decision-boundary tips and displayed-metric explanations (formula + honest semantics) that never refit or recompute.",
+  "exports": {
+    "./learning-explanations": "./src/learning-explanations.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-education-core.cjs",
+    "test": "node --test tests/education-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

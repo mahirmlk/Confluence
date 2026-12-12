@@ -1,0 +1,23 @@
+{
+  "name": "@confluence/research-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Paper-mechanics math kernels: DDPM schedules/posteriors, DPO loss/rewards, FlashAttention cost/HBM model, flow-matching paths, LoRA matrix math, MoE routing, and residual gradient traces.",
+  "exports": {
+    "./ddpm-math": "./src/ddpm-math.ts",
+    "./dpo-math": "./src/dpo-math.ts",
+    "./flash-attention-math": "./src/flash-attention-math.ts",
+    "./flow-matching-math": "./src/flow-matching-math.ts",
+    "./lora-math": "./src/lora-math.ts",
+    "./moe-math": "./src/moe-math.ts",
+    "./residual-gradients": "./src/residual-gradients.ts"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-research-core.cjs",
+    "test": "node --experimental-strip-types --test tests/research-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@confluence/storage-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local workspace storage: guest runs/projects/experiments/drafts with byte budgets, IndexedDB error translation, run SVG/notebook/CSV export rendering, grounded copilot answers over saved runs, and the private cloud-sync client contract.",
+  "exports": {
+    "./guest-runs": "./src/guest-runs.ts",
+    "./guest-run-svg": "./src/guest-run-svg.ts",
+    "./grounded-copilot": "./src/grounded-copilot.mjs",
+    "./cloud-sync": "./src/cloud-sync.ts",
+    "./storage-errors": "./src/storage-errors.ts"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-storage-core.cjs",
+    "test": "node --experimental-strip-types --test tests/storage-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

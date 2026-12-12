@@ -89,6 +89,42 @@ export interface AgentEvaluationResult {
   timingNote: "single local run; not a benchmark";
 }
 
+/** Serialize recorded suite outcomes without recomputing scores. Null metrics
+ * remain explicit `unavailable` cells, and untrusted text is safe to open in
+ * spreadsheet software.
+ */
+export function agentEvaluationCsv(result: AgentEvaluationResult): string {
+  const cell = (value: string | number | boolean | null): string => {
+    const raw = value === null ? "unavailable" : String(value);
+    const safe = /^[\uFEFF\u0000-\u0020]*[=+\-@]/u.test(raw) ? `'${raw}` : raw;
+    return /[",\r\n]/u.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  };
+  const header = [
+    "record_type", "suite_version", "provenance", "timing_note", "case_id", "question", "status",
+    "expected_evidence_id", "actual_evidence_id", "workflow_succeeded", "evidence_exact_match",
+    "trace_sequence_matches", "tool_selection_matches", "trace_json", "actual_tool_calls", "step_count", "max_trace_depth",
+    "duration_ms", "note", "total_cases", "completed_cases", "failed_cases", "cancelled_cases",
+    "skipped_cases", "coverage", "task_exact_match_rate", "trace_conformance_rate", "tool_selection_rate", "elapsed_ms",
+  ];
+  const summary = result.summary;
+  const rows: (string | number | boolean | null)[][] = [[
+    "summary", result.suiteVersion, result.provenance, result.timingNote, ...Array(15).fill(""),
+    summary.totalCases, summary.completedCases, summary.failedCases, summary.cancelledCases, summary.skippedCases,
+    summary.coverage, summary.taskExactMatchRate, summary.traceConformanceRate, summary.toolSelectionRate, result.elapsedMs,
+  ]];
+  for (const item of result.cases) {
+    rows.push([
+      "case", result.suiteVersion, result.provenance, result.timingNote, item.caseId, item.question, item.status,
+      item.expectedEvidenceId ?? "none", item.actualEvidenceId ?? "none",
+      item.checks?.workflowSucceeded ?? null, item.checks?.evidenceExactMatch ?? null,
+      item.checks?.traceSequenceMatches ?? null, item.checks?.toolSelectionMatches ?? null,
+      JSON.stringify(item.trace), JSON.stringify(item.actualToolCalls), item.stepCount, item.maxTraceDepth, item.durationMs, item.note ?? "",
+      ...Array(10).fill(""),
+    ]);
+  }
+  return [header.map(cell).join(","), ...rows.map((row) => row.map(cell).join(",")), ""].join("\n");
+}
+
 export type AgentRegressionMetric =
   | "taskExactMatchRate"
   | "traceConformanceRate"

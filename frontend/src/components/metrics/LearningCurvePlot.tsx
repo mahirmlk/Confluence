@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useId } from "react";
+import { AccessibleDataTable } from "@/components/visualization/AccessibleDataTable";
 import {
   createLineChartContract,
   projectLineChart,
@@ -14,7 +15,7 @@ interface LearningCurvePlotProps {
   validationScores: number[];
 }
 
-const COLORS = ["#2563eb", "#dc2626"];
+const COLORS = ["var(--data-blue)", "var(--data-red)"];
 const SVG_WIDTH = 320;
 const SVG_HEIGHT = 250;
 const PLOT = { left: 54, top: 22, width: 246, height: 168 };
@@ -106,7 +107,7 @@ export function LearningCurvePlot({ trainSizes, trainScores, validationScores }:
             <g key={series.id}>
               <path d={path} fill="none" stroke={color} strokeWidth="2" />
               {series.points.map(({ px, py, x, y }, pointIndex) => (
-                <circle key={`${series.id}-${pointIndex}`} cx={px} cy={py} r="3" fill={color}>
+                <circle key={`${series.id}-${pointIndex}`} cx={px} cy={py} r="3" fill={color} stroke="var(--background)" strokeWidth="1" className="transition-opacity duration-150 hover:opacity-70 motion-reduce:transition-none">
                   <title>{`${series.label}: ${contract!.xAxis.label} ${formatValue(x)} ${contract!.xAxis.unit}, ${contract!.yAxis.label} ${formatValue(y)}`}</title>
                 </circle>
               ))}
@@ -138,27 +139,19 @@ export function LearningCurvePlot({ trainSizes, trainScores, validationScores }:
 
       <details className="text-xs">
         <summary className="cursor-pointer text-muted-foreground">Inspect exact learning-curve values</summary>
-        <div className="mt-2 max-h-48 overflow-auto">
-          <table className="w-full border-collapse text-left">
-            <caption className="sr-only">Exact training and validation scores for each training size</caption>
-            <thead>
-              <tr>
-                <th scope="col" className="p-1">Series</th>
-                <th scope="col" className="p-1">Training size (examples)</th>
-                <th scope="col" className="p-1">Metric score (unitless)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {contract.series.flatMap((series) => series.points.map((point, i) => (
-                <tr key={`${series.id}-${i}`} className="border-t border-border">
-                  <th scope="row" className="p-1 font-normal">{series.label}</th>
-                  <td className="p-1">{formatValue(point.x)}</td>
-                  <td className="p-1">{formatValue(point.y)}</td>
-                </tr>
-              )))}
-            </tbody>
-          </table>
-        </div>
+        <AccessibleDataTable
+          caption="Exact measured training and validation scores at each training size"
+          columns={[
+            { id: "series", label: "Series" },
+            { id: "training-size", label: contract.xAxis.label, unit: contract.xAxis.unit },
+            { id: "metric-score", label: contract.yAxis.label, unit: contract.yAxis.unit },
+          ]}
+          rows={contract.series.flatMap((series) => series.points.map((point, index) => ({
+            id: `${series.id}-${index}`,
+            cells: [series.label, String(point.x), String(point.y)],
+          })))}
+          maxHeightClassName="mt-2 max-h-48"
+        />
       </details>
     </div>
   );

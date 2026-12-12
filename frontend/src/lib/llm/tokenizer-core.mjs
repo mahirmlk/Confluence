@@ -115,9 +115,9 @@ export function learnBpe(corpus, requestedMerges = MAX_MERGES) {
 }
 
 /** @param {string} text @param {{merges:BpeMerge[],vocabBytes:Map<number,number[]>}} model */
-export function tokenize(text, model) {
+export function tokenize(text, model, maxBytes = MAX_INPUT_BYTES) {
   const byteLength = new TextEncoder().encode(text).length;
-  if (byteLength > MAX_INPUT_BYTES) throw new RangeError(`Input is ${byteLength} bytes; limit is ${MAX_INPUT_BYTES}.`);
+  if (!Number.isInteger(maxBytes) || maxBytes < 0 || byteLength > maxBytes) throw new RangeError(`Input is ${byteLength} bytes; limit is ${maxBytes}.`);
   let symbols = utf8Symbols(text);
   for (const merge of model.merges) {
     symbols = replacePair(symbols, merge.left, merge.right, merge.id, merge.bytes);

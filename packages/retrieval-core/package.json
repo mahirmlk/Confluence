@@ -1,0 +1,22 @@
+{
+  "name": "@confluence/retrieval-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local retrieval primitives: deterministic chunking with source offsets, BM25, hashing-dense + hybrid RRF search, user-document ingestion lifecycle, lexical reranking, and extractive cited answers.",
+  "exports": {
+    "./core": "./src/core.mjs",
+    "./corpus": "./src/corpus.mjs",
+    "./embedding-core": "./src/embedding-core.mjs",
+    "./ingestion-core": "./src/ingestion-core.mjs",
+    "./experiment": "./src/experiment.mjs",
+    "./rerank-answer": "./src/rerank-answer.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-retrieval-core.cjs",
+    "test": "node --test tests/retrieval-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

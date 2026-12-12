@@ -74,11 +74,19 @@ export interface ClusteringElbowResponse {
   silhouettes: number[];
 }
 
-export interface CrossValidationResponse {
+export interface ClassificationCrossValidationResponse {
   folds: { fold: number; accuracy: number; grid: number[][]; contour_lines: number[][][]; grid_bounds: { x_min: number; x_max: number; y_min: number; y_max: number } }[];
   mean_accuracy: number;
   std_accuracy: number;
 }
+
+export interface RegressionCrossValidationResponse {
+  folds: { fold: number; r2: number; mse: number }[];
+  mean_r2: number;
+  std_r2: number;
+}
+
+export type CrossValidationResponse = ClassificationCrossValidationResponse | RegressionCrossValidationResponse;
 
 export interface CoefficientResponse {
   coefficients: number[];
@@ -160,6 +168,13 @@ export interface ModelAutopsyFailure {
   proposed_test_unavailable_reason: string | null;
 }
 
+export interface ModelAutopsyCase {
+  sample_id: number;
+  expected_class: number;
+  predicted_class: number;
+  probabilities: Array<{ class_label: number; probability: number }> | null;
+}
+
 export interface ModelAutopsyResponse {
   schema_version: number;
   provenance: {
@@ -185,6 +200,8 @@ export interface ModelAutopsyResponse {
     strategy: string;
     train_size: number;
     test_size: number;
+    train_sample_ids: number[];
+    holdout_sample_ids: number[];
     test_fraction: number;
     random_state: number;
     note: string;
@@ -204,11 +221,19 @@ export interface ModelAutopsyResponse {
     }>;
     confusion_matrix: number[][];
   };
+  cases: ModelAutopsyCase[];
   failures: ModelAutopsyFailure[];
   failure_count: number;
   returned_failure_count: number;
   truncated: boolean;
   limitations: string[];
+  /** Added only by local uploaded-CSV Pyodide runs; API responses omit this private source linkage. */
+  local_source_identity?: {
+    kind: "uploaded-csv";
+    source_sha256: string;
+    row_count: number;
+    holdout_source_row_ids: string[];
+  };
 }
 
 export async function getModelAutopsy(
@@ -229,9 +254,10 @@ export async function predictClassification(request: PredictionRequest): Promise
 }
 
 export async function getClassificationMetrics(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<ClassificationMetrics> {
-  const { data } = await api.post<ClassificationMetrics>("/api/classification/metrics", request);
+  const { data } = await api.post<ClassificationMetrics>("/api/classification/metrics", request, { signal });
   return data;
 }
 
@@ -241,23 +267,26 @@ export async function predictRegression(request: PredictionRequest): Promise<Reg
 }
 
 export async function getRegressionMetrics(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<RegressionMetricsResponse> {
-  const { data } = await api.post<RegressionMetricsResponse>("/api/regression/metrics", request);
+  const { data } = await api.post<RegressionMetricsResponse>("/api/regression/metrics", request, { signal });
   return data;
 }
 
 export async function getRegressionLearningCurve(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<LearningCurveResponse> {
-  const { data } = await api.post<LearningCurveResponse>("/api/regression/learning-curve", request);
+  const { data } = await api.post<LearningCurveResponse>("/api/regression/learning-curve", request, { signal });
   return data;
 }
 
 export async function getRegressionCrossValidation(
-  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number }
-): Promise<CrossValidationResponse> {
-  const { data } = await api.post<CrossValidationResponse>("/api/regression/cross-validation", request);
+  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number },
+  signal?: AbortSignal,
+): Promise<RegressionCrossValidationResponse> {
+  const { data } = await api.post<RegressionCrossValidationResponse>("/api/regression/cross-validation", request, { signal });
   return data;
 }
 
@@ -281,23 +310,26 @@ export async function reduceDimensions(
 }
 
 export async function getCrossValidation(
-  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number }
-): Promise<CrossValidationResponse> {
-  const { data } = await api.post<CrossValidationResponse>("/api/classification/cross-validation", request);
+  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number },
+  signal?: AbortSignal,
+): Promise<ClassificationCrossValidationResponse> {
+  const { data } = await api.post<ClassificationCrossValidationResponse>("/api/classification/cross-validation", request, { signal });
   return data;
 }
 
 export async function getCoefficients(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<CoefficientResponse> {
-  const { data } = await api.post<CoefficientResponse>("/api/classification/coefficients", request);
+  const { data } = await api.post<CoefficientResponse>("/api/classification/coefficients", request, { signal });
   return data;
 }
 
 export async function getLearningCurve(
-  request: Omit<PredictionRequest, "resolution">
+  request: Omit<PredictionRequest, "resolution">,
+  signal?: AbortSignal,
 ): Promise<LearningCurveResponse> {
-  const { data } = await api.post<LearningCurveResponse>("/api/classification/learning-curve", request);
+  const { data } = await api.post<LearningCurveResponse>("/api/classification/learning-curve", request, { signal });
   return data;
 }
 
@@ -312,9 +344,10 @@ export async function getSensitivity(
 }
 
 export async function getDecisionPath(
-  request: Omit<PredictionRequest, "resolution"> & { point: number[] }
+  request: Omit<PredictionRequest, "resolution"> & { point: number[] },
+  signal?: AbortSignal,
 ): Promise<DecisionPathResponse> {
-  const { data } = await api.post<DecisionPathResponse>("/api/classification/decision-path", request);
+  const { data } = await api.post<DecisionPathResponse>("/api/classification/decision-path", request, { signal });
   return data;
 }
 

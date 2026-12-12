@@ -1,0 +1,17 @@
+{
+  "name": "@confluence/embeddings-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Hand-authored teaching embedding vectors (10 semantic features, 22 words) with cosine/euclidean/pearson metrics, nearest neighbors, and a PCA-style 2D projection. Explicitly not a pretrained model.",
+  "exports": {
+    "./authored-embeddings": "./src/authored-embeddings.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-embeddings-core.cjs",
+    "test": "node --test tests/embeddings-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

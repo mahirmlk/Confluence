@@ -14,7 +14,7 @@ interface ClusteringMetricsDashboardProps {
 
 function MetricCard({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-lg border border-border bg-card p-3 max-md:p-2.5 min-w-0">
+    <div className="rounded-lg border border-border bg-card p-3 transition-colors duration-150 hover:border-[var(--border-strong)] motion-reduce:transition-none max-md:p-2.5 min-w-0">
       <div className="text-xs max-md:text-[11px] text-muted-foreground break-words leading-tight">{label}</div>
       <div className="text-lg max-md:text-base font-mono font-semibold text-foreground tabular-nums">{value.toFixed(4)}</div>
     </div>
@@ -78,18 +78,18 @@ export function ElbowPlot({ kValues, inertias, silhouettes }: ElbowPlotProps) {
   return (
     <div className="space-y-3">
       <h3 className="text-xs font-medium text-foreground">Elbow Analysis</h3>
-      <svg viewBox={`0 0 ${size} ${size}`} className="w-full max-w-[240px] mx-auto">
+      <svg viewBox={`0 0 ${size} ${size}`} className="w-full max-w-[240px] mx-auto" role="img" aria-label={`Elbow analysis over k from ${kValues[0]} to ${kValues[kValues.length - 1]}: inertia decreases with k while silhouette is tracked separately; each series is scaled to its own range, so read values from the legend points, not vertical positions across series.`}>
         <line x1={padding} y1={padding + plotH} x2={padding + plotW} y2={padding + plotH} stroke="var(--border)" strokeWidth="0.5" />
         <line x1={padding} y1={padding} x2={padding} y2={padding + plotH} stroke="var(--border)" strokeWidth="0.5" />
 
-        <path d={inertiaPath} fill="none" stroke="#3b82f6" strokeWidth="2" />
+        <path d={inertiaPath} fill="none" stroke="var(--data-blue)" strokeWidth="2" />
         {inertiaPoints.map((p, i) => (
-          <circle key={`i-${i}`} cx={p.x} cy={p.y} r="3" fill="#3b82f6" />
+          <circle key={`i-${i}`} cx={p.x} cy={p.y} r="3" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1" className="transition-opacity duration-150 hover:opacity-70 motion-reduce:transition-none"><title>{`k = ${kValues[i]}, inertia ${inertias[i].toFixed(4)}`}</title></circle>
         ))}
 
-        <path d={silhouettePath} fill="none" stroke="#10b981" strokeWidth="2" strokeDasharray="4" />
+        <path d={silhouettePath} fill="none" stroke="var(--data-green)" strokeWidth="2" strokeDasharray="4" />
         {silhouettePoints.map((p, i) => (
-          <circle key={`s-${i}`} cx={p.x} cy={p.y} r="3" fill="#10b981" />
+          <circle key={`s-${i}`} cx={p.x} cy={p.y} r="3" fill="var(--data-green)" stroke="var(--background)" strokeWidth="1" className="transition-opacity duration-150 hover:opacity-70 motion-reduce:transition-none"><title>{`k = ${kValues[i]}, silhouette ${silhouettes[i].toFixed(4)}`}</title></circle>
         ))}
 
         {kValues.map((k, i) => (
@@ -100,10 +100,10 @@ export function ElbowPlot({ kValues, inertias, silhouettes }: ElbowPlotProps) {
       </svg>
       <div className="flex justify-center gap-4 text-[10px]">
         <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 bg-[#3b82f6] inline-block" /> Inertia
+          <span className="w-3 h-0.5 bg-[var(--data-blue)] inline-block" /> Inertia
         </span>
         <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 bg-[#10b981] inline-block border-dashed" style={{ borderTop: "1px dashed #10b981", height: 0 }} /> Silhouette
+          <span className="w-3 h-0.5 inline-block" style={{ borderTop: "1px dashed var(--data-green)", height: 0 }} /> Silhouette
         </span>
       </div>
     </div>

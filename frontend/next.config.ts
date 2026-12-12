@@ -1,8 +1,12 @@
 import type { NextConfig } from "next";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const wsBase = apiBase.replace(/^http/, "ws");
-const projectRoot = process.cwd();
+// This app is one workspace in the monorepo. Turbopack and output tracing
+// must include the repository packages used by the shared module registry.
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const cspHeader = `
   default-src 'self';
