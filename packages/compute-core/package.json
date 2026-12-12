@@ -3,14 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Browser compute runtime primitives: dedicated-worker event binding, runtime asset caching, local runtime probing, bounded result cache, and fairness/robustness interval metrics.",
+  "description": "Browser compute runtime primitives and local capability catalogs: dedicated-worker event binding, runtime asset caching, local runtime probing, bounded result cache, fairness/robustness metrics, classifier/dataset capability+budget catalogs, and pipeline holdout evaluation.",
   "exports": {
     "./dedicated-worker-events": "./src/dedicated-worker-events.ts",
     "./runtime-asset-cache": "./src/runtime-asset-cache.ts",
     "./local-runtime-probe": "./src/local-runtime-probe.ts",
     "./local-result-cache": "./src/local-result-cache.ts",
     "./fairness-metrics": "./src/fairness-metrics.ts",
-    "./robustness-metrics": "./src/robustness-metrics.ts"
+    "./robustness-metrics": "./src/robustness-metrics.ts",
+    "./local-classifier-capabilities": "./src/local-classifier-capabilities.ts",
+    "./local-dataset-capabilities": "./src/local-dataset-capabilities.ts",
+    "./pipeline-evaluation": "./src/pipeline-evaluation.ts"
   },
   "scripts": {
     "sync": "node scripts/sync-compute-core.cjs",

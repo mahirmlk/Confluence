@@ -6,8 +6,11 @@
  * dedicated-worker-events imports the worker contract: package
  * source uses the schemas-package relative path, rewritten to the
  * frontend-relative specifier on copy (parity tests normalize it).
- * Coordinators, experiment engine, local-ml client, and capability
- * catalogs stay frontend-side until their registry couplings extract.
+ * Coordinators, experiment engine, and the local-ml client stay
+ * frontend-side until their registry/transport couplings extract.
+ * The capability catalogs (classifier/dataset parameters, budgets,
+ * pipeline evaluation) moved in with this extension: they are pure
+ * data/logic with no imports.
  */
 
 const fs = require("node:fs");
@@ -20,6 +23,9 @@ const FILES = [
   "local-runtime-probe.ts",
   "runtime-asset-cache.ts",
   "dedicated-worker-events.ts",
+  "local-classifier-capabilities.ts",
+  "local-dataset-capabilities.ts",
+  "pipeline-evaluation.ts",
 ];
 
 const sourceDir = path.resolve(__dirname, "../src");
