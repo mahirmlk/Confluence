@@ -1,0 +1,20 @@
+{
+  "name": "@confluence/transformer-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Teaching transformer fixture (hand-authored deterministic weights), LoRA adapter math, bounded SFT/DPO fixture training, and the transformer experiment contract.",
+  "exports": {
+    "./tiny-transformer": "./src/tiny-transformer.ts",
+    "./lora-adapter": "./src/lora-adapter.ts",
+    "./experiment": "./src/experiment.ts",
+    "./sft-dpo-training": "./src/sft-dpo-training.ts"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-transformer-core.cjs",
+    "test": "node --experimental-strip-types --test tests/transformer-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
