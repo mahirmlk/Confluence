@@ -1,0 +1,20 @@
+{
+  "name": "@confluence/agent-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Bounded deterministic agent engine: fixed workflow + editable typed graph execution, evaluation suites, and the MCP-shaped guardrail sandbox policy core.",
+  "exports": {
+    "./workflow": "./src/workflow.ts",
+    "./workflow-graph": "./src/workflow-graph.ts",
+    "./evaluation": "./src/evaluation.ts",
+    "./guardrails": "./src/guardrails.ts"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-agent-core.cjs",
+    "test": "node --experimental-strip-types --test tests/agent-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
