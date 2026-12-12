@@ -10,8 +10,9 @@ pipeline holdout evaluation derivation, the guest lab
 run-artifact contract (closed payload validation per lab module,
 specialized-lab comparison, and model-autopsy evidence
 validation/evaluation), local-first routing decisions, lab route
-readiness resolution, pipeline notebook export, and the local ML
-worker client.
+readiness resolution, pipeline notebook export, the local ML
+worker client, the catalog-driven experiment engine registry, and
+the JavaScript/Pyodide/sandbox run coordinators.
 
 ## Boundary
 
@@ -25,7 +26,9 @@ worker client.
   `src/specialized-lab-comparison.ts`,
   `src/model-autopsy-artifact.ts`, `src/model-autopsy-evaluation.ts`,
   `src/local-first-routing.ts`, `src/lab-route-capability.ts`,
-  `src/pipeline-notebook-export.ts`, `src/local-ml.ts`.
+  `src/pipeline-notebook-export.ts`, `src/local-ml.ts`,
+  `src/experiment-engine.ts`, `src/javascript-run-coordinator.ts`,
+  `src/pyodide-run-coordinator.ts`, `src/sandbox-run-coordinator.ts`.
   The lab-artifact cluster imports packaged lab cores directly in
   package source; the sync script rewrites those specifiers to
   frontend-relative ones on copy. `model-autopsy-artifact.ts` and
@@ -33,9 +36,11 @@ worker client.
   response types (erased at runtime; rewritten per location like
   the rest), and `lab-route-capability.ts` type-imports the lab
   registry from `@confluence/module-registry`.
-- **Does not own** (yet): run coordinators and the experiment engine
-  (they bind worker transports and the lab registry). Those extract
-  after their transport couplings are resolved.
+- **Does not own**: the `lab-registry.cjs` shim file (its content
+  is owned by `@confluence/module-registry`; the shim only
+  re-exports it for frontend-relative imports), worker entrypoint
+  scripts under `frontend/public/workers/`, and lab pages that
+  instantiate coordinators.
 
 ## Consumption (transition mechanism)
 

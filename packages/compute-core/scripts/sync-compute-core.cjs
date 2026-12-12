@@ -18,7 +18,10 @@
  * ones on copy (parity tests normalize both directions). The same
  * treatment covers local-ml (type-only api/client alias + schemas
  * worker-contract), lab-route-capability (type-only lab registry),
- * and pipeline-notebook-export (type-only schemas envelope).
+ * pipeline-notebook-export (type-only schemas envelope), the
+ * experiment engine, and the run coordinators (whose extensionless
+ * frontend imports gain explicit .ts extensions in package source,
+ * reversed file-scoped on copy).
  */
 
 const fs = require("node:fs");
@@ -42,6 +45,10 @@ const FILES = [
   "lab-route-capability.ts",
   "pipeline-notebook-export.ts",
   "local-ml.ts",
+  "experiment-engine.ts",
+  "javascript-run-coordinator.ts",
+  "pyodide-run-coordinator.ts",
+  "sandbox-run-coordinator.ts",
 ];
 
 // Package-relative specifier -> frontend-relative specifier, applied
@@ -74,6 +81,7 @@ const SPECIFIER_REWRITES = [
   ["../../module-registry/index.cjs", "./lab-registry.cjs"],
   ["../../schemas/src/run-artifact-envelope", "./run-artifact-envelope"],
   ["../../schemas/src/worker-contract", "./worker-contract"],
+  ["../../rl-core/src/gridworld.ts", "../rl/gridworld.ts"],
 ];
 const REWRITTEN_FILES = new Set([
   "lab-artifact-contract.ts",
@@ -83,6 +91,10 @@ const REWRITTEN_FILES = new Set([
   "lab-route-capability.ts",
   "pipeline-notebook-export.ts",
   "local-ml.ts",
+  "experiment-engine.ts",
+  "javascript-run-coordinator.ts",
+  "pyodide-run-coordinator.ts",
+  "sandbox-run-coordinator.ts",
 ]);
 
 // The two type-only api/client imports use different frontend forms
@@ -91,6 +103,16 @@ const REWRITTEN_FILES = new Set([
 const FILE_SCOPED_REWRITES = {
   "model-autopsy-artifact.ts": [["../../../frontend/src/lib/api/client", "../api/client"]],
   "local-ml.ts": [["../../../frontend/src/lib/api/client", "@/lib/api/client"]],
+  // Coordinators use extensionless frontend imports; package sources
+  // carry explicit .ts extensions for Node resolution (reverse here
+  // only — experiment-engine itself keeps its .ts-suffixed imports).
+  "javascript-run-coordinator.ts": [["./experiment-engine.ts", "./experiment-engine"]],
+  "pyodide-run-coordinator.ts": [
+    ["./experiment-engine.ts", "./experiment-engine"],
+    ["./local-runtime-probe.ts", "./local-runtime-probe"],
+    ["./local-ml.ts", "./local-ml"],
+  ],
+  "sandbox-run-coordinator.ts": [["./experiment-engine.ts", "./experiment-engine"]],
 };
 
 const sourceDir = path.resolve(__dirname, "../src");

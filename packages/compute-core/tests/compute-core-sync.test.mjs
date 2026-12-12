@@ -24,6 +24,10 @@ const FILES = [
   "lab-route-capability.ts",
   "pipeline-notebook-export.ts",
   "local-ml.ts",
+  "experiment-engine.ts",
+  "javascript-run-coordinator.ts",
+  "pyodide-run-coordinator.ts",
+  "sandbox-run-coordinator.ts",
 ];
 // [package-relative specifier, frontend-relative specifier] pairs the
 // sync script translates on copy; parity hashes normalize both forms.
@@ -56,6 +60,10 @@ const SPECIFIER_PAIRS = [
   ["../../module-registry/index.cjs", "./lab-registry.cjs"],
   ["../../schemas/src/run-artifact-envelope", "./run-artifact-envelope"],
   ["../../schemas/src/worker-contract", "./worker-contract"],
+  ["../../rl-core/src/gridworld.ts", "../rl/gridworld.ts"],
+  ["./experiment-engine.ts", "./experiment-engine"],
+  ["./local-runtime-probe.ts", "./local-runtime-probe"],
+  ["./local-ml.ts", "./local-ml"],
 ];
 // local-ml's frontend form uses the "@/lib/api/client" alias while
 // model-autopsy-artifact uses "../api/client"; canonicalize the alias
@@ -78,7 +86,7 @@ test("package metadata declares exports and sync entry point", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(pkg.name, "@confluence/compute-core");
   assert.equal(pkg.private, true);
-  for (const sub of ["dedicated-worker-events", "runtime-asset-cache", "local-runtime-probe", "local-result-cache", "fairness-metrics", "robustness-metrics", "local-classifier-capabilities", "local-dataset-capabilities", "pipeline-evaluation", "lab-artifact-contract", "specialized-lab-comparison", "model-autopsy-artifact", "model-autopsy-evaluation", "local-first-routing", "lab-route-capability", "pipeline-notebook-export", "local-ml"]) {
+  for (const sub of ["dedicated-worker-events", "runtime-asset-cache", "local-runtime-probe", "local-result-cache", "fairness-metrics", "robustness-metrics", "local-classifier-capabilities", "local-dataset-capabilities", "pipeline-evaluation", "lab-artifact-contract", "specialized-lab-comparison", "model-autopsy-artifact", "model-autopsy-evaluation", "local-first-routing", "lab-route-capability", "pipeline-notebook-export", "local-ml", "experiment-engine", "javascript-run-coordinator", "pyodide-run-coordinator", "sandbox-run-coordinator"]) {
     assert.ok(pkg.exports[`./${sub}`], `missing export ./${sub}`);
   }
   assert.match(pkg.scripts.sync, /sync-compute-core/u);
@@ -212,4 +220,53 @@ test("routing, readiness, notebook export, and local-ml client run standalone", 
     config_field: "config", payload: { config: { algorithm: "knn" }, result: { ok: true } },
   });
   assert.throws(() => notebook.createPipelineArtifactNotebook(generic), /mapped CSV Pipeline Engineering artifact is required/u);
+});
+
+test("experiment engine registry runs standalone (catalog routing, no remote engines)", async () => {
+  const engine = await import("../src/experiment-engine.ts");
+  assert.match(engine.createLocalExperimentIdentity("run"), /^run-[0-9a-f-]{36}$/u);
+  assert.match(engine.createLocalExperimentIdentity("attempt"), /^attempt-[0-9a-f-]{36}$/u);
+
+  const caps = { javascript: true, worker: true, webAssembly: true, pyodideProbePassed: true };
+  const registry = new engine.ComputeEngineRegistry();
+  assert.throws(
+    () => registry.register({ id: "RemoteCPUEngine" }),
+    /must remain outside the local scientific compute registry/u,
+  );
+
+  const unknown = await registry.route({ moduleId: "no-such-lab", request: {} }, caps);
+  assert.equal(unknown.engine, null);
+  assert.equal(unknown.support.status, "unsupported");
+  assert.equal(unknown.support.reason, "The experiment has no shared engine capability record.");
+
+  const unregistered = await registry.route({ moduleId: "classical-ml-workspace", request: {} }, caps);
+  assert.equal(unregistered.engine, null);
+  assert.equal(unregistered.support.reason, "The catalog requires PyodideEngine, but that adapter is not registered in this browser.");
+  assert.equal(unregistered.support.engineId, "PyodideEngine");
+
+  const fake = {
+    id: "PyodideEngine",
+    supports: async () => ({ supported: true, status: "ready", reason: "fake", engineId: "PyodideEngine", commandValidation: "valid" }),
+    estimate: async () => null,
+    run: async () => {},
+  };
+  registry.register(fake);
+  assert.throws(() => registry.register(fake), /already registered/u);
+  const routed = await registry.route({ moduleId: "classical-ml-workspace", request: {} }, caps);
+  assert.equal(routed.engine, fake);
+  assert.equal(routed.support.status, "ready");
+
+  assert.equal(new engine.PyodideEngine({}).id, "PyodideEngine");
+  assert.equal(new engine.JavaScriptEngine({}).id, "JavaScriptEngine");
+  assert.equal(typeof engine.SandboxAgentEngine, "function");
+  assert.equal(typeof engine.TensorFlowEngine, "function");
+
+  const coordinators = await Promise.all([
+    import("../src/javascript-run-coordinator.ts"),
+    import("../src/pyodide-run-coordinator.ts"),
+    import("../src/sandbox-run-coordinator.ts"),
+  ]);
+  assert.equal(typeof coordinators[0].JavaScriptRunCoordinator, "function");
+  assert.equal(typeof coordinators[1].PyodideRunCoordinator, "function");
+  assert.equal(typeof coordinators[2].SandboxRunCoordinator, "function");
 });

@@ -30,7 +30,10 @@ export class PyodideRunCoordinator {
   private readonly registry = new ComputeEngineRegistry();
   private readonly activeRuns = new Map<string, AbortController>();
 
-  constructor(private readonly client: LocalMlWorkerClient) {
+  private readonly client: LocalMlWorkerClient;
+
+  constructor(client: LocalMlWorkerClient) {
+    this.client = client;
     this.engine = new PyodideEngine(client);
     this.registry.register(this.engine);
   }
