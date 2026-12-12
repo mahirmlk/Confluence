@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Bounded deterministic agent engine: fixed workflow + editable typed graph execution, evaluation suites, and the MCP-shaped guardrail sandbox policy core.",
+  "description": "Bounded deterministic agent engine: fixed workflow + editable typed graph execution, evaluation suites, the MCP-shaped guardrail sandbox policy core, and its strict session command/snapshot contract validators.",
   "exports": {
     "./workflow": "./src/workflow.ts",
     "./workflow-graph": "./src/workflow-graph.ts",
     "./evaluation": "./src/evaluation.ts",
-    "./guardrails": "./src/guardrails.ts"
+    "./guardrails": "./src/guardrails.ts",
+    "./guardrails-contract": "./src/guardrails-contract.ts"
   },
   "scripts": {
     "sync": "node scripts/sync-agent-core.cjs",
