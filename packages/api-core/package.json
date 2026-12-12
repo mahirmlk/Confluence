@@ -1,0 +1,17 @@
+{
+  "name": "@confluence/api-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Legacy API client: typed axios surface for classification/regression/clustering/datasets/explanations/autopsy endpoints. Generated OpenAPI type files stay frontend-side (regenerated in place); axios resolves frontend-side until the workspace migration.",
+  "exports": {
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-api-core.cjs",
+    "test": "node --test tests/api-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
