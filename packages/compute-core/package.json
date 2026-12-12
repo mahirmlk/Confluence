@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Browser compute runtime primitives and local capability catalogs: dedicated-worker event binding, runtime asset caching, local runtime probing, bounded result cache, fairness/robustness metrics, classifier/dataset capability+budget catalogs, and pipeline holdout evaluation.",
+  "description": "Browser compute runtime primitives and local capability catalogs: dedicated-worker event binding, runtime asset caching, local runtime probing, bounded result cache, fairness/robustness metrics, classifier/dataset capability+budget catalogs, pipeline holdout evaluation, and the guest lab run-artifact contract with model-autopsy evidence validation.",
   "exports": {
     "./dedicated-worker-events": "./src/dedicated-worker-events.ts",
     "./runtime-asset-cache": "./src/runtime-asset-cache.ts",
@@ -13,7 +13,11 @@
     "./robustness-metrics": "./src/robustness-metrics.ts",
     "./local-classifier-capabilities": "./src/local-classifier-capabilities.ts",
     "./local-dataset-capabilities": "./src/local-dataset-capabilities.ts",
-    "./pipeline-evaluation": "./src/pipeline-evaluation.ts"
+    "./pipeline-evaluation": "./src/pipeline-evaluation.ts",
+    "./lab-artifact-contract": "./src/lab-artifact-contract.ts",
+    "./specialized-lab-comparison": "./src/specialized-lab-comparison.ts",
+    "./model-autopsy-artifact": "./src/model-autopsy-artifact.ts",
+    "./model-autopsy-evaluation": "./src/model-autopsy-evaluation.ts"
   },
   "scripts": {
     "sync": "node scripts/sync-compute-core.cjs",

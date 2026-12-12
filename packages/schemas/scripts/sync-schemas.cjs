@@ -3,8 +3,8 @@
 /**
  * Sync schema sources into the frontend lib copies.
  * Same pattern as the other extracted packages; EOLs normalized.
- * lab-artifact-contract.ts stays frontend-side for now (it imports
- * lab cores across domains — its extraction follows those).
+ * lab-artifact-contract.ts is owned by compute-core (it imports
+ * this package's envelope from package-relative paths).
  */
 
 const fs = require("node:fs");

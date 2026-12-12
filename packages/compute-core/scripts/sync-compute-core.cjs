@@ -11,6 +11,11 @@
  * The capability catalogs (classifier/dataset parameters, budgets,
  * pipeline evaluation) moved in with this extension: they are pure
  * data/logic with no imports.
+ * The lab-artifact cluster (lab-artifact-contract, specialized-lab
+ * -comparison, model-autopsy-artifact/-evaluation) imports packaged
+ * lab cores in package source; the SPECIFIER_REWRITES map below
+ * translates package-relative specifiers back to frontend-relative
+ * ones on copy (parity tests normalize both directions).
  */
 
 const fs = require("node:fs");
@@ -26,7 +31,46 @@ const FILES = [
   "local-classifier-capabilities.ts",
   "local-dataset-capabilities.ts",
   "pipeline-evaluation.ts",
+  "lab-artifact-contract.ts",
+  "specialized-lab-comparison.ts",
+  "model-autopsy-artifact.ts",
+  "model-autopsy-evaluation.ts",
 ];
+
+// Package-relative specifier -> frontend-relative specifier, applied
+// only to the lab-artifact cluster files on copy.
+const SPECIFIER_REWRITES = [
+  ["../../schemas/src/run-artifact-envelope.ts", "./run-artifact-envelope.ts"],
+  ["../../evaluation-core/src/evaluation-suite.ts", "./evaluation-suite.ts"],
+  ["../../../frontend/src/lib/api/client", "../api/client"],
+  ["../../forecast-core/src/baselines.mjs", "../forecast/baselines.mjs"],
+  ["../../math-core/src/vector-core.mjs", "../math/vector-core.mjs"],
+  ["../../math-core/src/matrix-core.mjs", "../math/matrix-core.mjs"],
+  ["../../math-core/src/matrix-svd-core.mjs", "../math/matrix-svd-core.mjs"],
+  ["../../math-core/src/info-theory-core.mjs", "../math/info-theory-core.mjs"],
+  ["../../math-core/src/bayes-core.mjs", "../math/bayes-core.mjs"],
+  ["../../math-core/src/chain-rule-core.mjs", "../math/chain-rule-core.mjs"],
+  ["../../math-core/src/binomial-core.mjs", "../math/binomial-core.mjs"],
+  ["../../math-core/src/derivatives-core.mjs", "../math/derivatives-core.mjs"],
+  ["../../math-core/src/span-core.mjs", "../math/span-core.mjs"],
+  ["../../math-core/src/sampling-core.mjs", "../math/sampling-core.mjs"],
+  ["../../math-core/src/optimization-core.mjs", "../math/optimization-core.mjs"],
+  ["../../math-core/src/multivariable-core.mjs", "../math/multivariable-core.mjs"],
+  ["../../math-core/src/mutual-information-core.mjs", "../math/mutual-information-core.mjs"],
+  ["../../llm-core/src/sampling.mjs", "../transformer/sampling.mjs"],
+  ["../../llm-core/src/tokenizer-core.mjs", "../llm/tokenizer-core.mjs"],
+  ["../../llm-core/src/tokenizer-experiment.mjs", "../llm/tokenizer-experiment.mjs"],
+  ["../../llm-core/src/inference-efficiency.mjs", "../llm/inference-efficiency.mjs"],
+  ["../../retrieval-core/src/experiment.mjs", "../retrieval/experiment.mjs"],
+  ["../../vision-core/src/image-ops.ts", "../vision/image-ops.ts"],
+  ["../../transformer-core/src/experiment.ts", "../transformer/experiment.ts"],
+];
+const REWRITTEN_FILES = new Set([
+  "lab-artifact-contract.ts",
+  "specialized-lab-comparison.ts",
+  "model-autopsy-artifact.ts",
+  "model-autopsy-evaluation.ts",
+]);
 
 const sourceDir = path.resolve(__dirname, "../src");
 const targetDir = path.resolve(__dirname, "../../../frontend/src/lib/compute");
@@ -38,6 +82,9 @@ for (const file of FILES) {
   let contents = fs.readFileSync(source, "utf8").replace(/\r\n/gu, "\n");
   if (file === "dedicated-worker-events.ts") {
     contents = contents.replace("../../schemas/src/worker-contract.ts", "./worker-contract.ts");
+  }
+  if (REWRITTEN_FILES.has(file)) {
+    for (const [from, to] of SPECIFIER_REWRITES) contents = contents.replaceAll(from, to);
   }
   fs.writeFileSync(target, contents);
 }
