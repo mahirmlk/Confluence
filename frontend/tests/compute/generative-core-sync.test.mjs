@@ -11,13 +11,18 @@ const LAB_FILES = [
   "diffusion-ui.mjs", "diffusion-ui.d.mts",
   "flow-core.mjs", "flow-core.d.mts",
   "sampler-core.mjs", "sampler-core.d.mts",
+  "image-diffusion-core.mjs", "image-diffusion-core.d.mts",
 ];
 const LIB_FILES = [
   "vae-core.mjs", "vae-core.d.mts",
   "gan-core.mjs", "gan-core.d.mts",
   "guidance-core.mjs", "guidance-core.d.mts",
 ];
-const hash = (buf) => createHash("sha256").update(buf.toString("utf8").replace(/\r\n/gu, "\n")).digest("hex");
+const hash = (buf) => createHash("sha256").update(
+  buf.toString("utf8").replace(/\r\n/gu, "\n")
+    .replaceAll("../../vision-core/src/vit-core.mjs", "VITCORE")
+    .replaceAll("../../../lib/vision/vit-core.mjs", "VITCORE"),
+).digest("hex");
 const pkgRoot = path.resolve(here, "../../../packages/generative-core");
 
 test("frontend generative copies match the generative-core package sources", () => {

@@ -11,7 +11,8 @@
     "./sampler-core": "./src/sampler-core.mjs",
     "./vae-core": "./src/vae-core.mjs",
     "./gan-core": "./src/gan-core.mjs",
-    "./guidance-core": "./src/guidance-core.mjs"
+    "./guidance-core": "./src/guidance-core.mjs",
+    "./image-diffusion-core": "./src/image-diffusion-core.mjs"
   },
   "scripts": {
     "sync": "node scripts/sync-generative-core.cjs",
