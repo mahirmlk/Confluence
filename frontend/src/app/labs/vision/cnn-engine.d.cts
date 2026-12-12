@@ -34,6 +34,7 @@ export interface CnnTrainingResult {
   selected_sample: ShapeSample;
   feature_maps: number[][][];
   occlusion: { baseProbabilities: number[]; drops: number[][] };
+  gradcam: { heatmap: number[][]; classIndex: number; classProbability: number; channelContributions: number[] };
   class_names: string[];
   runtime: { tensorflowjs_version: string; backend: string; seed: number };
 }

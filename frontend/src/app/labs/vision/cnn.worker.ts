@@ -82,6 +82,7 @@ async function train(message: TrainMessage) {
           selected_sample: result.selected_sample,
           feature_maps: result.feature_maps,
           occlusion: result.occlusion,
+          gradcam: result.gradcam,
           class_names: result.class_names,
           runtime: result.runtime,
         },

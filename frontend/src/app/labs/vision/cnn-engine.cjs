@@ -162,6 +162,60 @@ async function occlusionDrops(model, sample) {
   return { baseProbabilities: baseProbs, drops };
 }
 
+/**
+ * Localization map for this architecture. Classic Grad-CAM GAP-pools
+ * gradients into per-channel weights, which assumes a global-average-pool
+ * head; this CNN instead flattens into a dense head, where GAP weights
+ * cancel across positions (verified: channel means are mostly negative
+ * while per-position kernel weights vary in sign). The exact analogue
+ * here is the logit contribution map: heat[r,c] = relu(Σ_f A[r,c,f] ·
+ * W[flat(r,c,f), class]) — gradient×activation equals the exact additive
+ * decomposition of the class logit (finite-difference verified in probe).
+ * Labeled as a contribution map, not textbook Grad-CAM, in the UI.
+ */
+function computeGradCam(model, sample) {
+  const input = toImageTensor([sample]);
+  const conv1Out = model.layers[0].apply(input, { training: false });
+  const pooled = model.layers[1].apply(conv1Out, { training: false });
+  const conv2Out = model.layers[2].apply(pooled, { training: false });
+  const filters = conv2Out.shape[3];
+  const rows = conv2Out.shape[1];
+  const cols = conv2Out.shape[2];
+  try {
+    const probs = tf.tidy(() => Array.from(model.layers[4].apply(model.layers[3].apply(conv2Out, { training: false }), { training: false }).dataSync()));
+    const classIndex = probs.indexOf(Math.max(...probs));
+    const [kernel] = model.layers[4].getWeights();
+    const kernelValues = Array.from(kernel.dataSync());
+    const activationValues = Array.from(conv2Out.dataSync());
+    const heatRaw = [];
+    let max = 0;
+    const channelTotals = Array(filters).fill(0);
+    for (let r = 0; r < rows; r += 1) {
+      const row = [];
+      for (let c = 0; c < cols; c += 1) {
+        let v = 0;
+        for (let f = 0; f < filters; f += 1) {
+          const flatIndex = ((r * cols) + c) * filters + f;
+          const contribution = activationValues[flatIndex] * kernelValues[flatIndex * 3 + classIndex];
+          v += contribution;
+          channelTotals[f] += contribution;
+        }
+        const relu = Math.max(0, v);
+        row.push(relu);
+        if (relu > max) max = relu;
+      }
+      heatRaw.push(row);
+    }
+    const heatmap = heatRaw.map((row) => row.map((v) => (max > 0 ? v / max : 0)));
+    return { heatmap, classIndex, classProbability: probs[classIndex], channelContributions: channelTotals };
+  } finally {
+    conv2Out.dispose();
+    pooled.dispose();
+    conv1Out.dispose();
+    input.dispose();
+  }
+}
+
 async function trainCnn(config, emit = () => {}, shouldCancel = () => false) {
   if (!config || typeof config !== "object" || Array.isArray(config)) {
     throw new TypeError("CNN training configuration must be an object.");
@@ -265,6 +319,7 @@ async function trainCnn(config, emit = () => {}, shouldCancel = () => false) {
       featureMaps.push(map);
     }
     const occlusion = await occlusionDrops(model, selected);
+    const gradcam = computeGradCam(model, selected);
 
     return {
       dataset: dataset.slice(0, 9),
@@ -278,6 +333,7 @@ async function trainCnn(config, emit = () => {}, shouldCancel = () => false) {
       selected_sample: selected,
       feature_maps: featureMaps,
       occlusion,
+      gradcam,
       class_names: [...CLASS_NAMES],
       runtime: {
         tensorflowjs_version: tf.version.tfjs,

@@ -39,6 +39,17 @@ test("CNN learns synthetic shapes with measured feature maps, occlusion, and no 
   assert.equal(result.occlusion.drops.length, 4);
   assert.ok(result.occlusion.drops.every((row) => row.length === 4 && row.every((v) => v >= -1 && v <= 1)));
   assert.ok(result.parameterCount > 0);
+  // Grad-CAM-style localization (exact logit contributions for this flatten head):
+  assert.equal(result.gradcam.heatmap.length, 8);
+  assert.ok(result.gradcam.heatmap.every((row) => row.length === 8 && row.every((v) => v >= 0 && v <= 1)));
+  assert.ok(Math.abs(Math.max(...result.gradcam.heatmap.flat()) - 1) < 1e-9, "heatmap is max-normalized");
+  assert.equal(result.gradcam.channelContributions.length, 8);
+  assert.ok(result.gradcam.channelContributions.every(Number.isFinite));
+  assert.equal(result.gradcam.classIndex, result.selected_sample.label, "localizes the predicted (correct) class");
+  const heatValues = result.gradcam.heatmap.flat();
+  const totalHeat = heatValues.reduce((s, v) => s + v, 0);
+  const top8 = [...heatValues].sort((a, b) => b - a).slice(0, 8).reduce((s, v) => s + v, 0);
+  assert.ok(totalHeat > 0 && top8 / totalHeat >= 0.4, `heat should concentrate (top8 share ${(top8 / totalHeat).toFixed(2)})`);
   assert.equal(tf.memory().numTensors, before, "CNN training returns tensor count to baseline");
 });
 
