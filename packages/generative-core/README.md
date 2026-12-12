@@ -14,9 +14,11 @@ sampling, and sampler-versus-NFE comparison (DDIM vs ancestral).
   math over plain arrays with seeded RNGs. Everything is labeled
   analytic/toy in the lab UI; no trained networks live here.
 - **Does not own**: lab UI sections and workers (frontend-side).
-  `image-diffusion-core.mjs` also stays frontend-side for now: it
-  depends on the vision fixture generator (`vit-core`), so it moves
-  when vision-core is extracted.
+  `image-diffusion-core.mjs` lives here too (moved after
+  vision-core landed); its fixture-generator dependency on
+  `vit-core` is rewritten per location by the sync script
+  (package-relative in source, frontend-relative in the copy),
+  and parity tests normalize that one specifier.
 
 ## Consumption (transition mechanism)
 
