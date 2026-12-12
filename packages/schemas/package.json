@@ -1,0 +1,18 @@
+{
+  "name": "@confluence/schemas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared contract schemas: local experiment event protocol (versions, provenance shapes) and the portable run-artifact envelope.",
+  "exports": {
+    "./worker-contract": "./src/worker-contract.ts",
+    "./run-artifact-envelope": "./src/run-artifact-envelope.ts"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-schemas.cjs",
+    "test": "node --experimental-strip-types --test tests/schemas-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
