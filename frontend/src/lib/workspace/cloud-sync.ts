@@ -147,9 +147,14 @@ export interface CloudCapabilities {
 }
 
 export class CloudRequestError extends Error {
-  constructor(readonly status: number, readonly code: string | null, message: string) {
+  readonly status: number;
+  readonly code: string | null;
+
+  constructor(status: number, code: string | null, message: string) {
     super(message);
     this.name = "CloudRequestError";
+    this.status = status;
+    this.code = code;
   }
 }
 
