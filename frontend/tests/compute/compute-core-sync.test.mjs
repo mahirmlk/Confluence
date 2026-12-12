@@ -13,6 +13,9 @@ const FILES = [
   "local-runtime-probe.ts",
   "runtime-asset-cache.ts",
   "dedicated-worker-events.ts",
+  "local-classifier-capabilities.ts",
+  "local-dataset-capabilities.ts",
+  "pipeline-evaluation.ts",
 ];
 const normalize = (text) => text
   .replace(/\r\n/gu, "\n")
