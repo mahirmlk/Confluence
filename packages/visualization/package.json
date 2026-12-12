@@ -1,0 +1,19 @@
+{
+  "name": "@confluence/visualization",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared visualization contract primitives: class-color palettes and regression colormap, the measured line-chart contract (validation, SVG projection, summary), and API provenance copy.",
+  "exports": {
+    "./colors": "./src/colors.ts",
+    "./line-chart-contract": "./src/line-chart-contract.mjs",
+    "./provenance-copy": "./src/provenance-copy.mjs"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-visualization.cjs",
+    "test": "node --experimental-strip-types --test tests/visualization-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
