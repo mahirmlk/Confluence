@@ -20,6 +20,9 @@ export const CHALLENGE_IDS = Object.freeze([
   "imbalanced-threshold",
   "retrieval-budget",
   "gradient-regime",
+  "distribution-shift",
+  "fix-overfit-tree",
+  "inference-optimization",
 ]);
 
 /* ---------------- Challenge 1: imbalanced threshold ---------------- */
@@ -160,6 +163,201 @@ export function gradeGradientChallenge({ depth, gain, regime, clip }) {
       : !regimeCorrect
         ? `Regime wrong: ${gain.toFixed(2)}^${depth} = ${factor.toExponential(2)} is ${actual}, not ${regime}. Below 0.01 vanishes, above 100 explodes.`
         : `Regime right (${actual}) but unclipped: |factor| = ${factor.toExponential(2)} > 1 — choose a clip of 1 or 0.1 to bound the step.`,
+  };
+}
+
+/* ---------------- Challenge 4: distribution shift ---------------- */
+
+function makeGaussian(random) {
+  return () => {
+    const u = Math.max(random(), 1e-12);
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random());
+  };
+}
+
+const sigmoid01 = (z) => 1 / (1 + Math.exp(-z));
+
+/**
+ * Seeded train/serving samples. Serving either follows the training
+ * distribution ("none") or the same P(y|x) under a shifted feature
+ * distribution ("covariate"): P(x) moves, the labeling rule does not.
+ */
+export function makeShiftFixture(kind = "covariate", seed = 42, count = 400) {
+  if (!["covariate", "none"].includes(kind)) throw new RangeError('Shift kind must be "covariate" or "none".');
+  const random = mulberry32(seed);
+  const gauss = makeGaussian(random);
+  const draw = (mean) => {
+    const x = gauss() + mean;
+    return { x, label: random() < sigmoid01(2 * x) ? 1 : 0 };
+  };
+  const train = Array.from({ length: count }, () => draw(0));
+  const serving = Array.from({ length: count }, () => draw(kind === "covariate" ? 1.5 : 0));
+  return { train, serving };
+}
+
+export const SHIFT_CRITERIA = Object.freeze({ psiAlarm: 0.25, labelDeltaAlarm: 0.15 });
+
+/** Brute-force PSI over 10 equal-width bins from the training range. */
+export function computeShiftStats(fixture) {
+  const xs = fixture.train.map((row) => row.x);
+  const lo = Math.min(...xs);
+  const hi = Math.max(...xs);
+  const width = (hi - lo) / 10;
+  const binOf = (x) => Math.max(0, Math.min(9, Math.floor((x - lo) / width)));
+  const trainCounts = new Array(10).fill(0);
+  const servingCounts = new Array(10).fill(0);
+  for (const row of fixture.train) trainCounts[binOf(row.x)] += 1;
+  for (const row of fixture.serving) servingCounts[binOf(row.x)] += 1;
+  let psi = 0;
+  for (let i = 0; i < 10; i += 1) {
+    const a = Math.max(trainCounts[i] / fixture.train.length, 1e-4);
+    const b = Math.max(servingCounts[i] / fixture.serving.length, 1e-4);
+    psi += (a - b) * Math.log(a / b);
+  }
+  const trainLabelRate = fixture.train.filter((r) => r.label === 1).length / fixture.train.length;
+  const servingLabelRate = fixture.serving.filter((r) => r.label === 1).length / fixture.serving.length;
+  const labelDelta = Math.abs(servingLabelRate - trainLabelRate);
+  const diagnosis = psi >= SHIFT_CRITERIA.psiAlarm ? "covariate shift" : labelDelta >= SHIFT_CRITERIA.labelDeltaAlarm ? "label shift" : "no shift";
+  return { psi, labelDelta, trainLabelRate, servingLabelRate, diagnosis };
+}
+
+export function gradeShiftChallenge({ diagnosis, threshold } = {}, fixture = makeShiftFixture()) {
+  if (!["no shift", "covariate shift", "label shift"].includes(diagnosis)) {
+    throw new RangeError("Diagnosis must be no shift, covariate shift, or label shift.");
+  }
+  if (!Number.isFinite(threshold) || threshold < 0.01 || threshold > 1) {
+    throw new RangeError("Alarm threshold must be between 0.01 and 1.");
+  }
+  const stats = computeShiftStats(fixture);
+  const alarmFires = stats.psi >= threshold;
+  const diagnosisCorrect = diagnosis === stats.diagnosis;
+  const pass = diagnosisCorrect && alarmFires;
+  return {
+    ...stats, threshold, alarmFires, criteria: SHIFT_CRITERIA, pass,
+    message: pass
+      ? `Pass: PSI ${stats.psi.toFixed(2)} ≥ your ${threshold.toFixed(2)} alarm (label-rate delta ${stats.labelDelta.toFixed(2)} follows from the input move itself) — P(x) shifted while P(y|x) held, i.e. covariate shift. The model did not change; its inputs did.`
+      : !diagnosisCorrect
+        ? `Diagnosis wrong: recomputed PSI is ${stats.psi.toFixed(2)} (alarm ≥ ${SHIFT_CRITERIA.psiAlarm}) and the label-rate delta is ${stats.labelDelta.toFixed(2)} (alarm ≥ ${SHIFT_CRITERIA.labelDeltaAlarm}) — this fixture shows ${stats.diagnosis}.`
+        : `Diagnosis right (${stats.diagnosis}) but the alarm never fires: PSI ${stats.psi.toFixed(2)} < your threshold ${threshold.toFixed(2)}. Lower the alarm threshold so the drift pages someone.`,
+  };
+}
+
+/* ---------------- Challenge 5: fix an overfit tree ---------------- */
+
+export const TREE_CRITERIA = Object.freeze({ minValidationAccuracy: 0.8, maxTrainValidationGap: 0.15 });
+export const TREE_MIN_LEAF_PRESETS = Object.freeze([1, 3, 5, 10]);
+
+/** Seeded noisy XOR-blob data: depth ≥ 2 can represent it; label noise caps accuracy. */
+export function makeTreeFixture(seed = 42) {
+  const drawRows = (rowSeed, count) => {
+    const random = mulberry32(rowSeed);
+    const gauss = makeGaussian(random);
+    return Array.from({ length: count }, () => {
+      const x = gauss() * 1.4;
+      const y = gauss() * 1.4;
+      let label = (x > 0) !== (y > 0) ? 1 : 0;
+      if (random() < 0.12) label = 1 - label;
+      return { features: [x, y], label };
+    });
+  };
+  return { train: drawRows(seed, 240), validation: drawRows(seed + 1000, 200) };
+}
+
+function giniOf(rows) {
+  if (rows.length === 0) return 0;
+  const p = rows.filter((r) => r.label === 1).length / rows.length;
+  return 2 * p * (1 - p);
+}
+
+function majorityOf(rows) {
+  return rows.filter((r) => r.label === 1).length * 2 >= rows.length ? 1 : 0;
+}
+
+function fitTreeNode(rows, depth, maxDepth, minLeaf) {
+  const prediction = majorityOf(rows);
+  if (depth >= maxDepth || rows.length < 2 * minLeaf || giniOf(rows) === 0) return { prediction };
+  let best = null;
+  for (let feature = 0; feature < 2; feature += 1) {
+    const sorted = [...rows].sort((a, b) => a.features[feature] - b.features[feature]);
+    const step = Math.max(1, Math.floor(sorted.length / 16));
+    for (let i = step; i < sorted.length; i += step) {
+      if (sorted[i].features[feature] === sorted[i - 1].features[feature]) continue;
+      const left = sorted.slice(0, i);
+      const right = sorted.slice(i);
+      if (left.length < minLeaf || right.length < minLeaf) continue;
+      const weighted = (left.length * giniOf(left) + right.length * giniOf(right)) / sorted.length;
+      if (!best || weighted < best.weighted) {
+        best = { feature, threshold: (sorted[i - 1].features[feature] + sorted[i].features[feature]) / 2, weighted, left, right };
+      }
+    }
+  }
+  if (!best || best.weighted >= giniOf(rows)) return { prediction };
+  return {
+    feature: best.feature,
+    threshold: best.threshold,
+    left: fitTreeNode(best.left, depth + 1, maxDepth, minLeaf),
+    right: fitTreeNode(best.right, depth + 1, maxDepth, minLeaf),
+  };
+}
+
+function predictTree(node, features) {
+  let current = node;
+  while (current.feature !== undefined) {
+    current = features[current.feature] <= current.threshold ? current.left : current.right;
+  }
+  return current.prediction;
+}
+
+export function gradeTreeChallenge({ maxDepth, minSamplesLeaf } = {}, fixture = makeTreeFixture()) {
+  if (!Number.isInteger(maxDepth) || maxDepth < 1 || maxDepth > 12) throw new RangeError("Max depth must be an integer from 1 to 12.");
+  if (!TREE_MIN_LEAF_PRESETS.includes(minSamplesLeaf)) throw new RangeError("Min samples per leaf must be one of the presets (1, 3, 5, 10).");
+  const tree = fitTreeNode(fixture.train, 0, maxDepth, minSamplesLeaf);
+  const accuracyOn = (rows) => rows.filter((r) => predictTree(tree, r.features) === r.label).length / rows.length;
+  const trainAccuracy = accuracyOn(fixture.train);
+  const validationAccuracy = accuracyOn(fixture.validation);
+  const gap = trainAccuracy - validationAccuracy;
+  const pass = validationAccuracy >= TREE_CRITERIA.minValidationAccuracy && gap <= TREE_CRITERIA.maxTrainValidationGap;
+  return {
+    maxDepth, minSamplesLeaf, trainAccuracy, validationAccuracy, gap, pass, criteria: TREE_CRITERIA,
+    message: pass
+      ? `Pass: depth ${maxDepth} (min leaf ${minSamplesLeaf}) reaches ${(validationAccuracy * 100).toFixed(0)}% on held-out data with only a ${(gap * 100).toFixed(0)}-point train gap — it learned the XOR structure without memorizing the noise.`
+      : validationAccuracy < TREE_CRITERIA.minValidationAccuracy
+        ? `Not yet: validation accuracy ${(validationAccuracy * 100).toFixed(0)}% < ${(TREE_CRITERIA.minValidationAccuracy * 100).toFixed(0)}% (train ${(trainAccuracy * 100).toFixed(0)}%). This XOR pattern needs more depth to represent at all — a shallow tree cannot carve the quadrants apart.`
+        : `Not yet: validation ${(validationAccuracy * 100).toFixed(0)}% is fine but the train–validation gap is ${(gap * 100).toFixed(0)} points (> ${(TREE_CRITERIA.maxTrainValidationGap * 100).toFixed(0)}). The deep tree is memorizing the 12% label noise; hold it back with shallower depth or a larger min leaf.`,
+  };
+}
+
+/* ---------------- Challenge 6: inference optimization ---------------- */
+
+/** Analytic cost model constants — estimates for relative comparison, not measurements. */
+export const INFERENCE_COST_MODEL = Object.freeze({
+  promptTokens: 512,
+  tokensPerSecond: Object.freeze({ fp32: 120, fp16: 260, int8: 480 }),
+  qualityProxy: Object.freeze({ fp32: 1.0, fp16: 0.98, int8: 0.93 }),
+  kvCacheDecodeFactor: 0.7,
+  prefillParallelism: 6,
+});
+export const INFERENCE_CRITERIA = Object.freeze({ maxLatencyMs: 1200, minQuality: 0.95 });
+export const INFERENCE_DTYPE_PRESETS = Object.freeze(["fp32", "fp16", "int8"]);
+
+export function gradeInferenceChallenge({ dtype, kvCache, genTokens } = {}) {
+  if (!INFERENCE_DTYPE_PRESETS.includes(dtype)) throw new RangeError("Dtype must be fp32, fp16, or int8.");
+  if (typeof kvCache !== "boolean") throw new TypeError("KV cache choice must be true or false.");
+  if (!Number.isInteger(genTokens) || genTokens < 32 || genTokens > 512) throw new RangeError("Generated tokens must be an integer from 32 to 512.");
+  const model = INFERENCE_COST_MODEL;
+  const tps = model.tokensPerSecond[dtype];
+  const prefillMs = (model.promptTokens / (tps * model.prefillParallelism)) * 1000;
+  const decodeMs = (genTokens / tps) * 1000 * (kvCache ? model.kvCacheDecodeFactor : 1);
+  const latencyMs = prefillMs + decodeMs;
+  const quality = model.qualityProxy[dtype];
+  const pass = latencyMs <= INFERENCE_CRITERIA.maxLatencyMs && quality >= INFERENCE_CRITERIA.minQuality;
+  return {
+    dtype, kvCache, genTokens, prefillMs, decodeMs, latencyMs, quality, pass, criteria: INFERENCE_CRITERIA,
+    message: pass
+      ? `Pass: ${dtype}${kvCache ? " + KV cache" : ""} estimates ${Math.round(latencyMs)} ms (budget ${INFERENCE_CRITERIA.maxLatencyMs}) at quality proxy ${quality.toFixed(2)} ≥ ${INFERENCE_CRITERIA.minQuality}. These are analytic estimates from the stated model, not device measurements.`
+      : quality < INFERENCE_CRITERIA.minQuality
+        ? `Not yet: ${dtype} quality proxy ${quality.toFixed(2)} < ${INFERENCE_CRITERIA.minQuality} — the latency is fine (${Math.round(latencyMs)} ms) but aggressive quantization costs too much fidelity on this task.`
+        : `Not yet: estimated ${Math.round(latencyMs)} ms > ${INFERENCE_CRITERIA.maxLatencyMs} ms budget at quality ${quality.toFixed(2)}. Raise precision-efficiency (dtype) or enable the KV cache to cut decode cost.`,
   };
 }
 

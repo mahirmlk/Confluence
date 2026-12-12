@@ -39,6 +39,44 @@ export declare function gradeGradientChallenge(input: {
   effectiveFactor: number; clip: number | null; pass: boolean; message: string;
 };
 
+export interface ShiftRow { x: number; label: number }
+export declare function makeShiftFixture(kind?: "covariate" | "none", seed?: number, count?: number): { train: ShiftRow[]; serving: ShiftRow[] };
+export declare const SHIFT_CRITERIA: Readonly<{ psiAlarm: number; labelDeltaAlarm: number }>;
+export declare function computeShiftStats(fixture: { train: ShiftRow[]; serving: ShiftRow[] }): {
+  psi: number; labelDelta: number; trainLabelRate: number; servingLabelRate: number; diagnosis: string;
+};
+export declare function gradeShiftChallenge(
+  input: { diagnosis: string; threshold: number },
+  fixture?: { train: ShiftRow[]; serving: ShiftRow[] },
+): {
+  psi: number; labelDelta: number; trainLabelRate: number; servingLabelRate: number; diagnosis: string;
+  threshold: number; alarmFires: boolean; criteria: { psiAlarm: number; labelDeltaAlarm: number }; pass: boolean; message: string;
+};
+
+export interface TreeRow { features: [number, number]; label: number }
+export declare function makeTreeFixture(seed?: number): { train: TreeRow[]; validation: TreeRow[] };
+export declare const TREE_CRITERIA: Readonly<{ minValidationAccuracy: number; maxTrainValidationGap: number }>;
+export declare const TREE_MIN_LEAF_PRESETS: readonly number[];
+export declare function gradeTreeChallenge(input: { maxDepth: number; minSamplesLeaf: number }, fixture?: { train: TreeRow[]; validation: TreeRow[] }): {
+  maxDepth: number; minSamplesLeaf: number;
+  trainAccuracy: number; validationAccuracy: number; gap: number; pass: boolean;
+  criteria: { minValidationAccuracy: number; maxTrainValidationGap: number }; message: string;
+};
+
+export declare const INFERENCE_COST_MODEL: Readonly<{
+  promptTokens: number;
+  tokensPerSecond: Readonly<Record<string, number>>;
+  qualityProxy: Readonly<Record<string, number>>;
+  kvCacheDecodeFactor: number; prefillParallelism: number;
+}>;
+export declare const INFERENCE_CRITERIA: Readonly<{ maxLatencyMs: number; minQuality: number }>;
+export declare const INFERENCE_DTYPE_PRESETS: readonly string[];
+export declare function gradeInferenceChallenge(input: { dtype: string; kvCache: boolean; genTokens: number }): {
+  dtype: string; kvCache: boolean; genTokens: number;
+  prefillMs: number; decodeMs: number; latencyMs: number; quality: number; pass: boolean;
+  criteria: { maxLatencyMs: number; minQuality: number }; message: string;
+};
+
 export interface ChallengeProgressRecord { version: number; completed: Record<string, true> }
 export declare function emptyChallengeProgress(): ChallengeProgressRecord;
 export declare function validateChallengeProgress(value: unknown): ChallengeProgressRecord | null;
