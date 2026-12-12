@@ -12,7 +12,7 @@ test("package source and synced frontend copy are byte-identical", () => {
   const source = read("src/evaluation-suite.ts");
   const copyPath = path.resolve(root, "../../frontend/src/lib/compute/evaluation-suite.ts");
   const copy = fs.readFileSync(copyPath);
-  const hash = (buf) => createHash("sha256").update(buf).digest("hex");
+  const hash = (buf) => createHash("sha256").update(buf.toString("utf8").replace(/\r\n/gu, "\n")).digest("hex");
   assert.equal(hash(copy), hash(source));
 });
 

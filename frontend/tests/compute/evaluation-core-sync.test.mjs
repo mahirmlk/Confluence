@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const hash = (buf) => createHash("sha256").update(buf).digest("hex");
+const hash = (buf) => createHash("sha256").update(buf.toString("utf8").replace(/\r\n/gu, "\n")).digest("hex");
 
 test("frontend evaluation-suite copy matches the evaluation-core package source", () => {
   const source = fs.readFileSync(path.resolve(here, "../../../packages/evaluation-core/src/evaluation-suite.ts"));

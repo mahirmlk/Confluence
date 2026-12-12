@@ -15,7 +15,7 @@ const crypto = require("node:crypto");
 const source = path.resolve(__dirname, "../src/evaluation-suite.ts");
 const artifact = path.resolve(__dirname, "../../../frontend/src/lib/compute/evaluation-suite.ts");
 
-const sourceContents = fs.readFileSync(source);
+const sourceContents = fs.readFileSync(source, "utf8").replace(/\r\n/gu, "\n");
 const hash = crypto.createHash("sha256").update(sourceContents).digest("hex");
 fs.writeFileSync(artifact, sourceContents);
 console.log(`evaluation-core synced sha256=${hash} -> ${path.relative(process.cwd(), artifact)}`);
