@@ -1,0 +1,22 @@
+{
+  "name": "@confluence/compute-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser compute runtime primitives: dedicated-worker event binding, runtime asset caching, local runtime probing, bounded result cache, and fairness/robustness interval metrics.",
+  "exports": {
+    "./dedicated-worker-events": "./src/dedicated-worker-events.ts",
+    "./runtime-asset-cache": "./src/runtime-asset-cache.ts",
+    "./local-runtime-probe": "./src/local-runtime-probe.ts",
+    "./local-result-cache": "./src/local-result-cache.ts",
+    "./fairness-metrics": "./src/fairness-metrics.ts",
+    "./robustness-metrics": "./src/robustness-metrics.ts"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-compute-core.cjs",
+    "test": "node --experimental-strip-types --test tests/compute-core-sync.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
