@@ -119,6 +119,7 @@
     "test:transformer-lesson": "node --test tests/transformer-microscope-vis01.test.cjs",
     "test:retrieval-lesson": "node --test tests/retrieval-lesson-vis01.test.cjs",
     "test:vision-lesson": "node --test tests/vision-lesson-vis01.test.cjs",
+    "test:generative-lesson": "node --test tests/generative-lesson-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
