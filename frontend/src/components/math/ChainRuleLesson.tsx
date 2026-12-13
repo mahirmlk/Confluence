@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -61,24 +63,39 @@ function NumberMetric({ label, value, description }: { label: string; value: str
   );
 }
 
-function ChainDiagram({ result }: { result: ChainRuleInspection }) {
-  const nodes = [
-    { label: "x", value: result.x },
-    { label: "w·x + b", value: result.preActivation },
-    { label: result.activation, value: result.z },
-    { label: "½(z−t)²", value: result.loss },
+const FORWARD_TEX = "\\text{pre} = wx + b,\\qquad z = \\operatorname{act}(\\text{pre}),\\qquad L = \\tfrac{1}{2}(z-t)^2";
+const BACKWARD_TEX = "\\frac{dL}{dw} = (z-t)\\cdot \\operatorname{act}'(\\text{pre})\\cdot x,\\qquad \\frac{dL}{db} = (z-t)\\cdot \\operatorname{act}'(\\text{pre}),\\qquad \\frac{dL}{dx} = (z-t)\\cdot \\operatorname{act}'(\\text{pre})\\cdot w";
+
+type ChainNode = "input" | "preactivation" | "activation" | "loss";
+
+function ChainDiagram({ result, activeNode, onToggleNode }: {
+  result: ChainRuleInspection;
+  activeNode: ChainNode | null;
+  onToggleNode: (node: ChainNode) => void;
+}) {
+  const nodes: Array<{ id: ChainNode; label: string; value: number }> = [
+    { id: "input", label: "x", value: result.x },
+    { id: "preactivation", label: "w·x + b", value: result.preActivation },
+    { id: "activation", label: result.activation, value: result.z },
+    { id: "loss", label: "½(z−t)²", value: result.loss },
   ];
+  const opacityFor = (node: ChainNode) => (activeNode === null || activeNode === node ? 1 : 0.2);
   return (
     <figure aria-labelledby="chain-caption">
       <div className="flex flex-wrap items-center gap-2" role="img" aria-label={`Forward chain: x ${result.x}, pre-activation ${result.preActivation.toFixed(3)}, output ${result.z.toFixed(3)}, loss ${result.loss.toFixed(3)}`}>
         {nodes.map((node, index) => (
-          <div key={node.label} className="flex items-center gap-2">
+          <div key={node.id} className="flex items-center gap-2" style={{ opacity: opacityFor(node.id) }}>
             <div className="rounded-lg border border-border bg-background px-3 py-2 text-center">
               <div className="font-mono text-xs text-muted-foreground">{node.label}</div>
               <div className="font-mono text-base tabular-nums">{node.value.toFixed(3)}</div>
             </div>
             {index < nodes.length - 1 && <span aria-hidden="true" className="text-muted-foreground">→</span>}
           </div>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" role="group" aria-label="Highlight a chain node">
+        {nodes.map((node) => (
+          <button key={node.id} type="button" aria-pressed={activeNode === node.id} onClick={() => onToggleNode(node.id)} className={`rounded px-1 font-mono ${activeNode === node.id ? "bg-primary/10" : ""}`}>{node.label}</button>
         ))}
       </div>
       <figcaption id="chain-caption" className="mt-2 text-xs text-muted-foreground">
@@ -96,6 +113,14 @@ export function ChainRuleLesson() {
   const [lr, setLr] = useState(PRESETS["identity-fit"].lr);
   const [activation, setActivation] = useState(PRESETS["identity-fit"].activation);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [activeNode, setActiveNode] = useState<ChainNode | null>(null);
+  const [prediction, setPrediction] = useState<"positive" | "negative" | "zero" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleNode = (node: ChainNode) => setActiveNode((current) => (current === node ? null : node));
+  const equationHtml = useMemo(() => ({
+    forward: katex.renderToString(FORWARD_TEX, { throwOnError: false }),
+    backward: katex.renderToString(BACKWARD_TEX, { throwOnError: false }),
+  }), []);
   const [computedResult, setComputedResult] = useState<ChainRuleInspection | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
@@ -152,12 +177,42 @@ export function ChainRuleLesson() {
   }, [requestKey]);
 
   const challengePassed = Boolean(result && activation === "relu" && Math.abs(result.gradients.dLdW) > 1e-9);
+  const actualGradSign: "positive" | "negative" | "zero" | null = !result ? null
+    : result.gradients.dLdW > 1e-9 ? "positive" : result.gradients.dLdW < -1e-9 ? "negative" : "zero";
+  const predictionPassed = prediction !== null && actualGradSign !== null && prediction === actualGradSign;
   const choosePreset = (preset: Preset) => {
     const next = PRESETS[preset];
     setX(next.x); setW(next.w); setB(next.b); setTarget(next.target); setLr(next.lr); setActivation(next.activation);
     setChallengeChecked(false);
+    setPredictionChecked(false);
   };
-  const touch = () => setChallengeChecked(false);
+  const touch = () => { setChallengeChecked(false); setPredictionChecked(false); };
+  const downloadText = (filename: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportPython = () => {
+    if (!result) return;
+    downloadText("chain-rule-recompute.py", [
+      "# Recompute the current lesson chain in plain Python and compare with the lesson readouts.",
+      "import math",
+      "",
+      `x, w, b, t = ${x}, ${w}, ${b}, ${target}`,
+      `activation = "${activation}"`,
+      "pre = w * x + b",
+      "z = {\"identity\": pre, \"relu\": max(pre, 0.0), \"sigmoid\": 1 / (1 + math.exp(-pre)), \"tanh\": math.tanh(pre)}[activation]",
+      "dz_dpre = {\"identity\": 1.0, \"relu\": 1.0 if pre > 0 else 0.0, \"sigmoid\": z * (1 - z), \"tanh\": 1 - z * z}[activation]",
+      "loss = 0.5 * (z - t) ** 2",
+      "dLdW = (z - t) * dz_dpre * x",
+      `print(f"loss={loss:.4f} (lesson computed: ${result.loss.toFixed(4)})")`,
+      `print(f"dL/dw={dLdW:.4f} (lesson computed: ${result.gradients.dLdW.toFixed(4)})")`,
+      "",
+    ].join("\n"), "text/x-python;charset=utf-8");
+  };
 
   const slider = (label: string, value: number, min: number, max: number, step: number, onChange: (next: number) => void) => (
     <label className="block text-sm">
@@ -181,6 +236,29 @@ export function ChainRuleLesson() {
         <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
           Read the chain right to left. The loss complains about the output (dL/dz = z − target); the activation passes that complaint left scaled by its slope; the multiplication by x turns it into an instruction for w. If any local slope is zero — a dead ReLU, a saturated sigmoid — the whole product is zero and learning stops, no matter how wrong the answer is. Predict first: with the identity preset, if you double x while holding everything else, which gradients change?
         </p>
+      </section>
+
+      <section className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you drag</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          For the chain currently shown (activation {activation}, pre-activation {result?.preActivation.toFixed(2) ?? "…"}), predict the sign of dL/dw = (z−t)·act′(pre)·x, then check against the measured gradient. Changing any control resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Gradient sign prediction">
+          {(["positive", "negative", "zero"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-primary/10" : ""}`}>{option === "zero" ? "zero (blocked)" : option}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && actualGradSign && (
+          <p role="status" className="mt-2 text-sm">{predictionPassed
+            ? `Correct: dL/dw = ${result.gradients.dLdW.toFixed(4)} is ${actualGradSign} — read it factor by factor: (${result.localDerivatives.dLossDZ.toFixed(3)}) × (${result.localDerivatives.dActivationDPre.toFixed(3)}) × (${result.localDerivatives.dPreDW.toFixed(3)}).`
+            : `Not this time: dL/dw = ${result.gradients.dLdW.toFixed(4)} (${actualGradSign}) = (${result.localDerivatives.dLossDZ.toFixed(3)}) × (activation slope ${result.localDerivatives.dActivationDPre.toFixed(3)}) × (x = ${result.localDerivatives.dPreDW.toFixed(3)}). One zero factor blocks the whole product.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Set the chain</strong> — activation, scalars and learning rate; the worker recomputes forward + backward values.</li>
+          <li><strong className="text-foreground">2. Read right to left</strong> — loss slope × activation slope × local factor; finite differences verify the product.</li>
+          <li><strong className="text-foreground">3. Inspect and challenge</strong> — open the formulas for derivations, then revive the dead ReLU below.</li>
+        </ol>
       </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -242,7 +320,7 @@ export function ChainRuleLesson() {
             <p className="mt-1 text-sm text-muted-foreground">Live local computation · gradients checked against central finite differences.</p>
             {result && runMeta && <p className="mt-1 break-all text-xs text-muted-foreground">{runMeta.source} · run {runMeta.runId} · completed {runMeta.completedAt}</p>}
             {result ? <>
-            <div className="mt-4"><ChainDiagram result={result} /></div>
+            <div className="mt-4"><ChainDiagram result={result} activeNode={activeNode} onToggleNode={toggleNode} /></div>
             <dl className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               <NumberMetric label="Loss ½(z − t)²" value={result.loss.toFixed(4)} description={`Output ${result.z.toFixed(4)} vs target ${target.toFixed(2)} (error ${result.error.toFixed(4)}).`} />
               <NumberMetric label="dL/dw (analytic)" value={result.gradients.dLdW.toFixed(4)} description={`Finite-difference check ${result.finiteDifferenceGradW.toFixed(4)}; deviation ${result.finiteDifferenceDeviation.toExponential(1)}.`} />
@@ -264,6 +342,11 @@ export function ChainRuleLesson() {
                 </tbody>
               </table>
             </div>
+            {result && !isComputing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={exportPython} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export Python</button>
+              </div>
+            )}
             {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Chain rule" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: runMeta.runId,
               module_id: "chain-rule",
@@ -290,7 +373,13 @@ export function ChainRuleLesson() {
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p>Forward: <span className="font-mono text-foreground">pre = w·x + b</span>, <span className="font-mono text-foreground">z = act(pre)</span>, <span className="font-mono text-foreground">L = ½(z − t)²</span>. Backward: <span className="font-mono text-foreground">dL/dw = (z − t) · act′(pre) · x</span>, <span className="font-mono text-foreground">dL/db = (z − t) · act′(pre)</span>, <span className="font-mono text-foreground">dL/dx = (z − t) · act′(pre) · w</span>.</p>
+              <p>Forward: <span role="math" aria-label="forward chain" dangerouslySetInnerHTML={{ __html: equationHtml.forward }} />. Backward: <span role="math" aria-label="backward products" dangerouslySetInnerHTML={{ __html: equationHtml.backward }} />.</p>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): composing the local slopes</summary>
+                <p className="mt-2 text-xs leading-5">
+                  Each backward factor is one link of the chain: dL/dz = z − t (differentiating ½(z−t)²), dz/dpre = act′(pre) (the activation&apos;s own slope), dpre/dw = x and dpre/db = 1, dpre/dx = w (multiplication and shift rules from the derivatives lesson). The chain rule composes them by multiplication — the limit of ΔL/Δw factors through the intermediate increments Δz/Δpre · Δpre/Δw, and every factor stays visible here so a single zero (dead ReLU, saturated sigmoid) visibly blocks the whole product. Autodiff engines simply evaluate this same product node-by-node on larger graphs, accumulating contributions from every path.
+                </p>
+              </details>
               <p>Activations: identity (slope 1), sigmoid σ(pre) with σ′ = σ(1−σ) ≤ 0.25, tanh with slope 1 − tanh²(pre), ReLU with slope 1 above 0 and 0 at or below (the kink at 0 is assigned slope 0 by convention; finite differences near the kink are the one place analytic and numeric gradients legitimately disagree).</p>
               <p>The finite-difference check uses central differences with ε = 1e-6 on dL/dw and is reported as its deviation from the analytic gradient — agreement to ~1e-9 is the numerical proof the chain factors multiply correctly. One gradient step preview applies w′ = w − lr·dL/dw, b′ = b − lr·dL/db without committing anything.</p>
               <p>This is a single chain without branching; real autodiff graphs accumulate contributions from every path (the multivariate chain rule), and vector-Jacobian products generalize these scalar products. Scalars are bounded to [−5, 5] (lr to [0, 1]) so the arithmetic stays inspectable.</p>
@@ -305,7 +394,7 @@ export function ChainRuleLesson() {
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://docs.pytorch.org/docs/stable/notes/extending.html" target="_blank" rel="noreferrer">PyTorch autograd reference</a> — how production frameworks implement this same chain at graph scale.</li>
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://numpy.org/doc/stable/reference/generated/numpy.gradient.html" target="_blank" rel="noreferrer">NumPy gradient reference</a> — finite-difference conventions behind the check above.</li>
         </ul>
-        <p>Content v1.0.0 · reviewed 11 Dec 2026 · live computation uses only the current browser page. Next: watch this exact product rule train the XOR network in the neural lab, where the chain has layers.</p>
+        <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX formulas, gradient-sign prediction, step strip, expandable chain-rule derivation, diagram highlighting, Python export) · live computation uses only the current browser page. Next: watch this exact product rule train the XOR network in the neural lab, where the chain has layers.</p>
         <p>
           <Link href="/labs/foundations/matrices" className="underline underline-offset-4 hover:text-foreground">← Matrices and transformations</Link>
           {" · "}
