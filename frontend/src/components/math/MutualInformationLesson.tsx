@@ -12,7 +12,7 @@ import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import {
   MUTUAL_INFORMATION_LIMITS,
   type MutualInformationInspection,
-} from "@/lib/math/mutual-information-core.mjs";
+} from "@confluence/math-core/mutual-information-core";
 
 type Preset = "noisy" | "independent" | "perfect";
 

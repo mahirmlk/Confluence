@@ -12,7 +12,7 @@ import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import {
   SPAN_LIMITS,
   type SpanInspection,
-} from "@/lib/math/span-core.mjs";
+} from "@confluence/math-core/span-core";
 
 type Preset = "basis" | "dependent" | "rotated";
 

@@ -12,7 +12,7 @@ import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import {
   MATRIX_SVD_LIMITS,
   type MatrixSvdInspection,
-} from "@/lib/math/matrix-svd-core.mjs";
+} from "@confluence/math-core/matrix-svd-core";
 
 type Matrix = [[number, number], [number, number]];
 type Preset = "stretch" | "shear" | "singular" | "spiral";

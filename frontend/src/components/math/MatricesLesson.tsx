@@ -13,7 +13,7 @@ import {
   formatMatrix,
   MATRIX_LIMITS,
   type MatrixTransformInspection,
-} from "@/lib/math/matrix-core.mjs";
+} from "@confluence/math-core/matrix-core";
 
 type Matrix = [[number, number], [number, number]];
 type Preset = "reflection" | "shear" | "singular" | "spiral";

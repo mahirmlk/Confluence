@@ -12,7 +12,7 @@ import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import {
   DERIVATIVES_LIMITS,
   type DerivativesInspection,
-} from "@/lib/math/derivatives-core.mjs";
+} from "@confluence/math-core/derivatives-core";
 
 type Preset = "cubic-hill" | "quadratic-bowl" | "linear";
 

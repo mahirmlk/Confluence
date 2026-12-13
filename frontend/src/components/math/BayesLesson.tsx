@@ -9,7 +9,7 @@ import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
-import type { BayesInspection } from "@/lib/math/bayes-core.mjs";
+import type { BayesInspection } from "@confluence/math-core/bayes-core";
 
 type Preset = "screening" | "common" | "perfect-specificity";
 

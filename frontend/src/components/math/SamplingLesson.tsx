@@ -12,7 +12,7 @@ import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import {
   SAMPLING_LIMITS,
   type SamplingInspection,
-} from "@/lib/math/sampling-core.mjs";
+} from "@confluence/math-core/sampling-core";
 
 type Preset = "classroom" | "tiny-sample" | "precise";
 

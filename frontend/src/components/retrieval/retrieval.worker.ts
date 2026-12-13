@@ -1,5 +1,5 @@
-import { corpus, guidedQueries } from "@/lib/retrieval/corpus.mjs";
-import { runRetrievalExperiment } from "@/lib/retrieval/experiment.mjs";
+import { corpus, guidedQueries } from "@confluence/retrieval-core/corpus";
+import { runRetrievalExperiment } from "@confluence/retrieval-core/experiment";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@/lib/compute/worker-contract";
 
 type Identity = { request_id: number; run_id: string; attempt_id: string };

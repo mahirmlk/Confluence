@@ -32,7 +32,7 @@ test("retrieval lab routes computation through its bounded local worker and shar
   assert.match(component, /window\.clearTimeout\(timer\)/u);
   assert.match(component, /aria-live="polite"/u);
   assert.doesNotMatch(component, /API_URL|axios|fetch\(/u);
-  assert.match(worker, /import \{ runRetrievalExperiment \} from "@\/lib\/retrieval\/experiment\.mjs"/u);
+  assert.match(worker, /import \{ runRetrievalExperiment \} from "@confluence\/retrieval-core\/experiment"/u);
   assert.match(worker, /const \{ result \} = runRetrievalExperiment\(\{/u,
     "the bounded worker delegates to the shared retrieval computation used by artifact validation");
   assert.match(worker, /graphDepth: request\.graphDepth/u);

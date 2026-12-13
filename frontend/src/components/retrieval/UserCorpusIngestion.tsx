@@ -13,8 +13,8 @@ import {
   SAMPLE_DOCUMENT,
   searchUserCorpus,
   type UploadedSourceDocument,
-} from "@/lib/retrieval/ingestion-core.mjs";
-import { compareHybrid, searchDense } from "@/lib/retrieval/embedding-core.mjs";
+} from "@confluence/retrieval-core/ingestion-core";
+import { compareHybrid, searchDense } from "@confluence/retrieval-core/embedding-core";
 
 type SearchMode = "bm25" | "dense" | "hybrid";
 

@@ -12,7 +12,7 @@ import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import {
   MULTIVARIABLE_LIMITS,
   type MultivariableInspection,
-} from "@/lib/math/multivariable-core.mjs";
+} from "@confluence/math-core/multivariable-core";
 
 type Preset = "bowl" | "saddle" | "twisted-bowl";
 

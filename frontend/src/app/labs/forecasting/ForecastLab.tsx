@@ -10,8 +10,8 @@ import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
-import type { AnomalyResult, ForecastConfig, ForecastResult } from "@/lib/forecast/baselines.mjs";
-import { runWalkForwardEvaluation } from "@/lib/forecast/walkforward.mjs";
+import type { AnomalyResult, ForecastConfig, ForecastResult } from "@confluence/forecast-core/baselines";
+import { runWalkForwardEvaluation } from "@confluence/forecast-core/walkforward";
 
 const NAIVE_TEX = "\\hat{y}(T+h)=y_{T-1}";
 const SEASONAL_TEX = "\\hat{y}(T+h)=y_{T-m+(h\\bmod m)}";
