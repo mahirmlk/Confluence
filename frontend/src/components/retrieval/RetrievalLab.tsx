@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { assembleContext, buildChunkIndex, countByteTokens, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph } from "@/lib/retrieval/core.mjs";
 import { corpus, guidedQueries } from "@/lib/retrieval/corpus.mjs";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
@@ -27,12 +29,15 @@ const EMPTY_GRAPH: ReturnType<typeof traverseCuratedGraph> = { seeds: [], nodes:
 const EMPTY_STATS = getIndexStats([], corpus);
 
 const DEFAULTS = { queryId: "split-evidence", chunkSize: 420, overlap: 64, topK: 5, topic: "all", k1: 1.2, b: 0.75 };
+const BM25_TEX = "\\mathrm{score}(q,d)=\\sum_t \\mathrm{IDF}(t)\\,\\frac{\\mathrm{tf}(t,d)(k_1+1)}{\\mathrm{tf}(t,d)+k_1\\left(1-b+b\\,|d|/\\mathrm{avgdl}\\right)}";
+const IDF_TEX = "\\mathrm{IDF}(t)=\\ln\\left(1+\\frac{N-\\mathrm{df}+0.5}{\\mathrm{df}+0.5}\\right)";
+const RRF_TEX = "\\mathrm{score}_{\\mathrm{RRF}}(d)=\\sum_i\\frac{1}{k_{\\mathrm{RRF}}+\\mathrm{rank}_i(d)}";
 
 function formatNumber(value: number, digits = 3) {
   return value.toFixed(digits);
 }
 
-function SourceExcerpt({ text, start, end, terms }: { text: string; start: number; end: number; terms: string[] }) {
+function SourceExcerpt({ text, start, end, terms, showTerms = true, showChunk = true }: { text: string; start: number; end: number; terms: string[]; showTerms?: boolean; showChunk?: boolean }) {
   const from = Math.max(0, start - 100);
   const to = Math.min(text.length, end + 120);
   const windowText = text.slice(from, to);
@@ -46,8 +51,8 @@ function SourceExcerpt({ text, start, end, terms }: { text: string; start: numbe
   return <>{from > 0 ? "…" : ""}{boundaries.slice(0, -1).map((a, index) => {
     const b = boundaries[index + 1];
     const piece = windowText.slice(a, b);
-    const isQueryTerm = matchRanges.some(([matchStart, matchEnd]) => a >= matchStart && b <= matchEnd);
-    const isChunk = a >= chunkStart && b <= chunkEnd;
+    const isQueryTerm = showTerms && matchRanges.some(([matchStart, matchEnd]) => a >= matchStart && b <= matchEnd);
+    const isChunk = showChunk && a >= chunkStart && b <= chunkEnd;
     if (isQueryTerm) return <mark key={`${a}-${b}`} className="rounded bg-amber-200/80 px-0.5 text-stone-900 dark:bg-amber-300/80">{piece}</mark>;
     return <span key={`${a}-${b}`} className={isChunk ? "rounded-sm bg-sky-100/80 dark:bg-sky-900/35" : undefined}>{piece}</span>;
   })}{to < text.length ? "…" : ""}</>;
@@ -76,6 +81,10 @@ export function RetrievalLab() {
   const [contextBudget, setContextBudget] = useState(1200);
   const [manualChoices, setManualChoices] = useState<Record<string, "include" | "exclude">>({});
   const [graphDepth, setGraphDepth] = useState(2);
+  const [prediction, setPrediction] = useState<"high" | "mid" | "low" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const [showTerms, setShowTerms] = useState(true);
+  const [showChunk, setShowChunk] = useState(true);
   const [computation, setComputation] = useState<RetrievalComputation | null>(null);
   const [computeStatus, setComputeStatus] = useState("Starting the bounded local retrieval worker…");
   const [computeError, setComputeError] = useState("");
@@ -110,6 +119,40 @@ export function RetrievalLab() {
   const contextB = useMemo(() => assembleContext(contextCandidates, { budget: contextBudget, includedIds, excludedIds, order: "source", query, compress: true }), [contextCandidates, contextBudget, includedIds, excludedIds, query]);
   const workerConfig = useMemo(() => ({ operation: "retrieve" as const, queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth }), [queryId, customQuery, chunkSize, overlap, topK, topic, k1, b, graphDepth]);
   const requestKey = useMemo(() => JSON.stringify(workerConfig), [workerConfig]);
+  useEffect(() => { setPredictionChecked(false); }, [requestKey]);
+  const equationHtml = useMemo(() => ({
+    bm25: katex.renderToString(BM25_TEX, { throwOnError: false }),
+    idf: katex.renderToString(IDF_TEX, { throwOnError: false }),
+    rrf: katex.renderToString(RRF_TEX, { throwOnError: false }),
+  }), []);
+  const actualPrecisionBand: "high" | "mid" | "low" | null = !evaluation ? null
+    : evaluation.precisionAtK >= 0.8 ? "high" : evaluation.precisionAtK >= 0.4 ? "mid" : "low";
+  const exportPython = () => {
+    if (!computation || !selected) return;
+    const avgdl = index.length ? index.reduce((total, chunk) => total + chunk.length, 0) / index.length : 0;
+    const lines = [
+      "# Recompute the selected chunk's BM25 score in plain Python and compare with the lesson.",
+      "import math",
+      "",
+      `k1, b = ${k1}, ${b}`,
+      `chunk_tokens, avgdl = ${selected.chunk.length}, ${avgdl.toFixed(6)}`,
+      "# term, tf, df, idf, lesson contribution — as displayed for the selected chunk",
+      `terms = [${selected.contributions.map((item: { term: string; termFrequency: number; documentFrequency: number; inverseFrequency: number; score: number }) => `("${item.term}", ${item.termFrequency}, ${item.documentFrequency}, ${item.inverseFrequency.toFixed(6)}, ${item.score.toFixed(6)})`).join(", ")}]`,
+      "total = 0.0",
+      "for term, tf, df, idf, shown in terms:",
+      "    recomputed = idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * chunk_tokens / avgdl))",
+      "    total += recomputed",
+      `    print(f"{term}: recomputed={recomputed:.4f} lesson={shown:.4f}")`,
+      `print(f"BM25 score recomputed={total:.4f} lesson computed: ${selected.score.toFixed(4)}")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "retrieval-bm25-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
 
   useEffect(() => {
     let current = true;
@@ -190,6 +233,29 @@ export function RetrievalLab() {
         </p>
         <p className="mt-4 text-sm text-muted-foreground">Search runs in this browser. This demonstration sends neither its query nor its corpus to the application API. It does not call a language model or generate answers.</p>
       </header>
+
+      <section className="mt-8 rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold text-foreground">Predict before you tune</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          For the guided query currently selected, predict the precision of the top-k list: what share of the ranked sources will be labeled relevant? The check grades against the measured Precision@k in Stage 2. Changing any control resets your prediction. Custom queries are unscored and cannot be graded.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Precision prediction">
+          {([["high", "at least 80% relevant"], ["mid", "40–80% relevant"], ["low", "under 40% relevant"]] as const).map(([option, label]) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-full border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent ${prediction === option ? "bg-accent" : ""}`}>{label}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !evaluation} className="rounded-full bg-foreground px-4 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && evaluation && actualPrecisionBand && (
+          <p role="status" className="mt-2 text-sm text-foreground">{prediction === actualPrecisionBand
+            ? `Correct: measured Precision@${topK} is ${formatNumber(evaluation.precisionAtK)} (${evaluation.relevantRetrieved} of ${topK} positions relevant).`
+            : `Not this time: measured Precision@${topK} is ${formatNumber(evaluation.precisionAtK)} (${evaluation.relevantRetrieved} of ${topK}). Inspect the per-term contributions in Stage 1 — a high-idf term matched in the wrong chunk moves the whole band.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Chunk and rank</strong> — fixed windows are indexed and BM25 ranks one chunk per source (Stage 1).</li>
+          <li><strong className="text-foreground">2. Evaluate and cite</strong> — fixed labels score the ranking; open the source at its exact offsets (Stages 2–3).</li>
+          <li><strong className="text-foreground">3. Assemble context</strong> — query variants, RRF fusion, graph edges, and budget packing (Stage 4).</li>
+        </ol>
+      </section>
 
       <section aria-labelledby="experiment-title" className="mt-12 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <div className="flex flex-col gap-3 border-b border-border px-5 py-5 md:flex-row md:items-end md:justify-between md:px-7">
@@ -283,6 +349,7 @@ export function RetrievalLab() {
             </div>
             {artifactRun?.requestKey === requestKey && computation && <div className="flex flex-wrap items-center justify-end gap-3">
               <p className="w-full text-xs leading-5 text-muted-foreground sm:text-right">Saving stores this query, ranking, source evidence, context budget and evidence choices only in this browser’s local workspace. Nothing is uploaded.</p>
+              <button type="button" onClick={exportPython} disabled={!selected} className="rounded-full border border-border px-4 py-2 text-xs font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50">Export Python</button>
               <SaveGuestLabArtifactButton title="Retrieval and context engineering" buildEnvelope={() => createRunArtifactEnvelope({
                 run_id: artifactRun.runId,
                 module_id: "retrieval",
@@ -306,8 +373,15 @@ export function RetrievalLab() {
             <h3 id="lesson-title" className="mt-2 text-lg font-semibold tracking-tight text-foreground">Retrieval ranks evidence; it does not write an answer.</h3>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">Fixed character windows are re-indexed on each change. BM25 scores query-term overlap and length-normalized frequency. Results show the best-scoring chunk from each source section, so one source cannot fill the list with duplicate chunks.</p>
             <div className="mt-5 rounded-xl border border-border bg-card p-4">
-              <p className="font-mono text-xs leading-6 text-foreground">score(q,d) = Σ IDF(t) · tf(t,d)(k₁+1)<br />                 / [tf(t,d) + k₁(1−b+b·|d|/avgdl)]</p>
-              <p className="mt-3 text-xs leading-5 text-muted-foreground">Here |d| and avgdl count normalized lexical tokens. IDF uses log(1 + (N − df + 0.5)/(df + 0.5)). N is the filtered chunk count; df is the number of candidate chunks containing the term.</p>
+              <p className="overflow-x-auto text-sm leading-7 text-foreground"><span role="math" aria-label="BM25 score" dangerouslySetInnerHTML={{ __html: equationHtml.bm25 }} /></p>
+              <p className="mt-2 overflow-x-auto text-sm leading-7 text-foreground"><span role="math" aria-label="inverse document frequency" dangerouslySetInnerHTML={{ __html: equationHtml.idf }} /></p>
+              <p className="mt-3 text-xs leading-5 text-muted-foreground">Here |d| and avgdl count normalized lexical tokens. N is the filtered chunk count; df is the number of candidate chunks containing the term.</p>
+              <details className="mt-3 rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): saturation, length normalization, and the IDF log-odds</summary>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                  The tf factor tf(k₁+1)/(tf+K) is concave and bounded: the first occurrence of a term in a chunk carries most of the signal, and later repetitions saturate instead of dominating — k₁ sets where the half-saturation point sits (K grows with chunk length, see below). Length normalization interpolates with b: at b=0 every chunk is judged on raw tf, at b=1 the denominator scales fully by |d|/avgdl so long chunks must repeat a term just to stand still; the lesson default b=0.75 sits between. IDF here is the Robertson–Walker log-odds weight ln(1+(N−df+0.5)/(df+0.5)): a term in half the corpus carries its log-odds near zero because its presence barely discriminates, while a rare term&apos;s presence is strong evidence — the +0.5 terms are smoothing so df=0 or df=N never produce infinities. That is why the Stage 1 term chips differ so much: the same tf earns far more score for a rare term than for a common one.
+                </p>
+              </details>
             </div>
             <div className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
               <p><strong className="text-foreground">Precision@k</strong> — relevant sources / k positions.</p>
@@ -387,6 +461,10 @@ export function RetrievalLab() {
             <h2 id="source-title" className="mt-1 text-xl font-semibold tracking-tight text-foreground">Open the cited passage</h2>
             {selected && selectedSource ? (
               <div className="mt-4 rounded-xl border border-border bg-background p-4">
+                <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" role="group" aria-label="Excerpt highlighting">
+                  <button type="button" aria-pressed={showTerms} onClick={() => setShowTerms((current) => !current)} className={`inline-flex items-center rounded px-1 ${showTerms ? "bg-amber-200/70 text-stone-900" : ""}`}>query terms</button>
+                  <button type="button" aria-pressed={showChunk} onClick={() => setShowChunk((current) => !current)} className={`inline-flex items-center rounded px-1 ${showChunk ? "bg-sky-100 text-foreground dark:bg-sky-900/35" : ""}`}>chunk span</button>
+                </div>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="font-medium text-foreground">{selectedSource.title}</h3>
@@ -394,7 +472,7 @@ export function RetrievalLab() {
                   </div>
                   <span className="rounded-md border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground">[{selected.chunk.start}, {selected.chunk.end})</span>
                 </div>
-                <p className="mt-4 text-sm leading-7 text-foreground/85"><SourceExcerpt text={selectedSource.content} start={selected.chunk.start} end={selected.chunk.end} terms={selected.contributions.map((item: { term: string }) => item.term)} /></p>
+                <p className="mt-4 text-sm leading-7 text-foreground/85"><SourceExcerpt text={selectedSource.content} start={selected.chunk.start} end={selected.chunk.end} terms={selected.contributions.map((item: { term: string }) => item.term)} showTerms={showTerms} showChunk={showChunk} /></p>
                 <p className="mt-3 text-xs leading-5 text-muted-foreground">Offsets use JavaScript string positions (UTF-16 code units) and point into this version of the original source text.</p>
               </div>
             ) : (
@@ -420,7 +498,7 @@ export function RetrievalLab() {
           <div className="rounded-xl border border-border bg-background p-4">
             <h3 className="font-medium text-foreground">Query decomposition and retrieval</h3>
             <ol className="mt-3 space-y-2 text-xs leading-5 text-muted-foreground">{multiQuery.variants.map((variant, i) => <li key={`${variant.query}-${i}`}><span className="font-mono text-foreground">Q{i + 1}</span> {variant.reason}: “{variant.query}”</li>)}</ol>
-            <p className="mt-3 text-xs text-muted-foreground">Reciprocal rank fusion combines lexical rankings. It is a rank score, not a relevance probability.</p>
+            <p className="mt-3 text-xs leading-5 text-muted-foreground">Reciprocal rank fusion combines lexical rankings: <span role="math" aria-label="reciprocal rank fusion" dangerouslySetInnerHTML={{ __html: equationHtml.rrf }} />. It is a rank score, not a relevance probability.</p>
           </div>
           <div className="rounded-xl border border-border bg-background p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -505,6 +583,14 @@ export function RetrievalLab() {
 
       <RerankAnswerSection />
 
+      <p className="mt-8 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX BM25/IDF/RRF formulas, precision-band prediction, step strip, expandable BM25 derivation, excerpt highlighting toggles, Python recompute export) · live computation uses only the current browser page. Experiment version {RETRIEVAL_EXPERIMENT_VERSION} is recorded in saved runs.</p>
+      <nav className="mt-5 border-t border-border pt-5" aria-label="Next concept">
+        <h2 className="text-sm font-semibold text-foreground">Next concept</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          <Link href="/labs/retrieval/ingestion" className="font-medium text-foreground underline underline-offset-2">Next: ingest your own documents</Link>
+          {" — "}the fixed fixture above becomes your own files: chunk, index, and search documents you supply, entirely in this browser.
+        </p>
+      </nav>
       <p className="mt-8 text-center text-xs leading-5 text-muted-foreground">Method: fixed character windows with exact source offsets · BM25 (Robertson–Walker form above) · deterministic lexical reranker + extractive cited answers (section above) · binary source-level relevance fixture · no neural embeddings/cross-encoder, generative answers, uploads, or provider calls in this lab.</p>
     </div>
   );
