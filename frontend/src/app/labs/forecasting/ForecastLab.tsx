@@ -18,6 +18,7 @@ const SEASONAL_TEX = "\\hat{y}(T+h)=y_{T-m+(h\\bmod m)}";
 const TREND_TEX = "\\hat{y}(t)=a+bt,\\qquad b=\\frac{\\sum_t(t-\\bar{t})(y_t-\\bar{y})}{\\sum_t(t-\\bar{t})^2}";
 const MAE_TEX = "\\mathrm{MAE}=\\frac{1}{n}\\sum_{h}|y_{T+h}-\\hat{y}_{T+h}|,\\qquad \\mathrm{RMSE}=\\sqrt{\\frac{1}{n}\\sum_{h}(y_{T+h}-\\hat{y}_{T+h})^2}";
 const INTERVAL_TEX = "\\hat{y}_t\\pm Q_{0.9}\\left(\\left|e_{<t}\\right|\\right)";
+const MAD_TEX = "\\mathrm{score}=\\frac{|r-\\mathrm{median}(r_{\\mathrm{train}})|}{1.4826\\cdot\\mathrm{MAD}}";
 const SMAPE_TEX = "\\mathrm{sMAPE}=\\frac{100}{n}\\sum_h\\frac{2|y-\\hat{y}|}{|y|+|\\hat{y}|}";
 
 const DEFAULT_CONFIG: ForecastConfig = {
@@ -328,7 +329,23 @@ function ForecastChart({ result }: { result: ForecastResult }) {
   );
 }
 
-function AnomalyTimeline({ result }: { result: AnomalyResult }) {
+function AnomalyTimeline({ result, activeKind }: { result: AnomalyResult; activeKind?: "detected" | "injected" | null }) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const exportFigureSvg = () => {
+    const node = svgRef.current;
+    if (!node) return;
+    const clone = node.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", "760");
+    clone.setAttribute("height", "250");
+    const text = new XMLSerializer().serializeToString(clone);
+    const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "anomaly-timeline.svg";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   const width = 760;
   const height = 250;
   const left = 72;
@@ -347,15 +364,15 @@ function AnomalyTimeline({ result }: { result: AnomalyResult }) {
   return (
     <figure className="space-y-2" aria-labelledby="anomaly-timeline-caption">
       <div className="overflow-x-auto rounded-lg border border-border bg-background p-2">
-        <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[620px] w-full" role="img" aria-labelledby="anomaly-timeline-title anomaly-timeline-desc">
+        <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="min-w-[620px] w-full" role="img" aria-labelledby="anomaly-timeline-title anomaly-timeline-desc">
           <title id="anomaly-timeline-title">Observed series with injected and detected anomaly points</title>
           <desc id="anomaly-timeline-desc">A seeded synthetic time series with a known positive impulse at holdout index {result.injectedIndex}. Red circles mark every point that the selected threshold detects. The dashed line separates training and holdout.</desc>
           <line x1={left} x2={width - right} y1={height / 2} y2={height / 2} stroke="currentColor" opacity="0.12" />
           <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="#64748b" strokeDasharray="5 5" />
           <path d={line} fill="none" stroke="#0f766e" strokeWidth="2" />
-          {injected && <line x1={x(injected.index)} x2={x(injected.index)} y1={top} y2={height - bottom} stroke="#d97706" strokeDasharray="3 3" opacity="0.65" />}
-          {detections.map((point) => <circle key={point.index} cx={x(point.index)} cy={y(point.observed)} r={point.injected ? 6 : 4.5} fill={point.injected ? "#d97706" : "#dc2626"} stroke="var(--background)" strokeWidth="1.5"><title>{`Index ${point.index}: ${point.injected ? "injected anomaly" : "detected point"}, score ${Number.isFinite(point.score) ? point.score.toFixed(2) : "infinite (zero MAD)"}`}</title></circle>)}
-          {injected && !injected.detected && <circle cx={x(injected.index)} cy={y(injected.observed)} r="6" fill="none" stroke="#d97706" strokeWidth="2"><title>{`Injected anomaly at index ${injected.index} was not detected`}</title></circle>}
+          {injected && <line x1={x(injected.index)} x2={x(injected.index)} y1={top} y2={height - bottom} stroke="#d97706" strokeDasharray="3 3" opacity={activeKind === null || activeKind === "injected" ? 0.65 : 0.12} />}
+          {detections.map((point) => <circle key={point.index} cx={x(point.index)} cy={y(point.observed)} r={point.injected ? 6 : 4.5} fill={point.injected ? "#d97706" : "#dc2626"} stroke="var(--background)" strokeWidth="1.5" opacity={activeKind === null ? 1 : (activeKind === "injected" ? (point.injected ? 1 : 0.15) : (point.injected ? 1 : 1))}><title>{`Index ${point.index}: ${point.injected ? "injected anomaly" : "detected point"}, score ${Number.isFinite(point.score) ? point.score.toFixed(2) : "infinite (zero MAD)"}`}</title></circle>)}
+          {injected && !injected.detected && <circle cx={x(injected.index)} cy={y(injected.observed)} r="6" fill="none" stroke="#d97706" strokeWidth="2" opacity={activeKind === null || activeKind === "injected" ? 1 : 0.15}><title>{`Injected anomaly at index ${injected.index} was not detected`}</title></circle>}
           <text x={left} y={height - 20} fontSize="10" fill="currentColor" opacity="0.7">index 0</text>
           <text x={width - right} y={height - 20} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">index {result.series.length - 1}</text>
           <text x={splitX + 4} y={top + 11} fontSize="10" fill="currentColor">train → holdout</text>
@@ -363,7 +380,9 @@ function AnomalyTimeline({ result }: { result: AnomalyResult }) {
           <text x={(left + width - right) / 2} y={height - 5} textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.8">Time step (observation index)</text>
         </svg>
       </div>
-      <figcaption id="anomaly-timeline-caption" className="text-xs leading-5 text-muted-foreground">The amber marker is the injected positive impulse. Red markers are detector outputs; other holdout flags are false positives against this single synthetic truth label.</figcaption>
+      <figcaption id="anomaly-timeline-caption" className="text-xs leading-5 text-muted-foreground">The amber marker is the injected positive impulse. Red markers are detector outputs; other holdout flags are false positives against this single synthetic truth label.{" "}
+        <button type="button" onClick={exportFigureSvg} className="rounded border border-border px-2 py-1 hover:bg-muted">Export figure SVG</button>
+      </figcaption>
       <details className="rounded-lg border border-border px-3 py-2">
         <summary className="cursor-pointer text-sm font-medium">Inspect anomaly timeline values in a table</summary>
         <div className="mt-3 max-h-80 overflow-auto rounded-md border border-border">
@@ -476,7 +495,11 @@ export default function ForecastLab() {
   const [forecastEstimate, setForecastEstimate] = useState<ComputeEstimate | null>(null);
   const [forecastRunMeta, setForecastRunMeta] = useState<{ runId: string; completedAt: string } | null>(null);
   const [anomalyThreshold, setAnomalyThreshold] = useState(4);
+  const [anomalyPrediction, setAnomalyPrediction] = useState<"flagged" | "missed" | null>(null);
+  const [anomalyPredictionChecked, setAnomalyPredictionChecked] = useState(false);
+  const [anomalyActiveKind, setAnomalyActiveKind] = useState<"detected" | "injected" | null>(null);
   const [impulseMagnitude, setImpulseMagnitude] = useState(12);
+  useEffect(() => { setAnomalyPredictionChecked(false); }, [anomalyThreshold, impulseMagnitude]);
   const [anomalyResult, setAnomalyResult] = useState<AnomalyResult | null>(null);
   const [anomalyError, setAnomalyError] = useState("");
   const [isAnomalyRunning, setIsAnomalyRunning] = useState(false);
@@ -498,6 +521,32 @@ export default function ForecastLab() {
     || anomalyResult.impulseMagnitude !== impulseMagnitude
   );
   const anomalyHasNonFiniteScores = anomalyResult !== null && anomalyResult.scores.some((point) => !Number.isFinite(point.score));
+  const actualFlagged: "flagged" | "missed" | null = !anomalyResult ? null : anomalyResult.metrics.truePositive > 0 ? "flagged" : "missed";
+  const exportPythonAnomaly = () => {
+    if (!anomalyResult) return;
+    const fmtScore = (value: number) => (Number.isFinite(value) ? value.toFixed(4) : "float('inf')");
+    const lines = [
+      "# Recompute TP/FP/FN and precision/recall from the displayed scores in plain Python.",
+      `threshold = ${anomalyResult.threshold}`,
+      `scores = [${anomalyResult.scores.map((point) => fmtScore(point.score)).join(", ")}]`,
+      `injected_flags = [${anomalyResult.scores.map((point) => (point.injected ? "True" : "False")).join(", ")}]`,
+      "detected = [s >= threshold for s in scores]",
+      "tp = sum(1 for d, inj in zip(detected, injected_flags) if d and inj)",
+      "fp = sum(1 for d, inj in zip(detected, injected_flags) if d and not inj)",
+      "fn = sum(1 for d, inj in zip(detected, injected_flags) if inj and not d)",
+      "precision = tp / (tp + fp) if (tp + fp) > 0 else None",
+      "recall = tp / (tp + fn) if (tp + fn) > 0 else None",
+      `print(f"TP={tp} FP={fp} FN={fn} (lesson computed: TP={anomalyResult.metrics.truePositive} FP={anomalyResult.metrics.falsePositive} FN={anomalyResult.metrics.falseNegative})")`,
+      `print(f"precision={precision} recall={recall} (lesson: {anomalyResult.metrics.precision === null ? "undefined" : anomalyResult.metrics.precision.toFixed(2)} / {anomalyResult.metrics.recall === null ? "undefined" : anomalyResult.metrics.recall.toFixed(2)})")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "anomaly-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
 
   const cancelForecast = useCallback(() => {
     forecastRequestRef.current += 1;
@@ -639,6 +688,7 @@ export default function ForecastLab() {
     mae: katex.renderToString(MAE_TEX, { throwOnError: false }),
     smape: katex.renderToString(SMAPE_TEX, { throwOnError: false }),
     interval: katex.renderToString(INTERVAL_TEX, { throwOnError: false }),
+    mad: katex.renderToString(MAD_TEX, { throwOnError: false }),
   }), []);
   const walkForward = useMemo(() => {
     if (!result) return null;
@@ -932,13 +982,41 @@ export default function ForecastLab() {
               {isAnomalyRunning && <button type="button" onClick={cancelAnomaly} className="rounded-md border border-border px-4 py-2.5 text-sm">Cancel scoring</button>}
             </div>
           </div>
+          <div className="rounded-lg border border-border bg-background p-4" aria-labelledby="anomaly-predict-title">
+            <h3 id="anomaly-predict-title" className="text-sm font-semibold">Predict before you score</h3>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              At the current threshold and impulse size, predict whether the detector flags the one injected holdout point. The check grades against the measured true-positive count. Changing threshold or impulse resets your prediction.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Injected point prediction">
+              <button type="button" aria-pressed={anomalyPrediction === "flagged"} onClick={() => { setAnomalyPrediction("flagged"); setAnomalyPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted ${anomalyPrediction === "flagged" ? "bg-muted" : ""}`}>injected point flagged</button>
+              <button type="button" aria-pressed={anomalyPrediction === "missed"} onClick={() => { setAnomalyPrediction("missed"); setAnomalyPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted ${anomalyPrediction === "missed" ? "bg-muted" : ""}`}>injected point missed</button>
+              <button type="button" onClick={() => setAnomalyPredictionChecked(true)} disabled={!anomalyPrediction || !anomalyResult || anomalyIsStale} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+            </div>
+            {anomalyPredictionChecked && anomalyResult && actualFlagged && (
+              <p role="status" className="mt-2 text-sm">{anomalyPrediction === actualFlagged
+                ? `Correct: the injected point at holdout index ${anomalyResult.injectedIndex} was ${actualFlagged === "flagged" ? "flagged" : "missed"} (TP ${anomalyResult.metrics.truePositive} · FP ${anomalyResult.metrics.falsePositive}).`
+                : `Not this time: the injected point was ${actualFlagged}. Compare its robust score in the timeline table with the threshold ${anomalyResult.threshold.toFixed(1)} — impulse size vs MAD scale decides detection.`}</p>
+            )}
+            <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+              <li><strong className="text-foreground">1. Calibrate on training</strong> — seasonal-naive residual median and MAD, holdout untouched.</li>
+              <li><strong className="text-foreground">2. Score the holdout</strong> — robust scores against the fixed baseline and scale.</li>
+              <li><strong className="text-foreground">3. Count honestly</strong> — one injected label: TP/FP/FN, precision/recall as measured.</li>
+            </ol>
+          </div>
+
           {anomalyRunMeta && <p className="break-all text-xs text-muted-foreground">JavaScript Web Worker · run {anomalyRunMeta.runId} · completed {anomalyRunMeta.completedAt}</p>}
           {isStale && <p role="status" className="text-xs text-amber-800 dark:text-amber-200">Run the forecast again before scoring changes to the underlying series configuration.</p>}
           {anomalyError && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">{anomalyError}</p>}
           {isAnomalyRunning && <p role="status" className="text-sm text-muted-foreground">The local worker is calibrating on training residuals and scoring the fixed holdout…</p>}
           {anomalyResult ? <>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="group" aria-label="Anomaly timeline highlighting and export">
+              <span className="font-medium">Highlight:</span>
+              <button type="button" aria-pressed={anomalyActiveKind === "detected"} onClick={() => setAnomalyActiveKind((current) => (current === "detected" ? null : "detected"))} className={`rounded-full border border-border px-2.5 py-1 font-medium hover:bg-muted ${anomalyActiveKind === "detected" ? "bg-muted text-foreground" : ""}`}>detected set</button>
+              <button type="button" aria-pressed={anomalyActiveKind === "injected"} onClick={() => setAnomalyActiveKind((current) => (current === "injected" ? null : "injected"))} className={`rounded-full border border-border px-2.5 py-1 font-medium hover:bg-muted ${anomalyActiveKind === "injected" ? "bg-muted text-foreground" : ""}`}>injected point</button>
+              <button type="button" onClick={exportPythonAnomaly} className="rounded-full border border-border px-2.5 py-1 font-medium hover:bg-muted">Export Python</button>
+            </div>
             <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
-              <AnomalyTimeline result={anomalyResult} />
+              <AnomalyTimeline result={anomalyResult} activeKind={anomalyActiveKind} />
               <AnomalyScoreHistogram result={anomalyResult} />
             </div>
             <div className="grid gap-4 md:grid-cols-2">
@@ -956,7 +1034,13 @@ export default function ForecastLab() {
               </div>
               <div className="rounded-lg border border-border p-4">
                 <h3 className="text-sm font-semibold">What the score means</h3>
-                <p className="mt-2 text-xs leading-5 text-muted-foreground">Score = {anomalyResult.scoreDefinition}. The seasonal-naive baseline, residual median, and MAD are computed from the {anomalyResult.splitIndex} training points; all {anomalyResult.scores.length} later scores use the same fixed baseline and scale. The injected observation is excluded from fitting.</p>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground"><span role="math" aria-label="robust MAD score" dangerouslySetInnerHTML={{ __html: equationHtml.mad }} /> — {anomalyResult.scoreDefinition}. The seasonal-naive baseline, residual median, and MAD are computed from the {anomalyResult.splitIndex} training points; all {anomalyResult.scores.length} later scores use the same fixed baseline and scale. The injected observation is excluded from fitting.</p>
+                <details className="mt-3 rounded-lg border border-border p-3 text-xs leading-5">
+                  <summary className="cursor-pointer font-semibold">Derivation (expandable): why 1.4826, and why MAD can be zero</summary>
+                  <p className="mt-2">
+                    For a Gaussian, the median absolute deviation satisfies MAD = Φ⁻¹(0.75)·σ ≈ 0.6745σ, so 1.4826·MAD is a consistent estimator of σ — the score is then in robust standard-deviation units, which is why the threshold slider reads directly in sigmas. Median/MAD have a 50% breakdown point: up to half the training residuals can be arbitrarily contaminated before the center/scale explode, unlike mean/SD whose breakdown point is 0%. The edge case is the same robustness turned against us: if more than half the training residuals are exactly equal (e.g., a perfectly repeating seasonal cycle), MAD = 0 and every nonzero deviation scores as infinite — visible in the histogram overflow bin and the reason such runs cannot be saved as finite JSON artifacts.
+                  </p>
+                </details>
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">This teaching detector may flag genuine but previously unseen changes in level or seasonality. A high score signals an unusual residual under this baseline; it does not explain cause or establish that an event is erroneous.</p>
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">Training residual median: {anomalyResult.training.median.toFixed(3)} · MAD: {anomalyResult.training.mad.toFixed(3)} · robust scale: {anomalyResult.training.robustScale.toFixed(3)}</p>
               </div>
@@ -978,6 +1062,7 @@ export default function ForecastLab() {
               })} />}
             {anomalyIsStale && <p className="text-xs text-amber-800 dark:text-amber-200">Controls changed after this run. Run the detector again to refresh its score distribution and counts.</p>}
           </> : <p className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">Run the detector to generate a holdout anomaly, score the fixed chronological series, and inspect the measured score distribution.</p>}
+          <p className="text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the anomaly subsection: KaTeX robust-score formula, injected-point prediction, step strip, expandable 1.4826/breakdown derivation, timeline highlighting, SVG + Python exports) · live computation uses only the current browser page. <strong className="text-foreground">Forecasting page complete with this subsection (main baselines + walk-forward + anomaly).</strong></p>
         </section>
 
         <section className="grid gap-4 md:grid-cols-3" aria-label="Forecasting concepts">
