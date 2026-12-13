@@ -8,7 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (path) => readFile(resolve(here, path), "utf8");
 
 test("Transformer Microscope routes the authored forward pass and LoRA kernels through a fixed worker", async () => {
-  const [component, worker, engine, schema, registry, core, lora] = await Promise.all([
+  const [component, worker, engine, schema, registry, core, lora, experiment] = await Promise.all([
     read("../src/app/labs/transformer/TransformerMicroscope.tsx"),
     read("../src/app/labs/transformer/transformer.worker.ts"),
     read("../src/lib/compute/experiment-engine.ts"),
@@ -16,6 +16,7 @@ test("Transformer Microscope routes the authored forward pass and LoRA kernels t
     read("../../packages/module-registry/index.cjs"),
     read("../src/lib/transformer/tiny-transformer.ts"),
     read("../src/lib/transformer/lora-adapter.ts"),
+    read("../src/lib/transformer/experiment.ts"),
   ]);
 
   assert.match(component, /new JavaScriptRunCoordinator\(/u);
@@ -43,11 +44,19 @@ test("Transformer Microscope routes the authored forward pass and LoRA kernels t
 
   assert.match(worker, /from "\.\.\/\.\.\/\.\.\/lib\/transformer\/tiny-transformer"/u);
   assert.match(worker, /from "\.\.\/\.\.\/\.\.\/lib\/transformer\/lora-adapter"/u);
-  assert.match(worker, /runTinyTransformer\(request\.prompt\)/u);
-  assert.match(worker, /computeLoraUpdate\(getTinyTransformerMlpInputWeights\(\), request\.factors\)/u);
-  assert.match(worker, /runTinyTransformerWithMlpInputWeights\(request\.prompt, update\.effectiveWeights\)/u);
+  assert.match(worker, /from "\.\.\/\.\.\/\.\.\/lib\/transformer\/experiment"/u);
+  assert.match(worker, /runTransformerExperiment\(\{ prompt: request\.prompt, factors: request\.factors \}\)/u);
   assert.match(worker, /algorithm: "transformer-microscope"/u);
   assert.match(worker, /transformerSequenceLength\(value\.prompt\) > 8/u);
+
+  // The three kernel calls moved from the worker into the experiment module
+  // when the worker gained bounded-request identity/schema handling; the
+  // worker now delegates to runTransformerExperiment (see above) and must
+  // not call the kernels directly.
+  assert.doesNotMatch(worker, /runTinyTransformer\(|computeLoraUpdate\(|runTinyTransformerWithMlpInputWeights\(/u);
+  assert.match(experiment, /runTinyTransformer\(config\.prompt\)/u);
+  assert.match(experiment, /computeLoraUpdate\(getTinyTransformerMlpInputWeights\(\), config\.factors\)/u);
+  assert.match(experiment, /runTinyTransformerWithMlpInputWeights\(config\.prompt, update\.effectiveWeights\)/u);
 
   assert.match(schema, /"transformer-microscope": Object\.freeze\(\{\s*version: 1/u);
   assert.match(schema, /transformerMicroscopeConfig = alternatives/u);
