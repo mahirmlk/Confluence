@@ -126,6 +126,7 @@
     "test:neural-builder-lesson": "node --test tests/neural-builder-vis01.test.cjs",
     "test:neural-sequence-lesson": "node --test tests/neural-sequence-vis01.test.cjs",
     "test:embedding-lesson": "node --test tests/embedding-explorer-vis01.test.cjs",
+    "test:sft-dpo-lesson": "node --test tests/sft-dpo-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
