@@ -116,6 +116,7 @@
     "test:info-theory-lesson": "node --test tests/info-theory-lesson-vis01.test.cjs",
     "test:mutual-information-lesson": "node --test tests/mutual-information-lesson-vis01.test.cjs",
     "test:neural-lesson": "node --test tests/neural-lesson-vis01.test.cjs",
+    "test:transformer-lesson": "node --test tests/transformer-microscope-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
