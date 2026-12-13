@@ -12,7 +12,9 @@ const client = read("../src/lib/compute/local-ml.ts");
 const cacheHelper = read("../src/lib/compute/runtime-asset-cache.ts");
 const validator = fs.readFileSync(path.join(__dirname, "../../packages/module-registry/classical-ml-workspace-validator.cjs"));
 const validatorHash = crypto.createHash("sha256").update(validator).digest("hex");
-const computeWorkerHash = crypto.createHash("sha256").update(workerBytes).digest("hex");
+// The pin is canonicalized to LF (the form git/Vercel serve); hash the
+// LF-normalized bytes so CRLF Windows checkouts verify identically.
+const computeWorkerHash = crypto.createHash("sha256").update(Buffer.from(workerBytes.toString("utf8").replace(/\r\n/gu, "\n"), "utf8")).digest("hex");
 
 test("runtime asset cache is pinned to Pyodide and the versioned shared core wheel", () => {
   assert.match(serviceWorker, /PYODIDE_VERSION = "0\.27\.7"/);
