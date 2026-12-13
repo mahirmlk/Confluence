@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -100,15 +102,27 @@ function NumberMetric({ label, value, description }: { label: string; value: str
   );
 }
 
+const MV_TEX = "(Mv)_1 = ax + by,\\qquad (Mv)_2 = cx + dy";
+const DET_TEX = "\\det(M) = ad - bc";
+const INV_TEX = "M^{-1} = \\dfrac{1}{\\det(M)}\\begin{pmatrix} d & -b \\\\ -c & a \\end{pmatrix}";
+const CHAR_TEX = "\\lambda^2 - \\operatorname{tr}(M)\\lambda + \\det(M) = 0";
+
+type PlotElement = "axis-x" | "axis-y" | "input" | "output" | "eigen";
+
 function TransformPlot({
   matrix,
   vector,
   result,
+  activeElement,
+  onToggleElement,
 }: {
   matrix: Matrix;
   vector: [number, number];
   result: MatrixTransformInspection;
+  activeElement: PlotElement | null;
+  onToggleElement: (element: PlotElement) => void;
 }) {
+  const opacityFor = (element: PlotElement) => (activeElement === null || activeElement === element ? 1 : 0.15);
   const ticks = [-3, -2, -1, 1, 2, 3];
   const point = (value: [number, number]) => `${toX(value[0]).toFixed(2)},${toY(value[1]).toFixed(2)}`;
   const originalEnd = { x: toX(vector[0]), y: toY(vector[1]) };
@@ -123,7 +137,7 @@ function TransformPlot({
   return (
     <figure className="min-w-0" aria-labelledby="matrix-plot-caption">
       <div className="overflow-hidden rounded-lg border border-border bg-background">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="matrix-plot-title matrix-plot-description">
+        <svg id="matrices-plot-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="matrix-plot-title matrix-plot-description">
           <title id="matrix-plot-title">How the matrix transforms the plane</title>
           <desc id="matrix-plot-description">
             Faint lines are the original coordinate axes. Solid blue and purple lines are the images of those axes after applying the matrix; they may leave the fixed window, in which case the exact endpoints are in the table. The dashed grey arrow is the input vector and the solid blue arrow is its image. Amber arrows show eigenvector directions drawn at twice unit length.
@@ -145,10 +159,13 @@ function TransformPlot({
           <line x1={CENTER_X} x2={CENTER_X} y1={toY(-EXTENT)} y2={toY(EXTENT)} stroke="currentColor" strokeOpacity="0.3" />
           <text x={WIDTH - 12} y={CENTER_Y - 8} textAnchor="end" className="fill-muted-foreground" fontSize="9">x₁ (dimensionless)</text>
           <text x={CENTER_X + 10} y={16} className="fill-muted-foreground" fontSize="9">x₂ (dimensionless)</text>
-          <polyline points={result.axisImages.x.map(point).join(" ")} fill="none" stroke="#2563eb" strokeWidth="2.5" />
-          <polyline points={result.axisImages.y.map(point).join(" ")} fill="none" stroke="#7c3aed" strokeWidth="2.5" />
-          <line x1={CENTER_X} y1={CENTER_Y} x2={originalEnd.x} y2={originalEnd.y} stroke="#64748b" strokeWidth="2" strokeDasharray="5 4" />
-          <line x1={CENTER_X} y1={CENTER_Y} x2={transformedEnd.x} y2={transformedEnd.y} stroke="#2563eb" strokeWidth="3" markerEnd="url(#arrow-vector)" />
+          <polyline points={result.axisImages.x.map(point).join(" ")} fill="none" stroke="#2563eb" strokeWidth="2.5" opacity={opacityFor("axis-x")} />
+          <polyline points={result.axisImages.y.map(point).join(" ")} fill="none" stroke="#7c3aed" strokeWidth="2.5" opacity={opacityFor("axis-y")} />
+          <line x1={CENTER_X} y1={CENTER_Y} x2={originalEnd.x} y2={originalEnd.y} stroke="#64748b" strokeWidth="2" strokeDasharray="5 4" opacity={opacityFor("input")} />
+          <g opacity={opacityFor("output")}>
+            <line x1={CENTER_X} y1={CENTER_Y} x2={transformedEnd.x} y2={transformedEnd.y} stroke="#2563eb" strokeWidth="3" markerEnd="url(#arrow-vector)" />
+            <circle cx={transformedEnd.x} cy={transformedEnd.y} r="4" fill="#2563eb" />
+          </g>
           {eigenvectorArrows.map(({ eigenvector, end }, index) => (
             <line
               key={index}
@@ -160,18 +177,18 @@ function TransformPlot({
               strokeWidth="2"
               strokeDasharray="2 3"
               markerEnd="url(#arrow-eigen)"
+              opacity={opacityFor("eigen")}
               aria-label={`Eigenvector direction ${eigenvector.map((value) => value.toFixed(4)).join(", ")}`}
             />
           ))}
-          <circle cx={transformedEnd.x} cy={transformedEnd.y} r="4" fill="#2563eb" />
         </svg>
       </div>
       <figcaption id="matrix-plot-caption" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />image of x₁ axis (column 1 × t)</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-violet-600" />image of x₂ axis (column 2 × t)</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-slate-500" />input vector v</span>
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />Mv</span>
-        {eigenvectorArrows.length > 0 && <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-amber-600" />eigenvector ×2 (direction only)</span>}
+        <button type="button" aria-pressed={activeElement === "axis-x"} onClick={() => onToggleElement("axis-x")} className={`inline-flex items-center rounded px-1 ${activeElement === "axis-x" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />image of x₁ axis (column 1 × t)</button>
+        <button type="button" aria-pressed={activeElement === "axis-y"} onClick={() => onToggleElement("axis-y")} className={`inline-flex items-center rounded px-1 ${activeElement === "axis-y" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-violet-600" />image of x₂ axis (column 2 × t)</button>
+        <button type="button" aria-pressed={activeElement === "input"} onClick={() => onToggleElement("input")} className={`inline-flex items-center rounded px-1 ${activeElement === "input" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-slate-500" />input vector v</button>
+        <button type="button" aria-pressed={activeElement === "output"} onClick={() => onToggleElement("output")} className={`inline-flex items-center rounded px-1 ${activeElement === "output" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />Mv</button>
+        {eigenvectorArrows.length > 0 && <button type="button" aria-pressed={activeElement === "eigen"} onClick={() => onToggleElement("eigen")} className={`inline-flex items-center rounded px-1 ${activeElement === "eigen" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-amber-600" />eigenvector ×2 (direction only)</button>}
         <span>M = {formatMatrix(matrix)}</span>
       </figcaption>
     </figure>
@@ -190,6 +207,16 @@ export function MatricesLesson() {
   const [matrix, setMatrix] = useState<Matrix>(PRESETS.reflection.matrix);
   const [vector, setVector] = useState<[number, number]>(PRESETS.reflection.vector);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [activeElement, setActiveElement] = useState<PlotElement | null>(null);
+  const [prediction, setPrediction] = useState<"increase" | "decrease" | "same" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleElement = (element: PlotElement) => setActiveElement((current) => (current === element ? null : element));
+  const equationHtml = useMemo(() => ({
+    mv: katex.renderToString(MV_TEX, { throwOnError: false }),
+    det: katex.renderToString(DET_TEX, { throwOnError: false }),
+    inv: katex.renderToString(INV_TEX, { throwOnError: false }),
+    char: katex.renderToString(CHAR_TEX, { throwOnError: false }),
+  }), []);
   const [computedResult, setComputedResult] = useState<MatrixTransformInspection | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
@@ -244,12 +271,17 @@ export function MatricesLesson() {
   }, [matrix, vector]);
 
   const challengePassed = Boolean(result && result.isSingular && result.frobeniusNorm > 0.5);
+  const [[pa, pb], [pc, pd]] = matrix;
+  const doubledDetDelta = pa * pd;
+  const actualDetDirection: "increase" | "decrease" | "same" = doubledDetDelta > 1e-12 ? "increase" : doubledDetDelta < -1e-12 ? "decrease" : "same";
+  const predictionPassed = prediction !== null && prediction === actualDetDirection;
   const setEntry = (row: 0 | 1, column: 0 | 1, value: number) => {
     const normalized = Math.max(-MATRIX_LIMITS.entryMagnitude, Math.min(MATRIX_LIMITS.entryMagnitude, value));
     setMatrix((current) => row === 0
       ? [[column === 0 ? normalized : current[0][0], column === 1 ? normalized : current[0][1]], current[1]]
       : [current[0], [column === 0 ? normalized : current[1][0], column === 1 ? normalized : current[1][1]]]);
     setChallengeChecked(false);
+    setPredictionChecked(false);
   };
   const setComponent = (index: 0 | 1, value: number) => {
     const normalized = Math.max(
@@ -263,6 +295,37 @@ export function MatricesLesson() {
     setMatrix(PRESETS[preset].matrix);
     setVector(PRESETS[preset].vector);
     setChallengeChecked(false);
+    setPredictionChecked(false);
+  };
+  const downloadText = (filename: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportFigure = () => {
+    const svg = document.getElementById("matrices-plot-svg");
+    if (!svg) return;
+    downloadText("matrices-plot.svg", new XMLSerializer().serializeToString(svg), "image/svg+xml;charset=utf-8");
+  };
+  const exportPython = () => {
+    if (!result) return;
+    const lessonMv = `(${result.transformedVector[0].toFixed(4)}, ${result.transformedVector[1].toFixed(4)})`;
+    downloadText("matrices-recompute.py", [
+      "# Recompute the current lesson transform with NumPy and compare with the lesson readouts.",
+      "import numpy as np",
+      "",
+      `M = np.array([[${pa}, ${pb}], [${pc}, ${pd}]], dtype=float)`,
+      `v = np.array([${vector[0]}, ${vector[1]}], dtype=float)`,
+      "mv = M @ v",
+      `print(f"Mv={mv} (lesson computed: ${lessonMv})")`,
+      `print(f"det={np.linalg.det(M):.4f} (lesson computed: ${result.determinant.toFixed(4)})")`,
+      `print(f"rank={np.linalg.matrix_rank(M)} (lesson computed: ${result.rank})")`,
+      `print(f"eigvals={np.linalg.eigvals(M)} (lesson computed: ${eigenvalueText(result)})")`,
+      "",
+    ].join("\n"), "text/x-python;charset=utf-8");
   };
 
   const [[a, b], [c, d]] = matrix;
@@ -283,6 +346,29 @@ export function MatricesLesson() {
         <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
           Read the matrix by columns: column 1 is where the horizontal axis lands, column 2 is where the vertical axis lands, and every other point is the same blend of those two arrows. If the two column arrows line up, the whole plane collapses onto a single line — the matrix is singular and cannot be undone. Before touching a slider, predict: will doubling the top-left entry stretch the plane sideways, squash it, or tilt it?
         </p>
+      </section>
+
+      <section className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you drag</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          Doubling entry M₁₁ (a) changes det(M) = ad − bc to 2ad − bc, so the determinant shifts by exactly ad = {pa}×{pd} = {doubledDetDelta.toFixed(2)} for the current matrix. Predict the direction of that shift, then check — changing any entry resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Determinant shift prediction">
+          {(["increase", "decrease", "same"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-primary/10" : ""}`}>{option === "same" ? "stays the same" : option}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && (
+          <p role="status" className="mt-2 text-sm">{predictionPassed
+            ? `Correct: doubling a moves det by ad = ${doubledDetDelta.toFixed(2)} (${actualDetDirection}), from ${result.determinant.toFixed(4)} to ${(result.determinant + doubledDetDelta).toFixed(4)}.`
+            : `Not this time: the shift is ad = ${doubledDetDelta.toFixed(2)} — the determinant would ${actualDetDirection} (from ${result.determinant.toFixed(4)} to ${(result.determinant + doubledDetDelta).toFixed(4)}). Only a or d being zero leaves it unchanged.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Set the matrix</strong> — drag entries or pick a starting pattern; the worker recomputes on every change.</li>
+          <li><strong className="text-foreground">2. Read the deformation</strong> — axis images, determinant, rank and eigenvalues update together in the plot and table.</li>
+          <li><strong className="text-foreground">3. Inspect and challenge</strong> — open the formulas for derivations, then make the matrix singular below.</li>
+        </ol>
       </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -361,7 +447,7 @@ export function MatricesLesson() {
             {result && runMeta && <p className="mt-1 break-all text-xs text-muted-foreground">{runMeta.source} · run {runMeta.runId} · completed {runMeta.completedAt}</p>}
             {result ? <>
             <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(220px,0.85fr)] lg:items-start">
-              <TransformPlot matrix={matrix} vector={vector} result={result} />
+              <TransformPlot matrix={matrix} vector={vector} result={result} activeElement={activeElement} onToggleElement={toggleElement} />
               <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
                 <NumberMetric label="Mv (output vector)" value={`(${result.transformedVector[0].toFixed(4)}, ${result.transformedVector[1].toFixed(4)})`} description={`Row 1: ${a}×${x} + ${b}×${y} = ${result.rowProducts[0].toFixed(4)}. Row 2: ${c}×${x} + ${d}×${y} = ${result.rowProducts[1].toFixed(4)}.`} />
                 <NumberMetric label="Determinant" value={result.determinant.toFixed(4)} description="ad − bc. Signed area scale; zero means singular." />
@@ -386,6 +472,12 @@ export function MatricesLesson() {
                 </tbody>
               </table>
             </div>
+            {result && !isComputing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={exportFigure} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export figure (SVG)</button>
+                <button type="button" onClick={exportPython} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export Python</button>
+              </div>
+            )}
             {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Matrices" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: runMeta.runId,
               module_id: "matrices",
@@ -412,10 +504,16 @@ export function MatricesLesson() {
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p><span className="font-mono text-foreground">(Mv)₁ = a·x + b·y</span> and <span className="font-mono text-foreground">(Mv)₂ = c·x + d·y</span>: each output is the dot product of a matrix row with v. Column 1 of M is M·(1, 0) and column 2 is M·(0, 1).</p>
-              <p><span className="font-mono text-foreground">det(M) = ad − bc</span>. The determinant is the signed area of the parallelogram spanned by the two columns; it is zero exactly when the columns are parallel (singular).</p>
-              <p><span className="font-mono text-foreground">M⁻¹ = (1/det)·[[d, −b], [−c, a]]</span> when det ≠ 0. This lesson verifies M·M⁻¹ ≈ I numerically and reports the largest deviation instead of asking you to trust the formula.</p>
-              <p>Eigenvalues solve <span className="font-mono text-foreground">λ² − trace·λ + det = 0</span>. A negative discriminant gives a complex pair — rotation mixed with scaling — and no real eigenvector. A repeated eigenvalue from a scalar matrix (λI) preserves every direction, so no single eigenvector is reported.</p>
+              <p><span role="math" aria-label="Mv rows are row dot products" dangerouslySetInnerHTML={{ __html: equationHtml.mv }} />: each output is the dot product of a matrix row with v. Column 1 of M is M·(1, 0) and column 2 is M·(0, 1).</p>
+              <p><span role="math" aria-label="determinant" dangerouslySetInnerHTML={{ __html: equationHtml.det }} />. The determinant is the signed area of the parallelogram spanned by the two columns; it is zero exactly when the columns are parallel (singular).</p>
+              <p><span role="math" aria-label="matrix inverse" dangerouslySetInnerHTML={{ __html: equationHtml.inv }} /> when det ≠ 0. This lesson verifies M·M⁻¹ ≈ I numerically and reports the largest deviation instead of asking you to trust the formula.</p>
+              <p>Eigenvalues solve <span role="math" aria-label="characteristic equation" dangerouslySetInnerHTML={{ __html: equationHtml.char }} />. A negative discriminant gives a complex pair — rotation mixed with scaling — and no real eigenvector. A repeated eigenvalue from a scalar matrix (λI) preserves every direction, so no single eigenvector is reported.</p>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): why det(M) = ad − bc, and where the inverse comes from</summary>
+                <p className="mt-2 text-xs leading-5">
+                  The columns are u = (a, c) and w = (b, d). The signed area of the parallelogram they span is u₁w₂ − u₂w₁ = ad − bc: base ‖u‖ times the perpendicular height ‖w‖·sin θ, and expanding ‖u‖‖w‖sin θ with u·w = ‖u‖‖w‖cos θ gives exactly ad − bc. Zero area ⟺ sin θ = 0 ⟺ columns parallel ⟺ singular. For the inverse, solve Mz = e₁ and Mz = e₂ directly: z = (d, −c)/det and (−b, a)/det satisfy both systems when det ≠ 0, which is exactly the adjugate formula above — substitution verifies M·M⁻¹ = I entry by entry. Eigenvalues come from det(M − λI) = 0, i.e. (a−λ)(d−λ) − bc = 0, which expands to the characteristic equation shown here.
+                </p>
+              </details>
               <p>Entries are finite numbers in [−3, 3]; v components in [−5, 5]. The plot window is fixed at ±3.5, so fast-growing transforms leave the window; the table always shows exact endpoints. Arithmetic is JavaScript double precision; displayed values are rounded, checks use unrounded values.</p>
             </div>
           </details>
@@ -429,7 +527,7 @@ export function MatricesLesson() {
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://numpy.org/doc/stable/reference/generated/numpy.linalg.eig.html" target="_blank" rel="noreferrer">NumPy eig reference</a> — eigenvalues and eigenvectors, including complex pairs.</li>
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://numpy.org/doc/stable/reference/generated/numpy.linalg.det.html" target="_blank" rel="noreferrer">NumPy det reference</a> — determinant as signed area scaling.</li>
         </ul>
-        <p>Content v1.0.0 · reviewed 10 Dec 2026 · live computation uses only the current browser page. The 2×2 case is the smallest honest example; the same row-dot-product rule defines matrix multiplication in every dimension, and singular behaviour is what makes PCA directions and LoRA updates interesting.</p>
+        <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX formulas, determinant-shift prediction, step strip, expandable derivation, plot highlighting, figure/Python export) · live computation uses only the current browser page. The 2×2 case is the smallest honest example; the same row-dot-product rule defines matrix multiplication in every dimension, and singular behaviour is what makes PCA directions and LoRA updates interesting.</p>
         <p>
           <Link href="/labs/foundations/vectors" className="underline underline-offset-4 hover:text-foreground">← Vectors and similarity</Link>
           {" · "}
