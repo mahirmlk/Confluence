@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -79,7 +81,18 @@ function NumberMetric({ label, value, description }: { label: string; value: str
   );
 }
 
-function VectorPlot({ a, b, projection }: { a: [number, number]; b: [number, number]; projection: [number, number] | null }) {
+const DOT_TEX = "a\\cdot b = \\sum_i a_i b_i = a_1b_1 + a_2b_2";
+const COS_TEX = "\\cos(a,b) = \\dfrac{a\\cdot b}{\\lVert a\\rVert\\,\\lVert b\\rVert},\\qquad \\lVert a\\rVert = \\sqrt{\\sum_i a_i^2}";
+const PROJ_TEX = "\\operatorname{proj}_b(a) = \\dfrac{a\\cdot b}{b\\cdot b}\\,b";
+const DIST_TEX = "\\lVert a-b\\rVert";
+
+type PlotElement = "a" | "b" | "projection" | "remainder";
+
+function VectorPlot({ a, b, projection, activeElement, onToggleElement }: {
+  a: [number, number]; b: [number, number]; projection: [number, number] | null;
+  activeElement: PlotElement | null; onToggleElement: (element: PlotElement) => void;
+}) {
+  const opacityFor = (element: PlotElement) => (activeElement === null || activeElement === element ? 1 : 0.18);
   const ticks = [-5, -3, -1, 1, 3, 5];
   const end = (vector: [number, number]) => ({ x: toX(vector[0]), y: toY(vector[1]) });
   const aEnd = end(a);
@@ -89,7 +102,7 @@ function VectorPlot({ a, b, projection }: { a: [number, number]; b: [number, num
   return (
     <figure className="min-w-0" aria-labelledby="vector-plot-caption">
       <div className="overflow-hidden rounded-lg border border-border bg-background">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="vector-plot-title vector-plot-description">
+        <svg id="vectors-plot-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="vector-plot-title vector-plot-description">
           <title id="vector-plot-title">Current vector geometry</title>
           <desc id="vector-plot-description">
             The blue arrow is vector a, the purple arrow is vector b. The amber arrow is the projection of a onto b when b is nonzero; the green dashed segment is the perpendicular remainder.
@@ -112,20 +125,26 @@ function VectorPlot({ a, b, projection }: { a: [number, number]; b: [number, num
           <line x1={CENTER_X} x2={CENTER_X} y1={toY(-5)} y2={toY(5)} stroke="currentColor" strokeOpacity="0.45" />
           <text x={WIDTH - 12} y={CENTER_Y - 8} textAnchor="end" className="fill-muted-foreground" fontSize="9">x₁ (dimensionless)</text>
           <text x={CENTER_X + 10} y={16} className="fill-muted-foreground" fontSize="9">x₂ (dimensionless)</text>
-          {projectionEnd && <line x1={projectionEnd.x} y1={projectionEnd.y} x2={aEnd.x} y2={aEnd.y} stroke="#15803d" strokeWidth="2" strokeDasharray="5 4" />}
-          {projectionEnd && <line x1={CENTER_X} y1={CENTER_Y} x2={projectionEnd.x} y2={projectionEnd.y} stroke="#d97706" strokeWidth="3" markerEnd="url(#arrow-projection)" />}
-          <line x1={CENTER_X} y1={CENTER_Y} x2={bEnd.x} y2={bEnd.y} stroke="#7c3aed" strokeWidth="3" markerEnd="url(#arrow-b)" />
-          <line x1={CENTER_X} y1={CENTER_Y} x2={aEnd.x} y2={aEnd.y} stroke="#2563eb" strokeWidth="3" markerEnd="url(#arrow-a)" />
-          <circle cx={aEnd.x} cy={aEnd.y} r="4" fill="#2563eb" />
-          <circle cx={bEnd.x} cy={bEnd.y} r="4" fill="#7c3aed" />
-          {projectionEnd && <circle cx={projectionEnd.x} cy={projectionEnd.y} r="4" fill="#d97706" />}
+          {projectionEnd && <line x1={projectionEnd.x} y1={projectionEnd.y} x2={aEnd.x} y2={aEnd.y} stroke="#15803d" strokeWidth="2" strokeDasharray="5 4" opacity={opacityFor("remainder")} />}
+          <g opacity={opacityFor("projection")}>
+            {projectionEnd && <line x1={CENTER_X} y1={CENTER_Y} x2={projectionEnd.x} y2={projectionEnd.y} stroke="#d97706" strokeWidth="3" markerEnd="url(#arrow-projection)" />}
+            {projectionEnd && <circle cx={projectionEnd.x} cy={projectionEnd.y} r="4" fill="#d97706" />}
+          </g>
+          <g opacity={opacityFor("b")}>
+            <line x1={CENTER_X} y1={CENTER_Y} x2={bEnd.x} y2={bEnd.y} stroke="#7c3aed" strokeWidth="3" markerEnd="url(#arrow-b)" />
+            <circle cx={bEnd.x} cy={bEnd.y} r="4" fill="#7c3aed" />
+          </g>
+          <g opacity={opacityFor("a")}>
+            <line x1={CENTER_X} y1={CENTER_Y} x2={aEnd.x} y2={aEnd.y} stroke="#2563eb" strokeWidth="3" markerEnd="url(#arrow-a)" />
+            <circle cx={aEnd.x} cy={aEnd.y} r="4" fill="#2563eb" />
+          </g>
         </svg>
       </div>
       <figcaption id="vector-plot-caption" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />a = ({a.join(", ")})</span>
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-600" />b = ({b.join(", ")})</span>
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-600" />projection</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-green-700" />perpendicular remainder</span>
+        <button type="button" aria-pressed={activeElement === "a"} onClick={() => onToggleElement("a")} className={`inline-flex items-center rounded px-1 ${activeElement === "a" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />a = ({a.join(", ")})</button>
+        <button type="button" aria-pressed={activeElement === "b"} onClick={() => onToggleElement("b")} className={`inline-flex items-center rounded px-1 ${activeElement === "b" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-600" />b = ({b.join(", ")})</button>
+        <button type="button" aria-pressed={activeElement === "projection"} onClick={() => onToggleElement("projection")} className={`inline-flex items-center rounded px-1 ${activeElement === "projection" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-600" />projection</button>
+        <button type="button" aria-pressed={activeElement === "remainder"} onClick={() => onToggleElement("remainder")} className={`inline-flex items-center rounded px-1 ${activeElement === "remainder" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-green-700" />perpendicular remainder</button>
       </figcaption>
     </figure>
   );
@@ -135,6 +154,16 @@ export function VectorsLesson() {
   const [a, setA] = useState<[number, number]>(PRESETS.projection.a);
   const [b, setB] = useState<[number, number]>(PRESETS.projection.b);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [activeElement, setActiveElement] = useState<PlotElement | null>(null);
+  const [prediction, setPrediction] = useState<"positive" | "zero" | "negative" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleElement = (element: PlotElement) => setActiveElement((current) => (current === element ? null : element));
+  const equationHtml = useMemo(() => ({
+    dot: katex.renderToString(DOT_TEX, { throwOnError: false }),
+    cos: katex.renderToString(COS_TEX, { throwOnError: false }),
+    proj: katex.renderToString(PROJ_TEX, { throwOnError: false }),
+    dist: katex.renderToString(DIST_TEX, { throwOnError: false }),
+  }), []);
   const [computedResult, setComputedResult] = useState<VectorInspection | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
@@ -186,16 +215,54 @@ export function VectorsLesson() {
   }, [a, b]);
 
   const challengePassed = Boolean(result && result.normA > 0 && result.normB > 0 && Math.abs(result.dot) <= 0.1);
+  const actualSign: "positive" | "zero" | "negative" | null = !result ? null
+    : result.dot > 0.1 ? "positive" : result.dot < -0.1 ? "negative" : "zero";
+  const predictionPassed = Boolean(prediction && actualSign && prediction === actualSign);
   const setComponent = (which: "a" | "b", index: 0 | 1, value: number) => {
     const normalized = Math.max(-VECTOR_LIMITS.componentMagnitude, Math.min(VECTOR_LIMITS.componentMagnitude, value));
     if (which === "a") setA((current) => index === 0 ? [normalized, current[1]] : [current[0], normalized]);
     else setB((current) => index === 0 ? [normalized, current[1]] : [current[0], normalized]);
     setChallengeChecked(false);
+    setPredictionChecked(false);
   };
   const choosePreset = (preset: Preset) => {
     setA(PRESETS[preset].a);
     setB(PRESETS[preset].b);
     setChallengeChecked(false);
+    setPredictionChecked(false);
+  };
+  const downloadText = (filename: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportFigure = () => {
+    const svg = document.getElementById("vectors-plot-svg");
+    if (!svg) return;
+    downloadText("vectors-plot.svg", new XMLSerializer().serializeToString(svg), "image/svg+xml;charset=utf-8");
+  };
+  const exportPython = () => {
+    if (!result) return;
+    const lessonCosine = result.cosineSimilarity === null ? "undefined" : result.cosineSimilarity.toFixed(4);
+    const lessonProj = result.projectionOnB ? `(${result.projectionOnB[0].toFixed(4)}, ${result.projectionOnB[1].toFixed(4)})` : "undefined";
+    downloadText("vectors-recompute.py", [
+      "# Recompute the current lesson vectors with NumPy and compare with the lesson readouts.",
+      "import numpy as np",
+      "",
+      `a = np.array([${a[0]}, ${a[1]}], dtype=float)`,
+      `b = np.array([${b[0]}, ${b[1]}], dtype=float)`,
+      "dot = float(a @ b)",
+      "norms = (np.linalg.norm(a), np.linalg.norm(b))",
+      "cosine = dot / (norms[0] * norms[1]) if norms[0] and norms[1] else None",
+      "proj = (dot / (b @ b)) * b if b @ b else None",
+      `print(f"dot={dot:.4f} (lesson computed: ${result.dot.toFixed(4)})")`,
+      `print(f"cosine={cosine} (lesson computed: ${lessonCosine})")`,
+      `print(f"projection={proj} (lesson computed: ${lessonProj})")`,
+      "",
+    ].join("\n"), "text/x-python;charset=utf-8");
   };
 
   return (
@@ -213,6 +280,29 @@ export function VectorsLesson() {
         <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
           The dot product combines matching coordinates. Its sign tells whether two directions generally point together, apart or at right angles. Cosine similarity divides by both lengths so it focuses on direction. Projection takes the part of <span className="font-mono text-foreground">a</span> that lies along <span className="font-mono text-foreground">b</span>; the remaining green segment is perpendicular to <span className="font-mono text-foreground">b</span>.
         </p>
+      </section>
+
+      <section className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you drag</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          For the vectors currently shown — a = ({a.join(", ")}), b = ({b.join(", ")}) — predict the sign of the dot product a·b, then check against the measured value. Changing any slider resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Dot product sign prediction">
+          {(["positive", "zero", "negative"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-primary/10" : ""}`}>{option}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && actualSign && (
+          <p role="status" className="mt-2 text-sm">{predictionPassed
+            ? `Correct: a·b = ${result.dot.toFixed(4)} is ${actualSign} for these coordinates.`
+            : `Not this time: a·b = ${result.dot.toFixed(4)} is ${actualSign}. Look at the matching-coordinate products (${a[0]}×${b[0]} and ${a[1]}×${b[1]}) — their sum decides the sign.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Set coordinates</strong> — drag the sliders or pick a starting pattern; the worker recomputes on every change.</li>
+          <li><strong className="text-foreground">2. Read the geometry</strong> — dot sign, cosine, angle, projection and remainder update together in the table and plot.</li>
+          <li><strong className="text-foreground">3. Inspect and challenge</strong> — open the formulas for derivations, then make a ⊥ b in the computed challenge below.</li>
+        </ol>
       </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -275,7 +365,7 @@ export function VectorsLesson() {
             {result && runMeta && <p className="mt-1 break-all text-xs text-muted-foreground">{runMeta.source} · run {runMeta.runId} · completed {runMeta.completedAt}</p>}
             {result ? <>
             <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(220px,0.9fr)] lg:items-center">
-              <VectorPlot a={a} b={b} projection={result.projectionOnB} />
+              <VectorPlot a={a} b={b} projection={result.projectionOnB} activeElement={activeElement} onToggleElement={toggleElement} />
               <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
                 <NumberMetric label="Dot product a · b" value={result.dot.toFixed(4)} description={`${a[0]}×${b[0]} + ${a[1]}×${b[1]}`} />
                 <NumberMetric label="Cosine similarity" value={result.cosineSimilarity === null ? "undefined" : result.cosineSimilarity.toFixed(4)} description={result.cosineSimilarity === null ? "Undefined when either vector has zero length." : "Dot product divided by both vector lengths; range −1 to 1."} />
@@ -297,6 +387,12 @@ export function VectorsLesson() {
                 </tbody>
               </table>
             </div>
+            {result && !isComputing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={exportFigure} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export figure (SVG)</button>
+                <button type="button" onClick={exportPython} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export Python</button>
+              </div>
+            )}
             {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Vectors" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: runMeta.runId,
               module_id: "vectors",
@@ -323,9 +419,15 @@ export function VectorsLesson() {
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p><span className="font-mono text-foreground">a · b = Σ aᵢbᵢ</span>. Here that is <span className="font-mono text-foreground">a₁b₁ + a₂b₂</span>.</p>
-              <p><span className="font-mono text-foreground">cos(a,b) = (a · b)/(‖a‖‖b‖)</span>, where <span className="font-mono text-foreground">‖a‖ = √(Σ aᵢ²)</span>. Cosine is undefined if either norm is zero; this lesson displays “undefined” rather than choosing a numeric substitute.</p>
-              <p><span className="font-mono text-foreground">projᵦ(a) = ((a · b)/(b · b))b</span>. This projection is undefined when <span className="font-mono text-foreground">b = 0</span>. The Euclidean distance is <span className="font-mono text-foreground">‖a − b‖</span>.</p>
+              <p><span role="math" aria-label="a dot b equals sum a_i b_i" dangerouslySetInnerHTML={{ __html: equationHtml.dot }} />. Here that is <span className="font-mono text-foreground">a₁b₁ + a₂b₂</span>.</p>
+              <p><span role="math" aria-label="cosine of a and b" dangerouslySetInnerHTML={{ __html: equationHtml.cos }} />. Cosine is undefined if either norm is zero; this lesson displays “undefined” rather than choosing a numeric substitute.</p>
+              <p><span role="math" aria-label="projection of a onto b" dangerouslySetInnerHTML={{ __html: equationHtml.proj }} />. This projection is undefined when <span className="font-mono text-foreground">b = 0</span>. The Euclidean distance is <span role="math" aria-label="norm of a minus b" dangerouslySetInnerHTML={{ __html: equationHtml.dist }} />.</p>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): why the remainder is perpendicular</summary>
+                <p className="mt-2 text-xs leading-5">
+                  Write proj_b(a) = ((a·b)/(b·b))b. Then b·(a − proj_b(a)) = a·b − ((a·b)/(b·b))(b·b) = a·b − a·b = 0 — the green remainder is orthogonal to b by construction, for any a and nonzero b. The cosine bounds [−1, 1] come from Cauchy–Schwarz: |a·b| ≤ ‖a‖‖b‖, with equality exactly when a and b are parallel.
+                </p>
+              </details>
               <p>Coordinates are finite numbers in [−5, 5]. The plotted axes use the same fixed scale for both vectors. Calculations use JavaScript double-precision arithmetic; displayed values are rounded, but the challenge uses unrounded values.</p>
             </div>
           </details>
@@ -338,7 +440,7 @@ export function VectorsLesson() {
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://numpy.org/doc/stable/reference/generated/numpy.dot.html" target="_blank" rel="noreferrer">NumPy dot product reference</a> — coordinate-wise dot-product definition.</li>
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://scikit-learn.org/stable/modules/metrics.html#cosine-similarity" target="_blank" rel="noreferrer">scikit-learn cosine similarity reference</a> — normalized dot product used for similarity.</li>
         </ul>
-        <p>Content v1.0.0 · reviewed 29 Nov 2026 · live computation uses only the current browser page. The 2D example illustrates vector geometry; higher-dimensional vectors use the same dot and projection formulas.</p>
+        <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX formulas, prediction prompt, step-by-step strip, expandable derivation, plot-element highlighting, figure/Python export) · live computation uses only the current browser page. The 2D example illustrates vector geometry; higher-dimensional vectors use the same dot and projection formulas.</p>
         <Link href="/labs/retrieval" className="inline-block underline underline-offset-4 hover:text-foreground">Next: inspect vectors in a local retrieval pipeline →</Link>
       </footer>
     </div>

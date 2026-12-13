@@ -102,6 +102,7 @@
     "test:graded-challenges": "node --experimental-strip-types --test tests/graded-challenges.test.mjs",
     "test:all": "node scripts/run-all-tests.cjs",
     "test:ci-gate": "node --test tests/ci-frontend-tests-gate.test.mjs",
+    "test:vectors-lesson": "node --test tests/vectors-lesson-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
