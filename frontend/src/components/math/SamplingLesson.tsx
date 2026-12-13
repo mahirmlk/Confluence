@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -56,7 +58,18 @@ function NumberMetric({ label, value, description }: { label: string; value: str
   );
 }
 
-function Histogram({ result }: { result: SamplingInspection }) {
+const SE_TEX = "\\operatorname{SE}(\\bar{X}) = \\dfrac{\\sigma}{\\sqrt{n}}";
+const CI_TEX = "\\bar{X} \\pm 1.96\\,\\dfrac{\\sigma}{\\sqrt{n}}";
+const VAR_TEX = "\\operatorname{Var}(\\bar{X}) = \\dfrac{\\sigma^2}{n}";
+
+type HistElement = "distribution" | "true-mean";
+
+function Histogram({ result, activeElement, onToggleElement }: {
+  result: SamplingInspection;
+  activeElement: HistElement | null;
+  onToggleElement: (element: HistElement) => void;
+}) {
+  const opacityFor = (element: HistElement) => (activeElement === null || activeElement === element ? 1 : 0.15);
   const bins = 20;
   const min = result.minimum;
   const max = result.maximum;
@@ -73,15 +86,17 @@ function Histogram({ result }: { result: SamplingInspection }) {
       <div className="relative">
         <div className="flex h-40 items-end gap-[2px] rounded-lg border border-border bg-background p-3" role="img" aria-label={`Histogram of ${result.replicates} sample means; true mean marked`}>
           {counts.map((countValue, index) => (
-            <div key={index} className="flex-1 rounded-t bg-blue-600" style={{ height: `${(countValue / maxCount) * 100}%` }} />
+            <div key={index} className="flex-1 rounded-t bg-blue-600" style={{ height: `${(countValue / maxCount) * 100}%`, opacity: opacityFor("distribution") }} />
           ))}
         </div>
         {truePosition >= 0 && truePosition <= 100 && (
-          <div aria-hidden="true" className="absolute inset-y-3 w-0.5 bg-green-700" style={{ left: `calc(0.75rem + ${truePosition}% * (100% - 1.5rem) / 100)` }} />
+          <div aria-hidden="true" className="absolute inset-y-3 w-0.5 bg-green-700" style={{ left: `calc(0.75rem + ${truePosition}% * (100% - 1.5rem) / 100)`, opacity: opacityFor("true-mean") }} />
         )}
       </div>
-      <figcaption id="hist-caption" className="mt-2 text-xs text-muted-foreground">
-        200 simulated sample means (n = {result.sampleSize}); green line = true mean {result.mean}. Range [{result.minimum.toFixed(2)}, {result.maximum.toFixed(2)}].
+      <figcaption id="hist-caption" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <button type="button" aria-pressed={activeElement === "distribution"} onClick={() => onToggleElement("distribution")} className={`inline-flex items-center rounded px-1 ${activeElement === "distribution" ? "bg-primary/10" : ""}`}>200 simulated sample means (n = {result.sampleSize})</button>
+        <button type="button" aria-pressed={activeElement === "true-mean"} onClick={() => onToggleElement("true-mean")} className={`inline-flex items-center rounded px-1 ${activeElement === "true-mean" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-green-700" />true mean {result.mean}</button>
+        <span>Range [{result.minimum.toFixed(2)}, {result.maximum.toFixed(2)}].</span>
       </figcaption>
     </figure>
   );
@@ -93,6 +108,15 @@ export function SamplingLesson() {
   const [sampleSize, setSampleSize] = useState(PRESETS.classroom.sampleSize);
   const [seed, setSeed] = useState(PRESETS.classroom.seed);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [activeElement, setActiveElement] = useState<HistElement | null>(null);
+  const [prediction, setPrediction] = useState<"double" | "quadruple" | "tenfold" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleElement = (element: HistElement) => setActiveElement((current) => (current === element ? null : element));
+  const equationHtml = useMemo(() => ({
+    se: katex.renderToString(SE_TEX, { throwOnError: false }),
+    ci: katex.renderToString(CI_TEX, { throwOnError: false }),
+    varTex: katex.renderToString(VAR_TEX, { throwOnError: false }),
+  }), []);
   const [computedResult, setComputedResult] = useState<SamplingInspection | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
@@ -151,12 +175,42 @@ export function SamplingLesson() {
     ? Math.abs(result.empiricalStd - result.theoreticalSe) / result.theoreticalSe
     : null;
   const challengePassed = Boolean(result && sampleSize >= 100 && result.coverage >= 0.9 && result.coverage <= 0.99 && relativeSeError !== null && relativeSeError <= 0.15);
+  const actualFactor = 4;
+  const predictionPassed = prediction !== null && prediction === "quadruple";
   const choosePreset = (preset: Preset) => {
     const next = PRESETS[preset];
     setMean(next.mean); setStdDev(next.stdDev); setSampleSize(next.sampleSize); setSeed(next.seed);
     setChallengeChecked(false);
+    setPredictionChecked(false);
   };
-  const touch = () => setChallengeChecked(false);
+  const touch = () => { setChallengeChecked(false); setPredictionChecked(false); };
+  const downloadText = (filename: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportPython = () => {
+    if (!result) return;
+    downloadText("sampling-recompute.py", [
+      "# Recompute the sampling theory with NumPy and compare with the lesson readouts.",
+      "# Theoretical values are exact; a fresh Monte Carlo draw will differ from the lesson's",
+      "# seeded stream by Monte Carlo error (~1.5pp on coverage at 200 replicates).",
+      "import numpy as np",
+      "",
+      `mu, sigma, n, seed = ${result.mean}, ${result.stdDev}, ${result.sampleSize}, ${result.seed}`,
+      "se = sigma / np.sqrt(n)",
+      "half_width = 1.96 * se",
+      "rng = np.random.default_rng(seed)",
+      "means = rng.normal(mu, sigma, size=(200, n)).mean(axis=1)",
+      "coverage = float(np.mean(np.abs(means - mu) <= half_width))",
+      `print(f"SE={se:.4f} (lesson computed: ${result.theoreticalSe.toFixed(4)})")`,
+      `print(f"coverage={coverage:.3f} (lesson computed: ${result.coverage.toFixed(3)} from its own seeded stream)")`,
+      "",
+    ].join("\n"), "text/x-python;charset=utf-8");
+  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
@@ -173,6 +227,29 @@ export function SamplingLesson() {
         <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
           One sample mean is a guess with error; 200 of them reveal the error distribution. Its spread — the standard error σ/√n — shrinks slowly: precision is bought at quadratic cost in sample size. Predict first: to halve the standard error from n = 25, do you need n = 50 or n = 100?
         </p>
+      </section>
+
+      <section className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you drag</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          The standard error is σ/√n. Starting from the current sample size n = {sampleSize}, by what factor must n grow to halve the standard error — double it, quadruple it, or tenfold it? Predict, then check against the σ/√n law and the SE curve table below. Changing any slider resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Halving factor prediction">
+          {(["double", "quadruple", "tenfold"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-primary/10" : ""}`}>{option === "double" ? "2× the sample" : option === "quadruple" ? "4× the sample" : "10× the sample"}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && (
+          <p role="status" className="mt-2 text-sm">{predictionPassed
+            ? `Correct: SE = σ/√n halves exactly when n quadruples (current SE ${result.theoreticalSe.toFixed(4)} at n=${result.sampleSize}; at n=${result.sampleSize * actualFactor} it is ${(result.theoreticalSe / 2).toFixed(4)}).`
+            : `Not this time: halving needs a ${actualFactor}× sample — SE shrinks with √n, so from n=${result.sampleSize} (SE ${result.theoreticalSe.toFixed(4)}) you need n=${result.sampleSize * actualFactor} (SE ${(result.theoreticalSe / 2).toFixed(4)}). See the SE curve table below.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Set the population and n</strong> — drag μ, σ, n or seed; 200 seeded experiments recompute in the worker.</li>
+          <li><strong className="text-foreground">2. Compare simulation to theory</strong> — empirical spread and coverage against σ/√n and the 1.96 band.</li>
+          <li><strong className="text-foreground">3. Inspect and challenge</strong> — open the formulas for derivations, then earn precision the √n way below.</li>
+        </ol>
       </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -226,7 +303,7 @@ export function SamplingLesson() {
             <p className="mt-1 text-sm text-muted-foreground">Seeded simulation (200 experiments) checked against exact theory · intervals use known σ (z-based).</p>
             {result && runMeta && <p className="mt-1 break-all text-xs text-muted-foreground">{runMeta.source} · run {runMeta.runId} · completed {runMeta.completedAt} · seed {result.seed}</p>}
             {result ? <>
-            <div className="mt-4"><Histogram result={result} /></div>
+            <div className="mt-4"><Histogram result={result} activeElement={activeElement} onToggleElement={toggleElement} /></div>
             <dl className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               <NumberMetric label="Theoretical SE = σ/√n" value={result.theoreticalSe.toFixed(4)} description={`${result.stdDev} / √${result.sampleSize}.`} />
               <NumberMetric label="Empirical std of means" value={result.empiricalStd.toFixed(4)} description={relativeSeError !== null ? `${(relativeSeError * 100).toFixed(1)}% from theory (Monte Carlo error).` : "—"} />
@@ -250,6 +327,11 @@ export function SamplingLesson() {
                 </tbody>
               </table>
             </div>
+            {result && !isComputing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={exportPython} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export Python</button>
+              </div>
+            )}
             {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Sampling statistics" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: runMeta.runId,
               module_id: "sampling-statistics",
@@ -276,7 +358,13 @@ export function SamplingLesson() {
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p>Standard error of the mean: <span className="font-mono text-foreground">SE = σ/√n</span>. The z-based 95% interval is <span className="font-mono text-foreground">x̄ ± 1.96·SE</span> using the known population σ here; with estimated σ, t-intervals widen slightly for small n — a deliberate simplification, labeled on the page.</p>
+              <p>Standard error of the mean: <span role="math" aria-label="standard error" dangerouslySetInnerHTML={{ __html: equationHtml.se }} />. The z-based 95% interval is <span role="math" aria-label="confidence interval" dangerouslySetInnerHTML={{ __html: equationHtml.ci }} /> using the known population σ here; with estimated σ, t-intervals widen slightly for small n — a deliberate simplification, labeled on the page.</p>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): why Var(mean) = σ²/n</summary>
+                <p className="mt-2 text-xs leading-5">
+                  The sample mean averages n independent copies: X̄ = (X₁+…+Xₙ)/n. Variances of independent variables add, and scaling by 1/n scales variance by 1/n²: <span role="math" aria-label="variance of the mean" dangerouslySetInnerHTML={{ __html: equationHtml.varTex }} />. Taking the square root gives SE = σ/√n — hence quadrupling n halves the error, and precision beyond that is bought quadratically. Standardizing, (X̄−μ)/(σ/√n) is standard normal (exactly here; approximately for any population by the central limit theorem), so P(|X̄−μ| ≤ 1.96·SE) = 0.95 — the coverage the simulation checks, up to its own Monte Carlo error ≈ √(0.95·0.05/200) ≈ 1.5 points.
+                </p>
+              </details>
               <p>Simulation: 200 experiments × n Box–Muller normals from the seeded generator (same family as the diffusion lab), averaged per experiment. Coverage is therefore itself an estimate with Monte Carlo error ≈ √(0.95·0.05/200) ≈ 1.5 percentage points.</p>
               <p>Assumptions: independent draws from a normal population. The CLT is what lets the mean be near-normal even for non-normal populations at larger n; skewed populations at tiny n are where real intervals need care (bootstrap, transforms) beyond this lesson.</p>
             </div>
@@ -290,7 +378,7 @@ export function SamplingLesson() {
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.sem.html" target="_blank" rel="noreferrer">SciPy standard-error reference</a> — SE conventions used here.</li>
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.t.html" target="_blank" rel="noreferrer">SciPy t-distribution reference</a> — the estimated-σ correction noted in the assumptions.</li>
         </ul>
-        <p>Content v1.0.0 · reviewed 11 Dec 2026 · deterministic seeded simulation plus exact theory; changing the seed replays a different Monte Carlo draw. Next: optimization contours show where these gradients actually take you.</p>
+        <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX formulas, halving-factor prediction, step strip, expandable Var(mean) derivation, histogram highlighting, Python export) · deterministic seeded simulation plus exact theory; changing the seed replays a different Monte Carlo draw. Next: optimization contours show where these gradients actually take you.</p>
         <p>
           <Link href="/labs/foundations/discrete-probability" className="underline underline-offset-4 hover:text-foreground">← Discrete probability</Link>
           {" · "}
