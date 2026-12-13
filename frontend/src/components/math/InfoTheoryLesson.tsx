@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -65,10 +67,15 @@ function NumberMetric({ label, value, description }: { label: string; value: str
   );
 }
 
-function DistributionBars({ label, probabilities, colorClass }: { label: string; probabilities: number[]; colorClass: string }) {
+const ENTROPY_TEX = "H(p) = -\\sum_i p_i \\ln p_i,\\qquad H(p,q) = -\\sum_i p_i \\ln q_i";
+const KL_TEX = "D(p\\parallel q) = \\sum_i p_i \\ln\\dfrac{p_i}{q_i} = H(p,q) - H(p) \\ge 0";
+
+type DistElement = "p" | "q";
+
+function DistributionBars({ label, probabilities, colorClass, dimmed }: { label: string; probabilities: number[]; colorClass: string; dimmed: boolean }) {
   const max = Math.max(...probabilities, 1e-12);
   return (
-    <figure aria-labelledby={`${label}-caption`}>
+    <figure aria-labelledby={`${label}-caption`} style={{ opacity: dimmed ? 0.2 : 1 }}>
       <div className="flex h-36 items-end gap-3 rounded-lg border border-border bg-background p-3" role="img" aria-label={`${label} bar chart`}>
         {probabilities.map((probability, index) => (
           <div key={index} className="flex flex-1 flex-col items-center gap-1">
@@ -92,6 +99,14 @@ export function InfoTheoryLesson() {
   const [pWeights, setPWeights] = useState<number[]>(PRESETS.asymmetric.p);
   const [qWeights, setQWeights] = useState<number[]>(PRESETS.asymmetric.q);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [activeDist, setActiveDist] = useState<DistElement | null>(null);
+  const [prediction, setPrediction] = useState<"pq-larger" | "qp-larger" | "equal" | "both-infinite" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleDist = (element: DistElement) => setActiveDist((current) => (current === element ? null : element));
+  const equationHtml = useMemo(() => ({
+    entropy: katex.renderToString(ENTROPY_TEX, { throwOnError: false }),
+    kl: katex.renderToString(KL_TEX, { throwOnError: false }),
+  }), []);
   const [computedResult, setComputedResult] = useState<InfoTheoryInspection | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
@@ -148,16 +163,55 @@ export function InfoTheoryLesson() {
   }, [weightsKey]);
 
   const challengePassed = Boolean(result && result.klPQ === null && result.klQP !== null);
+  const actualKlRelation: "pq-larger" | "qp-larger" | "equal" | "both-infinite" | null = !result ? null
+    : result.klPQ === null && result.klQP === null ? "both-infinite"
+    : result.klPQ === null ? "pq-larger"
+    : result.klQP === null ? "qp-larger"
+    : Math.abs(result.klPQ - result.klQP) <= 1e-12 ? "equal"
+    : result.klPQ > result.klQP ? "pq-larger" : "qp-larger";
+  const predictionPassed = prediction !== null && actualKlRelation !== null && prediction === actualKlRelation;
   const setWeight = (which: "p" | "q", index: number, value: number) => {
     const normalized = Math.max(0, Math.min(INFO_THEORY_LIMITS.maxWeight, value));
     if (which === "p") setPWeights((current) => current.map((weight, i) => (i === index ? normalized : weight)));
     else setQWeights((current) => current.map((weight, i) => (i === index ? normalized : weight)));
     setChallengeChecked(false);
+    setPredictionChecked(false);
   };
   const choosePreset = (preset: Preset) => {
     setPWeights(PRESETS[preset].p);
     setQWeights(PRESETS[preset].q);
     setChallengeChecked(false);
+    setPredictionChecked(false);
+  };
+  const downloadText = (filename: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportPython = () => {
+    if (!result) return;
+    downloadText("info-theory-recompute.py", [
+      "# Recompute the current lesson quantities in plain Python and compare with the lesson readouts.",
+      "import math",
+      "",
+      `p_w, q_w = [${pWeights.join(", ")}], [${qWeights.join(", ")}]`,
+      "def normalize(w):",
+      "    s = sum(w); return [x / s for x in w]",
+      "def entropy(probs):",
+      "    return -sum(p * math.log(p) for p in probs if p > 0)",
+      "def kl(a, b):",
+      "    return None if any(x > 0 and y == 0 for x, y in zip(a, b)) else sum(x * math.log(x / y) for x, y in zip(a, b) if x > 0)",
+      "p, q = normalize(p_w), normalize(q_w)",
+      `print(f"H(p)={entropy(p):.4f} nats (lesson computed: ${result.entropyP.toFixed(4)})")`,
+      `print(f"D(p||q)={kl(p, q)} (lesson computed: ${formatNats(result.klPQ)})")`,
+      `print(f"D(q||p)={kl(q, p)} (lesson computed: ${formatNats(result.klQP)})")`,
+      "m = [(x + y) / 2 for x, y in zip(p, q)]",
+      `print(f"JS divergence={0.5 * kl(p, m) + 0.5 * kl(q, m):.4f} (lesson computed: ${result.jsDivergence.toFixed(4)})")`,
+      "",
+    ].join("\n"), "text/x-python;charset=utf-8");
   };
 
   return (
@@ -175,6 +229,29 @@ export function InfoTheoryLesson() {
         <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
           Entropy is expected surprise: a certain outcome (all mass on one symbol) has entropy 0, while four equally likely outcomes maximize it at 2 bits. KL divergence D(p‖q) is the extra surprise you pay when outcomes actually follow p but you bet using q — and the direction matters, because q assigning zero probability to something p expects makes the cost infinite, while the reverse may stay finite. Predict first: if q matches p everywhere except one outcome, which direction of KL explodes?
         </p>
+      </section>
+
+      <section className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you drag</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          For the distributions currently shown, predict how the two KL directions compare — D(p‖q) larger, D(q‖p) larger, exactly equal, or both infinite. The zero pattern decides infinities; magnitudes decide the rest. Changing any weight resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="KL direction prediction">
+          {(["pq-larger", "qp-larger", "equal", "both-infinite"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-primary/10" : ""}`}>{option === "pq-larger" ? "D(p‖q) larger" : option === "qp-larger" ? "D(q‖p) larger" : option === "equal" ? "equal" : "both infinite"}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && actualKlRelation && (
+          <p role="status" className="mt-2 text-sm">{predictionPassed
+            ? `Correct: D(p‖q) = ${formatNats(result.klPQ)}, D(q‖p) = ${formatNats(result.klQP)} nats — ${actualKlRelation === "both-infinite" ? "disjoint supports make both directions infinite" : "the asymmetry is real, not rounding"}.`
+            : `Not this time: D(p‖q) = ${formatNats(result.klPQ)} vs D(q‖p) = ${formatNats(result.klQP)} (${actualKlRelation}). Check the zero pattern first — a zero where the other distribution is positive makes that direction infinite.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Set both distributions</strong> — drag weights; normalization and all quantities recompute in the worker.</li>
+          <li><strong className="text-foreground">2. Compare the two KL directions</strong> — per-outcome terms in the table show exactly where asymmetry (or infinity) comes from.</li>
+          <li><strong className="text-foreground">3. Inspect and challenge</strong> — open the formulas for derivations, then make one direction infinite below.</li>
+        </ol>
       </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -240,9 +317,13 @@ export function InfoTheoryLesson() {
             <p className="mt-1 text-sm text-muted-foreground">Live local computation · ∞ means mathematically infinite (support mismatch), never a capped large number.</p>
             {result && runMeta && <p className="mt-1 break-all text-xs text-muted-foreground">{runMeta.source} · run {runMeta.runId} · completed {runMeta.completedAt}</p>}
             {result ? <>
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" role="group" aria-label="Highlight a distribution">
+              <button type="button" aria-pressed={activeDist === "p"} onClick={() => toggleDist("p")} className={`inline-flex items-center rounded px-1 ${activeDist === "p" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />distribution p</button>
+              <button type="button" aria-pressed={activeDist === "q"} onClick={() => toggleDist("q")} className={`inline-flex items-center rounded px-1 ${activeDist === "q" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-600" />distribution q</button>
+            </div>
             <div className="mt-4 grid gap-5 sm:grid-cols-2">
-              <DistributionBars label="Distribution p" probabilities={result.p} colorClass="bg-blue-600" />
-              <DistributionBars label="Distribution q" probabilities={result.q} colorClass="bg-violet-600" />
+              <DistributionBars label="Distribution p" probabilities={result.p} colorClass="bg-blue-600" dimmed={activeDist === "q"} />
+              <DistributionBars label="Distribution q" probabilities={result.q} colorClass="bg-violet-600" dimmed={activeDist === "p"} />
             </div>
             <dl className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               <NumberMetric label="Entropy H(p)" value={`${result.entropyPBits.toFixed(4)} bits`} description={`${result.entropyP.toFixed(4)} nats. Maximum for 4 outcomes is 2 bits.`} />
@@ -274,6 +355,11 @@ export function InfoTheoryLesson() {
                 </tbody>
               </table>
             </div>
+            {result && !isComputing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={exportPython} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export Python</button>
+              </div>
+            )}
             {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Information theory" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: runMeta.runId,
               module_id: "info-theory",
@@ -300,7 +386,13 @@ export function InfoTheoryLesson() {
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p>Entropy <span className="font-mono text-foreground">H(p) = −Σ pᵢ ln pᵢ</span> (nats; divide by ln 2 for bits), with <span className="font-mono text-foreground">0·ln 0 = 0</span> by convention. Cross-entropy <span className="font-mono text-foreground">H(p, q) = −Σ pᵢ ln qᵢ</span> and <span className="font-mono text-foreground">D(p‖q) = Σ pᵢ ln(pᵢ/qᵢ) = H(p, q) − H(p)</span>.</p>
+              <p>Entropy and cross-entropy: <span role="math" aria-label="entropy and cross-entropy" dangerouslySetInnerHTML={{ __html: equationHtml.entropy }} /> (nats; divide by ln 2 for bits), with <span className="font-mono text-foreground">0·ln 0 = 0</span> by convention. KL divergence: <span role="math" aria-label="KL divergence" dangerouslySetInnerHTML={{ __html: equationHtml.kl }} />.</p>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): why D(p‖q) decomposes and is never negative</summary>
+                <p className="mt-2 text-xs leading-5">
+                  Term by term, −Σ pᵢ ln qᵢ = −Σ pᵢ ln pᵢ + Σ pᵢ ln(pᵢ/qᵢ): split ln qᵢ = ln pᵢ − ln(pᵢ/qᵢ) inside the cross-entropy sum and the KL divergence falls out as the excess over entropy — which is why minimizing cross-entropy over q is the same optimization as minimizing KL. Non-negativity is Jensen&apos;s inequality applied to the convex function −ln: D(p‖q) = Σpᵢ·(−ln(qᵢ/pᵢ)) ≥ −ln(Σpᵢ·qᵢ/pᵢ) = −ln 1 = 0, with equality only when q = p wherever p &gt; 0. JS divergence symmetrizes by comparing both sides to their mixture m = (p+q)/2, so it stays finite even on disjoint supports and saturates at ln 2 there.
+                </p>
+              </details>
               <p>KL is infinite exactly when some outcome has pᵢ &gt; 0 and qᵢ = 0. This lesson reports that as ∞ rather than clamping to a large finite number, because the distinction drives real modelling choices (smoothing, label smoothing, support coverage).</p>
               <p>JS divergence averages each distribution against their mixture m = (p+q)/2, so it is always finite and bounded by ln 2, saturating when supports are disjoint. Mutual information and continuous densities are deliberately out of scope here; the discrete formulas above are the ones cross-entropy losses sum over classes.</p>
               <p>Raw weights are finite numbers in [0, 10], normalized before any quantity is computed; each distribution needs at least one positive weight. Arithmetic is JavaScript double precision with the standard 0·ln 0 = 0 convention.</p>
@@ -315,7 +407,7 @@ export function InfoTheoryLesson() {
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.entropy.html" target="_blank" rel="noreferrer">SciPy entropy reference</a> — KL divergence and cross-entropy conventions used here.</li>
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noreferrer">Vaswani et al. (2017), Attention Is All You Need</a> — whose output distributions are trained with exactly this cross-entropy.</li>
         </ul>
-        <p>Content v1.0.0 · reviewed 11 Dec 2026 · live computation uses only the current browser page. Next: watch these quantities become the logistic-regression loss in the classical ML lab.</p>
+        <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX formulas, KL-direction prediction, step strip, expandable decomposition derivation, distribution highlighting, Python export) · live computation uses only the current browser page. Next: watch these quantities become the logistic-regression loss in the classical ML lab.</p>
         <p>
           <Link href="/labs/foundations/svd" className="underline underline-offset-4 hover:text-foreground">← SVD and low-rank approximation</Link>
           {" · "}
