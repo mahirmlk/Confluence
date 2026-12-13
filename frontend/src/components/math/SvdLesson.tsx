@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -80,13 +82,24 @@ function NumberMetric({ label, value, description }: { label: string; value: str
   );
 }
 
-function SvdPlot({ result }: { result: MatrixSvdInspection }) {
+const SVD_TEX = "A = U\\Sigma V^{\\top} = \\sigma_1 u_1 v_1^{\\top} + \\sigma_2 u_2 v_2^{\\top}";
+const ATA_TEX = "\\sigma_i^2 = \\lambda_i(A^{\\top}A),\\qquad u_i = \\dfrac{A v_i}{\\sigma_i}";
+const ENERGY_TEX = "\\text{energy in rank-1 term} = \\dfrac{\\sigma_1^2}{\\sigma_1^2 + \\sigma_2^2}";
+
+type PlotElement = "unit-circle" | "ellipse" | "rank1";
+
+function SvdPlot({ result, activeElement, onToggleElement }: {
+  result: MatrixSvdInspection;
+  activeElement: PlotElement | null;
+  onToggleElement: (element: PlotElement) => void;
+}) {
+  const opacityFor = (element: PlotElement) => (activeElement === null || activeElement === element ? 1 : 0.15);
   const ticks = [-3, -2, -1, 1, 2, 3];
   const points = (list: Array<[number, number]>) => list.map((point) => `${toX(point[0]).toFixed(2)},${toY(point[1]).toFixed(2)}`).join(" ");
   return (
     <figure className="min-w-0" aria-labelledby="svd-plot-caption">
       <div className="overflow-hidden rounded-lg border border-border bg-background">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="svd-plot-title svd-plot-description">
+        <svg id="svd-plot-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="svd-plot-title svd-plot-description">
           <title id="svd-plot-title">How the matrix reshapes the unit circle</title>
           <desc id="svd-plot-description">
             The faint circle is the unit circle before transformation. The solid blue ellipse is its image under the matrix — every matrix maps the unit circle to an ellipse whose semi-axis lengths are the singular values. Geometry may leave the fixed ±3.5 window; exact values are in the table.
@@ -104,15 +117,15 @@ function SvdPlot({ result }: { result: MatrixSvdInspection }) {
           <line x1={CENTER_X} x2={CENTER_X} y1={toY(-EXTENT)} y2={toY(EXTENT)} stroke="currentColor" strokeOpacity="0.3" />
           <text x={WIDTH - 12} y={CENTER_Y - 8} textAnchor="end" className="fill-muted-foreground" fontSize="9">x₁ (dimensionless)</text>
           <text x={CENTER_X + 10} y={16} className="fill-muted-foreground" fontSize="9">x₂ (dimensionless)</text>
-          <polyline points={points(UNIT_CIRCLE)} fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="4 3" />
-          <polyline points={points(result.imageOfCircle)} fill="none" stroke="#2563eb" strokeWidth="2.5" />
-          <polyline points={points(result.rank1ImageOfCircle)} fill="none" stroke="#d97706" strokeWidth="2" strokeDasharray="6 3" />
+          <polyline points={points(UNIT_CIRCLE)} fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="4 3" opacity={opacityFor("unit-circle")} />
+          <polyline points={points(result.imageOfCircle)} fill="none" stroke="#2563eb" strokeWidth="2.5" opacity={opacityFor("ellipse")} />
+          <polyline points={points(result.rank1ImageOfCircle)} fill="none" stroke="#d97706" strokeWidth="2" strokeDasharray="6 3" opacity={opacityFor("rank1")} />
         </svg>
       </div>
       <figcaption id="svd-plot-caption" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-slate-400" />unit circle (before)</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />image under M (ellipse; semi-axes = σ₁, σ₂)</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-amber-600" />rank-1 approximation image (a line segment)</span>
+        <button type="button" aria-pressed={activeElement === "unit-circle"} onClick={() => onToggleElement("unit-circle")} className={`inline-flex items-center rounded px-1 ${activeElement === "unit-circle" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-slate-400" />unit circle (before)</button>
+        <button type="button" aria-pressed={activeElement === "ellipse"} onClick={() => onToggleElement("ellipse")} className={`inline-flex items-center rounded px-1 ${activeElement === "ellipse" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />image under M (ellipse; semi-axes = σ₁, σ₂)</button>
+        <button type="button" aria-pressed={activeElement === "rank1"} onClick={() => onToggleElement("rank1")} className={`inline-flex items-center rounded px-1 ${activeElement === "rank1" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-amber-600" />rank-1 approximation image (a line segment)</button>
       </figcaption>
     </figure>
   );
@@ -121,6 +134,15 @@ function SvdPlot({ result }: { result: MatrixSvdInspection }) {
 export function SvdLesson() {
   const [matrix, setMatrix] = useState<Matrix>(PRESETS.stretch);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [activeElement, setActiveElement] = useState<PlotElement | null>(null);
+  const [prediction, setPrediction] = useState<"over90" | "50to90" | "under50" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleElement = (element: PlotElement) => setActiveElement((current) => (current === element ? null : element));
+  const equationHtml = useMemo(() => ({
+    svd: katex.renderToString(SVD_TEX, { throwOnError: false }),
+    ata: katex.renderToString(ATA_TEX, { throwOnError: false }),
+    energy: katex.renderToString(ENERGY_TEX, { throwOnError: false }),
+  }), []);
   const [computedResult, setComputedResult] = useState<MatrixSvdInspection | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
@@ -171,16 +193,50 @@ export function SvdLesson() {
 
   const [sigma1, sigma2] = result ? result.singularValues : [0, 0];
   const challengePassed = Boolean(result && sigma1 >= 0.5 && sigma2 / sigma1 <= 0.1);
+  const energyShare = result?.energyFractions[0] ?? null;
+  const actualEnergyBand: "over90" | "50to90" | "under50" | null = energyShare === null ? null
+    : energyShare > 0.9 ? "over90" : energyShare >= 0.5 ? "50to90" : "under50";
+  const predictionPassed = prediction !== null && actualEnergyBand !== null && prediction === actualEnergyBand;
   const setEntry = (row: 0 | 1, column: 0 | 1, value: number) => {
     const normalized = Math.max(-MATRIX_SVD_LIMITS.entryMagnitude, Math.min(MATRIX_SVD_LIMITS.entryMagnitude, value));
     setMatrix((current) => row === 0
       ? [[column === 0 ? normalized : current[0][0], column === 1 ? normalized : current[0][1]], current[1]]
       : [current[0], [column === 0 ? normalized : current[1][0], column === 1 ? normalized : current[1][1]]]);
     setChallengeChecked(false);
+    setPredictionChecked(false);
   };
   const choosePreset = (preset: Preset) => {
     setMatrix(PRESETS[preset]);
     setChallengeChecked(false);
+    setPredictionChecked(false);
+  };
+  const downloadText = (filename: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportFigure = () => {
+    const svg = document.getElementById("svd-plot-svg");
+    if (!svg) return;
+    downloadText("svd-plot.svg", new XMLSerializer().serializeToString(svg), "image/svg+xml;charset=utf-8");
+  };
+  const exportPython = () => {
+    if (!result) return;
+    const [[ea, eb], [ec, ed]] = matrix;
+    downloadText("svd-recompute.py", [
+      "# Recompute the current lesson decomposition with NumPy and compare with the lesson readouts.",
+      "import numpy as np",
+      "",
+      `A = np.array([[${ea}, ${eb}], [${ec}, ${ed}]], dtype=float)`,
+      "U, S, Vt = np.linalg.svd(A)",
+      `print(f"singular values={S} (lesson computed: ${sigma1.toFixed(4)}, ${sigma2.toFixed(4)})")`,
+      `print(f"rank-1 reconstruction error={np.linalg.norm(A - S[0] * np.outer(U[:, 0], Vt[0])):.4f} (lesson computed: ${result.rank1ReconstructionError.toFixed(4)})")`,
+      `print(f"full reconstruction error={np.linalg.norm(A - U @ np.diag(S) @ Vt):.2e} (lesson computed: ${result.fullReconstructionError.toExponential(2)})")`,
+      "",
+    ].join("\n"), "text/x-python;charset=utf-8");
   };
 
   return (
@@ -198,6 +254,29 @@ export function SvdLesson() {
         <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
           Send the unit circle through the matrix. It always comes out as an ellipse whose semi-axis lengths are exactly the singular values — that is why the plot shows the circle&apos;s image. If σ₂ is tiny next to σ₁, the ellipse is nearly a line segment: the matrix is almost rank-1, and keeping only σ₁u₁v₁ᵀ loses almost nothing. Predict first: which entry change would flatten the ellipse most — scaling a whole row, or making the two columns parallel?
         </p>
+      </section>
+
+      <section className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you drag</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          For the matrix currently shown, how much of the total energy σ₁²/(σ₁²+σ₂²) does the rank-1 term carry? Predict the band, then check against the computed decomposition — changing any entry resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Rank-1 energy prediction">
+          {([["over90", "over 90%"], ["50to90", "50–90%"], ["under50", "under 50%"]] as const).map(([option, label]) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-primary/10" : ""}`}>{label}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result || energyShare === null} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && energyShare !== null && actualEnergyBand && (
+          <p role="status" className="mt-2 text-sm">{predictionPassed
+            ? `Correct: σ₁² carries ${(energyShare * 100).toFixed(1)}% of the energy (σ₁=${sigma1.toFixed(4)}, σ₂=${sigma2.toFixed(4)}).`
+            : `Not this time: the rank-1 term carries ${(energyShare * 100).toFixed(1)}% (σ₁²/(σ₁²+σ₂²) with σ₁=${sigma1.toFixed(4)}, σ₂=${sigma2.toFixed(4)}). Squash σ₂ relative to σ₁ — flatten the ellipse — to push the share up.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Set the matrix</strong> — drag entries or pick a starting pattern; the worker recomputes on every change.</li>
+          <li><strong className="text-foreground">2. Read the ellipse</strong> — semi-axes are σ₁, σ₂; the dashed segment is the rank-1 image whose error is exactly σ₂.</li>
+          <li><strong className="text-foreground">3. Inspect and challenge</strong> — open the formulas for derivations, then flatten the matrix to almost rank-1 below.</li>
+        </ol>
       </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -258,7 +337,7 @@ export function SvdLesson() {
             {result && runMeta && <p className="mt-1 break-all text-xs text-muted-foreground">{runMeta.source} · run {runMeta.runId} · completed {runMeta.completedAt}</p>}
             {result ? <>
             <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(220px,0.85fr)] lg:items-start">
-              <SvdPlot result={result} />
+              <SvdPlot result={result} activeElement={activeElement} onToggleElement={toggleElement} />
               <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
                 <NumberMetric label="σ₁ (largest singular value)" value={sigma1.toFixed(4)} description="Greatest stretch any input direction receives." />
                 <NumberMetric label="σ₂ (smallest singular value)" value={sigma2.toFixed(4)} description="Least stretch; zero means singular." />
@@ -280,6 +359,12 @@ export function SvdLesson() {
                 </tbody>
               </table>
             </div>
+            {result && !isComputing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={exportFigure} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export figure (SVG)</button>
+                <button type="button" onClick={exportPython} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export Python</button>
+              </div>
+            )}
             {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Matrix SVD" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: runMeta.runId,
               module_id: "matrix-svd",
@@ -306,8 +391,14 @@ export function SvdLesson() {
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p>Singular values are square roots of the eigenvalues of <span className="font-mono text-foreground">AᵀA</span>; right singular vectors <span className="font-mono text-foreground">vᵢ</span> are its orthonormal eigenvectors, and <span className="font-mono text-foreground">uᵢ = Avᵢ/σᵢ</span>. Then <span className="font-mono text-foreground">A = σ₁u₁v₁ᵀ + σ₂u₂v₂ᵀ</span> exactly — this lesson verifies that identity numerically on every run instead of asking you to trust it.</p>
-              <p>By Eckart–Young, σ₁u₁v₁ᵀ is the best rank-1 approximation in Frobenius norm, and its error is exactly σ₂. Energy fractions divide σᵢ² by ‖A‖²_F = σ₁² + σ₂²; for the zero matrix those fractions are undefined and reported as such, never as 0% or 100%.</p>
+              <p>Singular values are square roots of the eigenvalues of <span className="font-mono text-foreground">AᵀA</span>; right singular vectors <span className="font-mono text-foreground">vᵢ</span> are its orthonormal eigenvectors, and <span role="math" aria-label="u i equals A v i over sigma i" dangerouslySetInnerHTML={{ __html: equationHtml.ata }} />. Then <span role="math" aria-label="A equals U Sigma V transpose" dangerouslySetInnerHTML={{ __html: equationHtml.svd }} /> exactly — this lesson verifies that identity numerically on every run instead of asking you to trust it.</p>
+              <p>By Eckart–Young, σ₁u₁v₁ᵀ is the best rank-1 approximation in Frobenius norm, and its error is exactly σ₂. Energy fractions use <span role="math" aria-label="rank-1 energy fraction" dangerouslySetInnerHTML={{ __html: equationHtml.energy }} />; for the zero matrix those fractions are undefined and reported as such, never as 0% or 100%.</p>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): why the ellipse semi-axes are σ₁ and σ₂</summary>
+                <p className="mt-2 text-xs leading-5">
+                  For a unit input x, ‖Ax‖² = xᵀAᵀAx. Maximizing this Rayleigh quotient over ‖x‖=1 gives σ₁² (attained at x=v₁), and minimizing gives σ₂² (at x=v₂) — so the image of the unit circle is stretched by σ₁ in the v₁ direction and σ₂ in the v₂ direction, an ellipse with those semi-axes. Dropping the σ₂ term therefore errs by exactly the σ₂ component left behind, ‖A − σ₁u₁v₁ᵀ‖_F = σ₂, and Eckart–Young guarantees no rank-1 matrix does better.
+                </p>
+              </details>
               <p>Signs of (uᵢ, vᵢ) pairs are only determined jointly: flipping both leaves A unchanged, flipping one negates the term. This implementation fixes v signs canonically and derives u from Av/σ so the reconstruction always holds. Repeated singular values (σ₁ = σ₂, e.g. rotations) make individual directions non-unique — any orthonormal basis of the plane works, and the lesson reports the one its eigensolver chose.</p>
               <p>Entries are finite numbers in [−3, 3]. The plotted ellipse is 24 exact evaluations of A on the unit circle. The plot window is fixed at ±3.5, so large stretches leave the window; singular values and reconstructions always show exact values.</p>
             </div>
@@ -321,7 +412,7 @@ export function SvdLesson() {
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://numpy.org/doc/stable/reference/generated/numpy.linalg.svd.html" target="_blank" rel="noreferrer">NumPy SVD reference</a> — decomposition conventions and singular values.</li>
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/2106.09685" target="_blank" rel="noreferrer">Hu et al. (2022), LoRA: Low-Rank Adaptation of Large Language Models</a> — low-rank updates built on this decomposition idea.</li>
         </ul>
-        <p>Content v1.0.0 · reviewed 11 Dec 2026 · live computation uses only the current browser page. The 2×2 case shows the whole story; real matrices generalize to A = UΣVᵀ with min(m, n) singular values, and truncating that spectrum is exactly how PCA and low-rank adapters compress.</p>
+        <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX formulas, energy prediction, step strip, expandable derivation, plot highlighting, figure/Python export) · live computation uses only the current browser page. The 2×2 case shows the whole story; real matrices generalize to A = UΣVᵀ with min(m, n) singular values, and truncating that spectrum is exactly how PCA and low-rank adapters compress.</p>
         <p>
           <Link href="/labs/foundations/matrices" className="underline underline-offset-4 hover:text-foreground">← Matrices and transformations</Link>
           {" · "}
