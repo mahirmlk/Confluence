@@ -355,6 +355,9 @@ export function CnnSection() {
   );
 }
 
+const IOU_TEX = "\\mathrm{IoU}(A,B)=\\frac{|A\\cap B|}{|A\\cup B|}";
+const PR_TEX = "\\mathrm{Precision}=\\frac{TP}{TP+FP},\\qquad \\mathrm{Recall}=\\frac{TP}{TP+FN}";
+
 const GROUND_TRUTH = [
   { x: 10, y: 12, width: 28, height: 20, label: "bar" },
   { x: 58, y: 40, width: 30, height: 24, label: "plus" },
@@ -374,6 +377,69 @@ export function DetectionSection() {
   const kept = nonMaximumSuppression(RAW_PREDICTIONS, { iouThreshold: 0.5, scoreThreshold });
   const metrics = evaluateDetections(GROUND_TRUTH, kept, { iouThreshold: 0.5 });
   const keptSet = new Set(kept.map((d) => `${d.x},${d.y},${d.score}`));
+  const [prediction, setPrediction] = useState<"high" | "mid" | "low" | "unavailable" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const [activeGroup, setActiveGroup] = useState<"kept" | "suppressed" | "truth" | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  useEffect(() => { setPredictionChecked(false); }, [scoreThreshold]);
+  const equationHtml = useMemo(() => ({
+    iou: katex.renderToString(IOU_TEX, { throwOnError: false }),
+    pr: katex.renderToString(PR_TEX, { throwOnError: false }),
+  }), []);
+  const actualPrecisionBand: "high" | "mid" | "low" | "unavailable" = metrics.precision === null ? "unavailable"
+    : metrics.precision >= 0.75 ? "high" : metrics.precision >= 0.4 ? "mid" : "low";
+  const exportFigureSvg = () => {
+    const node = svgRef.current;
+    if (!node) return;
+    const clone = node.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", "100");
+    clone.setAttribute("height", "80");
+    const text = new XMLSerializer().serializeToString(clone);
+    const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "detection-fixture.svg";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportPython = () => {
+    const fmtBox = (b: Detection) => `{"x": ${b.x}, "y": ${b.y}, "width": ${b.width}, "height": ${b.height}, "score": ${b.score}, "label": "${b.label}"}`;
+    const lines = [
+      "# Recompute NMS + greedy matching on the authored fixture in plain Python.",
+      `truth = [${GROUND_TRUTH.map((b) => `{"x": ${b.x}, "y": ${b.y}, "width": ${b.width}, "height": ${b.height}, "label": "${b.label}"}`).join(", ")}]`,
+      `raw = [${RAW_PREDICTIONS.map(fmtBox).join(", ")}]`,
+      `threshold = ${scoreThreshold}`,
+      "def iou(a, b):",
+      "    ix = max(0, min(a['x'] + a['width'], b['x'] + b['width']) - max(a['x'], b['x']))",
+      "    iy = max(0, min(a['y'] + a['height'], b['y'] + b['height']) - max(a['y'], b['y']))",
+      "    inter = ix * iy",
+      "    union = a['width'] * a['height'] + b['width'] * b['height'] - inter",
+      "    return inter / union if union > 0 else 0.0",
+      "kept = []",
+      "for det in sorted(raw, key=lambda d: -d['score']):",
+      "    if det['score'] < threshold: continue",
+      "    if any(k['label'] == det['label'] and iou(k, det) > 0.5 for k in kept): continue",
+      "    kept.append(det)",
+      `print(f"kept recomputed={len(kept)} lesson computed: ${kept.length}")`,
+      "used = set(); tp = 0",
+      "for det in kept:",
+      "    best, best_iou = None, 0.5",
+      "    for j, gt in enumerate(truth):",
+      "        if gt['label'] == det['label'] and j not in used and iou(det, gt) >= best_iou:",
+      "            best, best_iou = j, iou(det, gt)",
+      "    if best is not None:",
+      "        used.add(best); tp += 1",
+      `print(f"TP recomputed={tp} lesson computed: {metrics.truePositives}")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "detection-nms-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
 
   return (
     <section className="card" aria-labelledby="detection-title" style={{ marginTop: "1rem" }}>
@@ -382,14 +448,47 @@ export function DetectionSection() {
         A fixed authored detection fixture on a 100×100 canvas: two ground-truth boxes and six scored predictions (duplicates, overlaps, a false positive, a low-score extra).
         Drag the score threshold and watch greedy non-maximum suppression (IoU &gt; 0.5 suppresses) plus precision/recall recompute from box coordinates — no detector network runs here; this isolates the geometry every detector shares.
       </p>
+      <p className="mt-2 text-sm text-muted-foreground"><span role="math" aria-label="intersection over union" dangerouslySetInnerHTML={{ __html: equationHtml.iou }} /> · <span role="math" aria-label="precision and recall" dangerouslySetInnerHTML={{ __html: equationHtml.pr }} /></p>
+
+      <div className="mt-4 rounded-lg border border-border bg-background p-4" aria-labelledby="detection-predict-title">
+        <h3 id="detection-predict-title" className="text-sm font-semibold">Predict before you drag</h3>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          At the current score threshold, predict the measured precision band: at least 0.75, 0.4–0.75, under 0.4, or unavailable (nothing kept). The check grades against the recomputed precision below. Moving the threshold resets your prediction — watch the duplicates and the stray false positives enter and leave.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Precision prediction">
+          {([["high", "precision ≥ 0.75"], ["mid", "precision 0.4–0.75"], ["low", "precision < 0.4"], ["unavailable", "unavailable (none kept)"]] as const).map(([option, label]) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-secondary" : ""}`}>{label}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && (
+          <p role="status" className="mt-2 text-sm">{prediction === actualPrecisionBand
+            ? `Correct: measured precision is ${metrics.precision === null ? "unavailable (no kept boxes)" : metrics.precision.toFixed(3)} at threshold ${scoreThreshold.toFixed(2)} (TP ${metrics.truePositives} · FP ${metrics.falsePositives}).`
+            : `Not this time: measured precision is ${metrics.precision === null ? "unavailable (no kept boxes)" : metrics.precision.toFixed(3)} at threshold ${scoreThreshold.toFixed(2)}. Count kept boxes that match a ground-truth box at IoU ≥ 0.5 — the rest are false positives precision divides by.`}</p>
+        )}
+        <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Score the boxes</strong> — six authored predictions with scores and labels.</li>
+          <li><strong className="text-foreground">2. Suppress duplicates</strong> — greedy NMS keeps the highest score per overlapping same-label cluster.</li>
+          <li><strong className="text-foreground">3. Match and measure</strong> — greedy IoU≥0.5 matching gives TP/FP/FN, precision, and recall.</li>
+        </ol>
+      </div>
       <label className="mt-3 block max-w-xs text-sm">
         <span className="flex justify-between gap-3 text-muted-foreground"><span>Score threshold</span><output className="font-mono">{scoreThreshold.toFixed(2)}</output></span>
         <input aria-label="Detection score threshold" type="range" min={0} max={1} step={0.05} value={scoreThreshold} onChange={(event) => setScoreThreshold(Number(event.target.value))} className="mt-2 w-full accent-blue-600" />
       </label>
 
-      <svg viewBox="0 0 100 80" className="mt-3 h-auto w-full max-w-xl rounded-lg border border-border bg-background" role="img" aria-label="Detection fixture with ground-truth dashed boxes and kept predictions">
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="group" aria-label="Detection group highlighting and export">
+        <span className="font-medium">Highlight:</span>
+        {([["kept", "kept"], ["suppressed", "suppressed/below"], ["truth", "ground truth"]] as const).map(([group, label]) => (
+          <button key={group} type="button" aria-pressed={activeGroup === group} onClick={() => setActiveGroup((current) => (current === group ? null : group))} className={`rounded-md border border-border px-2 py-1 font-medium hover:bg-secondary ${activeGroup === group ? "bg-secondary text-foreground" : ""}`}>{label}</button>
+        ))}
+        <button type="button" onClick={exportFigureSvg} className="rounded-md border border-border px-2 py-1 font-medium hover:bg-secondary">Export figure SVG</button>
+        <button type="button" onClick={exportPython} className="rounded-md border border-border px-2 py-1 font-medium hover:bg-secondary">Export Python</button>
+      </div>
+
+      <svg ref={svgRef} viewBox="0 0 100 80" className="mt-3 h-auto w-full max-w-xl rounded-lg border border-border bg-background" role="img" aria-label="Detection fixture with ground-truth dashed boxes and kept predictions">
         {GROUND_TRUTH.map((box, i) => (
-          <g key={i}>
+          <g key={i} opacity={activeGroup === null || activeGroup === "truth" ? 1 : 0.12}>
             <rect x={box.x} y={box.y} width={box.width} height={box.height} fill="none" stroke="#059669" strokeWidth="1.2" strokeDasharray="3 2" />
             <text x={box.x} y={box.y - 1.5} fontSize="4" fill="#059669">GT {box.label}</text>
           </g>
@@ -397,7 +496,7 @@ export function DetectionSection() {
         {RAW_PREDICTIONS.map((box) => {
           const isKept = keptSet.has(`${box.x},${box.y},${box.score}`) && box.score >= scoreThreshold;
           return (
-            <g key={`${box.x}-${box.y}-${box.score}`} opacity={isKept ? 1 : 0.35}>
+            <g key={`${box.x}-${box.y}-${box.score}`} opacity={activeGroup === null ? (isKept ? 1 : 0.35) : (activeGroup === (isKept ? "kept" : "suppressed") ? 1 : 0.12)}>
               <rect x={box.x} y={box.y} width={box.width} height={box.height} fill="none" stroke={isKept ? "#2563eb" : "#94a3b8"} strokeWidth="1" />
               <text x={box.x} y={box.y + box.height + 4} fontSize="3.5" fill={isKept ? "#2563eb" : "#94a3b8"}>{box.label} {box.score.toFixed(2)}{isKept ? "" : " (suppressed/below)"}</text>
             </g>
@@ -414,6 +513,13 @@ export function DetectionSection() {
       <p className="mt-2 text-xs text-muted-foreground">
         Matching is greedy by prediction order against the best unmatched same-label ground truth at IoU ≥ 0.5 — the same protocol family production detectors are scored with (mAP additionally integrates over thresholds; not computed here).
       </p>
+      <details className="mt-3 rounded-lg border border-border p-3 text-xs leading-5 text-muted-foreground">
+        <summary className="cursor-pointer font-semibold text-foreground">Derivation (expandable): rectangle IoU by hand, and why NMS order decides survivors</summary>
+        <p className="mt-2">
+          For axis-aligned boxes the intersection is itself a rectangle: its width is max(0, min(x₁+w₁, x₂+w₂) − max(x₁,x₂)), likewise for height, so |A∩B| is a product of two one-dimensional overlaps and |A∪B| = |A|+|B|−|A∩B|. IoU therefore needs no sampling — it is exact integer arithmetic on the fixture. NMS then sorts surviving-by-score boxes descending and repeatedly keeps the top box while suppressing any same-label box overlapping it above IoU 0.5; because suppression is checked only against already-kept boxes, the highest-scored duplicate always survives and order matters — feed the same boxes in ascending score order and the weak duplicate wins instead. Precision is undefined (not zero) when nothing is kept, since TP/(TP+FP) would divide by zero predictions; recall is undefined only when there is no ground truth at all. Both nulls are reported as unavailable above rather than silently scored as 0.
+        </p>
+      </details>
+      <p className="mt-4 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the detection subsection: KaTeX IoU/precision-recall formulas, precision-band prediction, step strip, expandable rectangle-IoU/NMS-order derivation, group highlighting, SVG + Python exports) · live computation uses only the current browser page. Next in this lab: <a className="underline underline-offset-2" href="#segmentation-model-title">learned segmentation below</a> (follow-up audit).</p>
     </section>
   );
 }
