@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import builderSpec from "./nn-builder-spec.cjs";
 import type { BuilderLayerSpec } from "./nn-builder-spec.d.cts";
 import type { BuilderOptimizerName, BuilderLrSchedule, BuilderGradientClip, BuilderNormalization, BuilderInitializer } from "./nn-builder-engine.d.cts";
@@ -32,6 +34,8 @@ type RaceResult = {
   runtime: { tensorflowjs_version: string; backend: string; seed: number };
 };
 
+const PARAMS_TEX = "\\sum_{\\ell}(n_{\\ell-1}n_\\ell+n_\\ell)";
+const SCHEDULE_TEX = "\\eta_t=\\eta_0\\cdot0.95^{\\,t}\\ \\text{(exponential)},\\qquad \\eta_t=\\eta_0\\cdot0.5^{\\lfloor t/10\\rfloor}\\ \\text{(step)}";
 const RACE_OPTIMIZERS = ["sgd", "momentum", "rmsprop", "adam", "adamw"] as const;
 const RACE_COLORS: Record<string, string> = {
   sgd: "var(--data-blue)",
@@ -82,7 +86,7 @@ function RaceChart({ results }: { results: RaceEntry[] }) {
       </svg>
       <figcaption id="race-caption" className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {results.map((entry) => (
-          <span key={entry.optimizer} tabIndex={0} className="rounded-sm" onMouseEnter={() => setHighlighted(entry.optimizer)} onMouseLeave={() => setHighlighted(null)} onFocus={() => setHighlighted(entry.optimizer)} onBlur={() => setHighlighted(null)}><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: RACE_COLORS[entry.optimizer] }} />{entry.optimizer}{entry.diverged ? " (diverged)" : ""}</span>
+          <button key={entry.optimizer} type="button" aria-pressed={highlighted === entry.optimizer} onClick={() => setHighlighted((current) => (current === entry.optimizer ? null : entry.optimizer))} className={`inline-flex items-center rounded px-1 ${highlighted === entry.optimizer ? "bg-secondary text-foreground" : ""}`} onMouseEnter={() => setHighlighted(entry.optimizer)} onMouseLeave={() => setHighlighted(null)} onFocus={() => setHighlighted(entry.optimizer)} onBlur={() => setHighlighted(null)}><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: RACE_COLORS[entry.optimizer] }} />{entry.optimizer}{entry.diverged ? " (diverged)" : ""}</button>
         ))}
       </figcaption>
     </figure>
@@ -112,6 +116,23 @@ const DEFAULT_LAYERS: BuilderLayerSpec[] = [
 
 function LossChart({ history }: { history: EpochMetric[] }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [activeLine, setActiveLine] = useState<"train" | "validation" | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const exportFigureSvg = () => {
+    const node = svgRef.current;
+    if (!node) return;
+    const clone = node.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", "520");
+    clone.setAttribute("height", "180");
+    const text = new XMLSerializer().serializeToString(clone);
+    const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "builder-loss-chart.svg";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   if (history.length < 2) return null;
   const width = 520;
   const height = 180;
@@ -124,7 +145,7 @@ function LossChart({ history }: { history: EpochMetric[] }) {
     history.map((row, index) => `${index === 0 ? "M" : "L"} ${px(index).toFixed(1)} ${py(row[key]).toFixed(1)}`).join(" ");
   return (
     <figure aria-labelledby="builder-loss-caption">
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-labelledby="builder-loss-title builder-loss-desc" onPointerMove={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); if (!bounds.width) return; const ratio = (((event.clientX - bounds.left) / bounds.width) * width - margins.left) / (width - margins.left - margins.right); setHoverIndex(Math.max(0, Math.min(history.length - 1, Math.round(ratio * (history.length - 1))))); }} onPointerLeave={() => setHoverIndex(null)}>
+      <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-labelledby="builder-loss-title builder-loss-desc" onPointerMove={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); if (!bounds.width) return; const ratio = (((event.clientX - bounds.left) / bounds.width) * width - margins.left) / (width - margins.left - margins.right); setHoverIndex(Math.max(0, Math.min(history.length - 1, Math.round(ratio * (history.length - 1))))); }} onPointerLeave={() => setHoverIndex(null)}>
         <title id="builder-loss-title">Builder training loss over epochs</title>
         <desc id="builder-loss-desc">Train and validation binary cross-entropy per epoch for the architecture built above, trained live in a dedicated TensorFlow.js worker.</desc>
         <rect width={width} height={height} fill="var(--background)" />
@@ -132,8 +153,8 @@ function LossChart({ history }: { history: EpochMetric[] }) {
         <line x1={margins.left} x2={width - margins.right} y1={height - margins.bottom} y2={height - margins.bottom} stroke="currentColor" strokeOpacity="0.35" />
         <text x={margins.left} y={height - 6} className="fill-muted-foreground" fontSize="10">epoch 1</text>
         <text x={width - margins.right} y={height - 6} textAnchor="end" className="fill-muted-foreground" fontSize="10">epoch {history.at(-1)?.epoch}</text>
-        <path d={pathFor("train_loss")} fill="none" stroke="var(--data-blue)" strokeWidth="2" />
-        <path d={pathFor("validation_loss")} fill="none" stroke="var(--data-amber)" strokeWidth="2" />
+        <path d={pathFor("train_loss")} fill="none" stroke="var(--data-blue)" strokeWidth="2" opacity={activeLine === null || activeLine === "train" ? 1 : 0.15} />
+        <path d={pathFor("validation_loss")} fill="none" stroke="var(--data-amber)" strokeWidth="2" opacity={activeLine === null || activeLine === "validation" ? 1 : 0.15} />
         <circle cx={px(history.length - 1)} cy={py(history.at(-1)?.train_loss ?? 0)} r="3" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1" pointerEvents="none" />
         <circle cx={px(history.length - 1)} cy={py(history.at(-1)?.validation_loss ?? 0)} r="3" fill="var(--data-amber)" stroke="var(--background)" strokeWidth="1" pointerEvents="none" />
         {hoverIndex !== null && history[hoverIndex] && (
@@ -145,9 +166,10 @@ function LossChart({ history }: { history: EpochMetric[] }) {
         )}
       </svg>
       <p className="mt-1 flex min-h-4 items-center justify-center font-mono text-[11px] tabular-nums text-muted-foreground" aria-hidden={hoverIndex === null ? true : undefined}>{hoverIndex !== null && history[hoverIndex] ? <>epoch {history[hoverIndex].epoch} · train {history[hoverIndex].train_loss.toFixed(4)} · validation {history[hoverIndex].validation_loss.toFixed(4)}</> : null}</p>
-      <figcaption id="builder-loss-caption" className="mt-2 flex gap-4 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-blue)" }} />train loss</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-amber)" }} />validation loss</span>
+      <figcaption id="builder-loss-caption" className="mt-2 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+        <button type="button" aria-pressed={activeLine === "train"} onClick={() => setActiveLine((current) => (current === "train" ? null : "train"))} className={`inline-flex items-center rounded px-1 ${activeLine === "train" ? "bg-secondary text-foreground" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-blue)" }} />train loss</button>
+        <button type="button" aria-pressed={activeLine === "validation"} onClick={() => setActiveLine((current) => (current === "validation" ? null : "validation"))} className={`inline-flex items-center rounded px-1 ${activeLine === "validation" ? "bg-secondary text-foreground" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2" style={{ borderColor: "var(--data-amber)" }} />validation loss</button>
+        <button type="button" onClick={exportFigureSvg} className="rounded border border-border px-2 py-1 hover:bg-secondary">Export figure SVG</button>
       </figcaption>
     </figure>
   );
@@ -181,6 +203,36 @@ export function NeuralBuilderSection() {
   const workerRef = useRef<Worker | null>(null);
 
   const validation = useMemo(() => builderSpec.validateArchitecture(layers), [layers]);
+  const [prediction, setPrediction] = useState<"high" | "mid" | "low" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  useEffect(() => { setPredictionChecked(false); }, [layers, epochs, learningRate, optimizer, lrSchedule, normalization, initializer, clipPreset]);
+  const equationHtml = useMemo(() => ({
+    params: katex.renderToString(PARAMS_TEX, { throwOnError: false }),
+    schedule: katex.renderToString(SCHEDULE_TEX, { throwOnError: false }),
+  }), []);
+  const actualAccuracyBand: "high" | "mid" | "low" | null = !result?.final ? null
+    : result.final.validation_accuracy >= 0.9 ? "high" : result.final.validation_accuracy >= 0.6 ? "mid" : "low";
+  const exportPython = () => {
+    if (!validation.ok || !validation.summary) return;
+    const units = [2, ...layers.map((layer) => layer.units), 1];
+    const lines = [
+      "# Recompute architecture shapes and parameter counts in plain Python and compare.",
+      `hidden_units = [${layers.map((layer) => layer.units).join(", ")}]`,
+      "sizes = [2] + hidden_units + [1]",
+      "shapes = list(zip(sizes, sizes[1:]))",
+      "total = sum(frm * to + to for frm, to in shapes)",
+      `print(f"shapes={shapes} (lesson validated: ${validation.summary.shapes.map(([from, to]) => `${from}x${to}`).join(", ")})")`,
+      `print(f"total params recomputed={total} lesson computed: ${validation.summary.totalParams}")`,
+      `print(f"float32 weight bytes recomputed={total * 4} lesson computed: {validation.summary.memoryBytes}")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "builder-architecture-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
 
   useEffect(() => () => {
     workerRef.current?.terminate();
@@ -330,6 +382,35 @@ export function NeuralBuilderSection() {
         Assemble your own bounded network: 1–4 hidden dense layers (2–32 units, tanh/relu/sigmoid/linear, optional dropout) between the 2 inputs and the fixed sigmoid output. Shapes and parameter counts are validated live from the same specification the TensorFlow.js worker trains — invalid architectures cannot start. Training runs in a dedicated local worker on the same seeded XOR fixture; dropout is active during training only (TensorFlow.js semantics). Optional batch/layer normalization (linear → norm → activation) and initializer choices are measured live too — try zeros initialization and watch every hidden unit stay identical (symmetry never breaks, accuracy sticks at chance).
       </p>
 
+      <section className="mt-4 rounded-lg border border-border bg-card p-4" aria-labelledby="builder-predict-title">
+        <h3 id="builder-predict-title" className="text-sm font-semibold">Predict before you train</h3>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          For the architecture and settings currently assembled, predict the final validation accuracy band: at least 90%, 60–90%, or under 60% on the seeded XOR holdout. The check grades against the measured final epoch. Changing any layer or training control resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Validation accuracy prediction">
+          {([["high", "at least 90%"], ["mid", "60–90%"], ["low", "under 60%"]] as const).map(([option, label]) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-secondary" : ""}`}>{label}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result?.final} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result?.final && actualAccuracyBand && (
+          <p role="status" className="mt-2 text-sm">{prediction === actualAccuracyBand
+            ? `Correct: measured final validation accuracy is ${(result.final.validation_accuracy * 100).toFixed(1)}% (loss ${result.final.validation_loss.toFixed(4)}).`
+            : `Not this time: measured final validation accuracy is ${(result.final.validation_accuracy * 100).toFixed(1)}%. Compare train vs validation curves — a widening gap points at capacity/regularization, a flat chance-level line at symmetry or optimization failure.`}</p>
+        )}
+        <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Assemble and validate</strong> — shapes and parameter counts update live; invalid stacks cannot train.</li>
+          <li><strong className="text-foreground">2. Train or race</strong> — one optimizer run, or all five under matched conditions.</li>
+          <li><strong className="text-foreground">3. Read the evidence</strong> — loss curves, gradient norms, and your prediction grade.</li>
+        </ol>
+        <details className="mt-3 rounded-lg border border-border p-3">
+          <summary className="cursor-pointer text-xs font-semibold">Derivation (expandable): parameter counting, dropout scaling, schedules, and the zeros symmetry trap</summary>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            A dense layer from n<sub>in</sub> to n<sub>out</sub> units owns an n<sub>in</sub>×n<sub>out</sub> weight matrix plus one bias per output unit, so the whole stack costs <span role="math" aria-label="parameter count" dangerouslySetInnerHTML={{ __html: equationHtml.params }} /> — the live counter below is exactly this sum, and float32 weights cost 4 bytes each. Dropout here uses inverted scaling: activations are multiplied by a Bernoulli mask during training and divided by the keep probability (equivalently, scaled up during training in TensorFlow.js semantics) so the expected activation magnitude matches inference, where dropout is off. Learning-rate schedules decay the step size over epochs — <span role="math" aria-label="learning rate schedules" dangerouslySetInnerHTML={{ __html: equationHtml.schedule }} /> — trading early exploration for late fine convergence. Finally, zeros initialization is a symmetry trap: identical units receive identical gradients at every step, so they remain identical forever and the layer collapses to effectively one unit; accuracy sticks at chance no matter the depth. Random asymmetric initialization (Glorot/He/orthogonal) exists precisely to break that symmetry before the first gradient.
+          </p>
+        </details>
+      </section>
+
       <div className="mt-4 space-y-3">
         {layers.map((layer, index) => (
           <div key={index} className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3">
@@ -359,9 +440,10 @@ export function NeuralBuilderSection() {
           <span className="font-mono text-xs text-muted-foreground">→ sigmoid output (1)</span>
           {validation.ok && validation.summary && (
             <span className="text-xs text-muted-foreground">
-              Shapes {validation.summary.shapes.map(([from, to]) => `${from}→${to}`).join(" · ")} · {validation.summary.totalParams} params · {(validation.summary.memoryBytes / 1024).toFixed(1)} KiB weights (float32)
+              Shapes {validation.summary.shapes.map(([from, to]) => `${from}→${to}`).join(" · ")} · {validation.summary.totalParams} params · {(validation.summary.memoryBytes / 1024).toFixed(1)} KiB weights (float32) · <span role="math" aria-label="parameter count formula" dangerouslySetInnerHTML={{ __html: equationHtml.params }} />
             </span>
           )}
+          <button type="button" onClick={exportPython} disabled={!validation.ok} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40">Export Python</button>
         </div>
         {!validation.ok && (
           <ul className="list-disc space-y-1 pl-5 text-sm text-destructive" role="alert">
@@ -480,6 +562,8 @@ export function NeuralBuilderSection() {
           )}
         </div>
       )}
+
+      <p className="mt-4 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the builder subsection: KaTeX parameter/schedule formulas, accuracy-band prediction, step strip, expandable counting/dropout/symmetry derivation, chart legend highlighting, SVG + Python exports) · live computation uses only the current browser page. Sequence subsection below is a follow-up audit. Next in the lab sequence: the transformer microscope (<a className="underline underline-offset-2" href="/labs/transformer">/labs/transformer</a>).</p>
     </section>
   );
 }
