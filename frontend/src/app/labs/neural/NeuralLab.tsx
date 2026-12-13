@@ -9,6 +9,8 @@ import { NeuralSequenceSection } from "./NeuralSequenceSection";
 import representationDebugger from "./representation-debugger.cjs";
 import lessonManifest from "./xor-lesson-manifest.cjs";
 import type { LessonManifest } from "./lesson-contract.cjs";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { ComputeEngineRegistry, createLocalExperimentIdentity, TensorFlowEngine } from "@/lib/compute/experiment-engine";
@@ -66,6 +68,16 @@ type FinalResult = {
 type RunStatus = "idle" | "running" | "canceling" | "completed" | "canceled" | "failed";
 const lesson = lessonManifest as LessonManifest;
 
+/** Symbol → intuition entries/views highlighted when clicked (§4.1 math linking). */
+const SYMBOL_TARGETS: Record<string, { io?: string[]; encoding?: string[]; anchor?: string }> = {
+  "x": { io: ["x₁, x₂"] },
+  "W₁, b₁": { anchor: "#representation-debugger" },
+  "h": { anchor: "#representation-debugger" },
+  "W₂, b₂": { anchor: "#learned-boundary" },
+  "σ, ŷ": { io: ["ŷ"] },
+  "y, L": { anchor: "#loss-over-epochs" },
+};
+
 const DEFAULT_CONFIG: TrainingConfig = {
   hiddenUnits: 4,
   epochs: 120,
@@ -106,6 +118,22 @@ function DecisionPlot({
   const y = (value: number) => plot.top + ((1.5 - value) / 3) * plot.height;
   const surfaceHighlightRef = useRef<SVGRectElement | null>(null);
   const surfaceReadoutRef = useRef<SVGTextElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const exportFigureSvg = () => {
+    const node = svgRef.current;
+    if (!node) return;
+    const clone = node.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", "590");
+    clone.setAttribute("height", "370");
+    const text = new XMLSerializer().serializeToString(clone);
+    const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "neural-decision-surface.svg";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   const clearSurfaceHover = () => {
     surfaceHighlightRef.current?.setAttribute("opacity", "0");
     surfaceReadoutRef.current?.setAttribute("opacity", "0");
@@ -135,7 +163,7 @@ function DecisionPlot({
 
   return (
     <div className="overflow-x-auto">
-      <svg viewBox="0 0 590 370" role="img" aria-label="XOR samples over the neural network&apos;s measured decision surface" className="mx-auto w-full min-w-[440px] max-w-[720px]" onPointerMove={inspectSurface} onPointerLeave={clearSurfaceHover}>
+      <svg ref={svgRef} viewBox="0 0 590 370" role="img" aria-label="XOR samples over the neural network&apos;s measured decision surface" className="mx-auto w-full min-w-[440px] max-w-[720px]" onPointerMove={inspectSurface} onPointerLeave={clearSurfaceHover}>
         <title>Decision surface computed from the current trained network</title>
         <desc>Blue circles are class zero and amber diamonds are class one. Surface cells show the trained network&apos;s probability for class one. Select a sample in the inspector to examine its forward pass.</desc>
         <rect x={plot.left} y={plot.top} width={plot.width} height={plot.height} fill="var(--surface-2)" />
@@ -176,6 +204,7 @@ function DecisionPlot({
         <text x="14" y={plot.top + plot.height / 2} textAnchor="middle" fill="var(--foreground)" fontSize="12" transform={`rotate(-90 14 ${plot.top + plot.height / 2})`}>x₂ · second input feature</text>
         {samples.length === 0 && <text x="307" y="165" textAnchor="middle" fill="var(--muted-foreground)" fontSize="14">Run training to generate the seeded sample set.</text>}
       </svg>
+      <button type="button" onClick={exportFigureSvg} disabled={samples.length === 0 || !grid} className="mt-2 rounded border border-border px-2.5 py-1.5 text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50">Export figure SVG</button>
     </div>
   );
 }
@@ -428,6 +457,14 @@ export function NeuralLab() {
   const [validationCount, setValidationCount] = useState(0);
   const [history, setHistory] = useState<EpochSnapshot[]>([]);
   const [selectedEpoch, setSelectedEpoch] = useState<number | null>(null);
+  const [activeSymbol, setActiveSymbol] = useState<string | null>(null);
+  const [prediction, setPrediction] = useState<"under60" | "60to90" | "over90" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleSymbol = (symbol: string) => setActiveSymbol((current) => (current === symbol ? null : symbol));
+  const equationHtml = useMemo(
+    () => (lesson.math.equationTex ? katex.renderToString(lesson.math.equationTex, { throwOnError: false }) : null),
+    [],
+  );
   const [selectedSampleId, setSelectedSampleId] = useState<number | null>(null);
   const [selectedUnit, setSelectedUnit] = useState(0);
   const [comparisonActivation, setComparisonActivation] = useState<ActivationId>("relu");
@@ -715,9 +752,13 @@ export function NeuralLab() {
     }
   }, [completedConfig, completedRunId, durationMs, finalResult, history, provenance, samples, selectedSnapshot]);
 
-  const updateConfig = <K extends keyof TrainingConfig>(key: K, value: TrainingConfig[K]) => setConfig((current) => ({ ...current, [key]: value }));
+  const updateConfig = <K extends keyof TrainingConfig>(key: K, value: TrainingConfig[K]) => {
+    setPredictionChecked(false);
+    setConfig((current) => ({ ...current, [key]: value }));
+  };
   const applyLessonPreset = (preset: LessonManifest["experiment"]["preset"]) => {
     if (running) return;
+    setPredictionChecked(false);
     reset();
     setConfig((current) => ({ ...current, ...preset.values }) as TrainingConfig);
     setStatusMessage(`${preset.id} controls loaded and prior displayed run cleared. Press Run network to compute a new result.`);
@@ -738,6 +779,7 @@ export function NeuralLab() {
     setCompletedRunId(null);
     setCompletedConfig(null);
     setDurationMs(null);
+    setPredictionChecked(false);
   };
 
   return (
@@ -767,14 +809,23 @@ export function NeuralLab() {
           </div>
           <div className="mt-4 grid gap-5 lg:grid-cols-3">
             <article><h3 className="text-sm font-semibold">The problem</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.context.problem} {lesson.context.whyItMatters}</p><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">When used:</strong> {lesson.context.whenUsed}</p><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Example:</strong> {lesson.context.example}</p></article>
-            <article><h3 className="text-sm font-semibold">A new representation</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.intuition.story}</p><dl className="mt-2 space-y-1 text-xs">{lesson.intuition.inputs.map((entry) => <div key={entry.label}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}{lesson.intuition.outputs.map((entry) => <div key={entry.label}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}</dl><ul className="mt-2 space-y-1 text-xs text-muted-foreground">{lesson.intuition.visualEncoding.map((entry) => <li key={entry.label}><strong className="text-foreground">{entry.label}:</strong> {entry.meaning}</li>)}</ul></article>
-            <article id="lesson-experiment"><h3 className="text-sm font-semibold">Predict, then run</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.experiment.predictionPrompt}</p><p className="mt-2 text-xs leading-5 text-muted-foreground">{lesson.experiment.presetDescription}</p><button type="button" disabled={running} onClick={() => applyLessonPreset(lesson.experiment.preset)} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent disabled:opacity-50">Load {lesson.experiment.presetLabel}</button><a href="#experiment-controls" className="ml-3 text-xs underline underline-offset-4">Go to controls</a></article>
+            <article><h3 className="text-sm font-semibold">A new representation</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.intuition.story}</p><dl className="mt-2 space-y-1 text-xs">{lesson.intuition.inputs.map((entry) => <div key={entry.label} className={activeSymbol && SYMBOL_TARGETS[activeSymbol]?.io?.includes(entry.label ?? "") ? "rounded bg-primary/10 px-1" : undefined}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}{lesson.intuition.outputs.map((entry) => <div key={entry.label} className={activeSymbol && SYMBOL_TARGETS[activeSymbol]?.io?.includes(entry.label ?? "") ? "rounded bg-primary/10 px-1" : undefined}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}</dl><ul className="mt-2 space-y-1 text-xs text-muted-foreground">{lesson.intuition.visualEncoding.map((entry) => <li key={entry.label} className={activeSymbol && SYMBOL_TARGETS[activeSymbol]?.encoding?.includes(entry.label ?? "") ? "rounded bg-primary/10 px-1" : undefined}><strong className="text-foreground">{entry.label}:</strong> {entry.meaning}</li>)}</ul></article>
+            <article id="lesson-experiment"><h3 className="text-sm font-semibold">Predict, then run</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.experiment.predictionPrompt}</p><p className="mt-2 text-xs leading-5 text-muted-foreground">{lesson.experiment.presetDescription}</p><button type="button" disabled={running} onClick={() => applyLessonPreset(lesson.experiment.preset)} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent disabled:opacity-50">Load {lesson.experiment.presetLabel}</button><a href="#experiment-controls" className="ml-3 text-xs underline underline-offset-4">Go to controls</a><div className="mt-3 border-t border-border pt-3" role="group" aria-label="Validation accuracy prediction"><p className="text-xs text-muted-foreground">Predict the final validation accuracy band for this run, then check against the measured latest epoch:</p><div className="mt-2 flex flex-wrap items-center gap-2">{([["under60", "under 60%"], ["60to90", "60–90%"], ["over90", "over 90%"]] as const).map(([option, label]) => (<button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent ${prediction === option ? "bg-primary/10" : ""}`}>{label}</button>))}<button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !latest} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button></div>{predictionChecked && latest && (prediction === (latest.validation_accuracy < 0.6 ? "under60" : latest.validation_accuracy <= 0.9 ? "60to90" : "over90") ? <p role="status" className="mt-2 text-xs">Correct: latest validation accuracy is {(latest.validation_accuracy * 100).toFixed(1)}% at epoch {latest.epoch}.</p> : <p role="status" className="mt-2 text-xs">Not this time: latest validation accuracy is {(latest.validation_accuracy * 100).toFixed(1)}% at epoch {latest.epoch}. Compare train vs validation gap before re-predicting.</p>)}{!latest && <p className="mt-2 text-xs text-muted-foreground">Run the network first — the check grades against a measured epoch, never an expectation.</p>}</div></article>
           </div>
           <details className="mt-4 border-t border-border pt-3">
             <summary className="cursor-pointer text-sm font-semibold">Training steps, math, evidence, and references</summary>
             <div className="mt-4 grid gap-6 lg:grid-cols-2">
               <div><h3 className="text-sm font-semibold">{lesson.steps.kind === "temporal" ? "Actual training sequence" : "Linked inspection"}</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.steps.description}</p><ol className="mt-3 space-y-2">{lesson.steps.items.map((step, index) => <li key={step.title} className="text-xs leading-5"><span className="font-semibold">{index + 1}. {step.title} — </span><span className="text-muted-foreground">{step.evidence} </span>{step.view && <a className="underline underline-offset-2" href={`#${step.view}`}>Inspect view</a>}</li>)}</ol>
-                <h3 className="mt-5 text-sm font-semibold">Math for this network</h3><p className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 font-mono text-xs leading-6">{lesson.math.equation}</p><dl className="mt-2 grid gap-1 sm:grid-cols-2">{lesson.math.symbols.map((symbol) => <div key={symbol.name} className="text-xs"><dt className="inline font-mono font-medium">{symbol.name}: </dt><dd className="inline text-muted-foreground">{symbol.description}</dd></div>)}</dl><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Numeric example:</strong> {lesson.math.numericExample}</p><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Derivation:</strong> {lesson.math.derivation}</p>
+                <h3 className="mt-5 text-sm font-semibold">Math for this network</h3>{equationHtml ? <div className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 text-sm" role="math" aria-label={lesson.math.equation} dangerouslySetInnerHTML={{ __html: equationHtml }} /> : <p className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 font-mono text-xs leading-6">{lesson.math.equation}</p>}<dl className="mt-2 grid gap-1 sm:grid-cols-2">{lesson.math.symbols.map((symbol) => {
+                  const target = symbol.name ? SYMBOL_TARGETS[symbol.name] : undefined;
+                  const isActive = activeSymbol === symbol.name;
+                  const symbolControl = target?.anchor
+                    ? <a href={target.anchor} className="font-mono font-medium underline decoration-dotted underline-offset-2">{symbol.name}</a>
+                    : target
+                      ? <button type="button" aria-pressed={isActive} onClick={() => toggleSymbol(symbol.name ?? "")} className={`font-mono font-medium underline decoration-dotted underline-offset-2 ${isActive ? "text-primary" : ""}`}>{symbol.name}</button>
+                      : <span className="font-mono font-medium">{symbol.name}</span>;
+                  return <div key={symbol.name} className={`text-xs ${isActive ? "rounded bg-primary/10 px-1" : ""}`}><dt className="inline">{symbolControl}: </dt><dd className="inline text-muted-foreground">{symbol.description}</dd></div>;
+                })}</dl><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Numeric example:</strong> {lesson.math.numericExample}</p><details className="mt-2 rounded-lg border border-border p-3"><summary className="cursor-pointer text-xs font-semibold">Derivation (expandable)</summary><p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.math.derivation}</p></details>
               </div>
               <div><h3 className="text-sm font-semibold">What to notice in your run</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.evidence.observation}</p>{latest ? <dl className="mt-2 grid grid-cols-2 gap-2 text-xs"><div className="rounded border border-border p-2"><dt className="text-muted-foreground">Train BCE · epoch {latest.epoch}</dt><dd className="mt-1 font-mono">{pretty(latest.train_loss)}</dd></div><div className="rounded border border-border p-2"><dt className="text-muted-foreground">Validation BCE · epoch {latest.epoch}</dt><dd className="mt-1 font-mono">{pretty(latest.validation_loss)}</dd></div><div className="rounded border border-border p-2"><dt className="text-muted-foreground">Train accuracy</dt><dd className="mt-1 font-mono">{(latest.train_accuracy * 100).toFixed(1)}%</dd></div><div className="rounded border border-border p-2"><dt className="text-muted-foreground">Validation accuracy</dt><dd className="mt-1 font-mono">{(latest.validation_accuracy * 100).toFixed(1)}%</dd></div></dl> : <p className="mt-2 rounded border border-border p-2 text-xs text-muted-foreground">No run evidence yet. Values will appear from the next completed epoch; no example result is substituted.</p>}<p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Limitations:</strong> {lesson.evidence.limitations}</p><p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Provenance:</strong> {lesson.evidence.provenance}</p>
                 <h3 className="mt-5 text-sm font-semibold">Professional inspection</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.inspection.description}</p><p className="mt-2 text-xs leading-5 text-muted-foreground">{lesson.references.methodology}</p>
@@ -991,6 +1042,16 @@ export function NeuralLab() {
         <NeuralBuilderSection />
 
         <NeuralSequenceSection />
+
+        {lesson.nextConcept && (
+          <nav className="mt-8 border-t border-border pt-5" aria-label="Next concept">
+            <h2 className="text-sm font-semibold">Next concept</h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              <a href={lesson.nextConcept.href} className="font-medium text-foreground underline underline-offset-2">{lesson.nextConcept.label}</a>
+              {" — "}{lesson.nextConcept.description}
+            </p>
+          </nav>
+        )}
       </main>
     </div>
   );
