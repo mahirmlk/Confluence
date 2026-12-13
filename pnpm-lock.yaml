@@ -20,12 +20,21 @@ importers:
       '@confluence/forecast-core':
         specifier: workspace:*
         version: link:../packages/forecast-core
+      '@confluence/generative-core':
+        specifier: workspace:*
+        version: link:../packages/generative-core
       '@confluence/math-core':
         specifier: workspace:*
         version: link:../packages/math-core
       '@confluence/retrieval-core':
         specifier: workspace:*
         version: link:../packages/retrieval-core
+      '@confluence/transformer-core':
+        specifier: workspace:*
+        version: link:../packages/transformer-core
+      '@confluence/vision-core':
+        specifier: workspace:*
+        version: link:../packages/vision-core
       '@next/third-parties':
         specifier: ^16.2.9
         version: 16.5.1(next@15.5.29(@types/node@22.20.8)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react@19.2.4)
@@ -136,7 +145,11 @@ importers:
 
   packages/forecast-core: {}
 
-  packages/generative-core: {}
+  packages/generative-core:
+    dependencies:
+      '@confluence/vision-core':
+        specifier: workspace:*
+        version: link:../vision-core
 
   packages/learn-core: {}
 

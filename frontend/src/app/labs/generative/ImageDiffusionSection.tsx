@@ -9,7 +9,7 @@ import {
   makeImageDataset,
   type GeneratedImage,
   type ImageDiffusionDatasetItem,
-} from "./image-diffusion-core.mjs";
+} from "@confluence/generative-core/image-diffusion-core";
 
 const POST_TEX = "p(k\\mid x_t)\\propto\\exp\\left(-\\frac{\\|x_t-\\sqrt{\\bar{\\alpha}_t}\\,x^{(k)}\\|^2}{2(1-\\bar{\\alpha}_t)}\\right)";
 const MEAN_TEX = "\\hat{x}_0=\\sum_k p(k\\mid x_t)\\,x^{(k)}";

@@ -25,7 +25,7 @@ import {
   type SegmentationMetrics,
   type VisionKernelName,
   type VisionExperimentResult,
-} from "@/lib/vision/image-ops";
+} from "@confluence/vision-core/image-ops";
 
 type VisionPreviewResult = VisionExperimentResult;
 

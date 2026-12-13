@@ -10,7 +10,7 @@ import {
   trainDpoOnFixture,
   trainSftOnFixture,
   type TrainingHistoryPoint,
-} from "@/lib/transformer/sft-dpo-training";
+} from "@confluence/transformer-core/sft-dpo-training";
 
 const SFT_TEX = "\\mathcal{L}_{\\mathrm{SFT}}=-\\log p(\\mathrm{target}\\mid\\mathrm{prompt})";
 const DPO_TEX = "\\mathcal{L}_{\\mathrm{DPO}}=-\\log\\sigma\\left(\\beta\\left[\\log\\frac{\\pi(\\mathrm{chosen})}{\\pi_{\\mathrm{ref}}(\\mathrm{chosen})}-\\log\\frac{\\pi(\\mathrm{rejected})}{\\pi_{\\mathrm{ref}}(\\mathrm{rejected})}\\right]\\right)";

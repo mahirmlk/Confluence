@@ -3,15 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { MAX_PROMPT_CHARS, MODEL_PROVENANCE, outputVocabulary, type TinyTransformerResult } from "@/lib/transformer/tiny-transformer";
-import { createDefaultLoraFactors, type LoraFactors, type LoraUpdate } from "@/lib/transformer/lora-adapter";
+import { MAX_PROMPT_CHARS, MODEL_PROVENANCE, outputVocabulary, type TinyTransformerResult } from "@confluence/transformer-core/tiny-transformer";
+import { createDefaultLoraFactors, type LoraFactors, type LoraUpdate } from "@confluence/transformer-core/lora-adapter";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import type { ExperimentEvent } from "@/lib/compute/worker-contract";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
-import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@/lib/transformer/experiment";
+import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@confluence/transformer-core/experiment";
 import { EmbeddingExplorerSection } from "./EmbeddingExplorerSection";
 import { SftDpoSection } from "./SftDpoSection";
 

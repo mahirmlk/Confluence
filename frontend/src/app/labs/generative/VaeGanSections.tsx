@@ -8,8 +8,8 @@ import {
   optimizePosterior,
   reparameterize,
   variationalElbo,
-} from "@/lib/generative/vae-core.mjs";
-import { trainTinyGan, type GanRunResult } from "@/lib/generative/gan-core.mjs";
+} from "@confluence/generative-core/vae-core";
+import { trainTinyGan, type GanRunResult } from "@confluence/generative-core/gan-core";
 
 const ELBO_TEX = "\\mathcal{L}=\\mathbb{E}_q[\\log p(x\\mid z)]-D_{\\mathrm{KL}}\\left(q(z\\mid x)\\,\\|\\,p(z)\\right)";
 const KL_TEX = "D_{\\mathrm{KL}}=\\frac{1}{2}\\left(\\mu^2+e^{\\log\\sigma^2}-1-\\log\\sigma^2\\right)";

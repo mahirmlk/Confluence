@@ -22,14 +22,14 @@ import {
   summarize,
   theoreticalMarginal,
   type DiffusionResult,
-} from "./diffusion-core.mjs";
+} from "@confluence/generative-core/diffusion-core";
 import {
   assessSignalRetentionChallenge,
   createDiffusionRunArtifact,
   DEFAULT_DIFFUSION_PRESET,
   SIGNAL_PRESERVATION_PRESET,
   type DiffusionPreset,
-} from "./diffusion-ui.mjs";
+} from "@confluence/generative-core/diffusion-ui";
 
 const FORWARD_TEX = "x_t=\\sqrt{\\alpha_t}\\,x_{t-1}+\\sqrt{\\beta_t}\\,\\varepsilon,\\qquad \\varepsilon\\sim\\mathcal{N}(0,1)";
 const MARGINAL_TEX = "x_t=\\sqrt{\\bar{\\alpha}_t}\\,x_0+\\sqrt{1-\\bar{\\alpha}_t}\\,\\varepsilon";

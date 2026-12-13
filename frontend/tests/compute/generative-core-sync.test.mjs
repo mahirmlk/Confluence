@@ -21,6 +21,7 @@ const LIB_FILES = [
 const hash = (buf) => createHash("sha256").update(
   buf.toString("utf8").replace(/\r\n/gu, "\n")
     .replaceAll("../../vision-core/src/vit-core.mjs", "VITCORE")
+    .replaceAll("@confluence/vision-core/vit-core", "VITCORE")
     .replaceAll("../../../lib/vision/vit-core.mjs", "VITCORE"),
 ).digest("hex");
 const pkgRoot = path.resolve(here, "../../../packages/generative-core");

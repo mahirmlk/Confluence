@@ -7,7 +7,7 @@ import {
   MODEL_PROVENANCE,
   runTinyTransformer,
   type TinyTransformerResult,
-} from "@/lib/transformer/tiny-transformer";
+} from "@confluence/transformer-core/tiny-transformer";
 
 const PRESET_PROMPTS = ["the cat sat", "the cat sat on the mat"] as const;
 

@@ -8,7 +8,7 @@ import {
   evaluateTextQuery,
   makeMultimodalGallery,
   retrieveByText,
-} from "@/lib/vision/multimodal-core.mjs";
+} from "@confluence/vision-core/multimodal-core";
 
 const CLASS_LABELS = ["horizontal bar", "vertical bar", "plus"] as const;
 const COSINE_TEX = "\\cos(u_{\\mathrm{text}},v_{\\mathrm{image}})=\\frac{u\\cdot v}{\\|u\\|\\,\\|v\\|}";

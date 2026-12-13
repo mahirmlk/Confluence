@@ -12,7 +12,7 @@ import {
   FLOW_TARGETS,
   type FlowMatchingOptions,
   type FlowMatchingResult,
-} from "./flow-core.mjs";
+} from "@confluence/generative-core/flow-core";
 
 const INTERP_TEX = "x_t=(1-t)x_0+t\\,x_1";
 const VEL_TEX = "v(x,t)=\\mathbb{E}[x_1-x_0\\mid x_t=x]";

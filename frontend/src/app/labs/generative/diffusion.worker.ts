@@ -1,4 +1,4 @@
-import { runDiffusionExperiment, type ExperimentOptions } from "./diffusion-core.mjs";
+import { runDiffusionExperiment, type ExperimentOptions } from "@confluence/generative-core/diffusion-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../../lib/compute/worker-contract";
 
 type DiffusionWorkerOptions = Pick<ExperimentOptions, "steps" | "betaStart" | "betaEnd" | "sampleCount" | "seed">;

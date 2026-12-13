@@ -6,7 +6,7 @@ import "katex/dist/katex.min.css";
 import {
   runSamplerComparison,
   type SamplerKind,
-} from "./sampler-core.mjs";
+} from "@confluence/generative-core/sampler-core";
 
 const SAMPLERS: Array<{ id: SamplerKind; label: string; color: string }> = [
   { id: "ddim-eta0", label: "DDIM η=0 (deterministic)", color: "#2563eb" },

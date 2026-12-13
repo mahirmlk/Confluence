@@ -45,10 +45,11 @@ for (const [files, targetDir] of [[LAB_FILES, labTarget], [LIB_FILES, libTarget]
     const source = path.join(sourceDir, file);
     if (!fs.existsSync(source)) throw new Error(`generative-core source missing: ${file}`);
     let contents = fs.readFileSync(source, "utf8").replace(/\r\n/gu, "\n");
-    // image-diffusion-core imports the vision fixture generator: rewrite the
-    // package-relative specifier to the frontend-relative one on copy.
+    // image-diffusion-core imports the vision fixture generator via the
+    // @confluence/vision-core workspace specifier: rewrite it to the
+    // frontend-relative specifier on copy (Phase 2 batch 2).
     if (file === "image-diffusion-core.mjs") {
-      contents = contents.replace("../../vision-core/src/vit-core.mjs", "../../../lib/vision/vit-core.mjs");
+      contents = contents.replace("@confluence/vision-core/vit-core", "../../../lib/vision/vit-core.mjs");
     }
     fs.writeFileSync(path.join(targetDir, file), contents);
   }
