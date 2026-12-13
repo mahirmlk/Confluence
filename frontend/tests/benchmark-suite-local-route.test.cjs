@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const root = path.resolve(__dirname, "..");
-const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8").replace(/\r\n/gu, "\n");
 
 test("Benchmark Suite routes bounded local runs through catalogued Pyodide and retains explicit server fallback", () => {
   const component = read("src/components/compare/BenchmarkSuite.tsx");
@@ -42,19 +42,14 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   assert.match(component, /title=\{r\?\.error/u);
   assert.match(component, /error\?: string \| null/u);
   assert.match(worker, /const request = validate\(rawRequest\)/u);
-  assert.match(validator, /operation === "benchmark-suite"[\s\S]*?"poly-svm"[\s\S]*?"extra-trees"[\s\S]*?"adaboost"[\s\S]*?"qda"[\s\S]*?"perceptron", "mlp"/u);
-  assert.match(validator, /mlpFitPredictionWork[\s\S]*?request\.n_samples \* 500 \* 4 \* \(2 \* 100 \+ classCount \* 100 \+ 100 \+ classCount\)/u);
-  assert.match(validator, /request\.algorithms\.includes\("mlp"\) && request\.n_samples > 250/u);
-  assert.match(validator, /LOCAL_SYNTHETIC_CLASS_COUNTS\[dataset\] \?\? LOCAL_BUILTIN_CLASSIFICATION_DATASETS\[dataset\]\?\.classCount/u);
+  assert.match(validator, /const algorithms = \["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"\]/u, "the local benchmark allowlist deliberately excludes GP and MLP");
+  assert.match(validator, /Gaussian Process and MLP require explicit server fallback/u, "excluded estimators get an explicit server-fallback explanation");
+  assert.match(validator, /const work = request\.datasets\.length \* \(request\.algorithms\.length \* request\.n_samples \*\* 2 \+ svmCount \* request\.n_samples \*\* 3 \* 5\)/u);
   assert.match(validator, /operation === "benchmark-suite"[\s\S]*?request\.n_samples > 400[\s\S]*?work > 600_000_000/u);
-  assert.match(validator, /const ensembleEstimators = \{ "random-forest": 100, "extra-trees": 100, adaboost: 50, "gradient-boosting": 100 \}/u);
-  assert.match(validator, /request\.n_samples \*\* 2 \* \(ensembleEstimators\[algorithm\] \?\? 0\)/u);
-  assert.match(validator, /request\.n_samples \* 1000 \* 2 \* classCount/u);
-  assert.match(validator, /request\.n_samples \* 1000 \* 3 \* 2 \* classCount/u);
   assert.match(component, /SVM probability fitting and ensembles use higher work multipliers/u);
   assert.match(read("src/components/compare/shared.ts"), /"linear-svm", "poly-svm"[\s\S]*?"extra-trees", "adaboost"[\s\S]*?"qda", "perceptron", "mlp"/u);
   assert.match(worker, /run_classification_benchmark/u);
-  assert.match(core, /MLPClassifier\([\s\S]*?hidden_layer_sizes=\(100,\)[\s\S]*?max_iter=500[\s\S]*?random_state=42/u);
+  assert.match(core, /MLPClassifier\(hidden_layer_sizes=\(int\(values\.get\("hidden_layer_sizes", 100\)\),\), max_iter=500, random_state=42\)/u);
   assert.match(core, /"peak_memory_kb": None/u);
   assert.match(engine, /"algorithm-race", "benchmark-suite"/u);
   assert.match(coordinator, /artifactProvenance = \{ \.\.\.event\.provenance \}/u);
