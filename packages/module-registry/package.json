@@ -1,0 +1,16 @@
+{
+  "name": "@confluence/module-registry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "index.cjs",
+  "exports": {
+    ".": "./index.cjs",
+    "./config-schemas": "./config-schemas.cjs",
+    "./classical-ml-workspace-validator": "./classical-ml-workspace-validator.cjs"
+  },
+  "description": "Lab module registry catalog and classical-ML workspace config schemas/validator (source of truth; validator artifact is generated into the frontend worker by scripts/sync-classical-ml-workspace-validator.cjs).",
+  "engines": {
+    "node": ">=20"
+  }
+}

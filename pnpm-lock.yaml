@@ -1,0 +1,65 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  packages/agent-core: {}
+
+  packages/api-core: {}
+
+  packages/app-core: {}
+
+  packages/compute-core: {}
+
+  packages/datasets-core: {}
+
+  packages/education-core: {}
+
+  packages/embeddings-core: {}
+
+  packages/evaluation-core: {}
+
+  packages/forecast-core: {}
+
+  packages/generative-core: {}
+
+  packages/learn-core: {}
+
+  packages/llm-core: {}
+
+  packages/math-core: {}
+
+  packages/module-registry: {}
+
+  packages/preferences-core: {}
+
+  packages/privacy-core: {}
+
+  packages/research-core: {}
+
+  packages/retrieval-core: {}
+
+  packages/rl-core: {}
+
+  packages/schemas: {}
+
+  packages/seo-core: {}
+
+  packages/storage-core: {}
+
+  packages/taxonomy-core: {}
+
+  packages/tools-core: {}
+
+  packages/transformer-core: {}
+
+  packages/ui-core: {}
+
+  packages/vision-core: {}
+
+  packages/visualization: {}
