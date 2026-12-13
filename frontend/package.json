@@ -144,6 +144,7 @@
     "test:anomaly-lesson": "node --test tests/anomaly-vis01.test.cjs",
     "test:graph-builder-lesson": "node --test tests/graph-builder-vis01.test.cjs",
     "test:agent-evaluation-lesson": "node --test tests/agent-evaluation-vis01.test.cjs",
+    "test:guardrails-lesson": "node --test tests/guardrails-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
