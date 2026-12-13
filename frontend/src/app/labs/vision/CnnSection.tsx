@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import {
   evaluateDetections,
   nonMaximumSuppression,
@@ -36,6 +38,10 @@ interface CnnResult {
   class_names: string[];
   runtime: { tensorflowjs_version: string; backend: string; seed: number };
 }
+
+const CONV_TEX = "\\mathrm{conv}[y,x]=\\sum_{i,j}\\mathrm{image}[y+i,x+j]\\cdot K[i,j]";
+const SOFTMAX_TEX = "\\hat{y}_c=\\frac{e^{z_c}}{\\sum_j e^{z_j}}";
+const LOGIT_DECOMP_TEX = "z_c=\\sum_{k,i,j}W^{c}_{kij}\\,a_{kij}+b_c";
 
 function ShapeCanvas({ sample, size = 64 }: { sample: ShapeSample; size?: number }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -87,6 +93,39 @@ export function CnnSection() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Idle — trains a small CNN live in a dedicated TensorFlow.js worker on seeded synthetic shapes.");
   const workerRef = useRef<Worker | null>(null);
+  const [prediction, setPrediction] = useState<"high" | "mid" | "low" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<number | null>(null);
+  useEffect(() => { setPredictionChecked(false); }, [epochs, learningRate, filters1, filters2]);
+  const equationHtml = useMemo(() => ({
+    conv: katex.renderToString(CONV_TEX, { throwOnError: false }),
+    softmax: katex.renderToString(SOFTMAX_TEX, { throwOnError: false }),
+    decomp: katex.renderToString(LOGIT_DECOMP_TEX, { throwOnError: false }),
+  }), []);
+  const actualAccuracyBand: "high" | "mid" | "low" | null = !result ? null
+    : result.final_accuracy >= 0.9 ? "high" : result.final_accuracy >= 0.6 ? "mid" : "low";
+  const exportPython = () => {
+    if (!result) return;
+    const lines = [
+      "# Verify the displayed CNN readouts in plain Python.",
+      `confusion = [${result.confusion.map((row) => `[${row.join(", ")}]`).join(", ")}]`,
+      `total = sum(sum(row) for row in confusion)`,
+      `trace = sum(confusion[i][i] for i in range(len(confusion)))`,
+      `print(f"accuracy from confusion = {trace / total:.4f} (lesson computed: {result.final_accuracy.toFixed(4)})")`,
+      `channel_contributions = [${result.gradcam.channelContributions.map((value) => value.toFixed(4)).join(", ")}]`,
+      `print(f"localization channel contributions sum={sum(channel_contributions):.4f} over {len(channel_contributions)} channels")`,
+      `occlusion = [${result.occlusion.drops.map((row) => `[${row.map((value) => value.toFixed(4)).join(", ")}]`).join(", ")}]`,
+      `flat = [v for row in occlusion for v in row]`,
+      "print(f\"occlusion max drop={max(flat):.4f} min drop={min(flat):.4f} over {len(flat)} patches\")",
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "cnn-readouts-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
 
   useEffect(() => () => {
     workerRef.current?.terminate();
@@ -154,6 +193,30 @@ export function CnnSection() {
         Feature maps and the occlusion map below are computed from the trained network itself (least-confident validation sample, so occlusion has signal);
         Textbook Grad-CAM is not claimed — an exact logit-contribution localization map for this flatten head is shown instead (below), and no pretrained weights or real photos are involved.
       </p>
+      <p className="mt-2 text-sm text-muted-foreground">Each learned filter still slides as a cross-correlation — <span role="math" aria-label="convolution" dangerouslySetInnerHTML={{ __html: equationHtml.conv }} /> — and the dense head ends in <span role="math" aria-label="softmax" dangerouslySetInnerHTML={{ __html: equationHtml.softmax }} /> over the three shape classes.</p>
+
+      <div className="mt-4 rounded-lg border border-border bg-background p-4" aria-labelledby="cnn-predict-title">
+        <h3 id="cnn-predict-title" className="text-sm font-semibold">Predict before you train</h3>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          For the current epochs, learning rate, and filter counts, predict the final validation accuracy band: at least 90%, 60–90%, or under 60% on the seeded shape holdout. The check grades against the measured final accuracy. Changing any training control resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="CNN accuracy prediction">
+          {([["high", "at least 90%"], ["mid", "60–90%"], ["low", "under 60%"]] as const).map(([option, label]) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-secondary" : ""}`}>{label}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && actualAccuracyBand && (
+          <p role="status" className="mt-2 text-sm">{prediction === actualAccuracyBand
+            ? `Correct: measured final validation accuracy is ${(result.final_accuracy * 100).toFixed(1)}% (${result.parameterCount.toLocaleString()} parameters).`
+            : `Not this time: measured final validation accuracy is ${(result.final_accuracy * 100).toFixed(1)}%. Read the confusion matrix — the off-diagonal pattern shows which shapes the learned filters confused.`}</p>
+        )}
+        <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Train the convnet</strong> — learned filters on 300 seeded shape images.</li>
+          <li><strong className="text-foreground">2. Read the confusion</strong> — accuracy, parameters, and per-class errors on the holdout.</li>
+          <li><strong className="text-foreground">3. Inspect localization</strong> — exact logit contributions and occlusion drops, not textbook Grad-CAM.</li>
+        </ol>
+      </div>
 
       {datasetPreview.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-3" aria-label="Example training images by class">
@@ -207,6 +270,7 @@ export function CnnSection() {
             <div className="rounded-lg border border-border bg-background p-3"><dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Final val loss</dt><dd className="mt-1 font-mono text-lg">{finalMetric ? finalMetric.validation_loss.toFixed(4) : "—"}</dd></div>
           </dl>
           <p className="text-xs text-muted-foreground">Architecture: {result.architecture} · backend {result.runtime.backend} · seed {result.runtime.seed} · classes: {result.class_names.join(" / ")}</p>
+          <button type="button" onClick={exportPython} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-secondary">Export Python</button>
 
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full min-w-[420px] text-left text-sm">
@@ -222,10 +286,18 @@ export function CnnSection() {
 
           <div>
             <h3 className="text-sm font-semibold">Conv1 feature maps — selected sample (class {result.selected_sample.label})</h3>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="group" aria-label="Highlight a conv1 filter">
+              <span className="font-medium">Highlight filter:</span>
+              {result.feature_maps.slice(0, 4).map((_, f) => (
+                <button key={f} type="button" aria-pressed={activeFilter === f} onClick={() => setActiveFilter((current) => (current === f ? null : f))} className={`rounded-md border border-border px-2 py-1 font-medium hover:bg-secondary ${activeFilter === f ? "bg-secondary text-foreground" : ""}`}>filter {f + 1}</button>
+              ))}
+            </div>
             <div className="mt-2 flex flex-wrap gap-4">
               <ShapeCanvas sample={result.selected_sample} size={96} />
               {result.feature_maps.slice(0, 4).map((map, f) => (
-                <IntensityGrid key={f} values={map} title={`filter ${f + 1} (ReLU)`} />
+                <div key={f} style={activeFilter !== null && activeFilter !== f ? { opacity: 0.15 } : undefined}>
+                  <IntensityGrid values={map} title={`filter ${f + 1} (ReLU)`} />
+                </div>
               ))}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">Measured activations from the trained first convolution (before pooling), applied directly — shapes here are learned edge/bar detectors, not the fixed kernels above.</p>
@@ -234,8 +306,14 @@ export function CnnSection() {
           <div>
             <h3 className="text-sm font-semibold">Localization map · logit contributions from conv2 (8×8, max-normalized)</h3>
             <p className="mb-2 text-xs text-muted-foreground">
-              Exact additive decomposition of the predicted-class logit over conv2 activations (gradient×activation for this flatten head — textbook Grad-CAM GAP pooling degenerates here because per-position head weights cancel under channel averaging; verified during development). Class {result.gradcam.classIndex} at p={result.gradcam.classProbability.toFixed(3)}; channel contributions: [{result.gradcam.channelContributions.map((v) => v.toFixed(2)).join(", ")}].
+              Exact additive decomposition of the predicted-class logit over conv2 activations (gradient×activation for this flatten head — textbook Grad-CAM GAP pooling degenerates here because per-position head weights cancel under channel averaging; verified during development): <span role="math" aria-label="logit decomposition" dangerouslySetInnerHTML={{ __html: equationHtml.decomp }} />. Class {result.gradcam.classIndex} at p={result.gradcam.classProbability.toFixed(3)}; channel contributions: [{result.gradcam.channelContributions.map((v) => v.toFixed(2)).join(", ")}].
             </p>
+            <details className="mb-2 rounded-lg border border-border p-3 text-xs leading-5 text-muted-foreground">
+              <summary className="cursor-pointer font-semibold text-foreground">Derivation (expandable): why the flatten-head decomposition is exact, and why Grad-CAM would mislead here</summary>
+              <p className="mt-2">
+                After conv2 the head is a flatten → dense map, so the predicted-class logit is literally a weighted sum of conv2 activations plus a bias: z_c = Σ W·a + b_c. Each term W^c_kij·a_kij is therefore an exact additive share of the logit (summing all terms returns z_c−b_c), and the displayed map is that share per spatial position after ReLU keeps only positive evidence. Textbook Grad-CAM instead averages gradients over spatial positions into one weight per channel (global average pooling) — harmless for GAP heads, but here each position has its own dense weights, so averaging cancels opposing signs and the resulting map need not sum to anything meaningful. Occlusion is the honest cross-check: masking a 4×4 patch and measuring the true-class probability drop shows causal sensitivity, though saturated confidence (≈1.00) can hide drops for patches that matter — sensitivity is evidence about the function, never proof of internal reasons.
+              </p>
+            </details>
             <div className="inline-grid gap-1" style={{ gridTemplateColumns: `repeat(${result.gradcam.heatmap[0]?.length ?? 8}, 22px)` }} role="img" aria-label={`Localization heatmap: ${result.gradcam.heatmap.flat().map((v) => v.toFixed(2)).join(", ")}`}>
               {result.gradcam.heatmap.flatMap((row, r) => row.map((v, c) => (
                 <span
@@ -271,6 +349,8 @@ export function CnnSection() {
           </div>
         </div>
       )}
+
+      <p className="mt-4 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the CNN subsection: KaTeX convolution/softmax/logit-decomposition formulas, accuracy-band prediction, step strip, expandable exact-decomposition derivation, filter highlighting, Python readout check) · live computation uses only the current browser page. Next in this lab: <a className="underline underline-offset-2" href="#detection-title">detection geometry below</a> (follow-up audit).</p>
     </section>
   );
 }
