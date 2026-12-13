@@ -135,6 +135,7 @@
     "test:vision-vit-lesson": "node --test tests/vision-vit-vis01.test.cjs",
     "test:vision-multimodal-lesson": "node --test tests/vision-multimodal-vis01.test.cjs",
     "test:flow-lesson": "node --test tests/flow-matching-vis01.test.cjs",
+    "test:vae-gan-lesson": "node --test tests/vae-gan-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
