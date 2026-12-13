@@ -124,6 +124,7 @@
     "test:forecasting-lesson": "node --test tests/forecasting-lesson-vis01.test.cjs",
     "test:agents-lesson": "node --test tests/agents-lesson-vis01.test.cjs",
     "test:neural-builder-lesson": "node --test tests/neural-builder-vis01.test.cjs",
+    "test:neural-sequence-lesson": "node --test tests/neural-sequence-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
