@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import {
   AGENT_EVALUATION_CASES,
   AGENT_EVALUATION_SUITE_VERSION,
@@ -104,12 +106,46 @@ interface EvaluationArtifactContext {
   provenance: Record<string, unknown>;
 }
 
+const COVERAGE_TEX = "\\mathrm{coverage}=\\frac{\\mathrm{completed\\ cases}}{\\mathrm{total\\ cases}}";
+const RATE_TEX = "\\mathrm{rate}=\\frac{\\#\\ \\mathrm{passed\\ checks}}{\\#\\ \\mathrm{completed\\ cases}}";
+
 export function AgentEvaluationLab() {
   const [result, setResult] = useState<AgentEvaluationResult | null>(null);
   const [artifactContext, setArtifactContext] = useState<EvaluationArtifactContext | null>(null);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
+  const [prediction, setPrediction] = useState<"full" | "partial" | "low" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const [activeStatus, setActiveStatus] = useState<"passed" | "failed" | null>(null);
+  const equationHtml = useMemo(() => ({
+    coverage: katex.renderToString(COVERAGE_TEX, { throwOnError: false }),
+    rate: katex.renderToString(RATE_TEX, { throwOnError: false }),
+  }), []);
+  const actualCoverageBand: "full" | "partial" | "low" | null = !result ? null
+    : result.summary.coverage >= 1 ? "full" : result.summary.coverage >= 0.5 ? "partial" : "low";
+  const exportPython = () => {
+    if (!result) return;
+    const lines = [
+      "# Recompute suite coverage and check rates from the displayed cases in plain Python.",
+      `cases = [${result.cases.map((item) => `{"id": "${item.caseId}", "status": "${item.status}", "checks": ${item.checks ? `[${item.checks.workflowSucceeded ? 1 : 0}, ${item.checks.evidenceExactMatch ? 1 : 0}, ${item.checks.traceSequenceMatches ? 1 : 0}, ${item.checks.toolSelectionMatches ? 1 : 0}]` : "None"}}`).join(", ")}]`,
+      "completed = [c for c in cases if c['checks'] is not None]",
+      "coverage = len(completed) / len(cases)",
+      `print(f"coverage recomputed={coverage:.4f} lesson computed: {result.summary.coverage.toFixed(4)}")`,
+      "names = ['workflow', 'exact-match', 'trace', 'tool']",
+      "for j, name in enumerate(names):",
+      "    rate = sum(c['checks'][j] for c in completed) / len(completed) if completed else None",
+      "    print(f\"{name} rate recomputed={rate}\")",
+      `print(f"lesson rates: exact={result.summary.taskExactMatchRate} conformance={result.summary.traceConformanceRate} tool={result.summary.toolSelectionRate}")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "agent-evaluation-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   const coordinatorRef = useRef<SandboxRunCoordinator | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const requestRef = useRef(0);
@@ -135,6 +171,7 @@ export function AgentEvaluationLab() {
     setComputeEstimate(null);
     setResult(null);
     setArtifactContext(null);
+    setPredictionChecked(false);
     const runner = getCoordinator();
     const run = runner.start<{ evaluation: unknown }>("agent-evaluation", {}, (received) => {
       if (requestId !== requestRef.current) return;
@@ -219,6 +256,29 @@ export function AgentEvaluationLab() {
         <span className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">{AGENT_EVALUATION_SUITE_VERSION} · {AGENT_EVALUATION_CASES.length} authored cases · no model/provider calls</span>
       </div>
 
+      <section className="mb-5 rounded-lg border border-border bg-card p-5" aria-labelledby="eval-predict-title">
+        <h2 id="eval-predict-title" className="text-lg font-semibold">Predict before you run the suite</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          Coverage counts completed cases over the four authored cases (cancelled or errored cases do not complete). Predict the coverage band for this run: all four complete, two to three complete, or at most one. The check grades against the measured coverage. Starting a new run resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Coverage prediction">
+          {([["full", "all 4 complete (100%)"], ["partial", "2–3 complete"], ["low", "≤1 complete"]] as const).map(([option, label]) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent ${prediction === option ? "bg-accent" : ""}`}>{label}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && actualCoverageBand && (
+          <p role="status" className="mt-2 text-sm">{prediction === actualCoverageBand
+            ? `Correct: measured coverage is ${formatPercent(result.summary.coverage)} (${result.summary.completedCases}/${result.summary.totalCases} completed).`
+            : `Not this time: measured coverage is ${formatPercent(result.summary.coverage)} (${result.summary.completedCases}/${result.summary.totalCases}). Coverage counts completion, not passing — a completed failure still counts.`}</p>
+        )}
+        <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Run the fixed suite</strong> — four authored cases, same local workflow.</li>
+          <li><strong className="text-foreground">2. Read per-case checks</strong> — evidence match, trace sequence, tool selection.</li>
+          <li><strong className="text-foreground">3. Compare rates honestly</strong> — denominators are completed cases; unavailable is not zero.</li>
+        </ol>
+      </section>
+
       <section className="rounded-lg border border-border bg-card p-5" aria-labelledby="suite-heading">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -260,12 +320,18 @@ export function AgentEvaluationLab() {
         <section className="mt-5 rounded-lg border border-border bg-card p-5" aria-labelledby="results-heading" aria-live="polite">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="results-heading" className="text-lg font-semibold">Per-case outcomes</h2>
-            <div className="flex flex-wrap items-center gap-3"><span className="text-xs text-muted-foreground">{result.elapsedMs.toFixed(2)} ms total · {result.timingNote}</span><button type="button" onClick={() => void exportRun()} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export checksummed evaluation JSON</button><button type="button" onClick={() => downloadCsv(`confluence-agent-evaluation-${artifactContext?.runId ?? "run"}.csv`, agentEvaluationCsv(result))} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export case report CSV</button></div>
+            <div className="flex flex-wrap items-center gap-3"><span className="text-xs text-muted-foreground">{result.elapsedMs.toFixed(2)} ms total · {result.timingNote}</span><button type="button" onClick={() => void exportRun()} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export checksummed evaluation JSON</button><button type="button" onClick={() => downloadCsv(`confluence-agent-evaluation-${artifactContext?.runId ?? "run"}.csv`, agentEvaluationCsv(result))} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export case report CSV</button><button type="button" onClick={exportPython} className="rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export Python</button></div>
           {artifactContext && <SaveGuestLabArtifactButton buildEnvelope={() => createRunArtifactEnvelope({ run_id: artifactContext.runId, module_id: "agent-evaluation", execution_mode: "deterministic-simulation", created_at: artifactContext.createdAt, engine_id: "SandboxAgentEngine", config_field: "config", provenance: artifactContext.provenance, payload: { config: {}, result } })} title="Agent evaluation" />}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">Mean trace length: {formatNumber(result.summary.meanSteps)} steps · mean depth: {formatNumber(result.summary.meanTraceDepth)} · mean case duration: {formatNumber(result.summary.meanDurationMs)} ms. Durations are a single local observation, not a performance benchmark.</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="group" aria-label="Case status highlighting">
+            <span className="font-medium">Highlight cases:</span>
+            {([["passed", "passed"], ["failed", "failed"]] as const).map(([status, label]) => (
+              <button key={status} type="button" aria-pressed={activeStatus === status} onClick={() => setActiveStatus((current) => (current === status ? null : status))} className={`rounded-full border border-border px-2.5 py-1 font-medium hover:bg-accent ${activeStatus === status ? "bg-accent text-foreground" : ""}`}>{label}</button>
+            ))}
+          </div>
           <div className="mt-4 grid gap-3">
-            {result.cases.map((item) => <article key={item.caseId} className="rounded-md border border-border p-4">
+            {result.cases.map((item) => <article key={item.caseId} style={activeStatus !== null && item.status !== activeStatus ? { opacity: 0.35 } : undefined} className="rounded-md border border-border p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-mono text-sm font-semibold">{item.caseId}</h3>
                 <span className="rounded-full border border-border px-2 py-1 text-xs">{item.status}</span>
@@ -298,12 +364,19 @@ export function AgentEvaluationLab() {
       <section className="mt-5 grid gap-5 md:grid-cols-2">
         <article className="rounded-lg border border-border p-5">
           <h2 className="font-semibold">What these scores mean</h2>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">Exact task match checks whether the observed evidence ID equals the authored expected ID; the negative case passes only when no evidence is returned. Trace conformance compares the actual span names and statuses with the fixed four-node contract. Tool selection checks the observed local lookup call.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground"><span role="math" aria-label="coverage definition" dangerouslySetInnerHTML={{ __html: equationHtml.coverage }} /> · <span role="math" aria-label="check rate definition" dangerouslySetInnerHTML={{ __html: equationHtml.rate }} />. Exact task match checks whether the observed evidence ID equals the authored expected ID; the negative case passes only when no evidence is returned. Trace conformance compares the actual span names and statuses with the fixed four-node contract. Tool selection checks the observed local lookup call.</p>
+          <details className="mt-3 rounded-lg border border-border p-3 text-xs leading-5">
+            <summary className="cursor-pointer font-semibold">Derivation (expandable): denominators, unavailable-vs-zero, and why four cases cannot estimate quality</summary>
+            <p className="mt-2">
+              Every rate divides by completed cases only: skipped, cancelled, or errored cases shrink the denominator rather than counting as failures, and when no case completes the rate is null — displayed as unavailable, never silently 0% — because a 0/0 estimate carries no information. Coverage (completed ÷ total) is reported separately precisely so a high rate on a tiny completed subset cannot masquerade as suite success. With only four authored cases, each rate moves in 25-point steps and carries enormous binomial uncertainty; these numbers verify the implemented template against its contract, they do not estimate general agent quality. That is also why durations are a single wall-clock observation: reported for transparency, meaningless as a cross-machine benchmark.
+            </p>
+          </details>
         </article>
         <article className="rounded-lg border border-border p-5">
           <h2 className="font-semibold">Scope and limitations</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">This suite has four curated cases over three synthetic records. It does not inject timeouts, malformed tools, missing tools, rate limits, retries, unauthorized actions, or multi-agent configurations. Coverage and skipped cases stay visible; unavailable scores are not counted as zero.</p>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">The run is local and uses no provider, network request, token budget, or paid service. No token/cost metric applies. A single wall-clock observation is shown for transparency and should not be compared across machines.</p>
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the evaluation subsection: KaTeX coverage/rate formulas, coverage-band prediction, step strip, expandable denominator derivation, status highlighting, Python recompute) · live computation uses only the current browser page. Next: <a className="underline underline-offset-2" href="/labs/agents/guardrails">MCP-shaped guardrails lesson</a> (follow-up audit).</p>
         </article>
       </section>
     </main>
