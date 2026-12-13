@@ -145,6 +145,7 @@
     "@tensorflow/tfjs": "4.22.0",
     "axios": "^1.7.9",
     "framer-motion": "^11.18.2",
+    "katex": "^0.19.1",
     "next": "15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

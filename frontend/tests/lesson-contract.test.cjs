@@ -268,6 +268,20 @@ test("logistic-regression lesson satisfies the typed contract and links only to 
   assert.match(component, /key=\{current\.sequence\}/, "new runs remount the chart rather than interpolating model states");
 });
 
+test("logistic lesson meets the VIS-01 math and linking items (KaTeX, expandable derivation, symbol highlighting, next concept)", () => {
+  const component = fs.readFileSync(path.join(__dirname, "../src/app/labs/ml/logistic-regression/LogisticRegressionLesson.tsx"), "utf8");
+  assert.equal(logisticLesson.version, "1.1.0");
+  assert.match(logisticLesson.math.equationTex, /\\frac\{1\}\{1\+e\^\{-z\}\}/u);
+  assert.match(component, /from "katex"/u);
+  assert.match(component, /katex\.renderToString\(lesson\.math\.equationTex/u);
+  assert.match(component, /<details className="mt-2">[\s\S]*?<summary[^>]*>Derivation \(expandable\)<\/summary>/u);
+  assert.match(component, /aria-pressed=\{isActive\}/u, "symbols are toggle buttons");
+  assert.match(component, /SYMBOL_TARGETS/u, "symbol clicks highlight linked intuition entries");
+  assert.equal(logisticLesson.nextConcept.href, "/app");
+  assert.match(component, /lesson\.nextConcept\.href/u);
+  assert.match(component, /aria-label="Next concept"/u);
+});
+
 test("logistic lesson is wired to the existing fixed Pyodide worker and shared Python estimators", () => {
   const component = fs.readFileSync(path.join(__dirname, "../src/app/labs/ml/logistic-regression/LogisticRegressionLesson.tsx"), "utf8");
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");

@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -23,6 +25,15 @@ type Run = {
 
 const lesson = manifest as LessonManifest;
 const DEFAULT_CONFIG: Config = { C: 1, noise: 0.8, n_samples: 240, resolution: 60 };
+
+/** Symbol → intuition entries it highlights when clicked (§4.1 math linking). */
+const SYMBOL_TARGETS: Record<string, { encoding?: string[]; io?: string[]; anchor?: string }> = {
+  "x": { encoding: ["Blue / red points"], io: ["x₁, x₂"] },
+  "w, b": { encoding: ["Probability tint"] },
+  "σ": { encoding: ["Probability tint"], io: ["P(class 1 | x)"] },
+  "C": { anchor: "#model-controls" },
+  "ŷ": { encoding: ["0.5 contour"] },
+};
 
 function validateWorkerResult(result: LocalComputeResponse, resolution: number): asserts result is PredictionResponse {
   if (!("contour_lines" in result) || !("grid" in result) || !("points" in result)) {
@@ -88,6 +99,13 @@ export function LogisticRegressionLesson() {
   const generationRef = useRef(0);
   const sequenceRef = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [activeSymbol, setActiveSymbol] = useState<string | null>(null);
+  const equationHtml = useMemo(
+    () => (lesson.math.equationTex
+      ? katex.renderToString(lesson.math.equationTex, { displayMode: true, throwOnError: false })
+      : null),
+    [],
+  );
   const current = runs.at(-1);
   const summary = current ? summarize(current) : null;
   const previous = runs.length > 1 ? runs.at(-2) : undefined;
@@ -284,8 +302,8 @@ print(json.dumps({
           <article>
             <h2 className="text-sm font-semibold">From score to probability</h2>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.intuition.story}</p>
-            <dl className="mt-2 space-y-1 text-xs">{lesson.intuition.inputs.map((entry) => <div key={entry.label}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}{lesson.intuition.outputs.map((entry) => <div key={entry.label}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}</dl>
-            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{lesson.intuition.visualEncoding.map((entry) => <li key={entry.label}><strong className="text-foreground">{entry.label}:</strong> {entry.description ?? entry.meaning}</li>)}</ul>
+            <dl className="mt-2 space-y-1 text-xs">{lesson.intuition.inputs.map((entry) => <div key={entry.label} className={activeSymbol && SYMBOL_TARGETS[activeSymbol]?.io?.includes(entry.label ?? "") ? "rounded bg-primary/10 px-1" : undefined}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}{lesson.intuition.outputs.map((entry) => <div key={entry.label} className={activeSymbol && SYMBOL_TARGETS[activeSymbol]?.io?.includes(entry.label ?? "") ? "rounded bg-primary/10 px-1" : undefined}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}</dl>
+            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{lesson.intuition.visualEncoding.map((entry) => <li key={entry.label} className={activeSymbol && SYMBOL_TARGETS[activeSymbol]?.encoding?.includes(entry.label ?? "") ? "rounded bg-primary/10 px-1" : undefined}><strong className="text-foreground">{entry.label}:</strong> {entry.description ?? entry.meaning}</li>)}</ul>
           </article>
           <article id="lesson-prediction">
             <h2 className="text-sm font-semibold">Predict before running</h2>
@@ -303,10 +321,24 @@ print(json.dumps({
               <p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.steps.description}</p>
               <ol className="mt-3 space-y-2">{lesson.steps.items.map((step, index) => <li key={step.title} className="text-xs leading-5"><strong>{index + 1}. {step.title} — </strong><span className="text-muted-foreground">{step.evidence} </span><a className="underline underline-offset-2" href={`#${step.view}`}>Inspect</a></li>)}</ol>
               <h2 className="mt-5 text-sm font-semibold">Math</h2>
-              <p className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 font-mono text-xs leading-6">{lesson.math.equation}</p>
-              <dl className="mt-2 grid gap-1 sm:grid-cols-2">{lesson.math.symbols.map((symbol) => <div key={symbol.name} className="text-xs"><dt className="inline font-mono font-medium">{symbol.name}: </dt><dd className="inline text-muted-foreground">{symbol.description}</dd></div>)}</dl>
+              {equationHtml
+                ? <div className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 text-sm" role="math" aria-label={lesson.math.equation} dangerouslySetInnerHTML={{ __html: equationHtml }} />
+                : <p className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 font-mono text-xs leading-6">{lesson.math.equation}</p>}
+              <dl className="mt-2 grid gap-1 sm:grid-cols-2">{lesson.math.symbols.map((symbol) => {
+                const target = symbol.name ? SYMBOL_TARGETS[symbol.name] : undefined;
+                const isActive = activeSymbol === symbol.name;
+                const symbolControl = target?.anchor
+                  ? <a href={target.anchor} className="font-mono font-medium underline decoration-dotted underline-offset-2">{symbol.name}</a>
+                  : target
+                    ? <button type="button" aria-pressed={isActive} onClick={() => setActiveSymbol(isActive ? null : (symbol.name ?? null))} className={`font-mono font-medium underline decoration-dotted underline-offset-2 ${isActive ? "text-primary" : ""}`}>{symbol.name}</button>
+                    : <span className="font-mono font-medium">{symbol.name}</span>;
+                return <div key={symbol.name} className={`text-xs ${isActive ? "rounded bg-primary/10 px-1" : ""}`}><dt className="inline">{symbolControl}: </dt><dd className="inline text-muted-foreground">{symbol.description}</dd></div>;
+              })}</dl>
               <p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Numeric example:</strong> {lesson.math.numericExample}</p>
-              <p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Derivation:</strong> {lesson.math.derivation}</p>
+              <details className="mt-2">
+                <summary className="cursor-pointer text-xs font-semibold">Derivation (expandable)</summary>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.math.derivation}</p>
+              </details>
             </div>
             <div>
               <h2 className="text-sm font-semibold">Evidence and limitations</h2>
@@ -402,6 +434,16 @@ print(json.dumps({
           <p className="mt-1 text-xs text-muted-foreground">{lesson.challenge.contrastingPresetDescription}</p>
           <button type="button" onClick={() => runExperiment({ ...DEFAULT_CONFIG, C: 0.1 })} disabled={running} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium disabled:opacity-50">Run the measured contrast</button>
         </section>
+
+        {lesson.nextConcept && (
+          <nav className="mt-6 border-t border-border pt-5" aria-label="Next concept">
+            <h2 className="text-sm font-semibold">Next concept</h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              <a href={lesson.nextConcept.href} className="font-medium text-foreground underline underline-offset-2">{lesson.nextConcept.label}</a>
+              {" — "}{lesson.nextConcept.description}
+            </p>
+          </nav>
+        )}
       </main>
     </div>
   );
