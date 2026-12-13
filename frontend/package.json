@@ -106,6 +106,7 @@
     "test:matrices-lesson": "node --test tests/matrices-lesson-vis01.test.cjs",
     "test:svd-lesson": "node --test tests/svd-lesson-vis01.test.cjs",
     "test:span-lesson": "node --test tests/span-lesson-vis01.test.cjs",
+    "test:derivatives-lesson": "node --test tests/derivatives-lesson-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",

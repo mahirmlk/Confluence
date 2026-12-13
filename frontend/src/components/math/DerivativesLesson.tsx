@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -64,7 +66,18 @@ function NumberMetric({ label, value, description }: { label: string; value: str
   );
 }
 
-function CurvePlot({ result }: { result: DerivativesInspection }) {
+const POLY_TEX = "f(x) = ax^3 + bx^2 + cx + d";
+const DERV_TEX = "f'(x) = 3ax^2 + 2bx + c,\\qquad f''(x) = 6ax + 2b";
+const SECANT_TEX = "S_h = \\dfrac{f(x+h) - f(x-h)}{2h} \\xrightarrow[h\\to 0]{} f'(x)";
+
+type PlotElement = "curve" | "tangent" | "secant" | "critical" | "point";
+
+function CurvePlot({ result, activeElement, onToggleElement }: {
+  result: DerivativesInspection;
+  activeElement: PlotElement | null;
+  onToggleElement: (element: PlotElement) => void;
+}) {
+  const opacityFor = (element: PlotElement) => (activeElement === null || activeElement === element ? 1 : 0.15);
   const curve = result.samples.map((point) => `${scaleX(point[0]).toFixed(2)},${scaleY(point[1]).toFixed(2)}`).join(" ");
   const tangentAt = (point: number) => result.fx + result.fpx * (point - result.x);
   const tangent = `${scaleX(result.x - 1)},${scaleY(tangentAt(result.x - 1))} ${scaleX(result.x + 1)},${scaleY(tangentAt(result.x + 1))}`;
@@ -73,7 +86,7 @@ function CurvePlot({ result }: { result: DerivativesInspection }) {
   return (
     <figure aria-labelledby="curve-caption">
       <div className="overflow-hidden rounded-lg border border-border bg-background">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="curve-title curve-desc">
+        <svg id="derivatives-curve-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="curve-title curve-desc">
           <title id="curve-title">Cubic curve with tangent at the selected point</title>
           <desc id="curve-desc">The blue curve is f(x). The amber line is the tangent at the selected point; the dashed segment is the secant over a width-1 interval. The plot window is fixed at x in [-3, 3], y in [-10, 10], so steep coefficients leave the window.</desc>
           <rect width={WIDTH} height={HEIGHT} fill="var(--background)" />
@@ -87,20 +100,23 @@ function CurvePlot({ result }: { result: DerivativesInspection }) {
           <line x1={CENTER_X} x2={CENTER_X} y1={scaleY(-Y_EXTENT)} y2={scaleY(Y_EXTENT)} stroke="currentColor" strokeOpacity="0.35" />
           <text x={WIDTH - 12} y={CENTER_Y - 8} textAnchor="end" className="fill-muted-foreground" fontSize="9">x (dimensionless)</text>
           <text x={CENTER_X + 10} y={16} className="fill-muted-foreground" fontSize="9">f(x)</text>
-          <polyline points={curve} fill="none" stroke="#2563eb" strokeWidth="2.5" />
-          <line x1={scaleX(result.x - result.secantHalfWidth)} y1={scaleY(result.samples[Math.round(((result.x - result.secantHalfWidth) + X_EXTENT) / (2 * X_EXTENT) * 40)]?.[1] ?? result.fx)} x2={scaleX(result.x + result.secantHalfWidth)} y2={scaleY(result.samples[Math.round(((result.x + result.secantHalfWidth) + X_EXTENT) / (2 * X_EXTENT) * 40)]?.[1] ?? result.fx)} stroke="#7c3aed" strokeWidth="1.5" strokeDasharray="5 4" />
-          <line x1={tangent.split(" ")[0].split(",")[0]} y1={tangent.split(" ")[0].split(",")[1]} x2={tangent.split(" ")[1].split(",")[0]} y2={tangent.split(" ")[1].split(",")[1]} stroke="#d97706" strokeWidth="2" />
-          {maxima.map((entry, index) => (
-            <circle key={index} cx={scaleX(entry.x)} cy={scaleY(((result.a * entry.x + result.b) * entry.x + result.c) * entry.x + result.d)} r="4" fill="#15803d" />
-          ))}
-          <circle cx={point.x} cy={point.y} r="4.5" fill="#2563eb" stroke="#fff" strokeWidth="1.5" />
+          <polyline points={curve} fill="none" stroke="#2563eb" strokeWidth="2.5" opacity={opacityFor("curve")} />
+          <line x1={scaleX(result.x - result.secantHalfWidth)} y1={scaleY(result.samples[Math.round(((result.x - result.secantHalfWidth) + X_EXTENT) / (2 * X_EXTENT) * 40)]?.[1] ?? result.fx)} x2={scaleX(result.x + result.secantHalfWidth)} y2={scaleY(result.samples[Math.round(((result.x + result.secantHalfWidth) + X_EXTENT) / (2 * X_EXTENT) * 40)]?.[1] ?? result.fx)} stroke="#7c3aed" strokeWidth="1.5" strokeDasharray="5 4" opacity={opacityFor("secant")} />
+          <line x1={tangent.split(" ")[0].split(",")[0]} y1={tangent.split(" ")[0].split(",")[1]} x2={tangent.split(" ")[1].split(",")[0]} y2={tangent.split(" ")[1].split(",")[1]} stroke="#d97706" strokeWidth="2" opacity={opacityFor("tangent")} />
+          <g opacity={opacityFor("critical")}>
+            {maxima.map((entry, index) => (
+              <circle key={index} cx={scaleX(entry.x)} cy={scaleY(((result.a * entry.x + result.b) * entry.x + result.c) * entry.x + result.d)} r="4" fill="#15803d" />
+            ))}
+          </g>
+          <circle cx={point.x} cy={point.y} r="4.5" fill="#2563eb" stroke="#fff" strokeWidth="1.5" opacity={opacityFor("point")} />
         </svg>
       </div>
       <figcaption id="curve-caption" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />f(x)</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-amber-600" />tangent at x = {result.x.toFixed(2)}</span>
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />selected point</span>
-        {maxima.length > 0 && <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-green-700" />local maximum</span>}
+        <button type="button" aria-pressed={activeElement === "curve"} onClick={() => onToggleElement("curve")} className={`inline-flex items-center rounded px-1 ${activeElement === "curve" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-blue-600" />f(x)</button>
+        <button type="button" aria-pressed={activeElement === "tangent"} onClick={() => onToggleElement("tangent")} className={`inline-flex items-center rounded px-1 ${activeElement === "tangent" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-amber-600" />tangent at x = {result.x.toFixed(2)}</button>
+        <button type="button" aria-pressed={activeElement === "secant"} onClick={() => onToggleElement("secant")} className={`inline-flex items-center rounded px-1 ${activeElement === "secant" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-dashed border-violet-600" />secant (h = 0.5)</button>
+        <button type="button" aria-pressed={activeElement === "point"} onClick={() => onToggleElement("point")} className={`inline-flex items-center rounded px-1 ${activeElement === "point" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />selected point</button>
+        {maxima.length > 0 && <button type="button" aria-pressed={activeElement === "critical"} onClick={() => onToggleElement("critical")} className={`inline-flex items-center rounded px-1 ${activeElement === "critical" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-green-700" />local maximum</button>}
         <span>Window fixed at y ∈ [−10, 10]; steep cubics clip.</span>
       </figcaption>
     </figure>
@@ -114,6 +130,15 @@ export function DerivativesLesson() {
   const [d, setD] = useState(PRESETS["cubic-hill"].d);
   const [x, setX] = useState(PRESETS["cubic-hill"].x);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [activeElement, setActiveElement] = useState<PlotElement | null>(null);
+  const [prediction, setPrediction] = useState<"positive" | "negative" | "zero" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleElement = (element: PlotElement) => setActiveElement((current) => (current === element ? null : element));
+  const equationHtml = useMemo(() => ({
+    poly: katex.renderToString(POLY_TEX, { throwOnError: false }),
+    derv: katex.renderToString(DERV_TEX, { throwOnError: false }),
+    secant: katex.renderToString(SECANT_TEX, { throwOnError: false }),
+  }), []);
   const [computedResult, setComputedResult] = useState<DerivativesInspection | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
@@ -169,12 +194,46 @@ export function DerivativesLesson() {
 
   const localMax = result?.criticalPoints.find((entry) => entry.kind === "local-max") ?? null;
   const challengePassed = Boolean(result && localMax && Math.abs(x - localMax.x) <= 0.1);
+  const actualSlopeSign: "positive" | "negative" | "zero" | null = !result ? null
+    : result.fpx > 1e-9 ? "positive" : result.fpx < -1e-9 ? "negative" : "zero";
+  const predictionPassed = prediction !== null && actualSlopeSign !== null && prediction === actualSlopeSign;
   const choosePreset = (preset: Preset) => {
     const next = PRESETS[preset];
     setA(next.a); setB(next.b); setC(next.c); setD(next.d); setX(next.x);
     setChallengeChecked(false);
+    setPredictionChecked(false);
   };
-  const touch = () => setChallengeChecked(false);
+  const touch = () => { setChallengeChecked(false); setPredictionChecked(false); };
+  const downloadText = (filename: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportFigure = () => {
+    const svg = document.getElementById("derivatives-curve-svg");
+    if (!svg) return;
+    downloadText("derivatives-curve.svg", new XMLSerializer().serializeToString(svg), "image/svg+xml;charset=utf-8");
+  };
+  const exportPython = () => {
+    if (!result) return;
+    downloadText("derivatives-recompute.py", [
+      "# Recompute the current lesson cubic with NumPy and compare with the lesson readouts.",
+      "import numpy as np",
+      "",
+      `coeffs = [${a}, ${b}, ${c}, ${d}]  # a x^3 + b x^2 + c x + d`,
+      `x = ${x}`,
+      "fx = float(np.polyval(coeffs, x))",
+      "fpx = float(np.polyval(np.polyder(coeffs), x))",
+      `print(f"f(x)={fx:.4f} (lesson computed: ${result.fx.toFixed(4)})")`,
+      `print(f"f'(x)={fpx:.4f} (lesson computed: ${result.fpx.toFixed(4)})")`,
+      `print(f"finite-difference check (lesson computed: {result.fdDerivative.toFixed(4)}, deviation {result.fdDeviation.toExponential(1)})")`,
+      `print(f"critical points (lesson computed: ${result.criticalPoints.map((e) => `${e.x.toFixed(2)} ${e.kind}`).join("; ") || "none"})")`,
+      "",
+    ].join("\n"), "text/x-python;charset=utf-8");
+  };
 
   const slider = (label: string, value: number, onChange: (next: number) => void) => (
     <label className="block text-sm">
@@ -198,6 +257,29 @@ export function DerivativesLesson() {
         <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
           Zoom into one point until the curve looks straight: that limiting line is the tangent, and its slope is the derivative. A secant over a wide interval only approximates it, which is exactly the trade-off finite differences make — small steps approximate better but accumulate rounding error. Predict first: on the cubic hill preset, where does the slope change sign, and what does f″ tell you there?
         </p>
+      </section>
+
+      <section className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you drag</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          At the current evaluation point x = {x.toFixed(2)} on f(t) = {a}t³ + {b}t² + {c}t + {d}, predict the sign of the slope f′(x) — rising, falling, or flat — then check against the analytic value. Moving any slider resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Slope sign prediction">
+          {(["positive", "negative", "zero"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-primary/10" : ""}`}>{option === "zero" ? "flat (zero)" : option}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && actualSlopeSign && (
+          <p role="status" className="mt-2 text-sm">{predictionPassed
+            ? `Correct: f′(${x.toFixed(2)}) = ${result.fpx.toFixed(4)} is ${actualSlopeSign} — match the tangent tilt in the plot.`
+            : `Not this time: f′(${x.toFixed(2)}) = ${result.fpx.toFixed(4)} is ${actualSlopeSign}. Read the tangent tilt (amber line) before checking next time.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Set the cubic and point</strong> — drag coefficients or x; the worker recomputes analytic, secant and finite-difference slopes.</li>
+          <li><strong className="text-foreground">2. Compare the three slopes</strong> — analytic f′, width-1 secant, and ε=1e-6 finite differences should agree to shown precision.</li>
+          <li><strong className="text-foreground">3. Inspect and challenge</strong> — open the formulas for derivations, then park x on the local maximum below.</li>
+        </ol>
       </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -243,7 +325,7 @@ export function DerivativesLesson() {
             <p className="mt-1 text-sm text-muted-foreground">Live local computation · analytic derivatives checked against central finite differences.</p>
             {result && runMeta && <p className="mt-1 break-all text-xs text-muted-foreground">{runMeta.source} · run {runMeta.runId} · completed {runMeta.completedAt}</p>}
             {result ? <>
-            <div className="mt-4"><CurvePlot result={result} /></div>
+            <div className="mt-4"><CurvePlot result={result} activeElement={activeElement} onToggleElement={toggleElement} /></div>
             <dl className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               <NumberMetric label="f(x)" value={result.fx.toFixed(4)} description={`At x = ${result.x.toFixed(2)} for f(x) = ${result.a}x³ + ${result.b}x² + ${result.c}x + ${result.d}.`} />
               <NumberMetric label="f′(x) analytic" value={result.fpx.toFixed(4)} description={`Finite-difference check ${result.fdDerivative.toFixed(4)}.`} />
@@ -252,6 +334,12 @@ export function DerivativesLesson() {
               <NumberMetric label="Tangent intercept" value={result.tangentIntercept.toFixed(4)} description="Tangent line: f(x) + f′(x)·(t − x); intercept at t = 0." />
               <NumberMetric label="Critical points" value={result.criticalPoints.length ? result.criticalPoints.map((entry) => `${entry.x.toFixed(2)} (${entry.kind})`).join("; ") : "none"} description="Roots of f′ = 0 classified by the sign of f″." />
             </dl>
+            {result && !isComputing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={exportFigure} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export figure (SVG)</button>
+                <button type="button" onClick={exportPython} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export Python</button>
+              </div>
+            )}
             {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Derivatives" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: runMeta.runId,
               module_id: "derivatives",
@@ -280,8 +368,14 @@ export function DerivativesLesson() {
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p>For <span className="font-mono text-foreground">f(x) = ax³ + bx² + cx + d</span>: <span className="font-mono text-foreground">f′(x) = 3ax² + 2bx + c</span> and <span className="font-mono text-foreground">f″(x) = 6ax + 2b</span>. Critical points solve f′ = 0 (quadratic formula, degenerating gracefully for a = 0) and are classified local-max/local-min by the sign of f″, stationary otherwise.</p>
-              <p>The finite-difference check uses central differences with ε = 1e-6; its deviation from the analytic slope is reported on every run. The secant uses h = 0.5 fixed, so its gap to f′ is a visible convergence lesson rather than numerical noise.</p>
+              <p>For <span role="math" aria-label="cubic polynomial" dangerouslySetInnerHTML={{ __html: equationHtml.poly }} />: <span role="math" aria-label="first and second derivatives" dangerouslySetInnerHTML={{ __html: equationHtml.derv }} />. Critical points solve f′ = 0 (quadratic formula, degenerating gracefully for a = 0) and are classified local-max/local-min by the sign of f″, stationary otherwise.</p>
+              <p>The finite-difference check uses central differences with ε = 1e-6; its deviation from the analytic slope is reported on every run. The secant uses h = 0.5 fixed, so its gap to f′ is a visible convergence lesson rather than numerical noise: <span role="math" aria-label="secant limit" dangerouslySetInnerHTML={{ __html: equationHtml.secant }} />.</p>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): the power rule and the secant limit</summary>
+                <p className="mt-2 text-xs leading-5">
+                  For one term, ((x+h)ⁿ − xⁿ)/h expands to nxⁿ⁻¹ + terms still carrying a factor h; letting h → 0 leaves nxⁿ⁻¹ (each cubic/quadratic/linear term differentiates independently, constants vanish). The central secant S_h does the same job symmetrically: expanding f(x±h) shows the odd h terms cancel in pairs, leaving f′(x) plus an O(h²) error — which is why the ε=1e-6 finite-difference check agrees to ~1e-9 here while the fixed h=0.5 secant visibly lags. Classifying critical points uses Taylor: near x₀ with f′(x₀)=0, f(x₀+h) ≈ f(x₀) + f″(x₀)h²/2, so the sign of f″ decides max vs min.
+                </p>
+              </details>
               <p>Coefficients and x are bounded to [−3, 3] so values stay inspectable; steep cubics legitimately leave the fixed ±10 plot window (exact metrics remain in the table). Multivariable partial derivatives and Jacobians build on this same local-slope idea per coordinate.</p>
             </div>
           </details>
@@ -294,7 +388,7 @@ export function DerivativesLesson() {
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://numpy.org/doc/stable/reference/generated/numpy.gradient.html" target="_blank" rel="noreferrer">NumPy gradient reference</a> — finite-difference conventions behind the check above.</li>
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.minimize.html" target="_blank" rel="noreferrer">SciPy minimize reference</a> — where critical-point reasoning becomes optimization.</li>
         </ul>
-        <p>Content v1.0.0 · reviewed 11 Dec 2026 · live computation uses only the current browser page. Next: the chain-rule lesson multiplies exactly these local slopes along a computation chain.</p>
+        <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX formulas, slope-sign prediction, step strip, expandable power-rule derivation, plot highlighting, figure/Python export) · live computation uses only the current browser page. Next: the chain-rule lesson multiplies exactly these local slopes along a computation chain.</p>
         <p>
           <Link href="/labs/foundations/chain-rule" className="underline underline-offset-4 hover:text-foreground">Next: chain rule and automatic differentiation →</Link>
         </p>
