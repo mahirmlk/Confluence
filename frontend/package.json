@@ -109,6 +109,7 @@
     "test:derivatives-lesson": "node --test tests/derivatives-lesson-vis01.test.cjs",
     "test:multivariable-lesson": "node --test tests/multivariable-lesson-vis01.test.cjs",
     "test:chain-rule-lesson": "node --test tests/chain-rule-lesson-vis01.test.cjs",
+    "test:discrete-probability-lesson": "node --test tests/discrete-probability-lesson-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
