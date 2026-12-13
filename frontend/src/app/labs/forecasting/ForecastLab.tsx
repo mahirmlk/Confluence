@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import type { FormEvent } from "react";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
@@ -10,6 +12,12 @@ import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabA
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import type { AnomalyResult, ForecastConfig, ForecastResult } from "@/lib/forecast/baselines.mjs";
 import { runWalkForwardEvaluation } from "@/lib/forecast/walkforward.mjs";
+
+const NAIVE_TEX = "\\hat{y}(T+h)=y_{T-1}";
+const SEASONAL_TEX = "\\hat{y}(T+h)=y_{T-m+(h\\bmod m)}";
+const TREND_TEX = "\\hat{y}(t)=a+bt,\\qquad b=\\frac{\\sum_t(t-\\bar{t})(y_t-\\bar{y})}{\\sum_t(t-\\bar{t})^2}";
+const MAE_TEX = "\\mathrm{MAE}=\\frac{1}{n}\\sum_{h}|y_{T+h}-\\hat{y}_{T+h}|,\\qquad \\mathrm{RMSE}=\\sqrt{\\frac{1}{n}\\sum_{h}(y_{T+h}-\\hat{y}_{T+h})^2}";
+const SMAPE_TEX = "\\mathrm{sMAPE}=\\frac{100}{n}\\sum_h\\frac{2|y-\\hat{y}|}{|y|+|\\hat{y}|}";
 
 const DEFAULT_CONFIG: ForecastConfig = {
   length: 96,
@@ -203,6 +211,24 @@ function pathFor(values: number[], xIndices: number[], x: (index: number) => num
 }
 
 function ForecastChart({ result }: { result: ForecastResult }) {
+  const [activeSeries, setActiveSeries] = useState<string | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const exportFigureSvg = () => {
+    const node = svgRef.current;
+    if (!node) return;
+    const clone = node.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", "760");
+    clone.setAttribute("height", "312");
+    const text = new XMLSerializer().serializeToString(clone);
+    const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "forecast-chart.svg";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const seriesOpacity = (key: string) => (activeSeries === null || activeSeries === key ? 1 : 0.12);
   const width = 760;
   const height = 312;
   const left = 72;
@@ -227,7 +253,7 @@ function ForecastChart({ result }: { result: ForecastResult }) {
   return (
     <figure className="space-y-3" aria-labelledby="forecast-chart-caption">
       <div className="overflow-x-auto rounded-lg border border-border bg-background p-2">
-        <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[620px] w-full" role="img" aria-labelledby="forecast-chart-title forecast-chart-desc">
+        <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="min-w-[620px] w-full" role="img" aria-labelledby="forecast-chart-title forecast-chart-desc">
           <title id="forecast-chart-title">Training series and chronological holdout forecasts</title>
           <desc id="forecast-chart-desc">The solid teal line shows observed holdout values. Red, purple, and blue lines show naive, seasonal naive, and least-squares linear trend predictions. The dashed vertical line marks the first holdout time step.</desc>
           {[0, 0.25, 0.5, 0.75, 1].map((fraction) => {
@@ -241,11 +267,11 @@ function ForecastChart({ result }: { result: ForecastResult }) {
           <text x={14} y={(top + height - bottom) / 2} textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.8" transform={`rotate(-90 14 ${(top + height - bottom) / 2})`}>Series value (synthetic units)</text>
           <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="#64748b" strokeDasharray="5 5" />
           <text x={splitX + 5} y={top + 12} fontSize="10" fill="currentColor">train → holdout</text>
-          <path d={pathFor(result.training, trainIndices, x, y)} fill="none" stroke={SERIES_COLORS.train} strokeWidth="1.8" />
-          <path d={pathFor(result.actual, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.actual} strokeWidth="2.7" />
-          <path d={pathFor(result.predictions.naive, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.naive} strokeWidth="1.8" strokeDasharray="5 3" />
-          <path d={pathFor(result.predictions.seasonalNaive, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.seasonalNaive} strokeWidth="1.8" strokeDasharray="5 3" />
-          <path d={pathFor(result.predictions.linearTrend, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.linearTrend} strokeWidth="1.8" strokeDasharray="5 3" />
+          <path d={pathFor(result.training, trainIndices, x, y)} fill="none" stroke={SERIES_COLORS.train} strokeWidth="1.8" opacity={seriesOpacity("train")} />
+          <path d={pathFor(result.actual, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.actual} strokeWidth="2.7" opacity={seriesOpacity("actual")} />
+          <path d={pathFor(result.predictions.naive, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.naive} strokeWidth="1.8" strokeDasharray="5 3" opacity={seriesOpacity("naive")} />
+          <path d={pathFor(result.predictions.seasonalNaive, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.seasonalNaive} strokeWidth="1.8" strokeDasharray="5 3" opacity={seriesOpacity("seasonalNaive")} />
+          <path d={pathFor(result.predictions.linearTrend, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.linearTrend} strokeWidth="1.8" strokeDasharray="5 3" opacity={seriesOpacity("linearTrend")} />
           <text x={left} y={height - 24} fontSize="10" fill="currentColor" opacity="0.7">time step 0</text>
           <text x={width - right} y={height - 24} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">{result.series.length - 1}</text>
           <text x={(left + width - right) / 2} y={height - 5} textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.8">Time step (observation index)</text>
@@ -254,14 +280,15 @@ function ForecastChart({ result }: { result: ForecastResult }) {
       <figcaption id="forecast-chart-caption" className="text-xs leading-5 text-muted-foreground">
         Solid gray: training observations. Solid teal: held-out observations. Dashed lines: forecasts generated from training data only. The boundary is chronological.
       </figcaption>
-      <ul className="flex flex-wrap gap-x-4 gap-y-2 text-xs" aria-label="Chart legend">
+      <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" aria-label="Chart legend">
         {([
-          ["Training observations", SERIES_COLORS.train],
-          ["Holdout observations", SERIES_COLORS.actual],
-          ["Naive", SERIES_COLORS.naive],
-          ["Seasonal naive", SERIES_COLORS.seasonalNaive],
-          ["Linear trend", SERIES_COLORS.linearTrend],
-        ] as const).map(([label, color]) => <li key={label} className="flex items-center gap-2"><span className="inline-block h-0.5 w-5" style={{ backgroundColor: color }} />{label}</li>)}
+          ["train", "Training observations", SERIES_COLORS.train],
+          ["actual", "Holdout observations", SERIES_COLORS.actual],
+          ["naive", "Naive", SERIES_COLORS.naive],
+          ["seasonalNaive", "Seasonal naive", SERIES_COLORS.seasonalNaive],
+          ["linearTrend", "Linear trend", SERIES_COLORS.linearTrend],
+        ] as const).map(([key, label, color]) => <li key={key}><button type="button" aria-pressed={activeSeries === key} onClick={() => setActiveSeries((current) => (current === key ? null : key))} className={`flex items-center gap-2 rounded px-1 ${activeSeries === key ? "bg-muted font-medium text-foreground" : ""}`}><span className="inline-block h-0.5 w-5" style={{ backgroundColor: color }} />{label}</button></li>)}
+        <li><button type="button" onClick={exportFigureSvg} className="rounded border border-border px-2 py-1 hover:bg-muted">Export figure SVG</button></li>
       </ul>
       <details className="rounded-lg border border-border px-3 py-2">
         <summary className="cursor-pointer text-sm font-medium">Inspect plotted values in a table</summary>
@@ -604,6 +631,44 @@ export default function ForecastLab() {
   const bestMaeMethod = result ? methods.reduce((best, method) => (
     result.metrics[method.key].mae < result.metrics[best.key].mae ? method : best
   ), methods[0]) : null;
+  const equationHtml = useMemo(() => ({
+    naive: katex.renderToString(NAIVE_TEX, { throwOnError: false }),
+    seasonal: katex.renderToString(SEASONAL_TEX, { throwOnError: false }),
+    trend: katex.renderToString(TREND_TEX, { throwOnError: false }),
+    mae: katex.renderToString(MAE_TEX, { throwOnError: false }),
+    smape: katex.renderToString(SMAPE_TEX, { throwOnError: false }),
+  }), []);
+  const exportPython = () => {
+    if (!result) return;
+    const fmtList = (values: number[]) => `[${values.map((value) => value.toFixed(4)).join(", ")}]`;
+    const lines = [
+      "# Recompute the three baselines and their MAE on the holdout in plain Python.",
+      `training = ${fmtList(result.training)}`,
+      `actual = ${fmtList(result.actual)}`,
+      `period = ${result.config.period}`,
+      "n = len(training)",
+      "horizon = len(actual)",
+      "naive = [training[-1]] * horizon",
+      "seasonal = [training[n - period + (h % period)] for h in range(horizon)]",
+      "mean_t = (n - 1) / 2",
+      "mean_y = sum(training) / n",
+      "slope = sum((t - mean_t) * (training[t] - mean_y) for t in range(n)) / sum((t - mean_t) ** 2 for t in range(n))",
+      "intercept = mean_y - slope * mean_t",
+      "trend = [intercept + slope * (n + h) for h in range(horizon)]",
+      "def mae(pred):",
+      "    return sum(abs(a - p) for a, p in zip(actual, pred)) / horizon",
+      `print(f"MAE naive recomputed={mae(naive):.3f} lesson computed: {result.metrics.naive.mae.toFixed(3)}")`,
+      `print(f"MAE seasonal recomputed={mae(seasonal):.3f} lesson computed: {result.metrics.seasonalNaive.mae.toFixed(3)}")`,
+      `print(f"MAE trend recomputed={mae(trend):.3f} lesson computed: {result.metrics.linearTrend.mae.toFixed(3)}")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "forecast-baselines-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -616,6 +681,15 @@ export default function ForecastLab() {
           </div>
           <p className="max-w-3xl text-sm leading-6 text-muted-foreground">Start with simple forecasts and test them on later time steps. This experiment uses a seeded synthetic trend, sinusoid, and Gaussian noise; it does not use a public dataset or a remote model.</p>
         </header>
+
+        <section className="rounded-xl border border-border bg-card p-5" aria-labelledby="steps-title">
+          <h2 id="steps-title" className="text-sm font-semibold">How to run this lesson</h2>
+          <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+            <li><strong className="text-foreground">1. Split chronologically</strong> — the first trainingFraction of points trains; the later holdout is never shuffled into training.</li>
+            <li><strong className="text-foreground">2. Forecast three baselines</strong> — naive, seasonal naive, and least-squares trend from training values only.</li>
+            <li><strong className="text-foreground">3. Score the holdout</strong> — MAE/RMSE/sMAPE on the same window; predict the winner before checking.</li>
+          </ol>
+        </section>
 
         <section className="grid gap-5 lg:grid-cols-[minmax(260px,0.72fr)_minmax(0,1.6fr)]">
           <form onSubmit={run} className="h-fit space-y-4 rounded-xl border border-border bg-card p-5" aria-labelledby="controls-title">
@@ -693,6 +767,7 @@ export default function ForecastLab() {
               </table>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">The seasonal-naive forecast repeats the final training cycle for the full holdout horizon. The linear trend fit uses training observations only. Lower error on this one synthetic split does not establish that a method is generally better.</p>
+            <button type="button" onClick={exportPython} disabled={isStale} className="rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">Export Python</button>
             {forecastRunMeta && !isStale && !isForecastRunning && <SaveGuestLabArtifactButton title="ForecastLab" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: forecastRunMeta.runId,
               module_id: "forecasting",
@@ -840,13 +915,23 @@ export default function ForecastLab() {
 
         <section className="rounded-xl border border-border bg-card p-5" aria-labelledby="forecast-math-title">
           <h2 id="forecast-math-title" className="font-semibold">Forecast equations and units</h2>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">For zero-based horizon offset <code>h</code>, naive uses <code>ŷ(T+h) = y(T−1)</code>; seasonal naive uses <code>ŷ(T+h) = y(T−m+(h mod m))</code>. Linear trend fits <code>ŷ(t) = a + bt</code> by least squares over training indices only. MAE is the mean absolute error in series units; RMSE is the square root of mean squared error in squared units. sMAPE is <code>mean(200·|y−ŷ|/(|y|+|ŷ|))</code> percent, with a zero contribution for the zero/zero case.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">For zero-based horizon offset <code>h</code>, naive uses <span role="math" aria-label="naive forecast" dangerouslySetInnerHTML={{ __html: equationHtml.naive }} />; seasonal naive uses <span role="math" aria-label="seasonal naive forecast" dangerouslySetInnerHTML={{ __html: equationHtml.seasonal }} />. Linear trend fits <span role="math" aria-label="least squares trend" dangerouslySetInnerHTML={{ __html: equationHtml.trend }} /> over training indices only. <span role="math" aria-label="MAE and RMSE" dangerouslySetInnerHTML={{ __html: equationHtml.mae }} /> (series units). <span role="math" aria-label="symmetric MAPE" dangerouslySetInnerHTML={{ __html: equationHtml.smape }} /> percent, with a zero contribution for the zero/zero case.</p>
           <p className="mt-2 text-xs leading-5 text-muted-foreground">Here, T is the first holdout index, m is the configured seasonal period, and a/b are intercept/slope estimated from the training window. This is one fixed-origin synthetic holdout, not a walk-forward estimate of future performance.</p>
+          <details className="mt-3 rounded-lg border border-border px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium">Derivation (expandable): least-squares slope, seasonal wrap, and why the split must stay chronological</summary>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              The trend slope above is the least-squares solution: minimizing Σ(yₜ−a−bt)² over the training window, setting the partial derivatives to zero gives b = Σ(t−t̄)(yₜ−ȳ)/Σ(t−t̄)² and a = ȳ−b·t̄ — the line through the centroid (t̄,ȳ) whose tilt matches the covariance of time and value. Extrapolation then evaluates that same line at holdout indices, which is exactly why a strong training trend can overshoot when the holdout flattens. Seasonal naive wraps the last observed cycle: offset h reads position T−m+(h mod m), so h=0..m−1 replays the final cycle verbatim and later offsets repeat it — no holdout value ever enters, and a cycle that was atypical costs every horizon. The chronological split is not cosmetic: shuffling would let future observations (including the seasonal phase at each holdout time) leak into training, flattering every method and destroying the forecast semantics — each ŷ(T+h) may only use indices &lt; T. sMAPE&apos;s denominator |y|+|ŷ| makes it symmetric and bounded by 200%, but it is undefined at y=ŷ=0; this lab defines that single term as 0% contribution rather than inventing an epsilon, so a flat zero series scores 0% instead of NaN.
+            </p>
+          </details>
         </section>
 
         <footer className="space-y-2 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
           <p>{result ? result.provenance : "The seeded synthetic series is computed locally."} The forecasting comparison itself uses the unmodified series. The separate detector adds one explicitly labeled positive holdout impulse; no claim is made about real-world anomaly performance. Walk-forward folds, prediction intervals, and imported datasets remain out of scope.</p>
           <p>Reference: <a className="underline underline-offset-4 hover:text-foreground" href="https://scikit-learn.org/1.6/modules/generated/sklearn.model_selection.TimeSeriesSplit.html" target="_blank" rel="noreferrer">scikit-learn 1.6.1 TimeSeriesSplit documentation</a>.</p>
+          <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the main baseline lesson: KaTeX forecast/error formulas, step strip, expandable OLS/seasonal/leakage derivation, chart legend highlighting, SVG + Python recompute exports) · live computation uses only the current browser page. Walk-forward and anomaly sections above are follow-up audits.</p>
+          <nav aria-label="Next concept">
+            <p><span className="font-semibold text-foreground">Next concept:</span> <Link href="/labs/reinforcement" className="font-medium underline underline-offset-2 hover:text-foreground">reinforcement learning</Link> — forecasting predicts the next values; RL chooses actions whose consequences unfold over time.</p>
+          </nav>
         </footer>
       </div>
     </main>
