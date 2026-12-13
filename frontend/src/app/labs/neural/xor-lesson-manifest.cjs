@@ -2,8 +2,8 @@
 module.exports = {
   id: "neural-xor-representation",
   title: "Why a hidden layer can learn XOR",
-  version: "1.0.0",
-  reviewedOn: "2026-11-28",
+  version: "1.1.0",
+  reviewedOn: "2026-12-13",
   context: {
     problem: "XOR assigns class 1 when exactly one of two binary-valued inputs is high. A single straight decision boundary cannot separate its alternating labels.",
     whyItMatters: "This small task makes the role of a learned intermediate representation visible: hidden units transform inputs before the output layer separates them.",
@@ -38,6 +38,7 @@ module.exports = {
   },
   math: {
     equation: "h = tanh(xW₁ + b₁),  z = hW₂ + b₂,  ŷ = σ(z),  L = −[y log(ŷ) + (1−y) log(1−ŷ)]",
+    equationTex: "h=\\tanh(xW_1+b_1),\\qquad z=hW_2+b_2,\\qquad \\hat{y}=\\sigma(z),\\qquad L=-\\left[y\\ln\\hat{y}+(1-y)\\ln(1-\\hat{y})\\right]",
     symbols: [
       { name: "x", description: "A row vector containing the two input features." },
       { name: "W₁, b₁", description: "Trainable input-to-hidden weights and hidden bias." },
@@ -87,4 +88,9 @@ module.exports = {
     { label: "Inspect one sample", description: "Follow a point through the recorded forward pass and gradients.", view: "sample-inspector" },
     { label: "Inspect hidden representation", description: "View actual checkpoint activations and limitations.", view: "representation-debugger" },
   ],
+  nextConcept: {
+    label: "Next: attention and the transformer",
+    description: "The hidden layer here builds one bent representation; attention instead lets each position choose what to mix with, which the transformer microscope makes measurable on a real bounded forward pass.",
+    href: "/labs/transformer",
+  },
 };
