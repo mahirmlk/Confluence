@@ -112,6 +112,7 @@
     "test:discrete-probability-lesson": "node --test tests/discrete-probability-lesson-vis01.test.cjs",
     "test:bayes-lesson": "node --test tests/bayes-lesson-vis01.test.cjs",
     "test:sampling-lesson": "node --test tests/sampling-lesson-vis01.test.cjs",
+    "test:optimization-lesson": "node --test tests/optimization-lesson-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
