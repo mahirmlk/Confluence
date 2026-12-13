@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -64,7 +66,19 @@ function NumberMetric({ label, value, description }: { label: string; value: str
   );
 }
 
-function HeatmapPlot({ result }: { result: MultivariableInspection }) {
+const POLY2_TEX = "f(x,y) = ax^2 + bxy + cy^2 + dx + ey";
+const GRAD_TEX = "\\nabla f = \\begin{pmatrix} \\partial f/\\partial x \\\\ \\partial f/\\partial y \\end{pmatrix} = \\begin{pmatrix} 2ax + by + d \\\\ bx + 2cy + e \\end{pmatrix}";
+const HESS_TEX = "H = \\begin{pmatrix} 2a & b \\\\ b & 2c \\end{pmatrix},\\qquad D_f u = \\nabla f \\cdot u";
+const TAYLOR_TEX = "f(p+h) \\approx f(p) + \\nabla f(p)\\cdot h + \\tfrac{1}{2} h^{\\top} H h";
+
+type PlotElement = "heatmap" | "gradient" | "direction" | "stationary" | "point";
+
+function HeatmapPlot({ result, activeElement, onToggleElement }: {
+  result: MultivariableInspection;
+  activeElement: PlotElement | null;
+  onToggleElement: (element: PlotElement) => void;
+}) {
+  const opacityFor = (element: PlotElement) => (activeElement === null || activeElement === element ? 1 : 0.15);
   const values = result.samples.map((sample) => sample[2]);
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -78,7 +92,7 @@ function HeatmapPlot({ result }: { result: MultivariableInspection }) {
   return (
     <figure aria-labelledby="heat-caption">
       <div className="overflow-hidden rounded-lg border border-border bg-background">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="heat-title heat-desc">
+        <svg id="multivariable-heatmap-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="heat-title heat-desc">
           <title id="heat-title">Function value heatmap with gradient and direction arrows</title>
           <desc id="heat-desc">Each cell color shows f(x, y) on an 11 by 11 grid over [-3, 3] squared, scaled between the grid minimum and maximum (both labeled in the table). The amber arrow is the gradient, the violet arrow the chosen direction; the ring marks the stationary point when one exists.</desc>
           <rect width={WIDTH} height={HEIGHT} fill="var(--background)" />
@@ -94,22 +108,24 @@ function HeatmapPlot({ result }: { result: MultivariableInspection }) {
                 width={cell - 1}
                 height={cell - 1}
                 fill={`rgba(37, 99, 235, ${(0.08 + t * 0.8).toFixed(3)})`}
+                opacity={opacityFor("heatmap")}
               />
             );
           })}
-          <line x1={pointX} y1={pointY} x2={pointX + result.direction[0] * 34} y2={pointY - result.direction[1] * 34} stroke="#7c3aed" strokeWidth="2.5" />
-          <line x1={pointX} y1={pointY} x2={pointX + result.gradient[0] * gradScale} y2={pointY - result.gradient[1] * gradScale} stroke="#d97706" strokeWidth="2.5" />
+          <line x1={pointX} y1={pointY} x2={pointX + result.direction[0] * 34} y2={pointY - result.direction[1] * 34} stroke="#7c3aed" strokeWidth="2.5" opacity={opacityFor("direction")} />
+          <line x1={pointX} y1={pointY} x2={pointX + result.gradient[0] * gradScale} y2={pointY - result.gradient[1] * gradScale} stroke="#d97706" strokeWidth="2.5" opacity={opacityFor("gradient")} />
           {result.stationaryPoint && (
-            <circle cx={gridLeft + ((result.stationaryPoint[0] + EXTENT) / (2 * EXTENT)) * (WIDTH - 16)} cy={gridTop + ((EXTENT - result.stationaryPoint[1]) / (2 * EXTENT)) * (HEIGHT - 16)} r="7" fill="none" stroke="#15803d" strokeWidth="2" />
+            <circle cx={gridLeft + ((result.stationaryPoint[0] + EXTENT) / (2 * EXTENT)) * (WIDTH - 16)} cy={gridTop + ((EXTENT - result.stationaryPoint[1]) / (2 * EXTENT)) * (HEIGHT - 16)} r="7" fill="none" stroke="#15803d" strokeWidth="2" opacity={opacityFor("stationary")} />
           )}
-          <circle cx={pointX} cy={pointY} r="4.5" fill="#111827" stroke="#fff" strokeWidth="1.5" />
+          <circle cx={pointX} cy={pointY} r="4.5" fill="#111827" stroke="#fff" strokeWidth="1.5" opacity={opacityFor("point")} />
         </svg>
       </div>
       <figcaption id="heat-caption" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>Cell colour: f from {min.toFixed(2)} (pale) to {max.toFixed(2)} (deep blue)</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-amber-600" />gradient ∇f</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-violet-600" />direction θ</span>
-        {result.stationaryPoint && <span><span className="mr-1 inline-block h-2 w-2 rounded-full border-2 border-green-700" />stationary point</span>}
+        <button type="button" aria-pressed={activeElement === "heatmap"} onClick={() => onToggleElement("heatmap")} className={`inline-flex items-center rounded px-1 ${activeElement === "heatmap" ? "bg-primary/10" : ""}`}>Cell colour: f from {min.toFixed(2)} (pale) to {max.toFixed(2)} (deep blue)</button>
+        <button type="button" aria-pressed={activeElement === "gradient"} onClick={() => onToggleElement("gradient")} className={`inline-flex items-center rounded px-1 ${activeElement === "gradient" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-amber-600" />gradient ∇f</button>
+        <button type="button" aria-pressed={activeElement === "direction"} onClick={() => onToggleElement("direction")} className={`inline-flex items-center rounded px-1 ${activeElement === "direction" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t-2 border-violet-600" />direction θ</button>
+        {result.stationaryPoint && <button type="button" aria-pressed={activeElement === "stationary"} onClick={() => onToggleElement("stationary")} className={`inline-flex items-center rounded px-1 ${activeElement === "stationary" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full border-2 border-green-700" />stationary point</button>}
+        <button type="button" aria-pressed={activeElement === "point"} onClick={() => onToggleElement("point")} className={`inline-flex items-center rounded px-1 ${activeElement === "point" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-slate-800" />evaluation point</button>
       </figcaption>
     </figure>
   );
@@ -125,6 +141,16 @@ export function MultivariableLesson() {
   const [y, setY] = useState(PRESETS.bowl.y);
   const [thetaDeg, setThetaDeg] = useState(PRESETS.bowl.thetaDeg);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [activeElement, setActiveElement] = useState<PlotElement | null>(null);
+  const [prediction, setPrediction] = useState<"local-min" | "local-max" | "saddle" | "degenerate" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleElement = (element: PlotElement) => setActiveElement((current) => (current === element ? null : element));
+  const equationHtml = useMemo(() => ({
+    poly: katex.renderToString(POLY2_TEX, { throwOnError: false }),
+    grad: katex.renderToString(GRAD_TEX, { throwOnError: false }),
+    hess: katex.renderToString(HESS_TEX, { throwOnError: false }),
+    taylor: katex.renderToString(TAYLOR_TEX, { throwOnError: false }),
+  }), []);
   const [computedResult, setComputedResult] = useState<MultivariableInspection | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
@@ -183,12 +209,46 @@ export function MultivariableLesson() {
     ? Math.hypot(x - result.stationaryPoint[0], y - result.stationaryPoint[1])
     : null;
   const challengePassed = Boolean(result && stationaryDistance !== null && stationaryDistance <= 0.3);
+  const predictionPassed = prediction !== null && result !== null && prediction === result.classification;
   const choosePreset = (preset: Preset) => {
     const next = PRESETS[preset];
     setA(next.a); setB(next.b); setC(next.c); setD(next.d); setE(next.e); setX(next.x); setY(next.y); setThetaDeg(next.thetaDeg);
     setChallengeChecked(false);
+    setPredictionChecked(false);
   };
-  const touch = () => setChallengeChecked(false);
+  const touch = () => { setChallengeChecked(false); setPredictionChecked(false); };
+  const downloadText = (filename: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportFigure = () => {
+    const svg = document.getElementById("multivariable-heatmap-svg");
+    if (!svg) return;
+    downloadText("multivariable-heatmap.svg", new XMLSerializer().serializeToString(svg), "image/svg+xml;charset=utf-8");
+  };
+  const exportPython = () => {
+    if (!result) return;
+    downloadText("multivariable-recompute.py", [
+      "# Recompute the current lesson surface with NumPy and compare with the lesson readouts.",
+      "import numpy as np",
+      "",
+      `a, b, c, d, e = ${a}, ${b}, ${c}, ${d}, ${e}`,
+      `x, y, theta_deg = ${x}, ${y}, ${thetaDeg}`,
+      "f = a*x*x + b*x*y + c*y*y + d*x + e*y",
+      "grad = np.array([2*a*x + b*y + d, b*x + 2*c*y + e], dtype=float)",
+      "H = np.array([[2*a, b], [b, 2*c]], dtype=float)",
+      "u = np.array([np.cos(np.deg2rad(theta_deg)), np.sin(np.deg2rad(theta_deg))])",
+      `print(f"f={f:.4f} (lesson computed: ${result.fx.toFixed(4)})")`,
+      `print(f"gradient={grad} (lesson computed: ({result.gradient[0].toFixed(4)}, {result.gradient[1].toFixed(4)}))")`,
+      `print(f"directional derivative={grad @ u:.4f} (lesson computed: ${result.directionalDerivative.toFixed(4)})")`,
+      `print(f"Hessian det={np.linalg.det(H):.4f} (lesson computed: ${result.hessianDeterminant.toFixed(4)}, classification: ${result.classification})")`,
+      "",
+    ].join("\n"), "text/x-python;charset=utf-8");
+  };
 
   const slider = (label: string, value: number, min: number, max: number, step: number, onChange: (next: number) => void) => (
     <label className="block text-sm">
@@ -213,6 +273,29 @@ export function MultivariableLesson() {
         <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
           Each partial derivative is the single-variable slope along one axis, holding the other fixed — readable off the heatmap rows and columns. The gradient arrow combines them into the true uphill direction, and its magnitude tells you how much room is left to climb. When both partials vanish you are stationary, but only the Hessian can tell a valley floor from a mountain pass. Predict first: on the saddle preset, which way is up?
         </p>
+      </section>
+
+      <section className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you drag</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          Classify the stationary point of the surface currently shown (a={a}, b={b}, c={c}) before looking at the verdict: is it a local minimum, local maximum, saddle, or degenerate? The Hessian determinant sign decides — check your call against the computed classification. Changing any slider resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Stationary point classification prediction">
+          {(["local-min", "local-max", "saddle", "degenerate"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-primary/10" : ""}`}>{option}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && (
+          <p role="status" className="mt-2 text-sm">{predictionPassed
+            ? `Correct: det(H) = ${result.hessianDeterminant.toFixed(4)} with H₁₁ = ${result.hessian[0][0]} classifies this stationary point as ${result.classification}.`
+            : `Not this time: det(H) = ${result.hessianDeterminant.toFixed(4)}, H₁₁ = ${result.hessian[0][0]} — the computed classification is ${result.classification}. Sign of det(H) first, then H₁₁.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Set the surface and point</strong> — drag coefficients or (x, y); the worker recomputes partials, Hessian and classification.</li>
+          <li><strong className="text-foreground">2. Read gradient vs Hessian</strong> — gradient norm says how far from stationary; det(H) signs say what kind of point awaits.</li>
+          <li><strong className="text-foreground">3. Inspect and challenge</strong> — open the formulas for derivations, then park on the stationary point below.</li>
+        </ol>
       </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -260,7 +343,7 @@ export function MultivariableLesson() {
             <p className="mt-1 text-sm text-muted-foreground">Live local computation · f(x, y) = a·x² + b·xy + c·y² + d·x + e·y.</p>
             {result && runMeta && <p className="mt-1 break-all text-xs text-muted-foreground">{runMeta.source} · run {runMeta.runId} · completed {runMeta.completedAt}</p>}
             {result ? <>
-            <div className="mt-4"><HeatmapPlot result={result} /></div>
+            <div className="mt-4"><HeatmapPlot result={result} activeElement={activeElement} onToggleElement={toggleElement} /></div>
             <dl className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               <NumberMetric label="f(x, y)" value={result.fx.toFixed(4)} description={`At (${result.x.toFixed(2)}, ${result.y.toFixed(2)}).`} />
               <NumberMetric label="∂f/∂x" value={result.gradient[0].toFixed(4)} description={`Finite-difference check ${result.fdPartialX.toFixed(4)}.`} />
@@ -271,6 +354,12 @@ export function MultivariableLesson() {
               <NumberMetric label={`Directional derivative θ=${thetaDeg}°`} value={result.directionalDerivative.toFixed(4)} description="∇f · u for unit direction u = (cos θ, sin θ)." />
               <NumberMetric label="Gradient norm" value={result.gradientNorm.toFixed(4)} description="Steepest-ascent rate; zero exactly at stationary points." />
             </dl>
+            {result && !isComputing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={exportFigure} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export figure (SVG)</button>
+                <button type="button" onClick={exportPython} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export Python</button>
+              </div>
+            )}
             {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Multivariable calculus" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: runMeta.runId,
               module_id: "multivariable-calculus",
@@ -297,9 +386,15 @@ export function MultivariableLesson() {
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p>Partials: <span className="font-mono text-foreground">∂f/∂x = 2ax + by + d</span>, <span className="font-mono text-foreground">∂f/∂y = bx + 2cy + e</span> — the cross-term b·xy contributes to both. Hessian <span className="font-mono text-foreground">H = [[2a, b], [b, 2c]]</span> is constant for a quadratic.</p>
+              <p>Surface: <span role="math" aria-label="quadratic surface" dangerouslySetInnerHTML={{ __html: equationHtml.poly }} />. Partials and Hessian: <span role="math" aria-label="gradient and Hessian" dangerouslySetInnerHTML={{ __html: equationHtml.grad }} /> and <span role="math" aria-label="Hessian matrix and directional derivative" dangerouslySetInnerHTML={{ __html: equationHtml.hess }} /> — the cross-term b·xy contributes to both partials, and H is constant for a quadratic.</p>
               <p>Classification: det(H) &gt; 0 with H₁₁ &gt; 0 → local min; det(H) &gt; 0 with H₁₁ &lt; 0 → local max; det(H) &lt; 0 → saddle; det(H) = 0 → degenerate (second-order test inconclusive — here reported honestly instead of guessed).</p>
               <p>Directional derivative along unit u is ∇f·u, maximized at θ aligned with ∇f (value = ‖∇f‖) and zero perpendicular to it. Finite-difference checks use central differences with ε = 1e-6 on each partial separately.</p>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): steepest ascent and the Hessian verdict</summary>
+                <p className="mt-2 text-xs leading-5">
+                  Along a unit direction u, the rate of change is ∇f·u. By Cauchy–Schwarz, ∇f·u ≤ ‖∇f‖·‖u‖ = ‖∇f‖, with equality exactly when u is parallel to ∇f — so the gradient is the steepest-ascent direction and its norm the best achievable rate. At a stationary point (∇f = 0) the sign of change is decided by the quadratic term of Taylor&apos;s expansion, <span role="math" aria-label="Taylor expansion" dangerouslySetInnerHTML={{ __html: equationHtml.taylor }} />: if H is positive definite (det &gt; 0, H₁₁ &gt; 0) every direction curves up (local min); negative definite reverses (local max); indefinite (det &lt; 0) means some directions curve up and others down (saddle); det = 0 leaves higher-order terms in charge — degenerate, honestly reported rather than guessed.
+                </p>
+              </details>
               <p>Coefficients and point bounded to [−3, 3]; the heatmap shows exact f on an 11×11 grid from −3 to 3, colour-scaled between grid min/max (labeled). Jacobian/Hessian structure generalizes: for vector outputs the gradient becomes a Jacobian matrix, the direct ancestor of backprop&apos;s Jacobian products.</p>
             </div>
           </details>
@@ -312,7 +407,7 @@ export function MultivariableLesson() {
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.minimize.html" target="_blank" rel="noreferrer">SciPy minimize reference</a> — where Hessian classification meets practice.</li>
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://numpy.org/doc/stable/reference/generated/numpy.linalg.det.html" target="_blank" rel="noreferrer">NumPy det reference</a> — determinant sign conventions used in the classification.</li>
         </ul>
-        <p>Content v1.0.0 · reviewed 11 Dec 2026 · live computation uses only the current browser page. Next: the optimization lesson races GD/momentum/Adam down exactly this kind of valley.</p>
+        <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX formulas, classification prediction, step strip, expandable steepest-ascent/Taylor derivation, plot highlighting, figure/Python export) · live computation uses only the current browser page. Next: the optimization lesson races GD/momentum/Adam down exactly this kind of valley.</p>
         <p>
           <Link href="/labs/foundations/derivatives" className="underline underline-offset-4 hover:text-foreground">← Derivatives and calculus</Link>
           {" · "}
