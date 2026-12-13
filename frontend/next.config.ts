@@ -39,6 +39,9 @@ const workerCspHeader = `
 const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: projectRoot,
+  // pnpm Phase 2 (leaf batch): app + worker bundles import these
+  // workspace packages directly from their TypeScript/ESM sources.
+  transpilePackages: ["@confluence/math-core", "@confluence/retrieval-core", "@confluence/forecast-core"],
   turbopack: { root: projectRoot },
   headers: async () => [
     {

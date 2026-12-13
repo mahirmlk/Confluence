@@ -12,7 +12,7 @@ import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import {
   BINOMIAL_LIMITS,
   type BinomialInspection,
-} from "@/lib/math/binomial-core.mjs";
+} from "@confluence/math-core/binomial-core";
 
 type Preset = "binomial-default" | "fair-coin" | "rare-event";
 

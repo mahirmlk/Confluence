@@ -4,15 +4,15 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { assembleContext, buildChunkIndex, countByteTokens, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph } from "@/lib/retrieval/core.mjs";
-import { corpus, guidedQueries } from "@/lib/retrieval/corpus.mjs";
+import { assembleContext, buildChunkIndex, countByteTokens, evaluateRetrieval, getIndexStats, retrieveMultiQuery, searchBM25, traverseCuratedGraph } from "@confluence/retrieval-core/core";
+import { corpus, guidedQueries } from "@confluence/retrieval-core/corpus";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ExperimentEvent } from "@/lib/compute/worker-contract";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
-import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "@/lib/retrieval/experiment.mjs";
+import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "@confluence/retrieval-core/experiment";
 import { RerankAnswerSection } from "./RerankAnswerSection";
 
 type RetrievalComputation = {

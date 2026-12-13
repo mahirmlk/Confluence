@@ -13,7 +13,7 @@ import {
   OPTIMIZATION_LIMITS,
   OPTIMIZATION_METHODS,
   type OptimizationInspection,
-} from "@/lib/math/optimization-core.mjs";
+} from "@confluence/math-core/optimization-core";
 
 type Preset = "ill-conditioned" | "round-bowl" | "gentle";
 

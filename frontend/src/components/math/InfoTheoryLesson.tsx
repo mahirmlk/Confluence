@@ -12,7 +12,7 @@ import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
 import {
   INFO_THEORY_LIMITS,
   type InfoTheoryInspection,
-} from "@/lib/math/info-theory-core.mjs";
+} from "@confluence/math-core/info-theory-core";
 
 type Preset = "asymmetric" | "identical" | "peaked-vs-flat" | "disjoint";
 

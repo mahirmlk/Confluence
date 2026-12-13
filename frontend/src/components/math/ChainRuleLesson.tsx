@@ -13,7 +13,7 @@ import {
   CHAIN_RULE_ACTIVATIONS,
   CHAIN_RULE_LIMITS,
   type ChainRuleInspection,
-} from "@/lib/math/chain-rule-core.mjs";
+} from "@confluence/math-core/chain-rule-core";
 
 type Preset = "identity-fit" | "sigmoid-fit" | "dead-relu";
 

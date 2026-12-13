@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { buildChunkIndex, searchBM25 } from "@/lib/retrieval/core.mjs";
-import { corpus, guidedQueries } from "@/lib/retrieval/corpus.mjs";
+import { buildChunkIndex, searchBM25 } from "@confluence/retrieval-core/core";
+import { corpus, guidedQueries } from "@confluence/retrieval-core/corpus";
 import {
   composeExtractiveAnswer,
   evaluateReranking,
   rerankCandidates,
-} from "@/lib/retrieval/rerank-answer.mjs";
+} from "@confluence/retrieval-core/rerank-answer";
 
 const RERANK_TEX = "\\mathrm{rerank}=0.65\\left(0.5\\,\\mathrm{coverage}+0.3\\,\\mathrm{phrase}+0.2\\,\\mathrm{proximity}\\right)+0.35\\,\\mathrm{BM25}_{\\mathrm{norm}}";
 const PROXIMITY_TEX = "\\mathrm{proximity}=\\frac{1}{1+\\ln\\left(1+\\mathrm{span}/100\\right)}";
