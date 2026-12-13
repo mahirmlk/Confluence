@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -11,6 +13,10 @@ import {
   type FlowMatchingOptions,
   type FlowMatchingResult,
 } from "./flow-core.mjs";
+
+const INTERP_TEX = "x_t=(1-t)x_0+t\\,x_1";
+const VEL_TEX = "v(x,t)=\\mathbb{E}[x_1-x_0\\mid x_t=x]";
+const POST_TEX = "p(k\\mid x_t)\\propto w_k\\,\\mathcal{N}(x_t;\\,t\\mu_k,\\,s^2I),\\qquad s^2=(1-t)^2+t^2\\sigma^2";
 
 const WIDTH = 440;
 const HEIGHT = 360;
@@ -72,13 +78,30 @@ function FlowPlot({
   stepIndex: number;
   showField: boolean;
 }) {
+  const [activeGroup, setActiveGroup] = useState<"particles" | "trajectories" | "targets" | "field" | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const exportFigureSvg = () => {
+    const node = svgRef.current;
+    if (!node) return;
+    const clone = node.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(WIDTH));
+    clone.setAttribute("height", String(HEIGHT));
+    const text = new XMLSerializer().serializeToString(clone);
+    const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "flow-matching-plot.svg";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   const ticks = [-3, -2, -1, 1, 2, 3];
   const atStep = result.trajectories.map((path) => path[Math.min(stepIndex, path.length - 1)]);
 
   return (
     <figure className="min-w-0" aria-labelledby="flow-plot-caption">
       <div className="overflow-hidden rounded-lg border border-border bg-background">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="flow-plot-title flow-plot-description">
+        <svg ref={svgRef} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-auto w-full" role="img" aria-labelledby="flow-plot-title flow-plot-description">
           <title id="flow-plot-title">Particles transported by the flow-matching velocity field</title>
           <desc id="flow-plot-description">
             Grey curves are the first {result.trajectories.length} particle trajectories up to the selected step. Blue dots are those particles now. Faint arrows show the analytic velocity field at t = 0.5, scaled for visibility; the window is fixed at ±3.5 so fast points may leave it.
@@ -97,7 +120,7 @@ function FlowPlot({
           <text x={WIDTH - 12} y={CENTER_Y - 8} textAnchor="end" className="fill-muted-foreground" fontSize="9">x₁ (dimensionless)</text>
           <text x={CENTER_X + 10} y={16} className="fill-muted-foreground" fontSize="9">x₂ (dimensionless)</text>
           {result.target.means.map((mean, index) => (
-            <g key={index}>
+            <g key={index} opacity={activeGroup === null || activeGroup === "targets" ? 1 : 0.12}>
               <circle cx={toX(mean[0])} cy={toY(mean[1])} r={result.target.sigma * SCALE} fill="none" stroke="#15803d" strokeWidth="1.5" strokeDasharray="4 3" />
               <circle cx={toX(mean[0])} cy={toY(mean[1])} r="3" fill="#15803d" />
             </g>
@@ -115,7 +138,7 @@ function FlowPlot({
                 y2={toY(point[1] + velocity[1] * scale)}
                 stroke="#94a3b8"
                 strokeWidth="1.2"
-                opacity="0.55"
+                opacity={activeGroup === null || activeGroup === "field" ? 0.55 : 0.08}
               />
             );
           })}
@@ -126,19 +149,20 @@ function FlowPlot({
               fill="none"
               stroke="#64748b"
               strokeWidth="1"
-              opacity="0.45"
+              opacity={activeGroup === null || activeGroup === "trajectories" ? 0.45 : 0.08}
             />
           ))}
           {atStep.map((point, index) => (
-            <circle key={index} cx={toX(point[0])} cy={toY(point[1])} r="3" fill="#2563eb" />
+            <circle key={index} cx={toX(point[0])} cy={toY(point[1])} r="3" fill="#2563eb" opacity={activeGroup === null || activeGroup === "particles" ? 1 : 0.15} />
           ))}
         </svg>
       </div>
-      <figcaption id="flow-plot-caption" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />particles at selected step (first {result.trajectories.length} shown)</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t border-slate-500" />trajectories</span>
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full border border-green-700" />target components (σ = {result.target.sigma})</span>
-        <span><span className="mr-1 inline-block h-0 w-3 border-t border-slate-400" />velocity field at t = 0.5 (×0.35)</span>
+      <figcaption id="flow-plot-caption" className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+        <button type="button" aria-pressed={activeGroup === "particles"} onClick={() => setActiveGroup((current) => (current === "particles" ? null : "particles"))} className={`inline-flex items-center rounded px-1 ${activeGroup === "particles" ? "bg-secondary text-foreground" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />particles at selected step (first {result.trajectories.length} shown)</button>
+        <button type="button" aria-pressed={activeGroup === "trajectories"} onClick={() => setActiveGroup((current) => (current === "trajectories" ? null : "trajectories"))} className={`inline-flex items-center rounded px-1 ${activeGroup === "trajectories" ? "bg-secondary text-foreground" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t border-slate-500" />trajectories</button>
+        <button type="button" aria-pressed={activeGroup === "targets"} onClick={() => setActiveGroup((current) => (current === "targets" ? null : "targets"))} className={`inline-flex items-center rounded px-1 ${activeGroup === "targets" ? "bg-secondary text-foreground" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full border border-green-700" />target components (σ = {result.target.sigma})</button>
+        <button type="button" aria-pressed={activeGroup === "field"} onClick={() => setActiveGroup((current) => (current === "field" ? null : "field"))} className={`inline-flex items-center rounded px-1 ${activeGroup === "field" ? "bg-secondary text-foreground" : ""}`}><span className="mr-1 inline-block h-0 w-3 border-t border-slate-400" />velocity field at t = 0.5 (×0.35)</button>
+        <button type="button" onClick={exportFigureSvg} className="rounded border border-border px-2 py-1 hover:bg-secondary">Export figure SVG</button>
       </figcaption>
     </figure>
   );
@@ -154,6 +178,8 @@ export function FlowMatchingSection() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [showField, setShowField] = useState(true);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [prediction, setPrediction] = useState<"tight" | "mid" | "loose" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [computedResult, setComputedResult] = useState<FlowMatchingResult | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
@@ -187,6 +213,7 @@ export function FlowMatchingSection() {
     setStepIndex(0);
     setIsPlaying(false);
     setChallengeChecked(false);
+    setPredictionChecked(false);
     const request: FlowMatchingOptions = JSON.parse(submittedKey) as FlowMatchingOptions;
     const timer = window.setTimeout(() => {
       if (disposed) return;
@@ -248,6 +275,46 @@ export function FlowMatchingSection() {
   ) : null;
   const challengePassed = Boolean(result && method === "midpoint" && steps <= 12 && stdError !== null && stdError <= 0.12);
 
+  const equationHtml = useMemo(() => ({
+    interp: katex.renderToString(INTERP_TEX, { throwOnError: false }),
+    vel: katex.renderToString(VEL_TEX, { throwOnError: false }),
+    post: katex.renderToString(POST_TEX, { throwOnError: false }),
+  }), []);
+  const actualStdBand: "tight" | "mid" | "loose" | null = stdError === null ? null
+    : stdError <= 0.12 ? "tight" : stdError <= 0.3 ? "mid" : "loose";
+  const exportPython = () => {
+    if (!result) return;
+    const probe = result.trajectories[0]?.[Math.min(stepIndex, steps)] ?? [0, 0];
+    const lines = [
+      "# Recompute summary errors and the posterior velocity at the probe particle in plain Python.",
+      "import math",
+      `means = [${result.target.means.map((m) => `[${m.map((v) => v.toFixed(4)).join(", ")}]`).join(", ")}]`,
+      `weights = [${result.target.weights.map((v) => v.toFixed(4)).join(", ")}]`,
+      `sigma = ${result.target.sigma}`,
+      `t = ${stepIndex} / ${steps}`,
+      `x = [${probe.map((v) => v.toFixed(6)).join(", ")}]`,
+      "s2 = (1 - t) ** 2 + t ** 2 * sigma ** 2",
+      "g = (t * sigma ** 2 - (1 - t)) / s2",
+      "post = []",
+      "for w, mu in zip(weights, means):",
+      "    d2 = sum((a - t * b) ** 2 for a, b in zip(x, mu))",
+      "    post.append(w * math.exp(-d2 / (2 * s2)))",
+      "total = sum(post); post = [p / total for p in post]",
+      "vel = [sum(post[k] * (means[k][d] + g * (x[d] - t * means[k][d])) for k in range(len(means))) for d in range(2)]",
+      `print(f"posterior velocity at probe (t={stepIndex}/{steps}) recomputed=({vel[0]:.4f}, {vel[1]:.4f})")`,
+      `final_mean = [${result.finalSummary.mean.map((v) => v.toFixed(4)).join(", ")}]`,
+      `target_mean = [${result.targetSummary.mean.map((v) => v.toFixed(4)).join(", ")}]`,
+      `print(f"mean error recomputed={math.hypot(final_mean[0] - target_mean[0], final_mean[1] - target_mean[1]):.4f} lesson computed: {meanError?.toFixed(4)}")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "flow-matching-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
   const exportEvidence = () => {
     if (!result || !runMeta) return;
     const payload = {
@@ -276,8 +343,31 @@ export function FlowMatchingSection() {
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Generative models · flow matching</p>
       <h2 id="flow-heading" className="mt-2 text-xl font-semibold">Flow matching: transport particles along a learned-style velocity field</h2>
       <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
-        Flow matching draws a straight bridge between noise and data: each particle travels along <span className="font-mono text-foreground">x<sub>t</sub> = (1−t)x₀ + t·x₁</span>, and the model learns the average velocity along that bridge. Here the bridge target is a declared Gaussian mixture, so the exact average velocity <span className="font-mono text-foreground">v(x, t) = E[x₁−x₀ | x<sub>t</sub> = x]</span> is computable in closed form — no network is trained, and the plot never pretends otherwise. Predict first: at t = 0, is the average velocity pointing toward the data mean, or away from each noisy start?
+        Flow matching draws a straight bridge between noise and data: each particle travels along <span role="math" aria-label="linear interpolant" dangerouslySetInnerHTML={{ __html: equationHtml.interp }} />, and the model learns the average velocity along that bridge. Here the bridge target is a declared Gaussian mixture, so the exact average velocity <span role="math" aria-label="average velocity" dangerouslySetInnerHTML={{ __html: equationHtml.vel }} /> is computable in closed form — no network is trained, and the plot never pretends otherwise.
       </p>
+
+      <div className="mt-4 rounded-lg border border-border bg-background p-4" aria-labelledby="flow-predict-title">
+        <h3 id="flow-predict-title" className="text-sm font-semibold">Predict before you integrate</h3>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          For the current target, particles, steps, integrator, and seed, predict the spread-error band (final σ vs theoretical σ): at most 0.12, 0.12–0.3, or above 0.3. The check grades against the measured spread error in the evidence panel. Changing any control starts a fresh run and resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Spread error prediction">
+          {([["tight", "spread error ≤ 0.12"], ["mid", "0.12–0.3"], ["loose", "> 0.3"]] as const).map(([option, label]) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-secondary" : ""}`}>{label}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result || stdError === null} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && stdError !== null && actualStdBand && (
+          <p role="status" className="mt-2 text-sm">{prediction === actualStdBand
+            ? `Correct: measured spread error is ${stdError.toFixed(4)} with ${method} at ${steps} steps.`
+            : `Not this time: measured spread error is ${stdError.toFixed(4)} with ${method} at ${steps} steps. Try the computed challenge below — midpoint RK2 often holds accuracy at far fewer steps.`}</p>
+        )}
+        <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Draw the bridge</strong> — straight interpolant from noise x₀ to mixture data x₁.</li>
+          <li><strong className="text-foreground">2. Integrate the field</strong> — Euler or midpoint RK2 on the exact posterior velocity.</li>
+          <li><strong className="text-foreground">3. Compare summaries</strong> — final vs theoretical mean/spread over all particles.</li>
+        </ol>
+      </div>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="text-sm">
@@ -394,6 +484,9 @@ export function FlowMatchingSection() {
               </div>
               <button type="button" onClick={exportEvidence} className="mt-4 rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 Download JSON evidence
+              </button>{" "}
+              <button type="button" onClick={exportPython} className="mt-4 rounded-lg border border-border px-3 py-2 text-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                Export Python
               </button>
             </>
           ) : <p className="mt-3 text-sm text-muted-foreground">{isComputing ? "Computing…" : computeError || "Waiting for a local result."}</p>}
@@ -417,9 +510,17 @@ export function FlowMatchingSection() {
       <details className="mt-5 rounded-lg border border-border bg-background p-4">
         <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas, assumptions and limitations</summary>
         <div className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground">
-          <p>Interpolant: <span className="font-mono text-foreground">x<sub>t</sub> = (1−t)x₀ + t·x₁</span> with <span className="font-mono text-foreground">x₀ ~ N(0, I)</span>. The conditional velocity along a bridge is <span className="font-mono text-foreground">u = x₁ − x₀</span>; flow matching trains a model to regress <span className="font-mono text-foreground">E[u | x<sub>t</sub>]</span>. Because each target component is Gaussian, that expectation is exact here: with component variance multiplier <span className="font-mono text-foreground">s² = (1−t)² + t²σ²</span> and gain <span className="font-mono text-foreground">g = (tσ² − (1−t))/s²</span>, component k contributes <span className="font-mono text-foreground">μ<sub>k</sub> + g·(x − t·μ<sub>k</sub>)</span>, weighted by the posterior <span className="font-mono text-foreground">p(k|x<sub>t</sub>) ∝ w<sub>k</sub>·N(x<sub>t</sub>; t·μ<sub>k</sub>, s²I)</span>.</p>
+          <p>Interpolant: <span role="math" aria-label="linear interpolant" dangerouslySetInnerHTML={{ __html: equationHtml.interp }} /> with <span className="font-mono text-foreground">x₀ ~ N(0, I)</span>. The conditional velocity along a bridge is <span className="font-mono text-foreground">u = x₁ − x₀</span>; flow matching trains a model to regress <span role="math" aria-label="average velocity" dangerouslySetInnerHTML={{ __html: equationHtml.vel }} />. Because each target component is Gaussian, that expectation is exact here: with component variance multiplier <span className="font-mono text-foreground">s² = (1−t)² + t²σ²</span> and gain <span className="font-mono text-foreground">g = (tσ² − (1−t))/s²</span>, component k contributes <span className="font-mono text-foreground">μ<sub>k</sub> + g·(x − t·μ<sub>k</sub>)</span>, weighted by the posterior <span role="math" aria-label="component posterior" dangerouslySetInnerHTML={{ __html: equationHtml.post }} />.</p>
           <p>Integration is explicit Euler or midpoint RK2 on that field. This section does not train a neural velocity network, condition on text, or generate images; it isolates the transport mathematics that learned flow models approximate. Unlike diffusion, there is no forward noising Markov chain and no score function — particles follow an ordinary differential equation.</p>
           <p>Seeded Box–Muller normals use the same deterministic generator as the diffusion lab above. Changing any control starts a fresh worker run; scrubbing the step slider only replays stored trajectories and never recomputes or invents intermediate states. The plot window is fixed at ±3.5.</p>
+        </div>
+      </details>
+
+      <details className="mt-3 rounded-lg border border-border bg-background p-4">
+        <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Derivation (expandable): exact velocity by Gaussian conditioning, and integrator error orders</summary>
+        <div className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground">
+          <p>Condition on component k: x₁|k is Gaussian with mean μ<sub>k</sub> and variance σ²I, and x₀ is standard normal independent of it. The interpolant x<sub>t</sub>=(1−t)x₀+t·x₁ is then jointly Gaussian with x₁, so E[x₁|x<sub>t</sub>=x,k] is the Gaussian conditioning formula — affine in x with gain g=(tσ²−(1−t))/s² and offset μ<sub>k</sub>+(−t·g)μ<sub>k</sub>, exactly the per-component contribution above (since E[x₁−x₀|x<sub>t</sub>,k] = E[x₁|x<sub>t</sub>,k]·(1/(1−t))−… reduces to μ<sub>k</sub>+g(x−tμ<sub>k</sub>) after combining with the x₀ term). Mixing over k with posterior responsibilities p(k|x<sub>t</sub>) gives the exact average velocity — no network approximation anywhere in this section.</p>
+          <p>Integrating that ODE field with explicit Euler has local error O(h²) and global error O(h); midpoint RK2 (evaluate at the midpoint, step with that slope) has local O(h³) and global O(h²). That order gap is measurable here: at equal step counts the midpoint spread error is typically several times smaller, which is exactly what the computed challenge checks (≤0.12 with midpoint at ≤12 steps). Scrubbing the step slider only replays stored trajectories — intermediate states are never recomputed or interpolated by the UI.</p>
         </div>
       </details>
 
@@ -429,7 +530,7 @@ export function FlowMatchingSection() {
           <li><a className="underline underline-offset-4" href="https://arxiv.org/abs/2210.02747" target="_blank" rel="noreferrer">Lipman et al. (2023), Flow Matching for Generative Modeling</a> — conditional flow matching objective.</li>
           <li><a className="underline underline-offset-4" href="https://arxiv.org/abs/2209.03003" target="_blank" rel="noreferrer">Liu, Gong &amp; Liu (2023), Flow Straight and Fast</a> — straight interpolant paths.</li>
         </ul>
-        <p className="mt-2">Content v1.0.0 · reviewed 10 Dec 2026 · deterministic simulation badge applies: states are computed by integrating the declared analytic field, not sampled from a trained model.</p>
+        <p className="mt-2">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the flow-matching subsection: KaTeX interpolant/velocity/posterior formulas, spread-error-band prediction, step strip, expandable conditioning/integrator derivation, plot group highlighting, SVG + Python exports) · deterministic simulation badge applies: states are computed by integrating the declared analytic field, not sampled from a trained model. Next in this lab: VAE/GAN sections below (follow-up audits).</p>
       </footer>
     </section>
   );
