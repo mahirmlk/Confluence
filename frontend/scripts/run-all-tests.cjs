@@ -20,9 +20,18 @@ const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
 const failures = [];
 const started = Date.now();
 for (const [index, name] of names.entries()) {
-  const result = spawnSync(npmCommand, ["run", name], { cwd: root, stdio: "ignore", shell: process.platform === "win32" });
+  const result = spawnSync(npmCommand, ["run", name], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+    shell: process.platform === "win32",
+  });
   const ok = result.status === 0;
-  if (!ok) failures.push(name);
+  if (!ok) {
+    failures.push(name);
+    const tail = `${result.stdout ?? ""}\n${result.stderr ?? ""}`.split("\n").slice(-50).join("\n");
+    console.log(`--- failure output (${name}, last 50 lines) ---\n${tail}\n--- end failure output ---`);
+  }
   console.log(`${ok ? "PASS" : "FAIL"} [${index + 1}/${names.length}] ${name}`);
 }
 const seconds = Math.round((Date.now() - started) / 1000);
