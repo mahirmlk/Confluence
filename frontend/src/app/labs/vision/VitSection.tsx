@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { makeTinyShapeImage, runViTPatchPass } from "@/lib/vision/vit-core.mjs";
+import { makeTinyShapeImage, runViTPatchPass } from "@confluence/vision-core/vit-core";
 
 const CLASS_LABELS = ["horizontal bar", "vertical bar", "plus"] as const;
 const PATCH_TEX = "x_p=\\mathrm{flatten}(\\mathrm{patch}_p)\\,E+e_p";

@@ -42,9 +42,9 @@ test("Transformer Microscope routes the authored forward pass and LoRA kernels t
   assert.match(component, /values=\{update\.effectiveWeights\}/u);
   assert.doesNotMatch(component, /Array\.from\(\{ length: 4 \}, \(\) => Array\(4\)\.fill\(0\)\)/u);
 
-  assert.match(worker, /from "\.\.\/\.\.\/\.\.\/lib\/transformer\/tiny-transformer"/u);
-  assert.match(worker, /from "\.\.\/\.\.\/\.\.\/lib\/transformer\/lora-adapter"/u);
-  assert.match(worker, /from "\.\.\/\.\.\/\.\.\/lib\/transformer\/experiment"/u);
+  assert.match(worker, /from "@confluence\/transformer-core\/tiny-transformer"/u);
+  assert.match(worker, /from "@confluence\/transformer-core\/lora-adapter"/u);
+  assert.match(worker, /from "@confluence\/transformer-core\/experiment"/u);
   assert.match(worker, /runTransformerExperiment\(\{ prompt: request\.prompt, factors: request\.factors \}\)/u);
   assert.match(worker, /algorithm: "transformer-microscope"/u);
   assert.match(worker, /transformerSequenceLength\(value\.prompt\) > 8/u);

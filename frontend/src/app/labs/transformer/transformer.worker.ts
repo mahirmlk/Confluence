@@ -1,6 +1,6 @@
-import { MAX_PROMPT_CHARS } from "../../../lib/transformer/tiny-transformer";
-import { LORA_MAX_FACTOR_ABS_VALUE, LORA_MAX_RANK, type LoraFactors } from "../../../lib/transformer/lora-adapter";
-import { runTransformerExperiment, type TransformerExperimentResult } from "../../../lib/transformer/experiment";
+import { MAX_PROMPT_CHARS } from "@confluence/transformer-core/tiny-transformer";
+import { LORA_MAX_FACTOR_ABS_VALUE, LORA_MAX_RANK, type LoraFactors } from "@confluence/transformer-core/lora-adapter";
+import { runTransformerExperiment, type TransformerExperimentResult } from "@confluence/transformer-core/experiment";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../../lib/compute/worker-contract";
 
 type RunIdentity = { request_id: number; run_id: string; attempt_id: string };

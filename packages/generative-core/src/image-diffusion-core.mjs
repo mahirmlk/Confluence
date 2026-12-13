@@ -1,5 +1,5 @@
 import { buildSchedule, createRandom } from "./diffusion-core.mjs";
-import { makeTinyShapeImage } from "../../vision-core/src/vit-core.mjs";
+import { makeTinyShapeImage } from "@confluence/vision-core/vit-core";
 
 /**
  * Image diffusion on a finite dataset of 16×16 shape images, with exact

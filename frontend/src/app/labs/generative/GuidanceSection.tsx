@@ -9,7 +9,7 @@ import {
   sampleGuided,
   summarizeGuidance,
   unconditionalScore,
-} from "@/lib/generative/guidance-core.mjs";
+} from "@confluence/generative-core/guidance-core";
 
 const CFG_TEX = "\\tilde{s}=s_{\\mathrm{uncond}}+w\\left(s_{\\mathrm{cond}}-s_{\\mathrm{uncond}}\\right)";
 const TILT_TEX = "\\tilde{p}(x)\\propto p_{\\mathrm{uncond}}(x)^{1-w}\\,p_{\\mathrm{cond}}(x)^{w}";

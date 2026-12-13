@@ -7,7 +7,7 @@ import {
   evaluateDetections,
   nonMaximumSuppression,
   type Detection,
-} from "@/lib/vision/detection-core.mjs";
+} from "@confluence/vision-core/detection-core";
 
 interface ShapeSample {
   id: number;

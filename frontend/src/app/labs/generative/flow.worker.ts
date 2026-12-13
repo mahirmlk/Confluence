@@ -1,4 +1,4 @@
-import { runFlowMatchingExperiment, validateFlowOptions, type FlowMatchingOptions } from "./flow-core.mjs";
+import { runFlowMatchingExperiment, validateFlowOptions, type FlowMatchingOptions } from "@confluence/generative-core/flow-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../../lib/compute/worker-contract";
 
 type RunRequest = { type: "run"; request_id: number; run_id: string; attempt_id: string; options: FlowMatchingOptions };
