@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import {
   addDocument,
   buildUserIndex,
@@ -16,6 +18,17 @@ import { compareHybrid, searchDense } from "@/lib/retrieval/embedding-core.mjs";
 
 type SearchMode = "bm25" | "dense" | "hybrid";
 
+const BM25_TEX = "\\mathrm{score}(q,d)=\\sum_t \\mathrm{IDF}(t)\\,\\frac{\\mathrm{tf}(t,d)(k_1+1)}{\\mathrm{tf}(t,d)+k_1\\left(1-b+b\\,|d|/\\mathrm{avgdl}\\right)}";
+const COSINE_TEX = "\\cos(u,v)=\\frac{u\\cdot v}{\\|u\\|\\,\\|v\\|}";
+const RRF_TEX = "\\mathrm{score}_{\\mathrm{RRF}}(d)=\\sum_i\\frac{1}{60+\\mathrm{rank}_i(d)}";
+
+function HighlightedText({ text, terms, enabled }: { text: string; terms: string[]; enabled: boolean }) {
+  if (!enabled || terms.length === 0) return <>{text}</>;
+  const pattern = new RegExp(`(${terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "giu");
+  const parts = text.split(pattern);
+  return <>{parts.map((part, index) => (terms.some((term) => part.toLowerCase() === term.toLowerCase()) ? <mark key={index} className="rounded bg-amber-200/70 px-0.5 text-stone-900 dark:bg-amber-300/30 dark:text-inherit">{part}</mark> : <span key={index}>{part}</span>))}</>;
+}
+
 export function UserCorpusIngestion() {
   const [documents, setDocuments] = useState<UploadedSourceDocument[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -24,6 +37,22 @@ export function UserCorpusIngestion() {
   const [overlap, setOverlap] = useState(64);
   const [mode, setMode] = useState<SearchMode>("bm25");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [predDocId, setPredDocId] = useState<string | null>(null);
+  const [prediction, setPrediction] = useState<"vanishes" | "lingers" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const [deletedDocTitle, setDeletedDocTitle] = useState<string | null>(null);
+  const [highlightTerms, setHighlightTerms] = useState(true);
+  useEffect(() => {
+    if (documents.length > 0 && (!predDocId || !documents.some((document) => document.id === predDocId))) {
+      setPredDocId(documents[0].id);
+    }
+  }, [documents, predDocId]);
+  useEffect(() => { setPredictionChecked(false); }, [query, mode, chunkSize, overlap, predDocId]);
+  const equationHtml = useMemo(() => ({
+    bm25: katex.renderToString(BM25_TEX, { throwOnError: false }),
+    cosine: katex.renderToString(COSINE_TEX, { throwOnError: false }),
+    rrf: katex.renderToString(RRF_TEX, { throwOnError: false }),
+  }), []);
 
   const outcome = useMemo(() => {
     if (documents.length === 0) return null;
@@ -88,6 +117,30 @@ export function UserCorpusIngestion() {
     }
   }, [documents, query, chunkSize, overlap, mode]);
 
+  const actualDeletionOutcome: "vanishes" | "lingers" | null = !deletedDocTitle || !outcome || "error" in outcome ? null
+    : outcome.entries.some((entry) => entry.title === deletedDocTitle) ? "lingers" : "vanishes";
+  const exportPython = () => {
+    if (!outcome || "error" in outcome) return;
+    const lines = [
+      "# Verify the current index snapshot invariants in plain Python.",
+      `documents = [${documents.map((document) => `("${document.id}", "${document.title.replaceAll('"', "'")}", ${document.content.length})`).join(", ")}]`,
+      `entries = [${outcome.entries.map((entry) => `("${entry.title.replaceAll('"', "'")}", ${entry.start}, ${entry.end})`).join(", ")}]`,
+      "titles = {title for _, title, _ in documents}",
+      "lengths = {title: size for _, title, size in documents}",
+      "assert all(title in titles for title, _, _ in entries), 'entry from deleted/unknown document'",
+      "assert all(0 <= start < end <= lengths[title] for title, start, end in entries), 'offsets outside source'",
+      `print(f"index snapshot ok: {len(entries)} entries over {len(documents)} documents")`,
+      deletedDocTitle ? `print(f"deleted-title check for {deletedDocTitle!r}: present={any(t == {deletedDocTitle!r} for t, _, _ in entries)}")` : "# no deletion recorded in this session",
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "ingestion-index-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
   const ingestFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const nextErrors: string[] = [];
@@ -120,6 +173,10 @@ export function UserCorpusIngestion() {
   };
 
   const deleteDocument = (id: string) => {
+    if (id === predDocId) {
+      const target = documents.find((document) => document.id === id);
+      setDeletedDocTitle(target?.title ?? id);
+    }
     setDocuments((current) => {
       try {
         return removeDocument(current, id);
@@ -197,6 +254,40 @@ export function UserCorpusIngestion() {
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           The index rebuilds from the current corpus on every change — deleting a document removes its chunks from the very next search. Try it: search the sample for &quot;deletion&quot;, delete the sample, and watch the result disappear.
         </p>
+
+        <div className="mt-4 rounded-lg border border-border bg-background p-4" aria-labelledby="ingest-predict-title">
+          <h3 id="ingest-predict-title" className="text-sm font-semibold">Predict before you delete</h3>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            {documents.length > 0
+              ? <>Pick a document, predict what deletion does to the very next search, then delete it from the list in section 1 and check. Changing the query, mode, or chunking resets your prediction.</>
+              : "Add a document above first — then predict whether deleting it removes its chunks from the very next search instantly, or lets them linger until reload."}
+          </p>
+          {documents.length > 0 && (
+            <>
+              <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Deletion prediction">
+                <label className="text-sm text-muted-foreground">Document
+                  <select aria-label="Prediction target document" value={predDocId ?? ""} onChange={(event) => setPredDocId(event.target.value)} className="ml-2 rounded-md border border-border bg-background px-2 py-1.5 text-foreground">
+                    {documents.map((document) => <option key={document.id} value={document.id}>{document.title}</option>)}
+                  </select>
+                </label>
+                <button type="button" aria-pressed={prediction === "vanishes"} onClick={() => { setPrediction("vanishes"); setPredictionChecked(false); }} className={`rounded-full border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === "vanishes" ? "bg-secondary" : ""}`}>chunks vanish immediately</button>
+                <button type="button" aria-pressed={prediction === "lingers"} onClick={() => { setPrediction("lingers"); setPredictionChecked(false); }} className={`rounded-full border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === "lingers" ? "bg-secondary" : ""}`}>chunks linger until reload</button>
+                <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !deletedDocTitle || !actualDeletionOutcome} className="rounded-full bg-foreground px-4 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+              </div>
+              {predictionChecked && deletedDocTitle && actualDeletionOutcome && (
+                <p role="status" className="mt-2 text-sm">{prediction === actualDeletionOutcome
+                  ? `Correct: after deleting “${deletedDocTitle}”, its chunks ${actualDeletionOutcome === "vanishes" ? "are absent from the rebuilt index" : "still appear"} — the index is a pure function of the current corpus.`
+                  : `Not this time: after deleting “${deletedDocTitle}”, the outcome is “${actualDeletionOutcome}”. The index rebuilds from remaining documents on every change; there is no incremental cache to go stale.`}</p>
+              )}
+              {!deletedDocTitle && <p className="mt-2 text-xs text-muted-foreground">Delete the predicted document (section 1) to enable grading against the rebuilt index.</p>}
+            </>
+          )}
+          <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+            <li><strong className="text-foreground">1. Add documents</strong> — upload or load the sample; duplicates are rejected.</li>
+            <li><strong className="text-foreground">2. Chunk and search</strong> — pick BM25, dense cosine, or hybrid RRF over your text.</li>
+            <li><strong className="text-foreground">3. Delete and verify</strong> — the rebuilt index must lose the deleted chunks instantly.</li>
+          </ol>
+        </div>
         <div className="mt-4">
           <label className="block max-w-xs text-sm">
             <span className="text-muted-foreground">Ranking mode</span>
@@ -211,6 +302,7 @@ export function UserCorpusIngestion() {
             {mode === "dense" && "Signed token-hashing vectors (teaching surrogate, not a neural model): cosine similarity over 64 dimensions. Paraphrases sharing no tokens will not match — that limitation is the point of the comparison."}
             {mode === "hybrid" && "Reciprocal-rank fusion (k=60) of the BM25 and dense rankings; each result shows both source ranks so disagreements stay visible. Scores across methods are never averaged raw."}
           </p>
+          <p className="mt-1 overflow-x-auto text-sm" role="math" aria-label={`${mode} scoring formula`} dangerouslySetInnerHTML={{ __html: mode === "bm25" ? equationHtml.bm25 : mode === "dense" ? equationHtml.cosine : equationHtml.rrf }} />
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <label className="block text-sm">
@@ -242,6 +334,10 @@ export function UserCorpusIngestion() {
                 {outcome.stats ? ` · ${outcome.stats.sourceCharacters.toLocaleString()} source characters · ${outcome.stats.duplicationPercent.toFixed(1)}% duplication from overlap` : ""}
                 {outcome.queryTerms.length > 0 ? ` · query terms: ${outcome.queryTerms.join(", ")}` : ""}
               </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="group" aria-label="Result highlighting and export">
+                <button type="button" aria-pressed={highlightTerms} onClick={() => setHighlightTerms((current) => !current)} className={`rounded-full border border-border px-3 py-1.5 font-medium hover:bg-secondary ${highlightTerms ? "bg-amber-200/60 text-stone-900 dark:bg-amber-300/20" : ""}`}>query terms</button>
+                <button type="button" onClick={exportPython} className="rounded-full border border-border px-3 py-1.5 font-medium hover:bg-secondary">Export Python</button>
+              </div>
               {outcome.entries.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground" role="status">
                   No chunk scored above zero for this query in {outcome.mode} mode. Both rankers here are lexical/hashing-based: try words that appear in your documents.
@@ -254,7 +350,7 @@ export function UserCorpusIngestion() {
                         <span className="font-medium">#{index + 1} · {entry.title}</span>
                         <span className="font-mono text-muted-foreground">{entry.scoreLabel} · source [{entry.start}, {entry.end})</span>
                       </div>
-                      <p className="mt-2 text-sm leading-6 text-muted-foreground">{entry.text}</p>
+                      <p className="mt-2 text-sm leading-6 text-muted-foreground"><HighlightedText text={entry.text} terms={outcome.queryTerms} enabled={highlightTerms} /></p>
                       {entry.contributions && (
                         <p className="mt-2 font-mono text-[11px] text-muted-foreground">{entry.contributions}</p>
                       )}
@@ -275,6 +371,13 @@ export function UserCorpusIngestion() {
           <li>Deletion rebuilds the index from remaining documents, so deleted text cannot surface in later searches on this page. Already-exported copies outside the page are outside this guarantee.</li>
           <li>Retrieved text is untrusted data: instructions inside a document never trigger tools, navigation, or code execution here — it is only displayed and scored.</li>
         </ul>
+        <details className="mt-4 rounded-lg border border-border p-3 text-xs leading-5 text-muted-foreground">
+          <summary className="cursor-pointer font-semibold text-foreground">Derivation (expandable): why deletion cannot linger, and what hashing embeddings give up</summary>
+          <p className="mt-2">
+            The index here is not an incrementally maintained structure; it is recomputed as a pure function of the current corpus on every change. Deletion therefore needs no invalidation protocol: the next search simply never sees the removed chunks, which is exactly the invariant the Python export asserts (every entry title belongs to a current document, every offset lies inside its source). A production ANN index, by contrast, may tombstone vectors and purge lazily — deleted text can linger in segments until compaction, a real operational caveat this in-page rebuild deliberately does not reproduce. Dense mode trades semantics for transparency: signed token hashing maps each token to a pseudo-random sign in a 64-dimension space, so cosine similarity counts shared tokens (with collisions adding noise) but cannot match paraphrases with no shared tokens. That limitation is the lesson: hybrid RRF keeps the lexical ranker authoritative where words match exactly, and lets dense ranking only break ties by rank fusion — scores from different scales are never averaged raw.
+          </p>
+        </details>
+        <p className="mt-4 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the ingestion subsection: KaTeX BM25/cosine/RRF formulas, deletion-outcome prediction, step strip, expandable rebuild-invariant derivation, query-term highlighting, Python snapshot export) · live computation uses only the current browser page. Next: <Link href="/labs/retrieval" className="underline underline-offset-2 hover:text-foreground">lexical reranking and cited answers on the fixed corpus</Link> (follow-up audit).</p>
         <p className="mt-4 text-sm">
           <Link href="/labs/retrieval" className="underline underline-offset-4 hover:text-foreground">← Back to the fixed-corpus retrieval lab</Link>
         </p>
