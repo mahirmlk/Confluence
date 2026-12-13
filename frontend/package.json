@@ -139,6 +139,7 @@
     "test:guidance-lesson": "node --test tests/guidance-vis01.test.cjs",
     "test:sampler-lesson": "node --test tests/sampler-vis01.test.cjs",
     "test:image-diffusion-lesson": "node --test tests/image-diffusion-vis01.test.cjs",
+    "test:rl-deep-lesson": "node --test tests/rl-deep-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
