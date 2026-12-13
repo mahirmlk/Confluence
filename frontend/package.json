@@ -132,6 +132,7 @@
     "test:vision-cnn-lesson": "node --test tests/vision-cnn-vis01.test.cjs",
     "test:vision-detection-lesson": "node --test tests/vision-detection-vis01.test.cjs",
     "test:vision-segmentation-lesson": "node --test tests/vision-segmentation-vis01.test.cjs",
+    "test:vision-vit-lesson": "node --test tests/vision-vit-vis01.test.cjs",
     "test:generative-vae-gan": "node --test tests/generative-vae-gan.test.mjs",
     "test:generative-guidance": "node --test tests/generative-guidance.test.mjs",
     "test:generative-samplers": "node --test tests/generative-samplers.test.mjs",
