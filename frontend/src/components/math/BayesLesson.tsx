@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -58,6 +60,11 @@ function NumberMetric({ label, value, description }: { label: string; value: str
   );
 }
 
+const PPV_TEX = "P(D\\mid +) = \\dfrac{\\text{sens}\\cdot\\pi}{\\text{sens}\\cdot\\pi + (1-\\text{spec})(1-\\pi)}";
+const ODDS_TEX = "\\underbrace{\\dfrac{P(D\\mid +)}{P(\\neg D\\mid +)}}_{\\text{posterior odds}} = \\underbrace{\\dfrac{\\pi}{1-\\pi}}_{\\text{prior odds}} \\times \\underbrace{\\dfrac{\\text{sens}}{1-\\text{spec}}}_{LR^+}";
+
+type BarSegment = "true" | "false";
+
 const percent = (value: number | null) => (value === null ? "undefined" : `${(value * 100).toFixed(2)}%`);
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
 
@@ -66,6 +73,15 @@ export function BayesLesson() {
   const [sensitivity, setSensitivity] = useState(PRESETS.screening.sensitivity);
   const [specificity, setSpecificity] = useState(PRESETS.screening.specificity);
   const [challengeChecked, setChallengeChecked] = useState(false);
+  const [activeSegment, setActiveSegment] = useState<BarSegment | null>(null);
+  const [prediction, setPrediction] = useState<"under10" | "10to50" | "over50" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const toggleSegment = (segment: BarSegment) => setActiveSegment((current) => (current === segment ? null : segment));
+  const segmentOpacity = (segment: BarSegment) => (activeSegment === null || activeSegment === segment ? 1 : 0.2);
+  const equationHtml = useMemo(() => ({
+    ppv: katex.renderToString(PPV_TEX, { throwOnError: false }),
+    odds: katex.renderToString(ODDS_TEX, { throwOnError: false }),
+  }), []);
   const [computedResult, setComputedResult] = useState<BayesInspection | null>(null);
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [runMeta, setRunMeta] = useState<{ runId: string; completedAt: string; source: string } | null>(null);
@@ -121,13 +137,39 @@ export function BayesLesson() {
   }, [requestKey]);
 
   const challengePassed = Boolean(result && result.ppv !== null && result.ppv >= 0.8 && sensitivity >= 0.99 && specificity >= 0.95);
+  const actualPpvBand: "under10" | "10to50" | "over50" | null = result?.ppv == null ? null
+    : result.ppv < 0.1 ? "under10" : result.ppv <= 0.5 ? "10to50" : "over50";
+  const predictionPassed = prediction !== null && actualPpvBand !== null && prediction === actualPpvBand;
   const choosePreset = (preset: Preset) => {
     setPrevalence(PRESETS[preset].prevalence);
     setSensitivity(PRESETS[preset].sensitivity);
     setSpecificity(PRESETS[preset].specificity);
     setChallengeChecked(false);
+    setPredictionChecked(false);
   };
-  const touch = () => setChallengeChecked(false);
+  const touch = () => { setChallengeChecked(false); setPredictionChecked(false); };
+  const downloadText = (filename: string, text: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  const exportPython = () => {
+    if (!result) return;
+    downloadText("bayes-recompute.py", [
+      "# Recompute the current lesson posteriors in plain Python and compare with the lesson readouts.",
+      `pi, sens, spec = ${prevalence}, ${sensitivity}, ${specificity}`,
+      "p_pos = sens * pi + (1 - spec) * (1 - pi)",
+      "ppv = sens * pi / p_pos if p_pos > 0 else None",
+      "lr_plus = sens / (1 - spec) if spec < 1 else float('inf')",
+      `print(f"P(+)={p_pos:.4f} (lesson computed: ${result.pPositive.toFixed(4)})")`,
+      `print(f"P(D|+)={ppv} (lesson computed: ${percent(result.ppv)})")`,
+      `print(f"LR+={lr_plus} (lesson computed: ${result.likelihoodRatioPositive === null ? "infinite" : result.likelihoodRatioPositive.toFixed(2)})")`,
+      "",
+    ].join("\n"), "text/x-python;charset=utf-8");
+  };
 
   const positiveShare = result && result.pPositive > 0 ? (result.frequencyTable.truePositives / (result.frequencyTable.truePositives + result.frequencyTable.falsePositives)) * 100 : 0;
 
@@ -146,6 +188,29 @@ export function BayesLesson() {
         <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
           Imagine 10,000 people. With 1% prevalence only 100 have the condition, so a 99%-sensitive test finds about 99 of them — but 5% of the 9,900 healthy people also test positive, producing about 495 false alarms. A positive result is therefore right only about 99 times in 594. Predict first: if you double sensitivity to a perfect 100%, by how much does that credibility improve — and what actually fixes it?
         </p>
+      </section>
+
+      <section className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you drag</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          At the current settings (prevalence {percent(prevalence)}, sensitivity {percent(sensitivity)}, specificity {percent(specificity)}), predict where P(condition | +) falls — then check against the computed posterior. Changing any slider resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="PPV band prediction">
+          {(["under10", "10to50", "over50"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary ${prediction === option ? "bg-primary/10" : ""}`}>{option === "under10" ? "under 10%" : option === "10to50" ? "10–50%" : "over 50%"}</button>
+          ))}
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result || result.ppv === null} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-background disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && result.ppv !== null && actualPpvBand && (
+          <p role="status" className="mt-2 text-sm">{predictionPassed
+            ? `Correct: PPV is ${percent(result.ppv)} at prevalence ${percent(prevalence)} — the base rate, not the test headline, sets credibility.`
+            : `Not this time: PPV is ${percent(result.ppv)}. Weigh the numerator (sens×π = ${(sensitivity * prevalence).toFixed(4)}) against the false-alarm term ((1−spec)(1−π) = ${((1 - specificity) * (1 - prevalence)).toFixed(4)}) before checking next time.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Set prevalence and test</strong> — drag the three probabilities; the worker recomputes posteriors and the frequency table.</li>
+          <li><strong className="text-foreground">2. Split the positives</strong> — the bar shows true vs false positives among everyone who tests positive.</li>
+          <li><strong className="text-foreground">3. Inspect and challenge</strong> — open the formulas for derivations, then earn an 80% credible positive below.</li>
+        </ol>
       </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -200,8 +265,12 @@ export function BayesLesson() {
             <div className="mt-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Who is right among positive results?</p>
               <div className="mt-2 flex h-9 overflow-hidden rounded-lg border border-border" role="img" aria-label={`Among positive results, ${positiveShare.toFixed(1)} percent are true positives`}>
-                <div className="flex items-center justify-center bg-blue-600 font-mono text-[11px] text-white" style={{ width: `${positiveShare}%` }}>true + {positiveShare.toFixed(1)}%</div>
-                <div className="flex items-center justify-center bg-violet-600 font-mono text-[11px] text-white" style={{ width: `${100 - positiveShare}%` }}>false + {(100 - positiveShare).toFixed(1)}%</div>
+                <div className="flex items-center justify-center bg-blue-600 font-mono text-[11px] text-white" style={{ width: `${positiveShare}%`, opacity: segmentOpacity("true") }}>true + {positiveShare.toFixed(1)}%</div>
+                <div className="flex items-center justify-center bg-violet-600 font-mono text-[11px] text-white" style={{ width: `${100 - positiveShare}%`, opacity: segmentOpacity("false") }}>false + {(100 - positiveShare).toFixed(1)}%</div>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" role="group" aria-label="Highlight a positive-results segment">
+                <button type="button" aria-pressed={activeSegment === "true"} onClick={() => toggleSegment("true")} className={`inline-flex items-center rounded px-1 ${activeSegment === "true" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" />true positives</button>
+                <button type="button" aria-pressed={activeSegment === "false"} onClick={() => toggleSegment("false")} className={`inline-flex items-center rounded px-1 ${activeSegment === "false" ? "bg-primary/10" : ""}`}><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-600" />false positives</button>
               </div>
             </div>
             <dl className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -222,6 +291,11 @@ export function BayesLesson() {
                 </tbody>
               </table>
             </div>
+            {result && !isComputing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={exportPython} className="rounded border border-border px-2.5 py-1.5 text-xs hover:bg-secondary">Export Python</button>
+              </div>
+            )}
             {result && runMeta && !isComputing && <SaveGuestLabArtifactButton title="Bayes" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: runMeta.runId,
               module_id: "bayes",
@@ -248,7 +322,13 @@ export function BayesLesson() {
           <details className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <summary className="cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open formulas and assumptions</summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p><span className="font-mono text-foreground">P(D|+) = sens·π / [sens·π + (1−spec)(1−π)]</span> and symmetrically for NPV. In odds form: posterior odds = prior odds × LR, where LR+ = sens/(1−spec) and LR− = (1−sens)/spec.</p>
+              <p><span role="math" aria-label="Bayes PPV formula" dangerouslySetInnerHTML={{ __html: equationHtml.ppv }} /> and symmetrically for NPV. In odds form: <span role="math" aria-label="posterior odds form" dangerouslySetInnerHTML={{ __html: equationHtml.odds }} />, where LR+ = sens/(1−spec) and LR− = (1−sens)/spec.</p>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-foreground">Derivation (expandable): from the definition of conditional probability</summary>
+                <p className="mt-2 text-xs leading-5">
+                  Start from P(D|+) = P(D∩+)/P(+). The numerator is P(+|D)P(D) = sens·π. The denominator splits over the two ways to test positive — with the condition (sens·π) or without it ((1−spec)(1−π)) — the law of total probability, giving the PPV formula above. Dividing numerator and denominator by P(¬D∩+) converts it to odds form: posterior odds = prior odds × LR+, so each positive result multiplies the odds by sens/(1−spec) — which is why specificity (shrinking the false-alarm term) buys credibility far faster than sensitivity when prevalence is tiny.
+                </p>
+              </details>
               <p>When specificity is exactly 1, LR+ is infinite and every positive is a true positive (PPV = 1) provided sensitivity and prevalence are positive; the lesson reports the infinite likelihood ratio as unavailable rather than a large number. When P(+) = 0 the posterior given + is undefined, not zero.</p>
               <p>Frequency counts are expected values per 10,000 (hence fractions before rounding in prose); sensitivity and specificity are treated as known constants, with no sampling uncertainty. Real screening decisions also weigh costs of each error type — PPV alone does not settle a policy.</p>
             </div>
@@ -262,7 +342,7 @@ export function BayesLesson() {
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://scikit-learn.org/stable/modules/model_evaluation.html" target="_blank" rel="noreferrer">scikit-learn model evaluation reference</a> — confusion-matrix quantities used in the frequency table.</li>
           <li><a className="underline underline-offset-4 hover:text-foreground" href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.entropy.html" target="_blank" rel="noreferrer">SciPy entropy reference</a> — companion to the information-theory lesson&apos;s divergence quantities.</li>
         </ul>
-        <p>Content v1.0.0 · reviewed 11 Dec 2026 · live computation uses only the current browser page. Naive Bayes classifiers apply exactly this update independently per feature — the prior stops being a footnote and becomes a parameter.</p>
+        <p>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX formulas, PPV-band prediction, step strip, expandable Bayes derivation, bar-segment highlighting, Python export) · live computation uses only the current browser page. Naive Bayes classifiers apply exactly this update independently per feature — the prior stops being a footnote and becomes a parameter.</p>
         <p>
           <Link href="/labs/foundations/information-theory" className="underline underline-offset-4 hover:text-foreground">← Information theory</Link>
           {" · "}
