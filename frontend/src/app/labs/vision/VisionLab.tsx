@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -26,6 +28,10 @@ import {
 } from "@/lib/vision/image-ops";
 
 type VisionPreviewResult = VisionExperimentResult;
+
+const CONV_TEX = "\\mathrm{output}[y,x]=\\sum_{i,j}\\mathrm{image}[y\\cdot s+i,\\;x\\cdot s+j]\\cdot\\mathrm{kernel}[i,j]";
+const IOU_TEX = "\\mathrm{IoU}=\\frac{TP}{TP+FP+FN},\\qquad \\mathrm{Dice}=\\frac{2TP}{2TP+FP+FN}";
+type MapGroup = "response" | "relu" | "pooled";
 
 function isVisionPreviewResult(value: unknown, stride: number): value is VisionPreviewResult {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -112,6 +118,7 @@ function ScalarGrid({
   kind,
   selectedIndex,
   onSelect,
+  dimmed = false,
 }: {
   title: string;
   width: number;
@@ -120,10 +127,11 @@ function ScalarGrid({
   kind: "signed" | "activation" | "mask";
   selectedIndex?: number;
   onSelect?: (index: number) => void;
+  dimmed?: boolean;
 }) {
   const maxAbs = Math.max(0, ...values.map((value) => Math.abs(value)));
   return (
-    <section className="map-panel" aria-label={title}>
+    <section className="map-panel" aria-label={title} style={dimmed ? { opacity: 0.35 } : undefined}>
       <h3>{title}</h3>
       <div className="pixel-grid" role="grid" aria-label={`${title}, ${height} rows by ${width} columns`} style={{ gridTemplateColumns: `repeat(${width}, minmax(2rem, 1fr))` }}>
         {values.map((value, index) => {
@@ -179,6 +187,15 @@ export default function VisionLab() {
   const requestConfig = useMemo(() => ({ operation: "preview" as const, kernel: kernelName, stride: stride as 1 | 2, threshold }), [kernelName, stride, threshold]);
   const requestKey = JSON.stringify(requestConfig);
   const attemptKey = JSON.stringify({ requestKey, retryCounter });
+  const [prediction, setPrediction] = useState<"high" | "mid" | "low" | "undefined" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const [activeMap, setActiveMap] = useState<MapGroup | null>(null);
+  const toggleMap = (group: MapGroup) => setActiveMap((current) => (current === group ? null : group));
+  const equationHtml = useMemo(() => ({
+    conv: katex.renderToString(CONV_TEX, { throwOnError: false }),
+    iou: katex.renderToString(IOU_TEX, { throwOnError: false }),
+  }), []);
+  useEffect(() => { setPredictionChecked(false); }, [requestKey]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -280,6 +297,37 @@ export default function VisionLab() {
     ? components.map((box, index) => `#${index + 1}: x=[${box.xMin}, ${box.xMaxExclusive}), y=[${box.yMin}, ${box.yMaxExclusive}), area ${box.area} px`).join(" · ")
     : "No foreground components at this threshold.";
 
+  const actualIouBand: "high" | "mid" | "low" | "undefined" = metrics.iou === null ? "undefined" : metrics.iou >= 0.5 ? "high" : metrics.iou >= 0.2 ? "mid" : "low";
+  const exportPython = () => {
+    const rows = Array.from({ length: image.height }, (_, row) => image.pixels.slice(row * image.width, (row + 1) * image.width));
+    const lines = [
+      "# Recompute the valid cross-correlation feature map in plain Python and compare with the lesson.",
+      `image = [${rows.map((row) => `[${row.join(", ")}]`).join(", ")}]`,
+      `kernel = [${kernel.values.map((row) => `[${row.map((value) => formatNumber(value)).join(", ")}]`).join(", ")}]`,
+      `stride = ${stride}`,
+      "feature = []",
+      "for y in range((len(image) - 3) // stride + 1):",
+      "    row = []",
+      "    for x in range((len(image[0]) - 3) // stride + 1):",
+      "        total = 0.0",
+      "        for i in range(3):",
+      "            for j in range(3):",
+      "                total += image[y * stride + i][x * stride + j] * kernel[i][j]",
+      "        row.append(total)",
+      "    feature.append(row)",
+      `lesson_sum = ${rawFeature.pixels.reduce((total, value) => total + value, 0).toFixed(4)}`,
+      "print(f\"feature sum recomputed={sum(sum(r) for r in feature):.4f} lesson computed: {lesson_sum:.4f}\")",
+      `print(f"threshold in lesson controls: {threshold} (segmentation recomputed by the worker)")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "vision-convolution-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
   return (
     <main className="vision-lab">
       <style jsx>{`
@@ -327,6 +375,7 @@ export default function VisionLab() {
       <div className="provenance"><strong>Data source:</strong> generated in code as a 9×9 grayscale image. Background = 12, dim 5×5 halo = 96, bright 3×3 object = 210; ground truth marks only the bright 3×3 region. No upload, camera, external asset, model, or network request is used.</div>
       {completedRun?.requestKey === attemptKey && preview && provenance && <section aria-label="Save this vision run" className="provenance">
         <p className="small">Saving stores the fixed fixture’s pixel maps and this kernel, stride, and threshold result only in this browser&apos;s local workspace. Nothing is uploaded.</p>
+        <button className="action" type="button" onClick={exportPython}>Export Python</button>
         <SaveGuestLabArtifactButton title="Computer vision" buildEnvelope={() => createRunArtifactEnvelope({
           run_id: completedRun.runId,
           module_id: "computer-vision",
@@ -341,6 +390,27 @@ export default function VisionLab() {
           },
         })} />
       </section>}
+
+      <section className="card" aria-labelledby="predict-title">
+        <h2 id="predict-title">Predict before you tune</h2>
+        <p>For the current kernel, stride, and threshold, predict the segmentation quality band: IoU at least 0.5, between 0.2 and 0.5, under 0.2, or undefined because the union is empty. The check grades against the measured IoU in section 2. Changing kernel, stride, or threshold resets your prediction.</p>
+        <div className="controls" role="group" aria-label="IoU prediction">
+          {([["high", "IoU ≥ 0.5"], ["mid", "IoU 0.2–0.5"], ["low", "IoU < 0.2"], ["undefined", "undefined (empty union)"]] as const).map(([option, label]) => (
+            <button key={option} className="action" type="button" aria-pressed={prediction === option} onClick={() => { setPrediction(option); setPredictionChecked(false); }} style={prediction === option ? { background: "#102a43", color: "#fff" } : undefined}>{label}</button>
+          ))}
+          <button className="action" type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction}>Check prediction</button>
+        </div>
+        {predictionChecked && (
+          <p role="status">{prediction === actualIouBand
+            ? `Correct: measured IoU is ${metrics.iou === null ? "undefined (empty union)" : metrics.iou.toFixed(3)} at threshold ${threshold} (TP ${metrics.truePositive} · FP ${metrics.falsePositive} · FN ${metrics.falseNegative}).`
+            : `Not this time: measured IoU is ${metrics.iou === null ? "undefined (empty union)" : metrics.iou.toFixed(3)} at threshold ${threshold}. Compare the predicted and reference masks cell by cell — the disagreeing region is exactly FP+FN.`}</p>
+        )}
+        <ol className="small" style={{ marginBottom: 0 }}>
+          <li><strong>1. Convolve and pool</strong> — the kernel dot product becomes a feature map; ReLU and max pooling shrink it (section 1).</li>
+          <li><strong>2. Threshold and measure</strong> — the same pixels become a mask scored against known labels (section 2).</li>
+          <li><strong>3. Learn below</strong> — CNN, detection, segmentation, ViT, and multimodal sections after the classical pipeline.</li>
+        </ol>
+      </section>
 
       <section className="card" aria-labelledby="convolution-title">
         <h2 id="convolution-title">1. Convolution and pooling</h2>
@@ -357,6 +427,12 @@ export default function VisionLab() {
           </label>
           <button className="action" type="button" onClick={togglePlayback}>{reducedMotion ? "Next patch" : playing ? "Pause steps" : "Play patch steps"}</button>
           <span className="small">{playing ? "Playback pauses when this tab is hidden." : reducedMotion ? "Reduced motion is on; use Next patch to step manually." : "Select a feature cell or play the kernel path."}</span>
+        </div>
+        <div className="controls" role="group" aria-label="Highlight a feature map">
+          <span className="small" style={{ fontWeight: 650 }}>Highlight map:</span>
+          {([["response", "convolution response"], ["relu", "ReLU"], ["pooled", "pooled"]] as const).map(([group, label]) => (
+            <button key={group} className="action" type="button" aria-pressed={activeMap === group} onClick={() => toggleMap(group)} style={activeMap === group ? { background: "#102a43", color: "#fff" } : undefined}>{label}</button>
+          ))}
         </div>
         <div className="grid">
           <section className="map-panel">
@@ -377,11 +453,11 @@ export default function VisionLab() {
             <p className="small">One scalar output is the sum of input-pixel × kernel-weight products. Padding: valid (no artificial border pixels); dilation: 1.</p>
             <h3>Selected dot product</h3>
             <table className="patch-table"><caption className="small">Input patch values; result = {formatNumber(rawFeature.pixels[activeCell])}</caption><tbody>{sourcePatch.map((row, rowIndex) => <tr key={rowIndex}>{row.map((value, columnIndex) => <td key={columnIndex}>{value} × {formatNumber(kernel.values[rowIndex][columnIndex])}</td>)}</tr>)}</tbody></table>
-            <p className="small math">output[{outputY}, {outputX}] = Σᵢⱼ image[{sourceY}+i, {sourceX}+j] · kernel[i,j]</p>
+            <p className="small"><span role="math" aria-label="convolution output formula" dangerouslySetInnerHTML={{ __html: equationHtml.conv }} /> with stride s = {stride} (selected output [{outputY}, {outputX}] reads input rows {sourceY}–{sourceY + 2}, cols {sourceX}–{sourceX + 2}).</p>
           </section>
-          <ScalarGrid title={`Convolution response · ${rawFeature.width}×${rawFeature.height}`} width={rawFeature.width} height={rawFeature.height} values={rawFeature.pixels} kind="signed" selectedIndex={activeCell} onSelect={(index) => { setSelectedIndex(index); setPlaying(false); }} />
-          <ScalarGrid title="ReLU feature map" width={activated.width} height={activated.height} values={activated.pixels} kind="activation" />
-          <ScalarGrid title={`2×2 max pool · ${pooled.width}×${pooled.height}`} width={pooled.width} height={pooled.height} values={pooled.pixels} kind="activation" />
+          <ScalarGrid title={`Convolution response · ${rawFeature.width}×${rawFeature.height}`} width={rawFeature.width} height={rawFeature.height} values={rawFeature.pixels} kind="signed" selectedIndex={activeCell} onSelect={(index) => { setSelectedIndex(index); setPlaying(false); }} dimmed={activeMap !== null && activeMap !== "response"} />
+          <ScalarGrid title="ReLU feature map" width={activated.width} height={activated.height} values={activated.pixels} kind="activation" dimmed={activeMap !== null && activeMap !== "relu"} />
+          <ScalarGrid title={`2×2 max pool · ${pooled.width}×${pooled.height}`} width={pooled.width} height={pooled.height} values={pooled.pixels} kind="activation" dimmed={activeMap !== null && activeMap !== "pooled"} />
         </div>
         <p className="callout"><strong>Shape rule:</strong> valid convolution with kernel 3, dilation 1 and stride {stride} gives floor((9 − 3) / {stride}) + 1 = {rawFeature.width} positions per side. ReLU is max(0, x). Max pooling retains the largest activation in each non-overlapping 2×2 window.</p>
       </section>
@@ -400,7 +476,11 @@ export default function VisionLab() {
           <ScalarGrid title={`Predicted mask · threshold ${threshold}`} width={mask.width} height={mask.height} values={mask.pixels} kind="mask" />
           <ScalarGrid title="Reference mask · fixture labels" width={truth.width} height={truth.height} values={truth.pixels} kind="mask" />
         </div>
-        <p className="callout math">IoU = TP / (TP + FP + FN) = {metrics.iou === null ? "undefined for an empty union" : metrics.iou.toFixed(3)}. Dice = 2TP / (2TP + FP + FN) = {metrics.dice === null ? "undefined for empty masks" : metrics.dice.toFixed(3)}. Pixel accuracy can hide errors when background dominates, so inspect overlap and counts too.</p>
+        <p className="callout"><span role="math" aria-label="IoU and Dice formulas" dangerouslySetInnerHTML={{ __html: equationHtml.iou }} /> — measured: IoU {metrics.iou === null ? "undefined for an empty union" : metrics.iou.toFixed(3)}, Dice {metrics.dice === null ? "undefined for empty masks" : metrics.dice.toFixed(3)}. Pixel accuracy can hide errors when background dominates, so inspect overlap and counts too.</p>
+        <details className="callout">
+          <summary style={{ cursor: "pointer", fontWeight: 650, fontSize: ".83rem" }}>Derivation (expandable): Dice from IoU, and why accuracy misleads here</summary>
+          <p className="small">Write U = TP+FP+FN (the union) and S = 2TP+FP+FN = TP+U. Then Dice = 2TP/S and IoU = TP/U, so Dice = 2·IoU/(1+IoU): the two scores are a strictly increasing reparametrization of each other, which is why both are reported — Dice simply reads higher, and neither adds information beyond the same three counts. Pixel accuracy divides correct cells by all 81 cells; this fixture has only 9 foreground cells, so an all-background mask already scores 72/81 ≈ 0.889 while finding nothing (IoU = 0/|truth| = 0, or undefined when the union itself is empty). Overlap scores exist precisely to stop the dominant background class from hiding a missed object. Note also the convention in section 1: the kernel is applied as written (cross-correlation, no flip); libraries that flip the kernel compute the true convolution, so a “convolution” number is only comparable once the convention is named.</p>
+        </details>
         <p className="bbox"><strong>4-connected component boxes:</strong> {displayedBoxes}</p>
         {activeComponent && <p className="small">Largest component’s half-open bounds are x=[{activeComponent.xMin}, {activeComponent.xMaxExclusive}), y=[{activeComponent.yMin}, {activeComponent.yMaxExclusive}). Bounds use pixel-edge coordinates; area is the exact number of foreground pixels.</p>}
       </section>
@@ -421,6 +501,12 @@ export default function VisionLab() {
           <li>Color heatmaps have exact values and accessible text labels; selecting a response links it to the source patch. The textual tables remain available when color or motion is unavailable.</li>
         </ul>
       </section>
+
+      <p className="small" style={{ marginTop: "1rem" }}>Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX convolution/IoU formulas, IoU-band prediction, step strip, expandable Dice-from-IoU derivation, feature-map highlighting, Python recompute export) · live computation uses only the current browser page. Experiment version {VISION_EXPERIMENT_CONTENT_VERSION} is recorded in saved runs.</p>
+      <nav aria-label="Next concept" style={{ marginTop: "1rem", borderTop: "1px solid #d9e2ec", paddingTop: "1rem" }}>
+        <h2 style={{ margin: "0 0 .4rem", fontSize: "1rem" }}>Next concept</h2>
+        <p style={{ margin: 0 }}><a href="/labs/generative" style={{ fontWeight: 650, color: "#22543d", textUnderlineOffset: 3 }}>Next: generative models over pixels</a> — this page reads structure out of pixels; the diffusion lab runs the arrow backwards, turning noise into a distribution over images.</p>
+      </nav>
     </main>
   );
 }
