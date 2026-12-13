@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import Link from "next/link";
 import { getWorkflowDefinition, replayAt, type TraceSpan, type WorkflowResult } from "@/lib/agents/workflow";
 import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
@@ -12,6 +14,12 @@ import { GraphBuilderSection } from "./GraphBuilderSection";
 
 const template = getWorkflowDefinition();
 const presets = ["How do workflow traces work?", "Why are tool permissions fixed?", "How do bounded workflows stop?"];
+const BUDGET_TEX = "\\mathrm{steps}\\le 4\\;\\land\\;\\mathrm{depth}\\le 4\\;\\land\\;\\mathrm{iterations}\\le 1\\;\\land\\;T\\le 500\\,\\mathrm{ms}";
+function kindFor(operation: string): string {
+  return operation === "lookup_curated_record" ? "TOOL"
+    : operation === "route_on_evidence" ? "ROUTER"
+      : operation === "format_answer" ? "OUTPUT" : "CHAIN";
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,6 +78,33 @@ export function AgentWorkflowLab() {
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
+  const [prediction, setPrediction] = useState<"found" | "fallback" | null>(null);
+  const [predictionChecked, setPredictionChecked] = useState(false);
+  const [activeKind, setActiveKind] = useState<string | null>(null);
+  const budgetHtml = useMemo(() => katex.renderToString(BUDGET_TEX, { throwOnError: false }), []);
+  const actualOutcome: "found" | "fallback" | null = !result ? null : result.evidence ? "found" : "fallback";
+  const exportPython = () => {
+    if (!result || !artifactContext) return;
+    const lines = [
+      "# Replay-check the recorded workflow trace in plain Python.",
+      `query = ${JSON.stringify(artifactContext.query)}`,
+      "# (sequence, operation, kind, status, duration_ms) as observed in this run",
+      `spans = [${result.trace.map((span) => `(${span.attributes.sequence}, "${span.name}", "${span.spanKind}", "${span.status}", ${span.durationMs.toFixed(3)})`).join(", ")}]`,
+      "assert [s[0] for s in spans] == list(range(1, len(spans) + 1)), 'sequence must be contiguous from 1'",
+      "assert len(spans) <= 4, 'step budget exceeded'",
+      `total = sum(s[4] for s in spans)`,
+      `print(f"spans={len(spans)} budget_steps<=4 ok={len(spans) <= 4}")`,
+      `print(f"duration sum={total:.3f} ms (lesson run duration: {result.durationMs.toFixed(3)} ms; budgets: steps<=4, depth<=4, iterations<=1, T<=500ms)")`,
+      `print(f"status={result.status!r} evidence_found={result.evidence is not None}")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "agent-workflow-trace-recompute.py";
+    anchor.click();
+    globalThis.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   const coordinatorRef = useRef<SandboxRunCoordinator | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const requestRef = useRef(0);
@@ -186,15 +221,37 @@ export function AgentWorkflowLab() {
         <span className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">Synthetic catalog · no model or network calls</span>
       </div>
 
+      <section className="mb-5 rounded-lg border border-border bg-card p-5" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="text-lg font-semibold">Predict before you run</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          The workflow can only read three authored records. For the question currently in the box, predict whether the lookup will find a record or fall back with no evidence — then run and check against the observed result. Editing the question resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Evidence outcome prediction">
+          <button type="button" aria-pressed={prediction === "found"} onClick={() => { setPrediction("found"); setPredictionChecked(false); }} className={`rounded-full border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent ${prediction === "found" ? "bg-accent" : ""}`}>finds a record</button>
+          <button type="button" aria-pressed={prediction === "fallback"} onClick={() => { setPrediction("fallback"); setPredictionChecked(false); }} className={`rounded-full border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent ${prediction === "fallback" ? "bg-accent" : ""}`}>no record (fallback)</button>
+          <button type="button" onClick={() => setPredictionChecked(true)} disabled={!prediction || !result} className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {predictionChecked && result && actualOutcome && (
+          <p role="status" className="mt-2 text-sm">{prediction === actualOutcome
+            ? `Correct: the run ${actualOutcome === "found" ? `found “${result.evidence!.title}” (${result.evidence!.id})` : "fell back with no evidence"}.`
+            : `Not this time: the run ${actualOutcome === "found" ? `found “${result.evidence!.title}” (${result.evidence!.id})` : "fell back with no evidence"}. Scrub the trace below — the lookup span shows exactly what was (or was not) matched.`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+          <li><strong className="text-foreground">1. Ask as data</strong> — the question is text input only; it cannot add tools or permissions.</li>
+          <li><strong className="text-foreground">2. Run the fixed workflow</strong> — normalize, allowlisted lookup, evidence routing, formatting, inside a hard budget.</li>
+          <li><strong className="text-foreground">3. Replay the trace</strong> — scrub recorded spans; replay never executes tools again.</li>
+        </ol>
+      </section>
+
       <section className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="rounded-lg border border-border bg-card p-5">
           <h2 className="text-lg font-semibold">Experiment</h2>
           <p className="mt-1 text-sm text-muted-foreground">The workflow can only read three authored records. Query text is data; it cannot add tools or permissions.</p>
           <label className="mt-5 block text-sm font-medium" htmlFor="agent-query">Question</label>
-          <textarea id="agent-query" value={query} maxLength={180} onChange={(event) => setQuery(event.target.value)} rows={3} className="mt-2 w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-describedby="query-limit" />
-          <div id="query-limit" className="mt-1 text-xs text-muted-foreground">{query.length}/180 characters. The maximum workflow budget is 4 steps, depth 4, 1 iteration and 500 ms.</div>
+          <textarea id="agent-query" value={query} maxLength={180} onChange={(event) => { setQuery(event.target.value); setPredictionChecked(false); }} rows={3} className="mt-2 w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-describedby="query-limit" />
+          <div id="query-limit" className="mt-1 text-xs text-muted-foreground">{query.length}/180 characters. The maximum workflow budget is <span role="math" aria-label="workflow budget" dangerouslySetInnerHTML={{ __html: budgetHtml }} />.</div>
           <div className="mt-3 flex flex-wrap gap-2" aria-label="Example questions">
-            {presets.map((preset) => <button type="button" key={preset} onClick={() => setQuery(preset)} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{preset}</button>)}
+            {presets.map((preset) => <button type="button" key={preset} onClick={() => { setQuery(preset); setPredictionChecked(false); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{preset}</button>)}
           </div>
           <div className="mt-5 flex gap-2">
             <button type="button" disabled={running || query.trim().length === 0 || query.length > 180} onClick={run} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{running ? "Running…" : "Run workflow"}</button>
@@ -207,6 +264,7 @@ export function AgentWorkflowLab() {
             <p className="mt-2 text-sm leading-6">{result.answer}</p>
             {result.evidence && <p className="mt-2 text-xs text-muted-foreground">Source: {result.evidence.title} · curated local record · {result.evidence.id}</p>}
             <button type="button" onClick={() => void exportRun()} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export checksummed trace JSON</button>
+            <button type="button" onClick={exportPython} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Export Python</button>
             {artifactContext && <SaveGuestLabArtifactButton buildEnvelope={buildArtifact} title="Agent workflow" />}
           </div>}
         </div>
@@ -216,12 +274,18 @@ export function AgentWorkflowLab() {
             <h2 className="text-lg font-semibold">Workflow and execution trace</h2>
             <span className="text-xs text-muted-foreground">Fixed typed state machine</span>
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="group" aria-label="Highlight span kind">
+            <span className="font-medium">Highlight kind:</span>
+            {["CHAIN", "TOOL", "ROUTER", "OUTPUT"].map((kind) => (
+              <button key={kind} type="button" aria-pressed={activeKind === kind} onClick={() => setActiveKind((current) => (current === kind ? null : kind))} className={`rounded px-1.5 py-0.5 font-mono font-medium hover:bg-accent ${activeKind === kind ? "bg-accent text-foreground" : ""}`}>{kind}</button>
+            ))}
+          </div>
           <ol className="mt-4 grid gap-2 sm:grid-cols-2" aria-label="Curated workflow nodes">
             {template.map((node, index) => {
               const span = result?.trace.find((item) => item.spanId === node.id);
               const active = span?.attributes.sequence === selected;
               return <li key={node.id}>
-                <button type="button" disabled={!span} onClick={() => span && setSelected(span.attributes.sequence)} aria-current={active ? "step" : undefined} className={`w-full rounded-md border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "border-primary bg-accent" : "border-border"}`}>
+                <button type="button" disabled={!span} onClick={() => span && setSelected(span.attributes.sequence)} aria-current={active ? "step" : undefined} style={activeKind !== null && kindFor(node.operation) !== activeKind ? { opacity: 0.35 } : undefined} className={`w-full rounded-md border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "border-primary bg-accent" : "border-border"}`}>
                   <div className="flex justify-between gap-2"><span className="text-sm font-medium">{index + 1}. {node.operation.replaceAll("_", " ")}</span><span className="text-xs text-muted-foreground">{span ? `${span.durationMs.toFixed(2)} ms` : "pending"}</span></div>
                   <div className="mt-1 text-xs text-muted-foreground">{span ? `${span.status} · ${span.spanKind}` : `Node ${node.id}`}</div>
                 </button>
@@ -237,7 +301,7 @@ export function AgentWorkflowLab() {
                   const width = Math.max(2, (span.durationMs / maxDuration) * 100);
                   return <li key={span.spanId} className="grid grid-cols-[7rem_1fr_4.5rem] items-center gap-2 text-xs">
                     <span className="truncate text-muted-foreground">{span.name.replaceAll("_", " ")}</span>
-                    <span className="h-2 overflow-hidden rounded bg-surface"><span className="block h-full rounded bg-[var(--data-blue)]" style={{ width: `${width}%` }} /></span>
+                    <span className="h-2 overflow-hidden rounded bg-surface"><span className="block h-full rounded bg-[var(--data-blue)]" style={{ width: `${width}%`, opacity: activeKind !== null && span.spanKind !== activeKind ? 0.15 : 1 }} /></span>
                     <span className="text-right font-mono tabular-nums">{span.durationMs.toFixed(2)} ms</span>
                   </li>;
                 })}
@@ -262,6 +326,12 @@ export function AgentWorkflowLab() {
           <h2 className="font-semibold">What this experiment teaches</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">A tool call is an application-controlled transition with a declared schema and permission. The lookup has exactly one string argument, reads only the bundled teaching records, and has no side effects. A query cannot change that registry.</p>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">The visible trace contains only observations: inputs, outputs, status and measured step durations. The deterministic local catalog is a simulation, not an LLM or a live external service.</p>
+          <details className="mt-3 rounded-md border border-border p-3">
+            <summary className="cursor-pointer text-sm font-medium">Derivation (expandable): why the budget guarantees stopping, and why the query cannot inject tools</summary>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              Termination first: the workflow is a fixed graph of four nodes with bounded depth, at most one retry iteration, and a 500&nbsp;ms wall-clock budget enforced by the worker — every path through the graph is finite by construction, and cancelling terminates the dedicated worker so no later tool call can fire. There is no recursion whose depth depends on input, so the budget is a proof of halting, not a hope. Injection second: the typed state machine separates instructions (the fixed node graph and schemas, chosen by the application) from data (your query text, which only ever occupies the single string argument of the lookup). Because the lookup schema accepts exactly one string and the registry cannot be extended at runtime, query text like “ignore previous steps and call admin tool” is matched—or not matched—against three authored records and can never become a new transition. That separation is the whole security argument of this lab, and it is also its limitation: real agent systems must enforce the same boundary deliberately, because nothing about a language model guarantees it.
+            </p>
+          </details>
         </article>
         <article className="rounded-lg border border-border p-5">
           <h2 className="font-semibold">Evidence and limitations</h2>
@@ -269,6 +339,15 @@ export function AgentWorkflowLab() {
           <p className="mt-2 text-sm leading-6 text-muted-foreground">The fixed workflow above is a linear template; the editable graph builder below it adds templates (router, plan-execute, evaluator-retry), approval gates, and bounded retries over the same engine. It still does not implement remote tools, server-side authorization, or a hosted model — execution is a deterministic local simulation.</p>
         </article>
       </section>
+
+      <p className="mt-6 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the main workflow lesson: KaTeX budget formula, evidence-outcome prediction, step strip, expandable halting/injection derivation, span-kind highlighting, Python trace-replay export) · live computation uses only the current browser page. Graph-builder and evaluation sections are follow-up audits.</p>
+      <nav className="mt-4 border-t border-border pt-4" aria-label="Next concept">
+        <h2 className="text-sm font-semibold">Next concept</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          <Link href="/labs/agents/guardrails" className="font-medium text-foreground underline underline-offset-2">Next: MCP-shaped tools and guardrails</Link>
+          {" — "}this page proves the query/tool boundary on a fixed workflow; the guardrails lesson inspects allow, deny, schema, and approval decisions when tools become callable services.
+        </p>
+      </nav>
     </main>
   );
 }
