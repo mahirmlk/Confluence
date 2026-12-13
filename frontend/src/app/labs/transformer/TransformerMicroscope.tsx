@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { MAX_PROMPT_CHARS, MODEL_PROVENANCE, outputVocabulary, type TinyTransformerResult } from "@/lib/transformer/tiny-transformer";
 import { createDefaultLoraFactors, type LoraFactors, type LoraUpdate } from "@/lib/transformer/lora-adapter";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
@@ -14,6 +16,9 @@ import { EmbeddingExplorerSection } from "./EmbeddingExplorerSection";
 import { SftDpoSection } from "./SftDpoSection";
 
 const DEFAULT_PROMPT = "the cat sat";
+const POSITIONAL_TEX = "\\mathrm{PE}(p,i)=\\begin{cases}\\sin\\left(p/10000^{i/d}\\right) & i\\ \\mathrm{even}\\\\ \\cos\\left(p/10000^{(i-1)/d}\\right) & i\\ \\mathrm{odd}\\end{cases}";
+const ATTENTION_TEX = "s_{ij}=\\dfrac{q_i\\cdot k_j}{\\sqrt{d_k}},\\qquad \\alpha_{ij}=\\dfrac{\\exp(s_{ij})}{\\sum_{k\\le i}\\exp(s_{ik})}";
+const LORA_TEX = "\\Delta W=\\dfrac{\\alpha}{r}AB";
 const format = (value: number) => value.toFixed(3);
 type TransformerRequest = { prompt: string; factors: LoraFactors };
 type TransformerWorkerResult = {
@@ -179,6 +184,7 @@ function LoraAdapterInspector({ prompt, baseline, adapted, update, comparison, i
 }) {
   const [prediction, setPrediction] = useState<"same" | "changed" | null>(null);
   const [checkedPrediction, setCheckedPrediction] = useState(false);
+  const loraHtml = useMemo(() => katex.renderToString(LORA_TEX, { throwOnError: false }), []);
   useEffect(() => {
     setPrediction(null);
     setCheckedPrediction(false);
@@ -215,7 +221,7 @@ function LoraAdapterInspector({ prompt, baseline, adapted, update, comparison, i
     <div>
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-800">LLM-05 · post-training mechanics</p>
       <h2 id="lora-heading" className="mt-1 text-xl font-semibold">Low-rank adapter on the actual MLP projection</h2>
-      <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">The frozen fixture matrix W₁ is combined with ΔW = (α / r)AB, where A is 4×r and B is r×4. Change factors and rerun the same forward pass to see the measured logits. This is an interactive mechanics lesson over hand-authored, untrained weights; it does not fine-tune a language model or measure model quality.</p>
+      <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">The frozen fixture matrix W₁ is combined with <span role="math" aria-label="LoRA low-rank update" dangerouslySetInnerHTML={{ __html: loraHtml }} />, where A is 4×r and B is r×4. Change factors and rerun the same forward pass to see the measured logits. This is an interactive mechanics lesson over hand-authored, untrained weights; it does not fine-tune a language model or measure model quality.</p>
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" onClick={reset} className="rounded-md border border-emerald-700 px-3 py-2 text-sm font-medium text-emerald-950 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">Reset adapter</button>
@@ -308,6 +314,46 @@ export function TransformerMicroscope() {
   const base = result?.base ?? null;
   const names = useMemo(() => (base?.tokens ?? []).map((token, index) => `${token.text} · ${token.id}${index === 0 ? " (position 0)" : ` (position ${index})`}`), [base?.tokens]);
   const attention = base?.heads[head] ?? null;
+  const [topPrediction, setTopPrediction] = useState<string | null>(null);
+  const [topPredictionChecked, setTopPredictionChecked] = useState(false);
+  const [activeToken, setActiveToken] = useState<number | null>(null);
+  const toggleToken = (index: number) => setActiveToken((current) => (current === index ? null : index));
+  const equationHtml = useMemo(() => ({
+    positional: katex.renderToString(POSITIONAL_TEX, { throwOnError: false }),
+    attention: katex.renderToString(ATTENTION_TEX, { throwOnError: false }),
+  }), []);
+  const topTokenIndex = base ? base.probabilities.indexOf(Math.max(...base.probabilities)) : -1;
+  const topToken = base && topTokenIndex >= 0 ? outputVocabulary()[topTokenIndex] : null;
+  const exportPython = () => {
+    if (!attention || !base || !resultIsCurrent || !topToken) return;
+    const scores = attention.scores[queryIndex];
+    const weights = attention.weights[queryIndex];
+    const fmt = (value: number | null) => (value === null ? "None" : value.toFixed(6));
+    const lines = [
+      "# Recompute the selected causal-attention row in plain Python and compare with the lesson.",
+      "import math",
+      "",
+      `# Head ${head}, query row ${queryIndex}; masked future scores are None.`,
+      `scores = [${scores.map(fmt).join(", ")}]`,
+      `lesson_weights = [${weights.map((value) => value.toFixed(6)).join(", ")}]`,
+      "allowed = [(j, s) for j, s in enumerate(scores) if s is not None]",
+      "top = max(s for _, s in allowed)",
+      "exps = {j: math.exp(s - top) for j, s in allowed}",
+      "total = sum(exps.values())",
+      "weights = [exps.get(j, 0.0) / total for j in range(len(scores))]",
+      "print(f\"max |recomputed - lesson| = {max(abs(a - b) for a, b in zip(weights, lesson_weights)):.2e}\")",
+      `probabilities = [${base.probabilities.map((value) => value.toFixed(6)).join(", ")}]`,
+      `vocabulary = [${outputVocabulary().map((token) => `"${token}"`).join(", ")}]`,
+      `print(f"top-1 next token = {vocabulary[probabilities.indexOf(max(probabilities))]} (lesson measured: ${topToken})")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "transformer-attention-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
 
   const run = useCallback(() => {
     if (pendingRunTimerRef.current !== null) {
@@ -398,11 +444,34 @@ export function TransformerMicroscope() {
         <p className="max-w-3xl text-slate-600">This lab computes one small causal transformer block from explicit fixed matrices. Every table below comes from that forward pass; it is a teaching fixture, not an inspection of a pretrained model.</p>
       </header>
 
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="predict-title">
+        <h2 id="predict-title" className="font-semibold">Predict before you run</h2>
+        <p className="mt-1 text-sm leading-6 text-slate-600">
+          After the final position, the block projects to a logit for each of the six output tokens and applies softmax. Predict which token gets the highest measured probability for the current prompt and adapter settings — then check against the computed distribution in section 5. Changing the prompt resets your prediction.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Top next-token prediction">
+          {outputVocabulary().map((token) => (
+            <button key={token} type="button" aria-pressed={topPrediction === token} onClick={() => { setTopPrediction(token); setTopPredictionChecked(false); }} className={`rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs font-medium hover:bg-slate-50 ${topPrediction === token ? "bg-indigo-50" : ""}`}>{token}</button>
+          ))}
+          <button type="button" onClick={() => setTopPredictionChecked(true)} disabled={!topPrediction || !base || !resultIsCurrent} className="rounded-md bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+        </div>
+        {topPredictionChecked && base && topToken && (
+          <p role="status" className="mt-2 text-sm text-slate-700">{topPrediction === topToken
+            ? `Correct: the measured top token is ${topToken} at ${(base.probabilities[topTokenIndex] * 100).toFixed(1)}% (logit ${format(base.logits[topTokenIndex])}).`
+            : `Not this time: the measured top token is ${topToken} at ${(base.probabilities[topTokenIndex] * 100).toFixed(1)}%. Trace section 3: which earlier tokens could the final position actually attend to?`}</p>
+        )}
+        <ol className="mt-4 grid gap-2 text-xs leading-5 text-slate-600 sm:grid-cols-3">
+          <li><strong className="text-slate-900">1. Embed and project</strong> — token + positional vectors become Q, K, V per head (sections 1–2).</li>
+          <li><strong className="text-slate-900">2. Attend causally</strong> — scaled scores, future masked, softmax rows, weighted values (section 3).</li>
+          <li><strong className="text-slate-900">3. Predict and adapt</strong> — residual/MLP block, next-token distribution, then the LoRA inspector (sections 4–5).</li>
+        </ol>
+      </section>
+
       <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <label htmlFor="prompt" className="mb-2 block text-sm font-semibold">Prompt tokens</label>
           <div className="flex flex-col gap-3 sm:flex-row">
-            <input id="prompt" value={prompt} maxLength={MAX_PROMPT_CHARS} onChange={(event) => setPrompt(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-200" aria-describedby="prompt-hint" />
+            <input id="prompt" value={prompt} maxLength={MAX_PROMPT_CHARS} onChange={(event) => { setPrompt(event.target.value); setTopPredictionChecked(false); }} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-200" aria-describedby="prompt-hint" />
             <div className="flex gap-2"><button type="button" onClick={run} disabled={status === "running"} className="rounded-lg bg-indigo-700 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50">Run forward pass</button><button type="button" onClick={cancelRun} disabled={status !== "running"} className="rounded-lg border border-indigo-300 px-4 py-2 text-sm disabled:opacity-50">Cancel</button></div>
           </div>
           <p id="prompt-hint" className="mt-2 text-xs text-slate-500">Tiny vocabulary: the, cat, sat, on, mat, period. Unknown words map to [UNK]. Up to 7 text tokens; token IDs and source offsets are shown below.</p>
@@ -413,6 +482,7 @@ export function TransformerMicroscope() {
           {result && !resultIsCurrent && <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900">Displayed tensors are from the last validated run and do not represent the current prompt or adapter configuration.</p>}
           {snapshot && resultIsCurrent && status === "complete" && <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
             <p className="w-full text-xs leading-5 text-slate-500 sm:text-right">Saving stores this prompt, adapter factors, and computed tensors only in this browser&apos;s local workspace. Nothing is uploaded.</p>
+            <button type="button" onClick={exportPython} disabled={!attention} className="rounded border border-slate-300 px-2.5 py-1.5 text-xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">Export Python</button>
             <SaveGuestLabArtifactButton title="Transformer microscope" buildEnvelope={() => createRunArtifactEnvelope({
               run_id: snapshot.runId,
               module_id: "transformer-microscope",
@@ -441,7 +511,7 @@ export function TransformerMicroscope() {
 
       {base && attention && result && <>
       <section aria-labelledby="represent-heading" className="space-y-3">
-        <div><h2 id="represent-heading" className="text-xl font-semibold">1. Token + position representation</h2><p className="text-sm text-slate-600">For position p and dimension i: even i uses sin(p / 10000^(i/d)); odd i uses cos(p / 10000^((i−1)/d)). Add this vector to the fixture’s token embedding.</p></div>
+        <div><h2 id="represent-heading" className="text-xl font-semibold">1. Token + position representation</h2><p className="text-sm text-slate-600">For position p and dimension i: <span role="math" aria-label="sinusoidal positional encoding" dangerouslySetInnerHTML={{ __html: equationHtml.positional }} />. Add this vector to the fixture’s token embedding.</p></div>
         <VectorTable label="Input representation X = token embedding + sinusoidal position" values={base.input} names={names} />
       </section>
 
@@ -451,17 +521,29 @@ export function TransformerMicroscope() {
       </section>
 
       <section aria-labelledby="attention-heading" className="space-y-3">
-        <div><h2 id="attention-heading" className="text-xl font-semibold">3. Causal attention</h2><p className="text-sm text-slate-600">Score(q,k)=q·k/√2. Future positions are masked before softmax, so those cells cannot receive probability. Each row is a distribution over allowed keys.</p></div>
+        <div><h2 id="attention-heading" className="text-xl font-semibold">3. Causal attention</h2><p className="text-sm text-slate-600"><span role="math" aria-label="scaled dot-product attention" dangerouslySetInnerHTML={{ __html: equationHtml.attention }} /> Future positions are masked before softmax (the sum runs only over k ≤ i), so those cells cannot receive probability. Each row is a distribution over allowed keys.</p></div>
         <div className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4">
           <label className="text-sm">Head<select value={head} onChange={(event) => setHead(Number(event.target.value))} className="mt-1 block rounded-md border border-slate-300 px-3 py-2"><option value={0}>Head 0</option><option value={1}>Head 1</option></select></label>
           <label className="text-sm">Query row<select value={queryIndex} onChange={(event) => setQueryIndex(Number(event.target.value))} className="mt-1 block rounded-md border border-slate-300 px-3 py-2">{base.tokens.map((token, index) => <option key={index} value={index}>{index}: {token.text}</option>)}</select></label>
           <p className="text-xs text-slate-500">Attention weights are computations, not explanations of why a model answered.</p>
         </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600" role="group" aria-label="Highlight a key column">
+          <span className="font-medium">Highlight key column:</span>
+          {base.tokens.map((token, index) => (
+            <button key={index} type="button" aria-pressed={activeToken === index} onClick={() => toggleToken(index)} className={`rounded px-1.5 py-0.5 font-mono hover:bg-slate-100 ${activeToken === index ? "bg-indigo-100" : ""}`}>{index}: {token.text}</button>
+          ))}
+        </div>
+        <details className="rounded-lg border border-slate-200 bg-white p-3">
+          <summary className="cursor-pointer text-xs font-semibold">Derivation (expandable): why scores are scaled, and why masking precedes softmax</summary>
+          <p className="mt-2 text-xs leading-5 text-slate-600">
+            If the components of q and k are independent with unit variance, their dot product over d_k dimensions has variance d_k — so unscaled scores grow like √d_k and push softmax into its saturated corners, where gradients nearly vanish. Dividing by √d_k restores unit variance and keeps the softmax in its responsive range; here d_k = 2, hence the √2. The causal mask is applied before softmax by restricting the denominator sum to allowed keys k ≤ i: masked cells contribute exp(−∞) = 0 exactly (they display as “masked”, not as small probabilities), and each row still normalizes to 1 over the tokens it may see. That restriction is also what makes the forward pass causal — position i&apos;s representation cannot depend on any later token, which you can verify by changing a later prompt word and watching earlier rows stay fixed.
+          </p>
+        </details>
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-4">
-          <table className="w-full min-w-[30rem] text-center text-xs"><caption className="mb-3 text-left font-semibold">Head {head} · scores and softmax weights</caption><thead><tr><th scope="col" className="p-2">Query ↓ / Key →</th>{base.tokens.map((token, index) => <th scope="col" key={index} className="p-2">{index}: {token.text}</th>)}</tr></thead>
+          <table className="w-full min-w-[30rem] text-center text-xs"><caption className="mb-3 text-left font-semibold">Head {head} · scores and softmax weights</caption><thead><tr><th scope="col" className="p-2">Query ↓ / Key →</th>{base.tokens.map((token, index) => <th scope="col" key={index} className={`p-2 ${activeToken === index ? "bg-indigo-100" : ""}`}>{index}: {token.text}</th>)}</tr></thead>
             <tbody>{attention.scores.map((row, rowIndex) => <tr key={rowIndex} className={rowIndex === queryIndex ? "bg-indigo-50" : "border-t border-slate-100"}><th scope="row" className="p-2">{rowIndex}: {base.tokens[rowIndex].text}</th>{row.map((score, colIndex) => {
               const weight = attention.weights[rowIndex][colIndex];
-              return <td key={colIndex} aria-label={score === null ? `query ${rowIndex}, key ${colIndex}: masked future token` : `query ${rowIndex}, key ${colIndex}: score ${format(score)}, weight ${format(weight)}`} className={`p-2 font-mono ${score === null ? "text-slate-400" : "text-slate-900"}`} style={score === null ? undefined : { backgroundColor: `rgba(79, 70, 229, ${Math.min(0.76, weight * 0.76)})` }}>{score === null ? "masked" : `${format(score)} / ${format(weight)}`}</td>;
+              return <td key={colIndex} aria-label={score === null ? `query ${rowIndex}, key ${colIndex}: masked future token` : `query ${rowIndex}, key ${colIndex}: score ${format(score)}, weight ${format(weight)}`} className={`p-2 font-mono ${score === null ? "text-slate-400" : "text-slate-900"}`} style={{ ...(score === null ? {} : { backgroundColor: `rgba(79, 70, 229, ${Math.min(0.76, weight * 0.76)})` }), ...(activeToken !== null && colIndex !== activeToken ? { opacity: 0.35 } : {}) }}>{score === null ? "masked" : `${format(score)} / ${format(weight)}`}</td>;
             })}</tr>)}</tbody></table>
         </div>
         <VectorTable label={`Head ${head} weighted V values · Σ attention(query,key) × V(key)`} values={attention.weightedValues} names={names} />
@@ -485,6 +567,14 @@ export function TransformerMicroscope() {
       {!result && <section className="rounded-xl border border-indigo-100 bg-white p-5 text-sm text-slate-600">Waiting for the first bounded local forward pass. No tensors are displayed until a worker result passes validation.</section>}
       <EmbeddingExplorerSection />
       <SftDpoSection />
+      <p className="text-xs leading-5 text-slate-500">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX positional/attention/LoRA formulas, top-token prediction, step strip, expandable scaling/masking derivation, key-column highlighting, Python recompute export) · live computation uses only the current browser page. Experiment content ID {TRANSFORMER_EXPERIMENT_CONTENT_VERSION} is recorded in saved runs.</p>
+      <nav className="border-t border-slate-200 pt-5" aria-label="Next concept">
+        <h2 className="text-sm font-semibold">Next concept</h2>
+        <p className="mt-1 text-sm leading-6 text-slate-600">
+          <a href="/labs/text-generation" className="font-medium text-slate-900 underline underline-offset-2">Next: sampling from the distribution</a>
+          {" — "}this microscope computes one next-token distribution; the sampling lesson shows how greedy and seeded sampling turn probabilities into generated text.
+        </p>
+      </nav>
     </div>
   </main>;
 }
