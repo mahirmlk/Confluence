@@ -17,6 +17,7 @@ const NAIVE_TEX = "\\hat{y}(T+h)=y_{T-1}";
 const SEASONAL_TEX = "\\hat{y}(T+h)=y_{T-m+(h\\bmod m)}";
 const TREND_TEX = "\\hat{y}(t)=a+bt,\\qquad b=\\frac{\\sum_t(t-\\bar{t})(y_t-\\bar{y})}{\\sum_t(t-\\bar{t})^2}";
 const MAE_TEX = "\\mathrm{MAE}=\\frac{1}{n}\\sum_{h}|y_{T+h}-\\hat{y}_{T+h}|,\\qquad \\mathrm{RMSE}=\\sqrt{\\frac{1}{n}\\sum_{h}(y_{T+h}-\\hat{y}_{T+h})^2}";
+const INTERVAL_TEX = "\\hat{y}_t\\pm Q_{0.9}\\left(\\left|e_{<t}\\right|\\right)";
 const SMAPE_TEX = "\\mathrm{sMAPE}=\\frac{100}{n}\\sum_h\\frac{2|y-\\hat{y}|}{|y|+|\\hat{y}|}";
 
 const DEFAULT_CONFIG: ForecastConfig = {
@@ -637,7 +638,49 @@ export default function ForecastLab() {
     trend: katex.renderToString(TREND_TEX, { throwOnError: false }),
     mae: katex.renderToString(MAE_TEX, { throwOnError: false }),
     smape: katex.renderToString(SMAPE_TEX, { throwOnError: false }),
+    interval: katex.renderToString(INTERVAL_TEX, { throwOnError: false }),
   }), []);
+  const walkForward = useMemo(() => {
+    if (!result) return null;
+    try {
+      return runWalkForwardEvaluation(result.series, { period: result.config.period });
+    } catch {
+      return null;
+    }
+  }, [result]);
+  const [wfPrediction, setWfPrediction] = useState<string | null>(null);
+  const [wfPredictionChecked, setWfPredictionChecked] = useState(false);
+  const [wfActiveMethod, setWfActiveMethod] = useState<string | null>(null);
+  useEffect(() => { setWfPredictionChecked(false); }, [result]);
+  const actualWfBest: string | null = !walkForward ? null
+    : walkForward.methods.reduce((best, method) => (walkForward.metrics[method].mae < walkForward.metrics[best].mae ? method : best), walkForward.methods[0]);
+  const exportPythonWf = () => {
+    if (!walkForward) return;
+    const fmt = (value: number) => value.toFixed(4);
+    const foldRows = walkForward.folds.map((fold) => `[${fold.actual.toFixed(4)}, ${fold.predictions.naive.toFixed(4)}, ${fold.predictions.seasonalNaive.toFixed(4)}, ${fold.predictions.linearTrend.toFixed(4)}]`);
+    const lines = [
+      "# Recompute walk-forward MAE/RMSE from the displayed folds in plain Python.",
+      "import math",
+      "# folds: [actual, naive, seasonalNaive, linearTrend] one-step predictions",
+      `folds = [${foldRows.join(", ")}]`,
+      "methods = ['naive', 'seasonalNaive', 'linearTrend']",
+      "maes = {}",
+      "for j, name in enumerate(methods, start=1):",
+      "    errors = [row[0] - row[j] for row in folds]",
+      "    maes[name] = sum(abs(e) for e in errors) / len(errors)",
+      "    rmse = math.sqrt(sum(e * e for e in errors) / len(errors))",
+      "    print(f\"{name}: MAE recomputed={maes[name]:.3f} RMSE recomputed={rmse:.3f}\")",
+      `print(f"lesson computed: naive MAE={walkForward.metrics.naive.mae.toFixed(3)} seasonal MAE={walkForward.metrics.seasonalNaive.mae.toFixed(3)} trend MAE={walkForward.metrics.linearTrend.mae.toFixed(3)}")`,
+      `print(f"best by MAE recomputed: {min(maes, key=maes.get)} (lesson: ${actualWfBest})")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "walkforward-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   const exportPython = () => {
     if (!result) return;
     const fmtList = (values: number[]) => `[${values.map((value) => value.toFixed(4)).join(", ")}]`;
@@ -800,20 +843,44 @@ export default function ForecastLab() {
           </div>}
         </section>
 
-        {result && (() => {
-          let walkForward: ReturnType<typeof runWalkForwardEvaluation> | null = null;
-          try {
-            walkForward = runWalkForwardEvaluation(result.series, { period: result.config.period });
-          } catch {
-            walkForward = null;
-          }
-          return walkForward ? (
+        {walkForward && (
             <section className="space-y-4 rounded-xl border border-border bg-card p-5 md:p-6" aria-labelledby="walkforward-title">
               <div>
                 <h2 id="walkforward-title" className="text-lg font-semibold">Walk-forward validation with prediction intervals</h2>
                 <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-                  Expanding-window one-step-ahead evaluation over the same series: every origin refits from past values only, and every 90% interval is the empirical quantile of that method&apos;s one-step residuals <em>before</em> the origin — no leakage from the future. Coverage is measured, not assumed. Initial window {walkForward.initialTrain} points, {walkForward.folds.length} folds.
+                  Expanding-window one-step-ahead evaluation over the same series: every origin refits from past values only, and every 90% interval is the empirical quantile of that method&apos;s one-step residuals <em>before</em> the origin — <span role="math" aria-label="empirical residual interval" dangerouslySetInnerHTML={{ __html: equationHtml.interval }} /> — no leakage from the future. Coverage is measured, not assumed. Initial window {walkForward.initialTrain} points, {walkForward.folds.length} folds.
                 </p>
+              </div>
+
+              <div className="rounded-lg border border-border bg-background p-4" aria-labelledby="wf-predict-title">
+                <h3 id="wf-predict-title" className="text-sm font-semibold">Predict before you expand</h3>
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                  Under expanding-window one-step evaluation (a different protocol from the fixed-origin holdout above), which baseline achieves the lowest walk-forward MAE on this series? Rankings can differ between the two protocols. The check grades against the measured walk-forward metrics; a new forecast run resets your prediction.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Walk-forward best method prediction">
+                  {methods.map((method) => (
+                    <button key={method.key} type="button" aria-pressed={wfPrediction === method.key} onClick={() => { setWfPrediction(method.key); setWfPredictionChecked(false); }} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted ${wfPrediction === method.key ? "bg-muted" : ""}`}>{method.name} wins</button>
+                  ))}
+                  <button type="button" onClick={() => setWfPredictionChecked(true)} disabled={!wfPrediction || !actualWfBest} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">Check prediction</button>
+                </div>
+                {wfPredictionChecked && actualWfBest && (
+                  <p role="status" className="mt-2 text-sm">{wfPrediction === actualWfBest
+                    ? `Correct: walk-forward MAE is lowest for ${methods.find((m) => m.key === actualWfBest)?.name} (${walkForward.metrics[actualWfBest].mae.toFixed(3)}).`
+                    : `Not this time: walk-forward MAE is lowest for ${methods.find((m) => m.key === actualWfBest)?.name} (${walkForward.metrics[actualWfBest].mae.toFixed(3)}). Refitting every origin rewards methods that adapt as the window grows — compare with the fixed-origin winner above.`}</p>
+                )}
+                <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+                  <li><strong className="text-foreground">1. Expand the window</strong> — each origin refits on all past values only.</li>
+                  <li><strong className="text-foreground">2. Forecast one step</strong> — interval from prior absolute residuals (≥8) at the 90% quantile.</li>
+                  <li><strong className="text-foreground">3. Score coverage honestly</strong> — measured hits, not assumed nominal rates.</li>
+                </ol>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="group" aria-label="Walk-forward method highlighting and export">
+                <span className="font-medium">Highlight method:</span>
+                {methods.map((method) => (
+                  <button key={method.key} type="button" aria-pressed={wfActiveMethod === method.key} onClick={() => setWfActiveMethod((current) => (current === method.key ? null : method.key))} className={`rounded-full border border-border px-2.5 py-1 font-medium hover:bg-muted ${wfActiveMethod === method.key ? "bg-muted text-foreground" : ""}`}>{method.name}</button>
+                ))}
+                <button type="button" onClick={exportPythonWf} className="rounded-full border border-border px-2.5 py-1 font-medium hover:bg-muted">Export Python</button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[560px] border-collapse text-left text-sm">
@@ -821,7 +888,7 @@ export default function ForecastLab() {
                   <thead><tr className="border-b border-border text-xs text-muted-foreground"><th scope="col" className="py-2 pr-3">Method</th><th scope="col" className="px-3 py-2">MAE ↓</th><th scope="col" className="px-3 py-2">RMSE ↓</th><th scope="col" className="px-3 py-2">Interval coverage</th><th scope="col" className="px-3 py-2">Mean width</th></tr></thead>
                   <tbody>{walkForward.methods.map((method) => {
                     const metric = walkForward.metrics[method];
-                    return <tr key={method} className="border-b border-border/70">
+                    return <tr key={method} style={wfActiveMethod !== null && wfActiveMethod !== method ? { opacity: 0.35 } : undefined} className="border-b border-border/70">
                       <th scope="row" className="py-3 pr-3 font-medium">{method}</th>
                       <td className="px-3 py-3 font-mono tabular-nums">{metric.mae.toFixed(3)}</td>
                       <td className="px-3 py-3 font-mono tabular-nums">{metric.rmse.toFixed(3)}</td>
@@ -832,9 +899,15 @@ export default function ForecastLab() {
                 </table>
               </div>
               <p className="text-xs leading-5 text-muted-foreground">Unlike the single fixed-origin holdout above, walk-forward refits at every step — rankings here can differ, and interval coverage near (not exactly at) 90% is the honest expectation for empirical-residual intervals on noisy data.</p>
+              <details className="rounded-lg border border-border p-3 text-xs leading-5 text-muted-foreground">
+                <summary className="cursor-pointer font-semibold text-foreground">Derivation (expandable): empirical-residual intervals and why coverage is only near 90%</summary>
+                <p className="mt-2">
+                  At each origin the interval is ŷ ± Q₀.₉(|e|) over that method&apos;s absolute one-step residuals from strictly earlier origins (at least 8 required, else no interval). This is distribution-free: no Gaussian assumption enters, only the observed residual magnitudes — but it buys honesty at a price. The interval is symmetric around the point forecast regardless of residual skew, its half-width is estimated from a growing but finite sample, and early folds have few residuals, so measured coverage over ~24 folds fluctuates binomially around the nominal 90% rather than hitting it exactly. Leaking even the current residual into its own interval would flatter coverage artificially; the strictly-before-origin rule is what makes the measured coverage a real out-of-sample statement. Expanding-window refits also change the estimand versus the fixed-origin holdout: each fold&apos;s forecast uses more data than the last, so walk-forward MAE averages over learning-curve positions the single split never visits.
+                </p>
+              </details>
+              <p className="text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the walk-forward subsection: KaTeX empirical-interval formula, best-method prediction, step strip, expandable coverage derivation, method highlighting, Python fold recompute) · live computation uses only the current browser page. Next in this lab: <a className="underline underline-offset-2" href="#anomaly-title">seasonal-residual anomaly detection below</a> (follow-up audit).</p>
             </section>
-          ) : null;
-        })()}
+        )}
 
         <section className="space-y-5 rounded-xl border border-border bg-card p-5 md:p-6" aria-labelledby="anomaly-title">
           <div className="flex flex-wrap items-start justify-between gap-3">
