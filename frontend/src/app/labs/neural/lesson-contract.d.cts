@@ -10,11 +10,12 @@ export type LessonManifest = {
   intuition: { story: string; inputs: LessonEntry[]; outputs: LessonEntry[]; visualEncoding: LessonEntry[] };
   experiment: { presetLabel: string; predictionPrompt: string; presetDescription: string; preset: LessonPreset };
   steps: { kind: "temporal" | "linked-static"; description: string; items: LessonStep[] };
-  math: { equation: string; symbols: LessonEntry[]; numericExample: string; derivation: string };
+  math: { equation: string; equationTex?: string; symbols: LessonEntry[]; numericExample: string; derivation: string };
   evidence: { observation: string; limitations: string; provenance: string; metrics: LessonEntry[] };
   inspection: { description: string };
   challenge: { prompt: string; contrastingPresetLabel: string; contrastingPresetDescription: string; contrastingPreset: LessonPreset; resetLabel: string; actions: LessonEntry[] };
   references: { methodology: string; reviewNote: string; sources: LessonEntry[] };
   links: Array<{ label: string; description: string; view: string }>;
+  nextConcept?: { label: string; description: string; href: string };
 };
 export function validateLessonManifest(manifest: unknown, options?: { viewIds?: string[] }): string[];
