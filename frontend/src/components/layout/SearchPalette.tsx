@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ALGORITHMS, type AlgorithmFamily } from "@/lib/store";
+import { ALGORITHMS, type AlgorithmFamily } from "@confluence/ui-core/store";
 import { filterPaletteItems, MAX_RESULTS, PALETTE_PAGES } from "./search-palette-contract.cjs";
 
 const FAMILY_LABEL: Record<AlgorithmFamily, string> = {

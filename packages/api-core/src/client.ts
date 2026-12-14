@@ -1,6 +1,6 @@
 import axios from "axios";
 import type { components } from "../../../frontend/src/lib/api/types";
-import { API_URL } from "../../app-core/src/config.ts";
+import { API_URL } from "@confluence/app-core/config";
 
 export const api = axios.create({
   baseURL: API_URL,

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { ModelAutopsyResponse } from "@/lib/api/client";
+import type { ModelAutopsyResponse } from "@confluence/api-core/client";
 
 export function LocalHeldoutMetrics({ result, classNames, dataDescription, preprocessingNote }: {
   result: ModelAutopsyResponse;

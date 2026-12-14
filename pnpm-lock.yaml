@@ -20,6 +20,12 @@ importers:
       '@confluence/agent-core':
         specifier: workspace:*
         version: link:../packages/agent-core
+      '@confluence/api-core':
+        specifier: workspace:*
+        version: link:../packages/api-core
+      '@confluence/app-core':
+        specifier: workspace:*
+        version: link:../packages/app-core
       '@confluence/datasets-core':
         specifier: workspace:*
         version: link:../packages/datasets-core
@@ -68,6 +74,9 @@ importers:
       '@confluence/seo-core':
         specifier: workspace:*
         version: link:../packages/seo-core
+      '@confluence/storage-core':
+        specifier: workspace:*
+        version: link:../packages/storage-core
       '@confluence/taxonomy-core':
         specifier: workspace:*
         version: link:../packages/taxonomy-core
@@ -77,9 +86,15 @@ importers:
       '@confluence/transformer-core':
         specifier: workspace:*
         version: link:../packages/transformer-core
+      '@confluence/ui-core':
+        specifier: workspace:*
+        version: link:../packages/ui-core
       '@confluence/vision-core':
         specifier: workspace:*
         version: link:../packages/vision-core
+      '@confluence/visualization':
+        specifier: workspace:*
+        version: link:../packages/visualization
       '@next/third-parties':
         specifier: ^16.2.9
         version: 16.5.1(next@15.5.29(@types/node@22.20.8)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react@19.2.4)
@@ -178,7 +193,14 @@ importers:
         specifier: workspace:*
         version: link:../schemas
 
-  packages/api-core: {}
+  packages/api-core:
+    dependencies:
+      '@confluence/app-core':
+        specifier: workspace:*
+        version: link:../app-core
+      axios:
+        specifier: ^1.7.9
+        version: 1.22.0(supports-color@10.2.2)
 
   packages/app-core: {}
 
@@ -230,7 +252,17 @@ importers:
         specifier: 15.5.29
         version: 15.5.29(@types/node@22.20.8)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
 
-  packages/storage-core: {}
+  packages/storage-core:
+    dependencies:
+      '@confluence/datasets-core':
+        specifier: workspace:*
+        version: link:../datasets-core
+      '@confluence/schemas':
+        specifier: workspace:*
+        version: link:../schemas
+      '@confluence/visualization':
+        specifier: workspace:*
+        version: link:../visualization
 
   packages/taxonomy-core: {}
 
@@ -238,7 +270,14 @@ importers:
 
   packages/transformer-core: {}
 
-  packages/ui-core: {}
+  packages/ui-core:
+    dependencies:
+      react:
+        specifier: 19.2.4
+        version: 19.2.4
+      zustand:
+        specifier: ^5.0.3
+        version: 5.1.0(@types/react@19.3.3)(react@19.2.4)(use-sync-external-store@1.7.0(react@19.2.4))
 
   packages/vision-core: {}
 

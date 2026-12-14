@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { RegressionCrossValidationResponse } from "@/lib/api/client";
+import type { RegressionCrossValidationResponse } from "@confluence/api-core/client";
 
 interface RegressionCrossValidationViewProps {
   result: RegressionCrossValidationResponse;

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ALGORITHMS, HYPERPARAMETER_CONFIGS, type AlgorithmFamily } from "@/lib/store";
+import { ALGORITHMS, HYPERPARAMETER_CONFIGS, type AlgorithmFamily } from "@confluence/ui-core/store";
 import { AnalyticsConsentControl } from "@/components/privacy/AnalyticsConsentControl";
 
 type HelpSection = "quickstart" | "data" | "visualizations" | "analysis" | "algorithms" | "examples";

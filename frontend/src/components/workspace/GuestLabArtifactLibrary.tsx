@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { compareGuestLabRunArtifacts } from "@/lib/compute/lab-artifact-contract";
 import { downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
 import { downloadPipelineArtifactNotebook } from "@/lib/compute/pipeline-notebook-export";
-import { deleteGuestLabArtifact, GUEST_LAB_ARTIFACTS_CHANGED_EVENT, GUEST_LAB_ARTIFACT_BYTES_LIMIT, importGuestLabArtifact, listGuestLabArtifacts, type GuestLabArtifactRecord } from "@/lib/workspace/guest-runs";
+import { deleteGuestLabArtifact, GUEST_LAB_ARTIFACTS_CHANGED_EVENT, GUEST_LAB_ARTIFACT_BYTES_LIMIT, importGuestLabArtifact, listGuestLabArtifacts, type GuestLabArtifactRecord } from "@confluence/storage-core/guest-runs";
 import { SavedModelAutopsyReplay } from "./SavedModelAutopsyReplay";
 import { SavedModelAutopsyComparison } from "./SavedModelAutopsyComparison";
 

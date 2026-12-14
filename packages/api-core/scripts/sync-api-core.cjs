@@ -20,7 +20,7 @@ const FILES = ["client.ts"];
 
 const SPECIFIER_REWRITES = [
   ["../../../frontend/src/lib/api/types", "./types"],
-  ["../../app-core/src/config.ts", "@/lib/config"],
+  ["@confluence/app-core/config", "@/lib/config"],
 ];
 
 const sourceDir = path.resolve(__dirname, "../src");

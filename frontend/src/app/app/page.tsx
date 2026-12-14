@@ -2,7 +2,7 @@
 
 import React, { useCallback, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useAppStore, ALGORITHMS } from "@/lib/store";
+import { useAppStore, ALGORITHMS } from "@confluence/ui-core/store";
 import { AlgorithmPanel } from "@/components/controls/AlgorithmPanel";
 import { UploadPanel, type LocalCsvRunInput } from "@/components/controls/UploadPanel";
 import { InlineDataEditor } from "@/components/controls/InlineDataEditor";
@@ -17,7 +17,7 @@ import { PredictionExplainer, LearningModeToggle, MetricExplainerModal, TreeBuil
 import { TrainingPlayground, WrongPredictionExplorer } from "@/components/training";
 import { HyperparameterComparison, AlgorithmRace, BenchmarkSuite } from "@/components/compare";
 import { PCAExplorer, CodeGenerator, AIAssistant, FloatingAIAssistant } from "@/components/tools";
-import { explainPrediction, type ExplainPredictionResponse } from "@/lib/api/client";
+import { explainPrediction, type ExplainPredictionResponse } from "@confluence/api-core/client";
 import { ErrorBoundary } from "@/components/canvas/ErrorBoundary";
 import type { LocalAutopsyClassifier } from "@/lib/compute/local-classifier-capabilities";
 import { MetricsDashboard } from "@/components/metrics/MetricsDashboard";
@@ -85,9 +85,9 @@ import {
   type DecisionPathResponse,
   type ModelAutopsyResponse,
   type PermutationImportanceResponse,
-} from "@/lib/api/client";
+} from "@confluence/api-core/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
-import { API_URL } from "@/lib/config";
+import { API_URL } from "@confluence/app-core/config";
 import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -95,10 +95,10 @@ import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { isLocalFirstCandidate, localClassificationCoefficientsLimitReason, localClassificationCrossValidationLimitReason, localClassificationLearningCurveLimitReason, localCustomPointsLimitReason, localFirstRunLimitReason, localRegressionEvaluationLimitReason, supportsLocalFirstRun, supportsLocalHeldoutMetrics, localUploadedClassificationLimitReason, supportsLocalUploadedHoldout, supportsLocalUploadedCalibration, supportsLocalUploadedFairness, supportsLocalUploadedPermutationImportance, supportsLocalUploadedRobustness, supportsLocalPermutationImportance, supportsLocalCounterfactual, supportsLocalPartialDependence, supportsLocalImbalance, supportsLocalHyperparameterSearch, supportsLocalCalibration, supportsLocalFairness, supportsLocalRobustness } from "@/lib/compute/local-first-routing";
 import { localAutopsyUsesStandardScaling, localClassifierParameterKeys } from "@/lib/compute/local-classifier-capabilities";
 import { isLocalBinarySyntheticClassificationDataset, isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
-import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualization/provenance-copy.mjs";
+import { describeApiCacheStatus, describeApiResultMode } from "@confluence/visualization/provenance-copy";
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
-import { guestRunRequestMatchesConfig, guestCustomPointsEvidenceDataset, guestUploadedCsvEvidenceDataset, type GuestCsvSourceData, type GuestClassificationRunConfig, type GuestCustomPointsClassificationRunConfig, type GuestUploadedClassificationRunConfig, type GuestClusteringRunResult, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
-import { loadAudienceMode, saveAudienceMode, type AudienceMode } from "@/lib/audience-mode.mjs";
+import { guestRunRequestMatchesConfig, guestCustomPointsEvidenceDataset, guestUploadedCsvEvidenceDataset, type GuestCsvSourceData, type GuestClassificationRunConfig, type GuestCustomPointsClassificationRunConfig, type GuestUploadedClassificationRunConfig, type GuestClusteringRunResult, type GuestRunConfig, type GuestRunSnapshot } from "@confluence/storage-core/guest-runs";
+import { loadAudienceMode, saveAudienceMode, type AudienceMode } from "@confluence/app-core/audience-mode";
 import { consumeCsvHandoff } from "@confluence/datasets-core/csv-handoff";
 
 const queryClient = new QueryClient();

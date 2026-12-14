@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import { DatasetInfoPanel } from "@/components/controls/DatasetInfoPanel";
-import { getDatasetDetailV2, listDatasetsV2, type DatasetDetailV2Response, type DatasetMetaV2 } from "@/lib/api/client";
+import { getDatasetDetailV2, listDatasetsV2, type DatasetDetailV2Response, type DatasetMetaV2 } from "@confluence/api-core/client";
 import type { ParsedCsv } from "@confluence/datasets-core/csv-studio";
 import { findExactTargetCopyColumns } from "@confluence/datasets-core/csv-studio";
 import { readDatasetCatalogCache, readDatasetDetailCache, writeDatasetCatalogCache, writeDatasetDetailCache } from "@/lib/datasets/catalog-cache";

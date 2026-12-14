@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
-import { pcaExplore, type PCAResponse } from "@/lib/api/client";
+import { pcaExplore, type PCAResponse } from "@confluence/api-core/client";
 import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import { localBuiltin2dDatasetCapability } from "@/lib/compute/local-dataset-capabilities";
 

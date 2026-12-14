@@ -28,9 +28,9 @@ const SPECIFIER_REWRITES = [
   ["../../compute-core/src/local-classifier-capabilities.ts", "../compute/local-classifier-capabilities.ts"],
   ["../../compute-core/src/local-dataset-capabilities.ts", "../compute/local-dataset-capabilities.ts"],
   ["../../compute-core/src/lab-artifact-contract.ts", "../compute/lab-artifact-contract.ts"],
-  ["../../schemas/src/run-artifact-envelope.ts", "../compute/run-artifact-envelope.ts"],
-  ["../../datasets-core/src/csv-handoff.ts", "../datasets/csv-handoff.ts"],
-  ["../../visualization/src/colors.ts", "../visualization/colors.ts"],
+  ["@confluence/schemas/run-artifact-envelope", "../compute/run-artifact-envelope.ts"],
+  ["@confluence/datasets-core/csv-handoff", "../datasets/csv-handoff.ts"],
+  ["@confluence/visualization/colors", "../visualization/colors.ts"],
   ["../../../frontend/src/lib/api/cloud-types", "../api/cloud-types"],
 ];
 

@@ -2,7 +2,7 @@
 
 import React, { useState, useCallback } from "react";
 import axios from "axios";
-import { API_URL } from "@/lib/config";
+import { API_URL } from "@confluence/app-core/config";
 import { parseCsvText } from "@confluence/datasets-core/csv-studio";
 
 interface InlineDataEditorProps {

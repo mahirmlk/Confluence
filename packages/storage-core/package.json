@@ -17,5 +17,10 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@confluence/datasets-core": "workspace:*",
+    "@confluence/schemas": "workspace:*",
+    "@confluence/visualization": "workspace:*"
   }
 }

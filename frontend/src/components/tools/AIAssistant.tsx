@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { assistantChat } from "@/lib/api/client";
+import { assistantChat } from "@confluence/api-core/client";
 
 interface AIAssistantProps {
   algorithm: string;

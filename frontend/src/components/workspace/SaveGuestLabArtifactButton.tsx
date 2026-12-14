@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { RunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
-import { DEFAULT_GUEST_PROJECT_ID, listGuestProjects, saveGuestLabArtifact, type GuestProject } from "@/lib/workspace/guest-runs";
+import { DEFAULT_GUEST_PROJECT_ID, listGuestProjects, saveGuestLabArtifact, type GuestProject } from "@confluence/storage-core/guest-runs";
 
 export function SaveGuestLabArtifactButton({ buildEnvelope, title }: { buildEnvelope: () => Promise<RunArtifactEnvelope>; title: string }) {
   const [projects, setProjects] = useState<GuestProject[]>([]);

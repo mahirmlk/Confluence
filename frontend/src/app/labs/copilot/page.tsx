@@ -7,8 +7,8 @@ import {
   compareGroundedRuns,
   validateGuestRunSnapshot,
   type GroundedAnswer,
-} from "@/lib/workspace/grounded-copilot.mjs";
-import { clearGuestRuns, listGuestRuns, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
+} from "@confluence/storage-core/grounded-copilot";
+import { clearGuestRuns, listGuestRuns, type GuestRunSnapshot } from "@confluence/storage-core/guest-runs";
 
 const PROMPTS = [
   "Explain the probability surface",

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
-import { generateDatasetV2 } from "@/lib/api/client";
+import { generateDatasetV2 } from "@confluence/api-core/client";
 import type { LocalDatasetGeneratorRequest, LocalDatasetGeneratorResult } from "@/lib/compute/local-ml";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 

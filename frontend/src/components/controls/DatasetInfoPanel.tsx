@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { DatasetMetaV2 } from "@/lib/api/client";
+import type { DatasetMetaV2 } from "@confluence/api-core/client";
 
 interface DatasetInfoPanelProps {
   dataset: DatasetMetaV2;

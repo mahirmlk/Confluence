@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { useAppStore } from "@/lib/store";
-import { API_URL } from "@/lib/config";
+import { useAppStore } from "@confluence/ui-core/store";
+import { API_URL } from "@confluence/app-core/config";
 import { LocalMlWorkerClient } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
