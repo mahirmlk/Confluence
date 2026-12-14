@@ -7,32 +7,32 @@ import {
   materializedBytes,
   mergeSoftmaxBlocks,
   tileWorkingBytes,
-} from "../../src/lib/research/flash-attention-math.ts";
+} from "@confluence/research-core/flash-attention-math";
 import {
   alphaBarAt,
   forwardSample,
   linearBetaSchedule,
   posteriorMean,
   signalToNoise,
-} from "../../src/lib/research/ddpm-math.ts";
+} from "@confluence/research-core/ddpm-math";
 import {
   dpoLoss,
   implicitReward,
   sigmoid,
   winProbability,
-} from "../../src/lib/research/dpo-math.ts";
+} from "@confluence/research-core/dpo-math";
 import {
   expertCapacity,
   loadBalancingLoss,
   softmax,
   top1Routing,
-} from "../../src/lib/research/moe-math.ts";
+} from "@confluence/research-core/moe-math";
 import {
   conditionalPath,
   conditionalVelocity,
   integrateMidpoint,
   makeParticlePairs,
-} from "../../src/lib/research/flow-matching-math.ts";
+} from "@confluence/research-core/flow-matching-math";
 
 const read = (relative) => fs.readFileSync(new URL(relative, import.meta.url), "utf8");
 

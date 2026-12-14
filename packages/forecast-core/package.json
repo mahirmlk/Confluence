@@ -8,10 +8,6 @@
     "./baselines": "./src/baselines.mjs",
     "./walkforward": "./src/walkforward.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-forecast-core.cjs",
-    "test": "node --test tests/forecast-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { generateSyntheticSeries } from "../../src/lib/forecast/baselines.mjs";
-import { runWalkForwardEvaluation } from "../../src/lib/forecast/walkforward.mjs";
+import { generateSyntheticSeries } from "@confluence/forecast-core/baselines";
+import { runWalkForwardEvaluation } from "@confluence/forecast-core/walkforward";
 
 function seededSeries() {
   return generateSyntheticSeries({

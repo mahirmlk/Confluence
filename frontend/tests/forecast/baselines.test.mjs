@@ -6,7 +6,7 @@ import {
   forecastMetrics,
   fitLinearTrend,
   runForecastExperiment,
-} from "../../src/lib/forecast/baselines.mjs";
+} from "@confluence/forecast-core/baselines";
 
 const config = {
   length: 48,

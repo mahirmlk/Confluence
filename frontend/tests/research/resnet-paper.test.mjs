@@ -6,7 +6,7 @@ import {
   gradientTrace,
   plainBlockForward,
   residualBlockForward,
-} from "../../src/lib/research/residual-gradients.ts";
+} from "@confluence/research-core/residual-gradients";
 
 test("plain gradient vanishes/explodes exponentially while residual stays near identity for small a", () => {
   const plain = gradientFactor(20, 0.1, false);

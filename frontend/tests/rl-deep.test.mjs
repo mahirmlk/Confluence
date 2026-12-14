@@ -5,8 +5,8 @@ import {
   DEFAULT_GRID,
   evaluateGreedy,
   trainTd,
-} from "../src/lib/rl/gridworld.ts";
-import { trainDqn, trainPolicyGradient } from "../src/lib/rl/deep-rl.ts";
+} from "@confluence/rl-core/gridworld";
+import { trainDqn, trainPolicyGradient } from "@confluence/rl-core/deep-rl";
 
 test("DQN learns the default grid to full greedy success within budget, deterministically", () => {
   const result = trainDqn(DEFAULT_GRID, { steps: 4000, seed: 42 });

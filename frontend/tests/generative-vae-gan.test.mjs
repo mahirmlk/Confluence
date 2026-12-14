@@ -6,11 +6,11 @@ import {
   optimizePosterior,
   reparameterize,
   variationalElbo,
-} from "../src/lib/generative/vae-core.mjs";
+} from "@confluence/generative-core/vae-core";
 import {
   modeCoverage,
   trainTinyGan,
-} from "../src/lib/generative/gan-core.mjs";
+} from "@confluence/generative-core/gan-core";
 
 test("VAE KL and reparameterization match closed-form values", () => {
   assert.ok(Math.abs(klToStandardNormal(0, 0)) < 1e-12);

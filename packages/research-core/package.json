@@ -13,10 +13,6 @@
     "./moe-math": "./src/moe-math.ts",
     "./residual-gradients": "./src/residual-gradients.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-research-core.cjs",
-    "test": "node --experimental-strip-types --test tests/research-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

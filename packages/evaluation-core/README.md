@@ -14,22 +14,9 @@ the first extraction under UPDATE.md §8.2 (target layout:
   adaptation stays in `frontend/src/lib/compute/model-autopsy-evaluation.ts`
   until its own extraction), UI, storage, or worker transport.
 
-## Consumption (transition mechanism)
+## Consumption
 
-The monorepo/pnpm migration has not happened yet (deliberate per §8.2:
-"introduce boundaries gradually"). Until it does, this package is the
-source of truth and the frontend copy is a generated artifact, using the
-same sync pattern as the classical-ml workspace validator:
-
-```sh
-node packages/evaluation-core/scripts/sync-evaluation-core.cjs
-```
-
-`frontend/package.json` runs this sync from its `predev`/`prebuild`/
-`prestart` hooks alongside the validator sync. A parity test
-(`tests/evaluation-core-sync.test.mjs` in this package, mirrored by the
-frontend contract test) fails if source and copy drift.
-
-When the pnpm workspace migration lands, imports will switch to
-`@confluence/evaluation-core` and the sync copy will be deleted — the
-contract surface does not change.
+This package is the source of truth and the only copy: the frontend
+imports it via `@confluence/evaluation-core` workspace specifiers (pnpm
+Phase 3 retired the transitional sync-copy machinery — copies,
+sync scripts, and parity tests — for this package).

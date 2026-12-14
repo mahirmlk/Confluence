@@ -9,7 +9,7 @@ import {
   parameterCounts,
   plantedDelta,
   subtract,
-} from "../../src/lib/research/lora-math.ts";
+} from "@confluence/research-core/lora-math";
 
 test("planted rank-2 target factors exactly, and rank-1 cannot represent it", () => {
   const { target, factorsB, factorsA } = plantedDelta();

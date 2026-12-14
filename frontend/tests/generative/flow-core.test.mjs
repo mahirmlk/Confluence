@@ -5,7 +5,7 @@ import {
   FLOW_TARGETS,
   flowVelocity,
   runFlowMatchingExperiment,
-} from "../../src/app/labs/generative/flow-core.mjs";
+} from "@confluence/generative-core/flow-core";
 
 const close = (actual, expected, tolerance = 1e-12) => assert.ok(
   Math.abs(actual - expected) <= tolerance,

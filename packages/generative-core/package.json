@@ -14,10 +14,6 @@
     "./guidance-core": "./src/guidance-core.mjs",
     "./image-diffusion-core": "./src/image-diffusion-core.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-generative-core.cjs",
-    "test": "node --test tests/generative-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   },
