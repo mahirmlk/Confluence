@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { inspectBinomial } from "../../src/lib/math/binomial-core.mjs";
+import { inspectBinomial } from "@confluence/math-core/binomial-core";
 
 const close = (actual, expected, tolerance = 1e-12) => assert.ok(
   Math.abs(actual - expected) <= tolerance,

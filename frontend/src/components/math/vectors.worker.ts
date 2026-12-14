@@ -1,4 +1,4 @@
-import { inspectVectors, VECTOR_LIMITS, type VectorInspection } from "../../lib/math/vector-core.mjs";
+import { inspectVectors, VECTOR_LIMITS, type VectorInspection } from "@confluence/math-core/vector-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

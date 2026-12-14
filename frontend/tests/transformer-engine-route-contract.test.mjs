@@ -14,9 +14,9 @@ test("Transformer Microscope routes the authored forward pass and LoRA kernels t
     read("../src/lib/compute/experiment-engine.ts"),
     read("../../packages/module-registry/config-schemas.cjs"),
     read("../../packages/module-registry/index.cjs"),
-    read("../src/lib/transformer/tiny-transformer.ts"),
-    read("../src/lib/transformer/lora-adapter.ts"),
-    read("../src/lib/transformer/experiment.ts"),
+    read("../../packages/transformer-core/src/tiny-transformer.ts"),
+    read("../../packages/transformer-core/src/lora-adapter.ts"),
+    read("../../packages/transformer-core/src/experiment.ts"),
   ]);
 
   assert.match(component, /new JavaScriptRunCoordinator\(/u);

@@ -1,4 +1,4 @@
-import { inspectMatrixTransform, MATRIX_LIMITS, type MatrixTransformInspection } from "../../lib/math/matrix-core.mjs";
+import { inspectMatrixTransform, MATRIX_LIMITS, type MatrixTransformInspection } from "@confluence/math-core/matrix-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

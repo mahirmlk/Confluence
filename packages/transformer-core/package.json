@@ -10,10 +10,6 @@
     "./experiment": "./src/experiment.ts",
     "./sft-dpo-training": "./src/sft-dpo-training.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-transformer-core.cjs",
-    "test": "node --experimental-strip-types --test tests/transformer-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

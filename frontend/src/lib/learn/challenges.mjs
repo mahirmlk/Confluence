@@ -3,8 +3,8 @@ import {
   buildChunkIndex,
   evaluateRetrieval,
   searchBM25,
-} from "../retrieval/core.mjs";
-import { corpus, guidedQueries } from "../retrieval/corpus.mjs";
+} from "@confluence/retrieval-core/core";
+import { corpus, guidedQueries } from "@confluence/retrieval-core/corpus";
 import { McpGuardrailSandbox } from "../agents/guardrails.ts";
 
 /**

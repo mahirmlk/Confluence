@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { buildChunkIndex } from "../../src/lib/retrieval/core.mjs";
+import { buildChunkIndex } from "@confluence/retrieval-core/core";
 import {
   compareHybrid,
   cosineSimilarity,
   embedText,
   reciprocalRankFusion,
   searchDense,
-} from "../../src/lib/retrieval/embedding-core.mjs";
+} from "@confluence/retrieval-core/embedding-core";
 
 const doc = (id, content) => ({ id, title: id, topic: "t", content, source: "s", contentVersion: "1" });
 

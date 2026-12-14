@@ -1,4 +1,4 @@
-import { inspectDerivatives, DERIVATIVES_LIMITS, type DerivativesInspection } from "../../lib/math/derivatives-core.mjs";
+import { inspectDerivatives, DERIVATIVES_LIMITS, type DerivativesInspection } from "@confluence/math-core/derivatives-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

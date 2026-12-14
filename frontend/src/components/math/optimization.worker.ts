@@ -1,4 +1,4 @@
-import { inspectOptimization, OPTIMIZATION_METHODS, OPTIMIZATION_LIMITS, type OptimizationInspection } from "../../lib/math/optimization-core.mjs";
+import { inspectOptimization, OPTIMIZATION_METHODS, OPTIMIZATION_LIMITS, type OptimizationInspection } from "@confluence/math-core/optimization-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

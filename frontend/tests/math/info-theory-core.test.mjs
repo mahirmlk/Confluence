@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { inspectInfoTheory } from "../../src/lib/math/info-theory-core.mjs";
+import { inspectInfoTheory } from "@confluence/math-core/info-theory-core";
 
 const close = (actual, expected, tolerance = 1e-12) => assert.ok(
   Math.abs(actual - expected) <= tolerance,

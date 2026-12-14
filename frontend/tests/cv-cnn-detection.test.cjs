@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const tf = require("@tensorflow/tfjs");
 const { makeShapeDataset, trainCnn } = require("../src/app/labs/vision/cnn-engine.cjs");
-const { evaluateDetections, intersectionOverUnion, nonMaximumSuppression } = require("../src/lib/vision/detection-core.mjs");
+const { evaluateDetections, intersectionOverUnion, nonMaximumSuppression } = require("@confluence/vision-core/detection-core");
 
 test("synthetic shape dataset is seeded, balanced, and bounded", () => {
   const first = makeShapeDataset(300, 42);

@@ -1,4 +1,4 @@
-import { inspectSampling, SAMPLING_LIMITS, type SamplingInspection } from "../../lib/math/sampling-core.mjs";
+import { inspectSampling, SAMPLING_LIMITS, type SamplingInspection } from "@confluence/math-core/sampling-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

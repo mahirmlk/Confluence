@@ -20,12 +20,9 @@ transformer fixture, and analytic inference-efficiency accounting
   authored vectors (vision-adjacent teaching data), or any
   pretrained-model path (tracked LLM work behind these interfaces).
 
-## Consumption (transition mechanism)
+## Consumption
 
-Same gradual pattern as the other extracted packages: this package
-is the source of truth; `scripts/sync-llm-core.cjs` copies sources
-into `frontend/src/lib/llm/` and `frontend/src/lib/transformer/`
-(wired into the frontend `predev`/`prebuild`/`prestart` hooks).
-Parity is enforced by tests in this package and in the frontend
-suite. When the pnpm workspace migration lands, imports switch to
-package specifiers and the sync copies are deleted.
+This package is the source of truth and the only copy: the frontend
+imports it via `@confluence/llm-core` workspace specifiers (pnpm
+Phase 3 retired the transitional sync-copy machinery — copies,
+sync scripts, and parity tests — for this package).

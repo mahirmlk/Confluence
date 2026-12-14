@@ -12,10 +12,6 @@
     "./experiment": "./src/experiment.mjs",
     "./rerank-answer": "./src/rerank-answer.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-retrieval-core.cjs",
-    "test": "node --test tests/retrieval-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

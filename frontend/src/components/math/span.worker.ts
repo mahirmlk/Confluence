@@ -1,4 +1,4 @@
-import { inspectSpan, SPAN_LIMITS, type SpanInspection } from "../../lib/math/span-core.mjs";
+import { inspectSpan, SPAN_LIMITS, type SpanInspection } from "@confluence/math-core/span-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

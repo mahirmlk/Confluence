@@ -1,4 +1,4 @@
-import { inspectMultivariable, MULTIVARIABLE_LIMITS, type MultivariableInspection } from "../../lib/math/multivariable-core.mjs";
+import { inspectMultivariable, MULTIVARIABLE_LIMITS, type MultivariableInspection } from "@confluence/math-core/multivariable-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

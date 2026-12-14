@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { inspectMatrixSvd } from "../../src/lib/math/matrix-svd-core.mjs";
+import { inspectMatrixSvd } from "@confluence/math-core/matrix-svd-core";
 
 const close = (actual, expected, tolerance = 1e-12) => assert.ok(
   Math.abs(actual - expected) <= tolerance,

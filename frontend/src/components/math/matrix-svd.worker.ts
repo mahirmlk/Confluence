@@ -1,4 +1,4 @@
-import { inspectMatrixSvd, MATRIX_SVD_LIMITS, type MatrixSvdInspection } from "../../lib/math/matrix-svd-core.mjs";
+import { inspectMatrixSvd, MATRIX_SVD_LIMITS, type MatrixSvdInspection } from "@confluence/math-core/matrix-svd-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

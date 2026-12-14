@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { compareGuestLabRunArtifacts, validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
 import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
-import { inspectVectors } from "../../src/lib/math/vector-core.mjs";
+import { inspectVectors } from "@confluence/math-core/vector-core";
 
 const coordinates = { vectorA: [3, 4], vectorB: [0, 0] };
 

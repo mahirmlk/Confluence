@@ -6,7 +6,7 @@ import {
   estimateEfficiency,
   INFERENCE_EFFICIENCY_CONTENT_VERSION,
   serializeEfficiencyEstimate,
-} from "../../src/lib/llm/inference-efficiency.mjs";
+} from "@confluence/llm-core/inference-efficiency";
 
 const config = (overrides = {}) => ({
   contentVersion: INFERENCE_EFFICIENCY_CONTENT_VERSION,

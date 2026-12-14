@@ -4,7 +4,7 @@ import { resolveLabRouteReadiness, type BrowserComputeCapabilities, type LabRout
 import { bindDedicatedWorkerEvents } from "./dedicated-worker-events.ts";
 import type { ExperimentEvent } from "./worker-contract.ts";
 import { validateGrid, type GridConfig } from "@confluence/rl-core/gridworld";
-import { validateEfficiencyConfig, type EfficiencyConfig } from "../llm/inference-efficiency.mjs";
+import { validateEfficiencyConfig, type EfficiencyConfig } from "@confluence/llm-core/inference-efficiency";
 
 export interface ComputeExperiment {
   moduleId: string;

@@ -17,13 +17,9 @@ cited answers with insufficient-evidence refusal.
   labeled hashing surrogate; a pinned neural embedding model remains
   tracked RAG work behind these same interfaces.
 
-## Consumption (transition mechanism)
+## Consumption
 
-As with `@confluence/evaluation-core`, this package is the source of
-truth and the frontend copies under `frontend/src/lib/retrieval/` are
-generated artifacts synced by `scripts/sync-retrieval-core.cjs`
-(wired into the frontend `predev`/`prebuild`/`prestart` hooks).
-Parity is enforced by tests in this package and in the frontend
-suite. When the deliberate pnpm-workspace migration lands, imports
-switch to package specifiers and the sync copies are deleted — the
-function surface does not change.
+This package is the source of truth and the only copy: the frontend
+imports it via `@confluence/retrieval-core` workspace specifiers (pnpm
+Phase 3 retired the transitional sync-copy machinery — copies,
+sync scripts, and parity tests — for this package).

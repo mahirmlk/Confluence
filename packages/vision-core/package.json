@@ -10,10 +10,6 @@
     "./vit-core": "./src/vit-core.mjs",
     "./multimodal-core": "./src/multimodal-core.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-vision-core.cjs",
-    "test": "node --experimental-strip-types --test tests/vision-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

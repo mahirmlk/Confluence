@@ -1,4 +1,4 @@
-import { inspectInfoTheory, INFO_THEORY_LIMITS, type InfoTheoryInspection } from "../../lib/math/info-theory-core.mjs";
+import { inspectInfoTheory, INFO_THEORY_LIMITS, type InfoTheoryInspection } from "@confluence/math-core/info-theory-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

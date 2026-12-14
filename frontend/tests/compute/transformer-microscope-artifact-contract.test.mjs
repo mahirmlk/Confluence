@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
 import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
-import { createDefaultLoraFactors } from "../../src/lib/transformer/lora-adapter.ts";
+import { createDefaultLoraFactors } from "@confluence/transformer-core/lora-adapter";
 import {
   runTransformerExperiment,
   TRANSFORMER_EXPERIMENT_CONTENT_VERSION,
-} from "../../src/lib/transformer/experiment.ts";
+} from "@confluence/transformer-core/experiment";
 
 const transformerConfig = (overrides = {}) => ({
   contentVersion: TRANSFORMER_EXPERIMENT_CONTENT_VERSION,

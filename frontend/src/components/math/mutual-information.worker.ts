@@ -1,4 +1,4 @@
-import { inspectMutualInformation, MUTUAL_INFORMATION_LIMITS, type MutualInformationInspection } from "../../lib/math/mutual-information-core.mjs";
+import { inspectMutualInformation, MUTUAL_INFORMATION_LIMITS, type MutualInformationInspection } from "@confluence/math-core/mutual-information-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

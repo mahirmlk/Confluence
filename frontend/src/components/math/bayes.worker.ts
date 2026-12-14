@@ -1,4 +1,4 @@
-import { inspectBayes, type BayesInspection } from "../../lib/math/bayes-core.mjs";
+import { inspectBayes, type BayesInspection } from "@confluence/math-core/bayes-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

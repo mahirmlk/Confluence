@@ -1,9 +1,9 @@
 import type { RunArtifactEnvelope } from "./run-artifact-envelope.ts";
 import type { GuestLabArtifactComparison } from "./lab-artifact-contract.ts";
-import { INFERENCE_EFFICIENCY_CONTENT_VERSION } from "../llm/inference-efficiency.mjs";
-import { RETRIEVAL_EXPERIMENT_VERSION } from "../retrieval/experiment.mjs";
-import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "../transformer/experiment.ts";
-import { VISION_EXPERIMENT_CONTENT_VERSION } from "../vision/image-ops.ts";
+import { INFERENCE_EFFICIENCY_CONTENT_VERSION } from "@confluence/llm-core/inference-efficiency";
+import { RETRIEVAL_EXPERIMENT_VERSION } from "@confluence/retrieval-core/experiment";
+import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@confluence/transformer-core/experiment";
+import { VISION_EXPERIMENT_CONTENT_VERSION } from "@confluence/vision-core/image-ops";
 
 type JsonRecord = Record<string, unknown>;
 const isRecord = (value: unknown): value is JsonRecord => typeof value === "object" && value !== null && !Array.isArray(value)

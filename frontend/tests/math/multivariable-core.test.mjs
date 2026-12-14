@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { inspectMultivariable } from "../../src/lib/math/multivariable-core.mjs";
+import { inspectMultivariable } from "@confluence/math-core/multivariable-core";
 
 const close = (actual, expected, tolerance = 1e-12) => assert.ok(
   Math.abs(actual - expected) <= tolerance,

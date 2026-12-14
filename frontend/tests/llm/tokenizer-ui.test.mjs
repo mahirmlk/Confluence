@@ -15,7 +15,7 @@ test("tokenizer route binds the actual bounded BPE and position computations to 
   assert.match(component, /new Worker\(new URL\("\.\/tokenizer\.worker\.ts", import\.meta\.url\)/u);
   assert.match(component, /coordinator\.start<TokenizerResult>\("tokenizer-position"/u);
   assert.match(component, /validateTokenizerResult\(computed, request\)/u);
-  assert.match(worker, /import \{ runTokenizerExperiment \} from "\.\.\/\.\.\/lib\/llm\/tokenizer-experiment\.mjs"/u);
+  assert.match(worker, /import \{ runTokenizerExperiment \} from "@confluence\/llm-core\/tokenizer-experiment"/u);
   assert.match(worker, /const result = runTokenizerExperiment\(\{/u,
     "the worker and artifact validator share the same bounded deterministic computation");
   for (const field of ["corpus", "input", "mergeCount", "position", "selectedTokenId"]) {

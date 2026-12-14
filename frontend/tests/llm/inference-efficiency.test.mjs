@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attentionMode, estimateEfficiency, estimateMemoryAtPrecision, formatByteEstimate, validateEfficiencyConfig } from "../../src/lib/llm/inference-efficiency.mjs";
+import { attentionMode, estimateEfficiency, estimateMemoryAtPrecision, formatByteEstimate, validateEfficiencyConfig } from "@confluence/llm-core/inference-efficiency";
 
 const small = {
   hiddenSize: 32,

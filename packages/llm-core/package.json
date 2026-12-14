@@ -11,10 +11,6 @@
     "./inference-efficiency": "./src/inference-efficiency.mjs",
     "./sampling": "./src/sampling.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-llm-core.cjs",
-    "test": "node --experimental-strip-types --test tests/llm-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   },
