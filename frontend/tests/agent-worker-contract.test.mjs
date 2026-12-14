@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const worker = await readFile(new URL("../src/lib/agents/agent.worker.ts", import.meta.url), "utf8");
+const worker = await readFile(new URL("../../packages/agent-core/src/agent.worker.ts", import.meta.url), "utf8");
 const client = await readFile(new URL("../src/components/agents/AgentWorkflowLab.tsx", import.meta.url), "utf8");
-const evaluationWorker = await readFile(new URL("../src/lib/agents/evaluation.worker.ts", import.meta.url), "utf8");
+const evaluationWorker = await readFile(new URL("../../packages/agent-core/src/evaluation.worker.ts", import.meta.url), "utf8");
 const evaluationClient = await readFile(new URL("../src/components/agents/AgentEvaluationLab.tsx", import.meta.url), "utf8");
 
 test("agent workflow worker emits correlated common lifecycle and honest deterministic provenance", () => {

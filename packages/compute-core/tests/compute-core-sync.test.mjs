@@ -54,23 +54,7 @@ const normalize = (text) => SPECIFIER_PAIRS.reduce(
 );
 const hash = (buf) => createHash("sha256").update(normalize(buf.toString("utf8"))).digest("hex");
 
-test("every synced file matches its frontend copy (EOL + contract-specifier normalized)", () => {
-  for (const file of FILES) {
-    const source = fs.readFileSync(path.join(root, "src", file));
-    const copy = fs.readFileSync(path.resolve(root, "../../frontend/src/lib/compute", file));
-    assert.equal(hash(copy), hash(source), file);
-  }
-});
 
-test("package metadata declares exports and sync entry point", () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.name, "@confluence/compute-core");
-  assert.equal(pkg.private, true);
-  for (const sub of ["dedicated-worker-events", "runtime-asset-cache", "local-runtime-probe", "local-result-cache", "fairness-metrics", "robustness-metrics", "local-classifier-capabilities", "local-dataset-capabilities", "pipeline-evaluation", "lab-artifact-contract", "specialized-lab-comparison", "model-autopsy-artifact", "model-autopsy-evaluation", "local-first-routing", "lab-route-capability", "pipeline-notebook-export", "local-ml", "experiment-engine", "javascript-run-coordinator", "pyodide-run-coordinator", "sandbox-run-coordinator"]) {
-    assert.ok(pkg.exports[`./${sub}`], `missing export ./${sub}`);
-  }
-  assert.match(pkg.scripts.sync, /sync-compute-core/u);
-});
 
 test("package sources run standalone (wilson interval + cache revision)", async () => {
   const fairness = await import("../src/fairness-metrics.ts");

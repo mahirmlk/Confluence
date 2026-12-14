@@ -195,6 +195,9 @@ importers:
 
   packages/agent-core:
     dependencies:
+      '@confluence/compute-core':
+        specifier: workspace:*
+        version: link:../compute-core
       '@confluence/module-registry':
         specifier: workspace:*
         version: link:../module-registry
@@ -297,6 +300,9 @@ importers:
 
   packages/storage-core:
     dependencies:
+      '@confluence/compute-core':
+        specifier: workspace:*
+        version: link:../compute-core
       '@confluence/datasets-core':
         specifier: workspace:*
         version: link:../datasets-core

@@ -1,7 +1,7 @@
 
-import { LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget as getLocalClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "../../compute-core/src/local-classifier-capabilities.ts";
-import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalBuiltinClassificationDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "../../compute-core/src/local-dataset-capabilities.ts";
-import { validateGuestLabRunArtifact, type GuestLabArtifactModule } from "../../compute-core/src/lab-artifact-contract.ts";
+import { LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget as getLocalClassifierBudget, localClassifierParameterError, localClassifierParameterKeys } from "@confluence/compute-core/local-classifier-capabilities";
+import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalBuiltinClassificationDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "@confluence/compute-core/local-dataset-capabilities";
+import { validateGuestLabRunArtifact, type GuestLabArtifactModule } from "@confluence/compute-core/lab-artifact-contract";
 import type { RunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { clearCsvHandoff } from "@confluence/datasets-core/csv-handoff";
 import { actionableGuestStorageError, actionableGuestTransactionError } from "./storage-errors.ts";

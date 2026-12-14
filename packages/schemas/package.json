@@ -9,7 +9,6 @@
     "./run-artifact-envelope": "./src/run-artifact-envelope.ts"
   },
   "scripts": {
-    "sync": "node scripts/sync-schemas.cjs",
     "test": "node --experimental-strip-types --test tests/schemas-sync.test.mjs"
   },
   "engines": {

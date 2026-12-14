@@ -1,6 +1,6 @@
 import { MAX_INPUT_BYTES, MAX_MERGES } from "@confluence/llm-core/tokenizer-core";
 import { runTokenizerExperiment } from "@confluence/llm-core/tokenizer-experiment";
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@confluence/schemas/worker-contract";
 
 type RunIdentity = { request_id: number; run_id: string; attempt_id: string };
 type TokenizerRequest = RunIdentity & {

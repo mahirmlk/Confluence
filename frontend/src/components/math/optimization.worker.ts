@@ -1,5 +1,5 @@
 import { inspectOptimization, OPTIMIZATION_METHODS, OPTIMIZATION_LIMITS, type OptimizationInspection } from "@confluence/math-core/optimization-core";
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@confluence/schemas/worker-contract";
 
 type RunRequest = {
   request_id: number;

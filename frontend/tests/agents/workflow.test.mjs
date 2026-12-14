@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { replayAt, runAgentWorkflow, validateLookupArgs, validateQuery, validateWorkflow, WorkflowInputError, WORKFLOW_LIMITS } from "./workflow.ts";
+import { replayAt, runAgentWorkflow, validateLookupArgs, validateQuery, validateWorkflow, WorkflowInputError, WORKFLOW_LIMITS } from "@confluence/agent-core/workflow";
 
 test("curated lookup follows the deterministic typed node sequence", async () => {
   const result = await runAgentWorkflow("How do workflow traces work?");

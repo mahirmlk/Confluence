@@ -12,7 +12,7 @@ test("prediction explanation is a bounded local Pyodide operation using shared P
     read("../src/app/app/page.tsx"),
     read("../public/workers/ml-core.worker.js"),
     read("../../packages/module-registry/classical-ml-workspace-validator.cjs"),
-    read("../src/lib/compute/experiment-engine.ts"),
+    read("../../packages/compute-core/src/experiment-engine.ts"),
     read("../../packages/ml-core/src/confluence_ml/algorithms/prediction_explanation.py"),
     read("../../packages/module-registry/index.cjs"),
   ]);

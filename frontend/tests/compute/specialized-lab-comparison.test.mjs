@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
-import { compareGuestLabRunArtifacts } from "../../src/lib/compute/lab-artifact-contract.ts";
-import { compareSpecializedLabArtifacts } from "../../src/lib/compute/specialized-lab-comparison.ts";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
+import { compareGuestLabRunArtifacts } from "@confluence/compute-core/lab-artifact-contract";
+import { compareSpecializedLabArtifacts } from "@confluence/compute-core/specialized-lab-comparison";
 import {
   estimateEfficiency,
   INFERENCE_EFFICIENCY_CONTENT_VERSION,

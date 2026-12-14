@@ -6,7 +6,7 @@ const test = require("node:test");
 const ts = require("typescript");
 const { LAB_MODULES } = require("../../packages/module-registry/index.cjs");
 
-const sourcePath = path.join(__dirname, "../src/lib/workspace/guest-runs.ts");
+const sourcePath = path.join(__dirname, "../../packages/storage-core/src/guest-runs.ts");
 const source = fs.readFileSync(sourcePath, "utf8");
 require.extensions[".ts"] = (loadedModule, filename) => {
   const moduleSource = fs.readFileSync(filename, "utf8");

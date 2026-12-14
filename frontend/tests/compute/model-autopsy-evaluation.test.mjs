@@ -4,11 +4,11 @@ import {
   createModelAutopsyArtifactPayload,
   MODEL_AUTOPSY_ARTIFACT_VERSION,
   modelAutopsyEvaluatorId,
-} from "../../src/lib/compute/model-autopsy-artifact.ts";
+} from "@confluence/compute-core/model-autopsy-artifact";
 import {
   adaptModelAutopsyEvaluation,
   compareModelAutopsyEvaluations,
-} from "../../src/lib/compute/model-autopsy-evaluation.ts";
+} from "@confluence/compute-core/model-autopsy-evaluation";
 
 const runtime = {
   engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12", numpy_version: "2.2",

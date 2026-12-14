@@ -4,8 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/components/workspace/GuestRunWorkspace.tsx"), "utf8");
-const artifactContract = fs.readFileSync(path.join(__dirname, "../src/lib/compute/run-artifact-envelope.ts"), "utf8");
-const guestRuns = fs.readFileSync(path.join(__dirname, "../src/lib/workspace/guest-runs.ts"), "utf8");
+const artifactContract = fs.readFileSync(path.join(__dirname, "../../packages/schemas/src/run-artifact-envelope.ts"), "utf8");
+const guestRuns = fs.readFileSync(path.join(__dirname, "../../packages/storage-core/src/guest-runs.ts"), "utf8");
 const importStart = source.indexOf("const importLocalRunFile = async (file: File) => {");
 const importEnd = source.indexOf("\n  const removeCloudRun", importStart);
 const importHandler = source.slice(importStart, importEnd);

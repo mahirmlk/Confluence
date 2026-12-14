@@ -9,8 +9,8 @@ import {
   runWorkflowGraph,
   singleToolLookupTemplate,
   validateGraph,
-} from "./workflow-graph.ts";
-import { runAgentWorkflow } from "./workflow.ts";
+} from "@confluence/agent-core/workflow-graph";
+import { runAgentWorkflow } from "@confluence/agent-core/workflow";
 
 const HIT = "How do workflow traces work?";
 const MISS = "quantum chromodynamics lattice gauge theory";
@@ -130,8 +130,8 @@ test("disabled nodes are excluded from validation reachability and execution", a
 });
 
 test("agent lab mounts the graph builder with bounded-engine copy", () => {
-  const lab = fs.readFileSync(new URL("../../components/agents/AgentWorkflowLab.tsx", import.meta.url), "utf8");
-  const section = fs.readFileSync(new URL("../../components/agents/GraphBuilderSection.tsx", import.meta.url), "utf8");
+  const lab = fs.readFileSync(new URL("../../src/components/agents/AgentWorkflowLab.tsx", import.meta.url), "utf8");
+  const section = fs.readFileSync(new URL("../../src/components/agents/GraphBuilderSection.tsx", import.meta.url), "utf8");
   assert.match(lab, /GraphBuilderSection/u);
   assert.match(section, /runWorkflowGraph/u);
   assert.match(section, /validateGraph/u);

@@ -7,8 +7,8 @@ import {
   evaluateAgentRegressionGate,
   runAgentEvaluationSuite,
   scoreAgentEvaluationCase,
-} from "./evaluation.ts";
-import { runAgentWorkflow } from "./workflow.ts";
+} from "@confluence/agent-core/evaluation";
+import { runAgentWorkflow } from "@confluence/agent-core/workflow";
 
 test("the fixed suite executes every authored case and reports exact evidence and trace rates", async () => {
   const result = await runAgentEvaluationSuite({ runWorkflow: runAgentWorkflow });

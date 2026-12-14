@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { probeLocalRuntime } from "../../src/lib/compute/local-runtime-probe.ts";
+import { probeLocalRuntime } from "@confluence/compute-core/local-runtime-probe";
 
 let probeMode = "missing-wasm";
 const workers = [];

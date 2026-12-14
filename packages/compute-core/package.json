@@ -28,7 +28,6 @@
     "./sandbox-run-coordinator": "./src/sandbox-run-coordinator.ts"
   },
   "scripts": {
-    "sync": "node scripts/sync-compute-core.cjs",
     "test": "node --experimental-strip-types --test tests/compute-core-sync.test.mjs"
   },
   "engines": {

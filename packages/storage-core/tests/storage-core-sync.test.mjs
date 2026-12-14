@@ -27,23 +27,7 @@ const normalize = (text) => SPECIFIER_PAIRS.reduce(
 );
 const hash = (buf) => createHash("sha256").update(normalize(buf.toString("utf8"))).digest("hex");
 
-test("every synced file matches its frontend copy (EOL + specifier normalized)", () => {
-  for (const file of FILES) {
-    const source = fs.readFileSync(path.join(root, "src", file));
-    const copy = fs.readFileSync(path.resolve(root, "../../frontend/src/lib/workspace", file));
-    assert.equal(hash(copy), hash(source), file);
-  }
-});
 
-test("package metadata declares exports and sync entry point", () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.name, "@confluence/storage-core");
-  assert.equal(pkg.private, true);
-  for (const sub of ["guest-runs", "guest-run-svg", "grounded-copilot", "cloud-sync", "storage-errors"]) {
-    assert.ok(pkg.exports[`./${sub}`], `missing export ./${sub}`);
-  }
-  assert.match(pkg.scripts.sync, /sync-storage-core/u);
-});
 
 test("storage-errors translations run standalone (quota guidance, passthrough, no eviction)", async () => {
   const errors = await import("../src/storage-errors.ts");

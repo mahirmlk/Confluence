@@ -5,7 +5,7 @@ const test = require("node:test");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/app/labs/neural/NeuralLab.tsx"), "utf8");
 const workerSource = fs.readFileSync(path.join(__dirname, "../src/app/labs/neural/training.worker.ts"), "utf8");
-const engineSource = fs.readFileSync(path.join(__dirname, "../src/lib/compute/experiment-engine.ts"), "utf8");
+const engineSource = fs.readFileSync(path.join(__dirname, "../../packages/compute-core/src/experiment-engine.ts"), "utf8");
 
 test("Neural Lab resolves its catalogued TensorFlow engine after a runtime CPU canary", () => {
   assert.match(source, /new TensorFlowEngine\(/u);

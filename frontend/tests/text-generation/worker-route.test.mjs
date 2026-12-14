@@ -10,7 +10,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 test("token sampling runs the existing decoder in its catalogued local worker", () => {
   const page = read("src/app/labs/text-generation/TextGenerationLab.tsx");
   const worker = read("src/app/labs/text-generation/sampling.worker.ts");
-  const engine = read("src/lib/compute/experiment-engine.ts");
+  const engine = read("../packages/compute-core/src/experiment-engine.ts");
 
   assert.match(page, /new JavaScriptRunCoordinator/u);
   assert.match(page, /new Worker\(new URL\("\.\/sampling\.worker\.ts"/u);

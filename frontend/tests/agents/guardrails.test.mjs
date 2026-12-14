@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MCP_DEMO_LIMITS, MCP_DEMO_RESOURCE_URI, MCP_PROTOCOL_VERSION, McpGuardrailSandbox } from "./guardrails.ts";
-import { isGuardrailsSessionSnapshot } from "./guardrails-contract.ts";
+import { MCP_DEMO_LIMITS, MCP_DEMO_RESOURCE_URI, MCP_PROTOCOL_VERSION, McpGuardrailSandbox } from "@confluence/agent-core/guardrails";
+import { isGuardrailsSessionSnapshot } from "@confluence/agent-core/guardrails-contract";
 
 test("discovery and list requests return fixed local MCP-shaped capabilities", () => {
   const sandbox = new McpGuardrailSandbox();

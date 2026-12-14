@@ -11,7 +11,7 @@ test("dataset recommendations use measured local shape and preserve an explicit 
   const [worker, validator, engine, panel, core, router] = await Promise.all([
     read("../public/workers/ml-core.worker.js"),
     read("../../packages/module-registry/classical-ml-workspace-validator.cjs"),
-    read("../src/lib/compute/experiment-engine.ts"),
+    read("../../packages/compute-core/src/experiment-engine.ts"),
     read("../src/components/controls/RecommendPanel.tsx"),
     read("../../packages/ml-core/src/confluence_ml/algorithms/recommendations.py"),
     read("../../backend/app/routers/datasets.py"),

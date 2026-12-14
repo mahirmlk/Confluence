@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const source = fs.readFileSync(path.join(root, "src/components/workspace/GuestRunWorkspace.tsx"), "utf8");
-const cloudClient = fs.readFileSync(path.join(root, "src/lib/workspace/cloud-sync.ts"), "utf8");
+const cloudClient = fs.readFileSync(path.join(root, "../packages/storage-core/src/cloud-sync.ts"), "utf8");
 
 test("cloud experiment controls keep metadata sync explicit, revision-aware, and separate from run payloads", () => {
   assert.match(source, /cloudExperimentMetadataEnabled/);

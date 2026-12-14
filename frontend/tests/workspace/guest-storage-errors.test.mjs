@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { actionableGuestStorageError, actionableGuestTransactionError, GuestStorageError } from "../../src/lib/workspace/storage-errors.ts";
+import { actionableGuestStorageError, actionableGuestTransactionError, GuestStorageError } from "@confluence/storage-core/storage-errors";
 
-const guestRunsSource = readFileSync(new URL("../../src/lib/workspace/guest-runs.ts", import.meta.url), "utf8");
+const guestRunsSource = readFileSync(new URL("../../../packages/storage-core/src/guest-runs.ts", import.meta.url), "utf8");
 
 test("IndexedDB quota failures include export, clear, and retry guidance with browser details", () => {
   const cause = Object.assign(new Error("Origin storage limit reached"), { name: "QuotaExceededError" });

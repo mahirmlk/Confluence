@@ -15,7 +15,7 @@ import {
 } from "@confluence/learn-core/learning-paths";
 
 const require = createRequire(import.meta.url);
-const { LAB_MODULES } = require("../src/lib/compute/lab-registry.cjs");
+const { LAB_MODULES } = require("@confluence/module-registry");
 
 test("six paths cover the spec set with unique steps over shipped routes only", () => {
   assert.equal(validateLearningPaths(), true);

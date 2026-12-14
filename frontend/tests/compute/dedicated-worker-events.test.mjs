@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindDedicatedWorkerEvents } from "../../src/lib/compute/dedicated-worker-events.ts";
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION } from "../../src/lib/compute/worker-contract.ts";
+import { bindDedicatedWorkerEvents } from "@confluence/compute-core/dedicated-worker-events";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION } from "@confluence/schemas/worker-contract";
 
 class FakeWorker {
   onmessage = null;

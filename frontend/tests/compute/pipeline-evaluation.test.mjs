@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
-import { compareGuestLabRunArtifacts, validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
-import { derivePipelineEvaluation, hasValidHoldoutOutcomes, pipelineEvaluationCompatibilityKey } from "../../src/lib/compute/pipeline-evaluation.ts";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
+import { compareGuestLabRunArtifacts, validateGuestLabRunArtifact } from "@confluence/compute-core/lab-artifact-contract";
+import { derivePipelineEvaluation, hasValidHoldoutOutcomes, pipelineEvaluationCompatibilityKey } from "@confluence/compute-core/pipeline-evaluation";
 
 const sourceHash = "a".repeat(64);
 const evaluation = () => ({

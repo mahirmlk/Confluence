@@ -151,8 +151,8 @@ export function AgentEvaluationLab() {
   const requestRef = useRef(0);
 
   const getCoordinator = () => coordinatorRef.current ?? (coordinatorRef.current = new SandboxRunCoordinator({
-    "agent-workflow": () => new Worker(new URL("../../lib/agents/agent.worker.ts", import.meta.url)),
-    "agent-evaluation": () => new Worker(new URL("../../lib/agents/evaluation.worker.ts", import.meta.url)),
+    "agent-workflow": () => new Worker(new URL("@confluence/agent-core/agent.worker", import.meta.url)),
+    "agent-evaluation": () => new Worker(new URL("@confluence/agent-core/evaluation.worker", import.meta.url)),
   }));
 
   useEffect(() => () => {

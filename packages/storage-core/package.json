@@ -12,13 +12,13 @@
     "./storage-errors": "./src/storage-errors.ts"
   },
   "scripts": {
-    "sync": "node scripts/sync-storage-core.cjs",
     "test": "node --experimental-strip-types --test tests/storage-core-sync.test.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@confluence/compute-core": "workspace:*",
     "@confluence/datasets-core": "workspace:*",
     "@confluence/schemas": "workspace:*",
     "@confluence/visualization": "workspace:*"

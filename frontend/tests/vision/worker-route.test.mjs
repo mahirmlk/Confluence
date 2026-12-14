@@ -10,7 +10,7 @@ const read = (path) => readFile(resolve(here, path), "utf8");
 test("computer vision runs the existing image kernels through a fixed catalogued worker", async () => {
   const [worker, engine, ui] = await Promise.all([
     read("../../src/app/labs/vision/vision.worker.ts"),
-    read("../../src/lib/compute/experiment-engine.ts"),
+    read("../../../packages/compute-core/src/experiment-engine.ts"),
     read("../../src/app/labs/vision/VisionLab.tsx"),
   ]);
 

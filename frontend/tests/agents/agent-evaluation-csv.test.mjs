@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { agentEvaluationCsv } from "../../src/lib/agents/evaluation.ts";
+import { agentEvaluationCsv } from "@confluence/agent-core/evaluation";
 
 const { parseCsvText } = createRequire(import.meta.url)("@confluence/datasets-core/csv-studio");
 

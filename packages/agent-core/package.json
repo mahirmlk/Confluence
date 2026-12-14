@@ -10,16 +10,19 @@
     "./evaluation": "./src/evaluation.ts",
     "./guardrails": "./src/guardrails.ts",
     "./guardrails-contract": "./src/guardrails-contract.ts",
-    "./guardrails-session": "./src/guardrails-session.ts"
+    "./guardrails-session": "./src/guardrails-session.ts",
+    "./agent.worker": "./src/agent.worker.ts",
+    "./evaluation.worker": "./src/evaluation.worker.ts",
+    "./guardrails.worker": "./src/guardrails.worker.ts"
   },
   "scripts": {
-    "sync": "node scripts/sync-agent-core.cjs",
     "test": "node --experimental-strip-types --test tests/agent-core-sync.test.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@confluence/compute-core": "workspace:*",
     "@confluence/module-registry": "workspace:*",
     "@confluence/schemas": "workspace:*"
   }

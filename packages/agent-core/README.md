@@ -27,12 +27,9 @@ entrypoints).
   future work — the guardrails core here is explicitly an in-memory
   policy sandbox, labeled as such in the lab.
 
-## Consumption (transition mechanism)
+## Consumption
 
-Same gradual pattern as `@confluence/evaluation-core` and
-`@confluence/retrieval-core`: this package is the source of truth;
-`scripts/sync-agent-core.cjs` copies sources into
-`frontend/src/lib/agents/` (wired into frontend
-`predev`/`prebuild`/`prestart`), and parity tests fail on drift.
-When the pnpm workspace migration lands, imports switch to package
-specifiers and the sync copies are deleted.
+This package is the source of truth and the only copy: the frontend
+imports it via `@confluence/agent-core` workspace specifiers (pnpm
+Phase 3 retired the transitional sync-copy machinery — copies,
+sync scripts, and parity tests — for this package).

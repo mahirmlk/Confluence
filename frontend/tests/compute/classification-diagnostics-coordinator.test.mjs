@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const page = await readFile(new URL("../../src/app/app/page.tsx", import.meta.url), "utf8");
-const engine = await readFile(new URL("../../src/lib/compute/experiment-engine.ts", import.meta.url), "utf8");
+const engine = await readFile(new URL("../../../packages/compute-core/src/experiment-engine.ts", import.meta.url), "utf8");
 const pyodideOperations = engine.match(/const PYODIDE_OPERATIONS = new Set\(\[([\s\S]*?)\]\);/u)?.[1] ?? "";
 
 function callbackBody(name) {

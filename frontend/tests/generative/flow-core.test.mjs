@@ -88,7 +88,7 @@ test("flow section routes the analytic kernel through its bounded local worker",
   const component = fs.readFileSync(new URL("../../src/app/labs/generative/FlowMatchingSection.tsx", import.meta.url), "utf8");
   const worker = fs.readFileSync(new URL("../../src/app/labs/generative/flow.worker.ts", import.meta.url), "utf8");
   const page = fs.readFileSync(new URL("../../src/app/labs/generative/GenerativeDiffusionLab.tsx", import.meta.url), "utf8");
-  const engine = fs.readFileSync(new URL("../../src/lib/compute/experiment-engine.ts", import.meta.url), "utf8");
+  const engine = fs.readFileSync(new URL("../../../packages/compute-core/src/experiment-engine.ts", import.meta.url), "utf8");
   assert.match(component, /new JavaScriptRunCoordinator/u);
   assert.match(component, /runner\.start<FlowMatchingResult>\("flow-matching"/u);
   assert.match(component, /prefers-reduced-motion/u);

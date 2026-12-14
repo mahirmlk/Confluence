@@ -39,8 +39,8 @@ test("held-out review is synthetic-only and shows the stratified refit semantics
 
 test("supported synthetic classifiers expose a bounded local Pyodide Autopsy path", async () => {
   const explorer = await readFile(explorerPath, "utf8");
-  const client = await readFile(resolve(here, "../src/lib/compute/local-ml.ts"), "utf8");
-  const coordinator = await readFile(resolve(here, "../src/lib/compute/pyodide-run-coordinator.ts"), "utf8");
+  const client = await readFile(resolve(here, "../../packages/compute-core/src/local-ml.ts"), "utf8");
+  const coordinator = await readFile(resolve(here, "../../packages/compute-core/src/pyodide-run-coordinator.ts"), "utf8");
 
   assert.match(explorer, /Run locally with Pyodide/u);
   assert.match(explorer, /Use server fallback/u);

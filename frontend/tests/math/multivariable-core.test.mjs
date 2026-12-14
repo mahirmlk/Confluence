@@ -63,7 +63,7 @@ test("rejects out-of-range coefficients, points and angles", () => {
 test("multivariable lesson routes the existing numerical core through its bounded local worker", () => {
   const component = fs.readFileSync(new URL("../../src/components/math/MultivariableLesson.tsx", import.meta.url), "utf8");
   const worker = fs.readFileSync(new URL("../../src/components/math/multivariable.worker.ts", import.meta.url), "utf8");
-  const engine = fs.readFileSync(new URL("../../src/lib/compute/experiment-engine.ts", import.meta.url), "utf8");
+  const engine = fs.readFileSync(new URL("../../../packages/compute-core/src/experiment-engine.ts", import.meta.url), "utf8");
   assert.match(component, /new JavaScriptRunCoordinator/u);
   assert.match(component, /runner\.start<MultivariableInspection>\("multivariable-calculus"/u);
   assert.doesNotMatch(component, /inspectMultivariable\(/u);

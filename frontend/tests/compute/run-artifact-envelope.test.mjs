@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRunArtifactEnvelope, unwrapRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
+import { createRunArtifactEnvelope, unwrapRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 
 const metadata = {
   run_id: "run-42",
