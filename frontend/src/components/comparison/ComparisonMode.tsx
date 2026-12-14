@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect, useRef } from "react";
-import { useAppStore, ALGORITHMS } from "@/lib/store";
+import { useAppStore, ALGORITHMS } from "@confluence/ui-core/store";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import { ClusteringCanvas } from "@/components/canvas/ClusteringCanvas";
 import { DimReductionCanvas } from "@/components/canvas/DimReductionCanvas";
@@ -16,7 +16,7 @@ import {
   type RegressionResponse,
   type ClusteringResponse,
   type DimReductionResponse,
-} from "@/lib/api/client";
+} from "@confluence/api-core/client";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 import { localClassifierParameterKeys } from "@/lib/compute/local-classifier-capabilities";
 import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";

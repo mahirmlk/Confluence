@@ -20,7 +20,7 @@ import {
   type GuestRunDraft,
   type GuestRunLineage,
   type GuestRunSnapshot,
-} from "@/lib/workspace/guest-runs";
+} from "@confluence/storage-core/guest-runs";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 
 function downloadText(text: string, filename: string) {

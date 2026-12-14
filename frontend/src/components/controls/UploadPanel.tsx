@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { API_URL } from "@/lib/config";
+import { API_URL } from "@confluence/app-core/config";
 import type { ExactDuplicateRowSummary, ParsedCsv } from "@confluence/datasets-core/csv-studio";
 
 export interface LocalCsvRunInput {

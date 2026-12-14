@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { useAppStore, ALGORITHMS } from "@/lib/store";
+import { useAppStore, ALGORITHMS } from "@confluence/ui-core/store";
 import { readBrowserThemePreference, writeBrowserThemePreference } from "@confluence/preferences-core/theme-preference";
 
 export function useUrlState() {

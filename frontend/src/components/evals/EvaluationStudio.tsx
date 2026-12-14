@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   listGuestLabArtifacts,
   type GuestLabArtifactRecord,
-} from "@/lib/workspace/guest-runs";
+} from "@confluence/storage-core/guest-runs";
 import type { ModelAutopsyArtifactPayload } from "@/lib/compute/model-autopsy-artifact";
 import {
   adaptModelAutopsyEvaluation,

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { ALGORITHMS, type AlgorithmFamily } from "@/lib/store";
+import { ALGORITHMS, type AlgorithmFamily } from "@confluence/ui-core/store";
 import { BOUNDARY_TAXONOMY, type TaxonomyTag } from "@confluence/taxonomy-core/taxonomy";
 
 const TAGS = Object.keys(BOUNDARY_TAXONOMY) as TaxonomyTag[];

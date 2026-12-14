@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { ExplainPredictionResponse } from "@/lib/api/client";
+import type { ExplainPredictionResponse } from "@confluence/api-core/client";
 
 interface PredictionExplainerProps {
   result: ExplainPredictionResponse;

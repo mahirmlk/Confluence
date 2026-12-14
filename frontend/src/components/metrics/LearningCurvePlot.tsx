@@ -7,7 +7,7 @@ import {
   projectLineChart,
   summarizeLineChart,
   type LineChartContract,
-} from "@/lib/visualization/line-chart-contract.mjs";
+} from "@confluence/visualization/line-chart-contract";
 
 interface LearningCurvePlotProps {
   trainSizes: number[];

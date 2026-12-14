@@ -3,11 +3,11 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import { ALL_CLASSIFICATION_ALGORITHMS } from "./shared";
-import { WS_URL } from "@/lib/config";
+import { WS_URL } from "@confluence/app-core/config";
 import type { LocalAlgorithmRaceRequest, LocalAlgorithmRaceResult } from "@/lib/compute/local-ml";
 import type { LocalAlgorithmRaceClassifier } from "@/lib/compute/local-classifier-capabilities";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
-import { CLASS_COLOR_HEX } from "@/lib/visualization/colors";
+import { CLASS_COLOR_HEX } from "@confluence/visualization/colors";
 import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
 
 interface AlgorithmRaceProps {

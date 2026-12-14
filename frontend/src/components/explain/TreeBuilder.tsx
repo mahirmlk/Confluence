@@ -2,7 +2,7 @@
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { TreeVisualization } from "./TreeVisualization";
-import { WS_URL } from "@/lib/config";
+import { WS_URL } from "@confluence/app-core/config";
 import type { LocalTrainingPlaygroundRequest, LocalTrainingPlaygroundResult } from "@/lib/compute/local-ml";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";

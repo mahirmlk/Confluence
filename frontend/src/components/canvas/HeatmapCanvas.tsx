@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useRef, useEffect, useCallback, forwardRef } from "react";
-import { CLASS_COLORS, CLASS_COLOR_HEX, regressionColormap } from "@/lib/visualization/colors";
-export { regressionColormap } from "@/lib/visualization/colors";
+import { CLASS_COLORS, CLASS_COLOR_HEX, regressionColormap } from "@confluence/visualization/colors";
+export { regressionColormap } from "@confluence/visualization/colors";
 
 interface VizMetadata {
   original_features: number;

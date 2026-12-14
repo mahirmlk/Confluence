@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { useAppStore, FAMILY_DATASETS } from "@/lib/store";
-import { listDatasetsV2, type DatasetMetaV2 } from "@/lib/api/client";
+import { useAppStore, FAMILY_DATASETS } from "@confluence/ui-core/store";
+import { listDatasetsV2, type DatasetMetaV2 } from "@confluence/api-core/client";
 import { readDatasetCatalogCache, writeDatasetCatalogCache } from "@/lib/datasets/catalog-cache";
 
 type DatasetSource = "synthetic" | "real-world";

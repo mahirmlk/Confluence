@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useEffect, useCallback, useState } from "react";
-import { WS_URL } from "@/lib/config";
+import { WS_URL } from "@confluence/app-core/config";
 import { LocalMlWorkerClient, type LocalTrainingPlaygroundRequest, type LocalTrainingPlaygroundResult } from "@/lib/compute/local-ml";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";

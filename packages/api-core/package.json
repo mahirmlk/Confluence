@@ -13,5 +13,9 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@confluence/app-core": "workspace:*",
+    "axios": "^1.7.9"
   }
 }

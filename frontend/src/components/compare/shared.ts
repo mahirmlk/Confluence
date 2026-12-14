@@ -1,4 +1,4 @@
-import { compareHyperparameters as apiCompareHyperparameters, runBenchmark as apiRunBenchmark, type HyperparamComparisonResult as ApiHyperparamComparisonResult, type BenchmarkResult as ApiBenchmarkResult } from "@/lib/api/client";
+import { compareHyperparameters as apiCompareHyperparameters, runBenchmark as apiRunBenchmark, type HyperparamComparisonResult as ApiHyperparamComparisonResult, type BenchmarkResult as ApiBenchmarkResult } from "@confluence/api-core/client";
 
 export type HyperparamComparisonResult = ApiHyperparamComparisonResult;
 export type BenchmarkResult = ApiBenchmarkResult;

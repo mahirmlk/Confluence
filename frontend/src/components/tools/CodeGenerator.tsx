@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { generateCode, type CodeResponse } from "@/lib/api/client";
+import { generateCode, type CodeResponse } from "@confluence/api-core/client";
 import { generateLocalPythonCode } from "@confluence/tools-core/local-python-code";
 
 interface CodeGeneratorProps {

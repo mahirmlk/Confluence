@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FILES = ["client.ts"];
 const SPECIFIER_PAIRS = [
   ["../../../frontend/src/lib/api/types", "./types"],
-  ["../../app-core/src/config.ts", "@/lib/config"],
+  ["@confluence/app-core/config", "@/lib/config"],
 ];
 const normalize = (text) => SPECIFIER_PAIRS.reduce(
   (acc, [pkg, front], index) => acc.replaceAll(pkg, `SPEC${index}`).replaceAll(front, `SPEC${index}`),

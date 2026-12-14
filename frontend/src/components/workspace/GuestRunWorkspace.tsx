@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import { createRunArtifactEnvelope, unwrapRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
-import { guestRunSvg } from "@/lib/workspace/guest-run-svg";
+import { guestRunSvg } from "@confluence/storage-core/guest-run-svg";
 import { LocalStorageStatus } from "./LocalStorageStatus";
 import { GuestLabArtifactLibrary } from "./GuestLabArtifactLibrary";
-import { beginGitHubSignIn, CloudRequestError, createCloudProjectMetadata, deleteCloudAccount, deleteCloudExperimentMetadata, deleteCloudProjectMetadata, deleteCloudRun, downloadCloudRun, getCloudCapabilities, getCloudSession, isCloudSyncAvailable, listCloudExperiments, listCloudProjects, listCloudRuns, renameCloudProjectMetadata, signOutCloud, syncCloudExperimentMetadata, syncCloudRuns, type CloudExperimentManifest, type CloudProjectManifest, type CloudRunManifest, type CloudSession } from "@/lib/workspace/cloud-sync";
+import { beginGitHubSignIn, CloudRequestError, createCloudProjectMetadata, deleteCloudAccount, deleteCloudExperimentMetadata, deleteCloudProjectMetadata, deleteCloudRun, downloadCloudRun, getCloudCapabilities, getCloudSession, isCloudSyncAvailable, listCloudExperiments, listCloudProjects, listCloudRuns, renameCloudProjectMetadata, signOutCloud, syncCloudExperimentMetadata, syncCloudRuns, type CloudExperimentManifest, type CloudProjectManifest, type CloudRunManifest, type CloudSession } from "@confluence/storage-core/cloud-sync";
 import {
   clearGuestWorkspace,
   clearGuestRuns,
@@ -63,7 +63,7 @@ import {
   type GuestExperiment,
   type GuestRunLineage,
   type GuestSyncOutboxEntry,
-} from "@/lib/workspace/guest-runs";
+} from "@confluence/storage-core/guest-runs";
 
 interface GuestRunWorkspaceProps {
   result: GuestRunResult | null;

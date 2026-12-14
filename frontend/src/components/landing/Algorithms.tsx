@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ALGORITHMS, type AlgorithmFamily } from "@/lib/store";
+import { ALGORITHMS, type AlgorithmFamily } from "@confluence/ui-core/store";
 import { Reveal } from "./Reveal";
 
 const FILTERS: { id: AlgorithmFamily | "all"; label: string }[] = [

@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useAppStore, ALGORITHMS, HYPERPARAMETER_CONFIGS, FAMILY_DATASETS, type AlgorithmFamily } from "@/lib/store";
+import { useAppStore, ALGORITHMS, HYPERPARAMETER_CONFIGS, FAMILY_DATASETS, type AlgorithmFamily } from "@confluence/ui-core/store";
 import { HyperparameterSlider } from "./HyperparameterSlider";
 import { DatasetSelector } from "./DatasetSelector";
 import { DatasetInfoPanel } from "./DatasetInfoPanel";
-import type { DatasetMetaV2 } from "@/lib/api/client";
+import type { DatasetMetaV2 } from "@confluence/api-core/client";
 import { isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
 
 const FAMILY_OPTIONS: { value: AlgorithmFamily; label: string }[] = [

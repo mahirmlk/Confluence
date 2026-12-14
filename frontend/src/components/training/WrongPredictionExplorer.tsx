@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { api, getModelAutopsy, type ModelAutopsyResponse } from "@/lib/api/client";
+import { api, getModelAutopsy, type ModelAutopsyResponse } from "@confluence/api-core/client";
 import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@/lib/compute/local-ml";
 import type { LocalRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
