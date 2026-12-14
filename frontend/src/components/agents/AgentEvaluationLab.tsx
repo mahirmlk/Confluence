@@ -8,8 +8,8 @@ import {
   AGENT_EVALUATION_SUITE_VERSION,
   agentEvaluationCsv,
   type AgentEvaluationResult,
-} from "@/lib/agents/evaluation";
-import { getWorkflowDefinition } from "@/lib/agents/workflow";
+} from "@confluence/agent-core/evaluation";
+import { getWorkflowDefinition } from "@confluence/agent-core/workflow";
 import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";

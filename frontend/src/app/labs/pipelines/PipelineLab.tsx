@@ -9,8 +9,8 @@ import type { LocalRuntimeProvenance, ReplayRuntimeProvenance } from "@confluenc
 import { compareShiftHoldouts } from "@/lib/compute/robustness-metrics";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
-import { consumeCsvHandoff } from "@/lib/datasets/csv-handoff";
-import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
+import { consumeCsvHandoff } from "@confluence/datasets-core/csv-handoff";
+import type { ParsedCsv } from "@confluence/datasets-core/csv-studio";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { derivePipelineEvaluation, hasValidHoldoutOutcomes, PIPELINE_EVALUATOR_VERSION, type PipelineEvaluation } from "@/lib/compute/pipeline-evaluation";

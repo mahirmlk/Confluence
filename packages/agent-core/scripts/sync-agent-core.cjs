@@ -29,7 +29,7 @@ const SPECIFIER_REWRITES = [
   ["../../compute-core/src/dedicated-worker-events.ts", "../compute/dedicated-worker-events"],
   ["../../compute-core/src/experiment-engine.ts", "../compute/experiment-engine"],
   ["../../compute-core/src/lab-route-capability.ts", "../compute/lab-route-capability"],
-  ["../../schemas/src/worker-contract", "../compute/worker-contract"],
+  ["@confluence/schemas/worker-contract", "../compute/worker-contract"],
 ];
 const REWRITTEN_FILES = new Set([
   "guardrails-contract.ts", "guardrails-session.ts",

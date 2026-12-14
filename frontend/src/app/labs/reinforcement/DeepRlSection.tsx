@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { evaluateGreedy, trainTd, type GridConfig } from "@/lib/rl/gridworld";
-import { trainDqn, trainPolicyGradient } from "@/lib/rl/deep-rl";
+import { evaluateGreedy, trainTd, type GridConfig } from "@confluence/rl-core/gridworld";
+import { trainDqn, trainPolicyGradient } from "@confluence/rl-core/deep-rl";
 
 const DQN_TEX = "y=r+\\gamma\\max_{a'}Q_{\\mathrm{target}}(s',a')";
 const PPO_TEX = "\\mathcal{L}^{\\mathrm{clip}}=-\\mathbb{E}\\left[\\min\\left(\\frac{\\pi_{\\theta}}{\\pi_{\\mathrm{old}}}A,\\ \\mathrm{clip}\\left(\\frac{\\pi_{\\theta}}{\\pi_{\\mathrm{old}}},1-\\epsilon,1+\\epsilon\\right)A\\right)\\right]";

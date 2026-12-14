@@ -10,7 +10,7 @@ import {
   type SupportResult,
 } from "../../compute-core/src/experiment-engine.ts";
 import { resolveLabRouteReadiness } from "../../compute-core/src/lab-route-capability.ts";
-import type { ExperimentEvent } from "../../schemas/src/worker-contract";
+import type { ExperimentEvent } from "@confluence/schemas/worker-contract";
 import { isGuardrailsSessionCommand, isGuardrailsSessionSnapshot } from "./guardrails-contract.ts";
 import { MCP_DEMO_LIMITS, type GuardrailsAction, type GuardrailsSessionCommand, type GuardrailsSessionSnapshot } from "./guardrails.ts";
 

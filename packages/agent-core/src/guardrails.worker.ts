@@ -1,4 +1,4 @@
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION } from "../../schemas/src/worker-contract";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION } from "@confluence/schemas/worker-contract";
 import { isGuardrailsSessionCommand } from "./guardrails-contract.ts";
 import { MCP_DEMO_LIMITS, McpGuardrailSandbox, type GuardrailsSessionCommand, type GuardrailsSessionSnapshot } from "./guardrails.ts";
 
