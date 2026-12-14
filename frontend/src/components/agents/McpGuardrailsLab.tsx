@@ -12,6 +12,7 @@ import {
   type GuardrailsSessionSnapshot,
 } from "@confluence/agent-core/guardrails";
 import { createGuardrailsWorker, GuardrailsSessionCoordinator } from "@confluence/agent-core/guardrails-session";
+import { McpWireSection } from "./McpWireSection";
 
 const POLICY_TEX = "\\mathrm{allow}(call)\\iff\\mathrm{schema\\_ok}\\land\\mathrm{tool}\\in\\mathrm{allowlist}\\land\\left(\\mathrm{permission}=\\mathrm{read\\text{-}only}\\lor\\mathrm{approved}\\right)";
 
@@ -236,8 +237,10 @@ export default function McpGuardrailsLab() {
             </p>
           </details>
         </article>
-        <article className="rounded-lg border border-border p-5"><h2 className="font-semibold">Limitations and references</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">This models a local policy boundary for learning, not a security sandbox for arbitrary tools. The write target is only an in-memory list. No remote connectors, credentials, egress, DNS or MCP wire transport are available in this lesson.</p><p className="mt-2 text-sm leading-6">Pinned protocol: <a className="underline" href="https://modelcontextprotocol.io/specification/2026-07-28" target="_blank" rel="noreferrer">MCP 2026-07-28 overview</a> · <a className="underline" href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools" target="_blank" rel="noreferrer">tools</a> · <a className="underline" href="https://modelcontextprotocol.io/specification/2026-07-28/server/resources" target="_blank" rel="noreferrer">resources</a>.</p><p className="mt-3 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the guardrails subsection: KaTeX fail-closed policy predicate, write-outcome prediction, step strip, expandable conjunction/revalidation derivation, audit highlighting, Python audit check) · live computation uses only the current browser page. Next in the curriculum: back to <Link href="/labs/agents" className="underline underline-offset-2">workflow traces</Link>. <strong className="text-foreground">Agents page and the VIS-01 subsection sweep are complete with this slice (main workflow + graph builder + evaluation + guardrails).</strong></p></article>
+        <article className="rounded-lg border border-border p-5"><h2 className="font-semibold">Limitations and references</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">This models a local policy boundary for learning, not a security sandbox for arbitrary tools. The write target is only an in-memory list. No remote connectors, credentials, egress, or DNS are available in this lesson; the wire-compatible subsection below adds a real in-memory MCP transport (stdio/HTTP hosting remains deployment work).</p><p className="mt-2 text-sm leading-6">Pinned protocol: <a className="underline" href="https://modelcontextprotocol.io/specification/2026-07-28" target="_blank" rel="noreferrer">MCP 2026-07-28 overview</a> · <a className="underline" href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools" target="_blank" rel="noreferrer">tools</a> · <a className="underline" href="https://modelcontextprotocol.io/specification/2026-07-28/server/resources" target="_blank" rel="noreferrer">resources</a>.</p><p className="mt-3 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the guardrails subsection: KaTeX fail-closed policy predicate, write-outcome prediction, step strip, expandable conjunction/revalidation derivation, audit highlighting, Python audit check) · live computation uses only the current browser page. Next in the curriculum: back to <Link href="/labs/agents" className="underline underline-offset-2">workflow traces</Link>. <strong className="text-foreground">Agents page and the VIS-01 subsection sweep are complete with this slice (main workflow + graph builder + evaluation + guardrails).</strong></p></article>
       </section>
+
+      <McpWireSection />
     </main>
   );
 }
