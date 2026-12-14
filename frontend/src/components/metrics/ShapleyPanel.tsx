@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { LocalRuntimeProvenance, ShapleyResult } from "@/lib/compute/local-ml";
+import type { LocalRuntimeProvenance, ShapleyResult } from "@confluence/compute-core/local-ml";
 
 export function ShapleyPanel({
   result,

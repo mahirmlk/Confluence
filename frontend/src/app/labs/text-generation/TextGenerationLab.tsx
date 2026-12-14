@@ -5,10 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createSamplingArtifact, SAMPLING_PROVENANCE } from "@confluence/llm-core/sampling";
 import type { SamplingMode, SamplingOptions, SamplingResult } from "@confluence/llm-core/sampling";
-import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
 import type { ExperimentEvent } from "@confluence/schemas/worker-contract";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
-import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 

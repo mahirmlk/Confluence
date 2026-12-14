@@ -2,16 +2,16 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, getModelAutopsy, type ModelAutopsyResponse } from "@confluence/api-core/client";
-import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@/lib/compute/local-ml";
+import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@confluence/compute-core/local-ml";
 import type { LocalRuntimeProvenance } from "@confluence/schemas/worker-contract";
-import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
+import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
-import { createModelAutopsyArtifactPayload, MODEL_AUTOPSY_ARTIFACT_VERSION, modelAutopsyEvaluatorId, validateModelAutopsyArtifactEnvelope, type ModelAutopsyArtifactConfig, type ModelAutopsyRunRole } from "@/lib/compute/model-autopsy-artifact";
-import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { createModelAutopsyArtifactPayload, MODEL_AUTOPSY_ARTIFACT_VERSION, modelAutopsyEvaluatorId, validateModelAutopsyArtifactEnvelope, type ModelAutopsyArtifactConfig, type ModelAutopsyRunRole } from "@confluence/compute-core/model-autopsy-artifact";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
-import { localAutopsyLimitReason, supportsLocalUploadedHoldout } from "@/lib/compute/local-first-routing";
-import { isLocalBuiltinClassificationDataset, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
+import { localAutopsyLimitReason, supportsLocalUploadedHoldout } from "@confluence/compute-core/local-first-routing";
+import { isLocalBuiltinClassificationDataset, localBuiltinClassificationCapability } from "@confluence/compute-core/local-dataset-capabilities";
 
 interface UploadedCsvAutopsyData {
   X: number[][];

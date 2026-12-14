@@ -2,8 +2,8 @@
 
 import React, { useState, useCallback } from "react";
 import { runBenchmark as runServerBenchmark, type BenchmarkResult, ALL_CLASSIFICATION_ALGORITHMS, DEFAULT_DATASETS } from "./shared";
-import type { LocalBenchmarkSuiteRequest, LocalBenchmarkSuiteResult } from "@/lib/compute/local-ml";
-import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
+import type { LocalBenchmarkSuiteRequest, LocalBenchmarkSuiteResult } from "@confluence/compute-core/local-ml";
+import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
 import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
 
 interface BenchmarkSuiteProps {

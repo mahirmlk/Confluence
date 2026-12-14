@@ -2,7 +2,7 @@
 
 import React from "react";
 import type { PermutationImportanceResponse } from "@confluence/api-core/client";
-import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import type { LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
 
 export type PermutationScoring = "accuracy" | "balanced_accuracy" | "f1_macro";
 

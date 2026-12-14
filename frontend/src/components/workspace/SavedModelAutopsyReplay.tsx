@@ -1,7 +1,7 @@
 "use client";
 
-import { validateModelAutopsyArtifactPayload, type ModelAutopsyArtifactPayload } from "@/lib/compute/model-autopsy-artifact";
-import { adaptModelAutopsyEvaluation } from "@/lib/compute/model-autopsy-evaluation";
+import { validateModelAutopsyArtifactPayload, type ModelAutopsyArtifactPayload } from "@confluence/compute-core/model-autopsy-artifact";
+import { adaptModelAutopsyEvaluation } from "@confluence/compute-core/model-autopsy-evaluation";
 
 const RATE = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
 const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });

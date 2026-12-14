@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MAX_INPUT_BYTES, MAX_MERGES, TOKENIZER_CORPUS } from "@confluence/llm-core/tokenizer-core";
 import type { BpeMerge, BpeModel, BpeTraceToken, TokenRecord } from "@confluence/llm-core/tokenizer-core";
-import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
 import type { ExperimentEvent } from "@confluence/schemas/worker-contract";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";

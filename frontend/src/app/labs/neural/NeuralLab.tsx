@@ -13,9 +13,9 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
-import { ComputeEngineRegistry, createLocalExperimentIdentity, TensorFlowEngine } from "@/lib/compute/experiment-engine";
+import { ComputeEngineRegistry, createLocalExperimentIdentity, TensorFlowEngine } from "@confluence/compute-core/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
-import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 
 type Label = 0 | 1;
 type ActivationId = "tanh" | "relu" | "leaky_relu" | "sigmoid";

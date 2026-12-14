@@ -1,4 +1,4 @@
-import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 
 function displayLimit(value: unknown): string {
   if (typeof value === "string" || typeof value === "number") return String(value);

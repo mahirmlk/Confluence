@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
-import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";

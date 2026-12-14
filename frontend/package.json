@@ -180,6 +180,7 @@
     "@confluence/agent-core": "workspace:*",
     "@confluence/api-core": "workspace:*",
     "@confluence/app-core": "workspace:*",
+    "@confluence/compute-core": "workspace:*",
     "@confluence/datasets-core": "workspace:*",
     "@confluence/education-core": "workspace:*",
     "@confluence/embeddings-core": "workspace:*",

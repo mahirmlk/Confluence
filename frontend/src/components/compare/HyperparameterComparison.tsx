@@ -3,8 +3,8 @@
 import React, { useState, useCallback } from "react";
 import { compareHyperparameters as compareOnServer, type HyperparamComparisonResult, HYPERPARAM_PRESETS } from "./shared";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
-import type { LocalHyperparameterComparisonRequest, LocalHyperparameterComparisonResult } from "@/lib/compute/local-ml";
-import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
+import type { LocalHyperparameterComparisonRequest, LocalHyperparameterComparisonResult } from "@confluence/compute-core/local-ml";
+import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
 import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
 
 interface HyperparameterComparisonProps {

@@ -1,6 +1,6 @@
 import { ComputeEngineRegistry, createLocalExperimentIdentity, SandboxAgentEngine } from "./experiment-engine";
 import type { ComputeEstimate } from "./experiment-engine";
-import type { ExperimentEvent } from "./worker-contract";
+import type { ExperimentEvent } from "./worker-contract.ts";
 
 export type SandboxModuleId = "agent-workflow" | "agent-evaluation";
 type SandboxRunProvenance = Extract<ExperimentEvent, { type: "result"; source: "JavaScript Web Worker" }>['provenance'];

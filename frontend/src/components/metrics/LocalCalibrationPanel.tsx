@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import type { LocalCalibrationResult } from "@/lib/compute/local-ml";
-import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import type { LocalCalibrationResult } from "@confluence/compute-core/local-ml";
+import type { LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
 
 const CHART = { left: 32, top: 10, size: 190 };
 const point = (value: number) => CHART.left + value * CHART.size;

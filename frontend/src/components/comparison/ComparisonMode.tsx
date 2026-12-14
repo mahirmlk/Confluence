@@ -17,8 +17,8 @@ import {
   type ClusteringResponse,
   type DimReductionResponse,
 } from "@confluence/api-core/client";
-import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
-import { localClassifierParameterKeys } from "@/lib/compute/local-classifier-capabilities";
+import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
+import { localClassifierParameterKeys } from "@confluence/compute-core/local-classifier-capabilities";
 import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
 
 interface ComparisonArtifactContext {

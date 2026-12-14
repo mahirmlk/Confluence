@@ -33,5 +33,17 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@confluence/api-core": "workspace:*",
+    "@confluence/evaluation-core": "workspace:*",
+    "@confluence/forecast-core": "workspace:*",
+    "@confluence/llm-core": "workspace:*",
+    "@confluence/math-core": "workspace:*",
+    "@confluence/retrieval-core": "workspace:*",
+    "@confluence/rl-core": "workspace:*",
+    "@confluence/schemas": "workspace:*",
+    "@confluence/transformer-core": "workspace:*",
+    "@confluence/vision-core": "workspace:*"
   }
 }

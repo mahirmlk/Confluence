@@ -1,4 +1,4 @@
-import type { RunArtifactEnvelope } from "../../schemas/src/run-artifact-envelope";
+import type { RunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 
 type RecordValue = Record<string, unknown>;
 

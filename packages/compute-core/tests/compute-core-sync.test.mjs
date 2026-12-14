@@ -32,35 +32,35 @@ const FILES = [
 // [package-relative specifier, frontend-relative specifier] pairs the
 // sync script translates on copy; parity hashes normalize both forms.
 const SPECIFIER_PAIRS = [
-  ["../../schemas/src/worker-contract.ts", "./worker-contract.ts"],
-  ["../../schemas/src/run-artifact-envelope.ts", "./run-artifact-envelope.ts"],
-  ["../../evaluation-core/src/evaluation-suite.ts", "./evaluation-suite.ts"],
-  ["../../../frontend/src/lib/api/client", "../api/client"],
-  ["../../forecast-core/src/baselines.mjs", "../forecast/baselines.mjs"],
-  ["../../math-core/src/vector-core.mjs", "../math/vector-core.mjs"],
-  ["../../math-core/src/matrix-core.mjs", "../math/matrix-core.mjs"],
-  ["../../math-core/src/matrix-svd-core.mjs", "../math/matrix-svd-core.mjs"],
-  ["../../math-core/src/info-theory-core.mjs", "../math/info-theory-core.mjs"],
-  ["../../math-core/src/bayes-core.mjs", "../math/bayes-core.mjs"],
-  ["../../math-core/src/chain-rule-core.mjs", "../math/chain-rule-core.mjs"],
-  ["../../math-core/src/binomial-core.mjs", "../math/binomial-core.mjs"],
-  ["../../math-core/src/derivatives-core.mjs", "../math/derivatives-core.mjs"],
-  ["../../math-core/src/span-core.mjs", "../math/span-core.mjs"],
-  ["../../math-core/src/sampling-core.mjs", "../math/sampling-core.mjs"],
-  ["../../math-core/src/optimization-core.mjs", "../math/optimization-core.mjs"],
-  ["../../math-core/src/multivariable-core.mjs", "../math/multivariable-core.mjs"],
-  ["../../math-core/src/mutual-information-core.mjs", "../math/mutual-information-core.mjs"],
-  ["../../llm-core/src/sampling.mjs", "../transformer/sampling.mjs"],
-  ["../../llm-core/src/tokenizer-core.mjs", "../llm/tokenizer-core.mjs"],
-  ["../../llm-core/src/tokenizer-experiment.mjs", "../llm/tokenizer-experiment.mjs"],
-  ["../../llm-core/src/inference-efficiency.mjs", "../llm/inference-efficiency.mjs"],
-  ["../../retrieval-core/src/experiment.mjs", "../retrieval/experiment.mjs"],
-  ["../../vision-core/src/image-ops.ts", "../vision/image-ops.ts"],
-  ["../../transformer-core/src/experiment.ts", "../transformer/experiment.ts"],
+  ["@confluence/schemas/worker-contract", "./worker-contract.ts"],
+  ["@confluence/schemas/run-artifact-envelope", "./run-artifact-envelope.ts"],
+  ["@confluence/evaluation-core", "./evaluation-suite.ts"],
+  ["@confluence/api-core/client", "../api/client"],
+  ["@confluence/forecast-core/baselines", "../forecast/baselines.mjs"],
+  ["@confluence/math-core/vector-core", "../math/vector-core.mjs"],
+  ["@confluence/math-core/matrix-core", "../math/matrix-core.mjs"],
+  ["@confluence/math-core/matrix-svd-core", "../math/matrix-svd-core.mjs"],
+  ["@confluence/math-core/info-theory-core", "../math/info-theory-core.mjs"],
+  ["@confluence/math-core/bayes-core", "../math/bayes-core.mjs"],
+  ["@confluence/math-core/chain-rule-core", "../math/chain-rule-core.mjs"],
+  ["@confluence/math-core/binomial-core", "../math/binomial-core.mjs"],
+  ["@confluence/math-core/derivatives-core", "../math/derivatives-core.mjs"],
+  ["@confluence/math-core/span-core", "../math/span-core.mjs"],
+  ["@confluence/math-core/sampling-core", "../math/sampling-core.mjs"],
+  ["@confluence/math-core/optimization-core", "../math/optimization-core.mjs"],
+  ["@confluence/math-core/multivariable-core", "../math/multivariable-core.mjs"],
+  ["@confluence/math-core/mutual-information-core", "../math/mutual-information-core.mjs"],
+  ["@confluence/llm-core/sampling", "../transformer/sampling.mjs"],
+  ["@confluence/llm-core/tokenizer-core", "../llm/tokenizer-core.mjs"],
+  ["@confluence/llm-core/tokenizer-experiment", "../llm/tokenizer-experiment.mjs"],
+  ["@confluence/llm-core/inference-efficiency", "../llm/inference-efficiency.mjs"],
+  ["@confluence/retrieval-core/experiment", "../retrieval/experiment.mjs"],
+  ["@confluence/vision-core/image-ops", "../vision/image-ops.ts"],
+  ["@confluence/transformer-core/experiment", "../transformer/experiment.ts"],
   ["../../module-registry/index.cjs", "./lab-registry.cjs"],
-  ["../../schemas/src/run-artifact-envelope", "./run-artifact-envelope"],
-  ["../../schemas/src/worker-contract", "./worker-contract"],
-  ["../../rl-core/src/gridworld.ts", "../rl/gridworld.ts"],
+  // (extensionless schemas forms collapse onto the workspace
+  // specifiers above; copies canonicalize to the .ts forms.)
+  ["@confluence/rl-core/gridworld", "../rl/gridworld.ts"],
   ["./experiment-engine.ts", "./experiment-engine"],
   ["./local-runtime-probe.ts", "./local-runtime-probe"],
   ["./local-ml.ts", "./local-ml"],
@@ -70,7 +70,7 @@ const SPECIFIER_PAIRS = [
 // to the package form before tokenizing pairs.
 const normalize = (text) => SPECIFIER_PAIRS.reduce(
   (acc, [pkg, front], index) => acc.replaceAll(pkg, `SPEC${index}`).replaceAll(front, `SPEC${index}`),
-  text.replace(/\r\n/gu, "\n").replaceAll("@/lib/api/client", "../../../frontend/src/lib/api/client"),
+  text.replace(/\r\n/gu, "\n").replaceAll("@/lib/api/client", "@confluence/api-core/client"),
 );
 const hash = (buf) => createHash("sha256").update(normalize(buf.toString("utf8"))).digest("hex");
 
@@ -212,7 +212,7 @@ test("routing, readiness, notebook export, and local-ml client run standalone", 
 
   const notebook = await import("../src/pipeline-notebook-export.ts");
   assert.equal(typeof notebook.downloadPipelineArtifactNotebook, "function");
-  const schemas = await import("../../schemas/src/run-artifact-envelope.ts");
+  const schemas = await import("@confluence/schemas/run-artifact-envelope");
   const generic = await schemas.createRunArtifactEnvelope({
     run_id: "probe-run-1", module_id: "pipeline-engineering", execution_mode: "live-local",
     created_at: "2026-01-01T00:00:00.000Z", engine_id: "PyodideEngine",

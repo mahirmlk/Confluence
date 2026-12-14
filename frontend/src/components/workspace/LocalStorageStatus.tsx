@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { clearRuntimeAssetCache } from "@/lib/compute/runtime-asset-cache";
+import { clearRuntimeAssetCache } from "@confluence/compute-core/runtime-asset-cache";
 
 interface StorageSummary {
   usage: number | null;

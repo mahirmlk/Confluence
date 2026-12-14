@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import type { LocalRobustnessResult, LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { compareShiftHoldouts } from "@/lib/compute/robustness-metrics";
+import type { LocalRobustnessResult, LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
+import { compareShiftHoldouts } from "@confluence/compute-core/robustness-metrics";
 
 type ShiftKind = "covariate" | "label";
 

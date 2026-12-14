@@ -1,6 +1,6 @@
 import { ComputeEngineRegistry, createLocalExperimentIdentity, JavaScriptEngine, type JavaScriptModuleId, type JavaScriptWorkerFactories } from "./experiment-engine";
 import type { ComputeEstimate } from "./experiment-engine";
-import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "./worker-contract";
+import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "./worker-contract.ts";
 
 export interface CoordinatedJavaScriptRun<T> {
   runId: string;

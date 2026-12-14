@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
-import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import {

@@ -2,8 +2,8 @@
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { generateDatasetV2 } from "@confluence/api-core/client";
-import type { LocalDatasetGeneratorRequest, LocalDatasetGeneratorResult } from "@/lib/compute/local-ml";
-import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
+import type { LocalDatasetGeneratorRequest, LocalDatasetGeneratorResult } from "@confluence/compute-core/local-ml";
+import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
 
 interface DataGeneratorStudioProps {
   onDatasetReady: (X: number[][], y: number[], name: string) => void;

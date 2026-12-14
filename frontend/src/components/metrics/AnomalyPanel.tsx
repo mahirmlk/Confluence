@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { AnomalyResult, LocalAnomalyRequest, LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import type { AnomalyResult, LocalAnomalyRequest, LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
 
 export function AnomalyPanel({
   result,

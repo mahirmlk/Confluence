@@ -26,6 +26,9 @@ importers:
       '@confluence/app-core':
         specifier: workspace:*
         version: link:../packages/app-core
+      '@confluence/compute-core':
+        specifier: workspace:*
+        version: link:../packages/compute-core
       '@confluence/datasets-core':
         specifier: workspace:*
         version: link:../packages/datasets-core
@@ -204,7 +207,38 @@ importers:
 
   packages/app-core: {}
 
-  packages/compute-core: {}
+  packages/compute-core:
+    dependencies:
+      '@confluence/api-core':
+        specifier: workspace:*
+        version: link:../api-core
+      '@confluence/evaluation-core':
+        specifier: workspace:*
+        version: link:../evaluation-core
+      '@confluence/forecast-core':
+        specifier: workspace:*
+        version: link:../forecast-core
+      '@confluence/llm-core':
+        specifier: workspace:*
+        version: link:../llm-core
+      '@confluence/math-core':
+        specifier: workspace:*
+        version: link:../math-core
+      '@confluence/retrieval-core':
+        specifier: workspace:*
+        version: link:../retrieval-core
+      '@confluence/rl-core':
+        specifier: workspace:*
+        version: link:../rl-core
+      '@confluence/schemas':
+        specifier: workspace:*
+        version: link:../schemas
+      '@confluence/transformer-core':
+        specifier: workspace:*
+        version: link:../transformer-core
+      '@confluence/vision-core':
+        specifier: workspace:*
+        version: link:../vision-core
 
   packages/datasets-core: {}
 

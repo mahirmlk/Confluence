@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { FittedCalibrationResult, LocalFittedCalibrationRequest, LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import type { FittedCalibrationResult, LocalFittedCalibrationRequest, LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
 
 function reliabilityPlot(result: FittedCalibrationResult) {
   const width = 520;
