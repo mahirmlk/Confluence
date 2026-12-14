@@ -178,7 +178,9 @@
     "test:pretrained-embeddings": "node --experimental-strip-types --test tests/transformer/pretrained-embeddings.test.mjs",
     "test:pretrained-embedding-lesson": "node --test tests/transformer/pretrained-embedding-vis01.test.cjs",
     "test:mcp-wire": "node --experimental-strip-types --test tests/agents/mcp-wire.test.mjs",
-    "test:mcp-wire-lesson": "node --test tests/agents/mcp-wire-vis01.test.cjs"
+    "test:mcp-wire-lesson": "node --test tests/agents/mcp-wire-vis01.test.cjs",
+    "test:cv-gradcam": "node --test tests/cv-gradcam.test.cjs",
+    "test:cv-gradcam-lesson": "node --test tests/cv-gradcam-vis01.test.cjs"
   },
   "dependencies": {
     "@confluence/agent-core": "workspace:*",

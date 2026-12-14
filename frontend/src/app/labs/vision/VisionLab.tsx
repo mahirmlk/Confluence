@@ -9,6 +9,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { CnnSection, DetectionSection } from "./CnnSection";
+import { GradCamSection } from "./GradCamSection";
 import { SegmentationSection } from "./SegmentationSection";
 import { VitSection } from "./VitSection";
 import { MultimodalSection } from "./MultimodalSection";
@@ -486,6 +487,7 @@ export default function VisionLab() {
       </section>
 
       <CnnSection />
+      <GradCamSection />
       <DetectionSection />
       <SegmentationSection />
       <VitSection />
