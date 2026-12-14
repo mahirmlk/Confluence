@@ -10,7 +10,7 @@ test("Elbow local mode routes the bounded result through the catalogued Pyodide 
   const page = read("src/app/app/page.tsx");
   const fetchElbow = page.slice(page.indexOf("const fetchElbow = useCallback"), page.indexOf("const fetchDecisionPath = useCallback"));
   const worker = read("public/workers/ml-core.worker.js");
-  const engine = read("src/lib/compute/experiment-engine.ts");
+  const engine = read("../packages/compute-core/src/experiment-engine.ts");
 
   assert.match(page, /operation:\s*"clustering-elbow"/u);
   assert.match(page, /localFirstMode/u);

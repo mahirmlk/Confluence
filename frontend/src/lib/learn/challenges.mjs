@@ -5,7 +5,7 @@ import {
   searchBM25,
 } from "@confluence/retrieval-core/core";
 import { corpus, guidedQueries } from "@confluence/retrieval-core/corpus";
-import { McpGuardrailSandbox } from "../agents/guardrails.ts";
+import { McpGuardrailSandbox } from "@confluence/agent-core/guardrails";
 
 /**
  * Graded challenges (§7.5) with computed — never claimed — results.

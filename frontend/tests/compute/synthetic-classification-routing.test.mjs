@@ -10,7 +10,7 @@ test("local previews route synthetic and registered datasets through shared clas
   const [app, worker, engine] = await Promise.all([
     readFile(resolve(here, "../../src/app/app/page.tsx"), "utf8"),
     readFile(resolve(here, "../../public/workers/ml-core.worker.js"), "utf8"),
-    readFile(resolve(here, "../../src/lib/compute/experiment-engine.ts"), "utf8"),
+    readFile(resolve(here, "../../../packages/compute-core/src/experiment-engine.ts"), "utf8"),
   ]);
 
   assert.match(app, /operation: "synthetic-classification",\s*algorithm: "logistic-regression",\s*dataset_name: datasetName,\s*hyperparameters:/u);

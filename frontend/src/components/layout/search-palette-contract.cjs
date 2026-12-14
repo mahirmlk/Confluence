@@ -1,7 +1,7 @@
 /* eslint @typescript-eslint/no-require-imports: off */
 "use strict";
 
-const { LAB_MODULES } = require("../../lib/compute/lab-registry.cjs");
+const { LAB_MODULES } = require("@confluence/module-registry");
 
 const STATIC_PAGES = [
   { label: "Home", href: "/", hint: "Page" },

@@ -5,7 +5,7 @@ import test from "node:test";
 const [component, worker, engine, core, runtimeCache, app] = await Promise.all([
   readFile(new URL("../../src/components/tools/PCAExplorer.tsx", import.meta.url), "utf8"),
   readFile(new URL("../../public/workers/ml-core.worker.js", import.meta.url), "utf8"),
-  readFile(new URL("../../src/lib/compute/experiment-engine.ts", import.meta.url), "utf8"),
+  readFile(new URL("../../../packages/compute-core/src/experiment-engine.ts", import.meta.url), "utf8"),
   readFile(new URL("../../../packages/ml-core/src/confluence_ml/algorithms/pca_explorer.py", import.meta.url), "utf8"),
   readFile(new URL("../../public/runtime-cache-sw.js", import.meta.url), "utf8"),
   readFile(new URL("../../app/app/page.tsx", import.meta.url), "utf8"),

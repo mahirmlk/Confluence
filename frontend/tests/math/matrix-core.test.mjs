@@ -91,7 +91,7 @@ test("rejects malformed, non-finite and out-of-range matrices and vectors", () =
 test("matrix lesson routes the existing numerical core through its bounded local worker", () => {
   const component = fs.readFileSync(new URL("../../src/components/math/MatricesLesson.tsx", import.meta.url), "utf8");
   const worker = fs.readFileSync(new URL("../../src/components/math/matrices.worker.ts", import.meta.url), "utf8");
-  const engine = fs.readFileSync(new URL("../../src/lib/compute/experiment-engine.ts", import.meta.url), "utf8");
+  const engine = fs.readFileSync(new URL("../../../packages/compute-core/src/experiment-engine.ts", import.meta.url), "utf8");
   const estimateNote = fs.readFileSync(new URL("../../src/components/compute/ComputeEstimateNote.tsx", import.meta.url), "utf8");
   assert.match(component, /new JavaScriptRunCoordinator/u);
   assert.match(component, /runner\.start<MatrixTransformInspection>\("matrices"/u);

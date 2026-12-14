@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveLabRouteReadiness } from "../../src/lib/compute/lab-route-capability.ts";
+import { resolveLabRouteReadiness } from "@confluence/compute-core/lab-route-capability";
 
 const available = { javascript: true, worker: true, webAssembly: true, pyodideProbePassed: false };
 

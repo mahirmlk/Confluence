@@ -6,7 +6,7 @@ const path = require("node:path");
 const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
 const component = read("../src/components/workspace/LocalStorageStatus.tsx");
 const workspace = read("../src/components/workspace/GuestRunWorkspace.tsx");
-const runtimeCache = read("../src/lib/compute/runtime-asset-cache.ts");
+const runtimeCache = read("../../packages/compute-core/src/runtime-asset-cache.ts");
 
 test("local storage status reports approximate origin usage and never requests persistence automatically", () => {
   assert.match(component, /storage\.estimate\(\)/);

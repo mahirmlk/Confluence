@@ -11,7 +11,7 @@ test("Hyperparameter comparison uses the catalogued bounded local worker and kee
   const localHandler = component.slice(component.indexOf("const runComparison = useCallback"), component.indexOf("const runServerComparison = useCallback"));
   const worker = read("public/workers/ml-core.worker.js");
   const validator = read("public/workers/classical-ml-workspace-validator.js");
-  const engine = read("src/lib/compute/experiment-engine.ts");
+  const engine = read("../packages/compute-core/src/experiment-engine.ts");
   const core = read("../packages/ml-core/src/confluence_ml/algorithms/classification.py");
 
   assert.match(component, /operation: "hyperparameter-comparison"/u);

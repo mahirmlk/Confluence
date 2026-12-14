@@ -14,7 +14,7 @@ test("mapped CSV fixture matches the fixed Pyodide worker source contract", asyn
     readFile(resolve(here, "fixtures/mapped-csv-classification-v1.csv")),
     read("../public/workers/ml-core.worker.js"),
     read("../public/workers/classical-ml-workspace-validator.js"),
-    read("../src/lib/compute/experiment-engine.ts"),
+    read("../../packages/compute-core/src/experiment-engine.ts"),
     read("../src/app/app/page.tsx"),
   ]);
   const fixture = JSON.parse(fixtureText);

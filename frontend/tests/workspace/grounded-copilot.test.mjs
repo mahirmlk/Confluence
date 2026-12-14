@@ -5,7 +5,7 @@ import {
   answerGroundedQuestion,
   compareGroundedRuns,
   validateGuestRunSnapshot,
-} from "../../src/lib/workspace/grounded-copilot.mjs";
+} from "@confluence/storage-core/grounded-copilot";
 
 function run({ c = 1, noise = 0.1, gridValue = 0.5, xMax = 1 } = {}) {
   const resolution = 10;

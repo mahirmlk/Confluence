@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { guestRunSvg } from "../src/lib/workspace/guest-run-svg.ts";
+import { guestRunSvg } from "@confluence/storage-core/guest-run-svg";
 
 const workspaceSource = fs.readFileSync(new URL("../src/components/workspace/GuestRunWorkspace.tsx", import.meta.url), "utf8");
 

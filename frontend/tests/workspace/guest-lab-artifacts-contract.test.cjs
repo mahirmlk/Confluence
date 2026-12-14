@@ -4,8 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const read = (file) => fs.readFileSync(path.join(__dirname, "../../src", file), "utf8");
-const workspace = read("lib/workspace/guest-runs.ts");
-const contract = read("lib/compute/lab-artifact-contract.ts");
+const workspace = read("../../packages/storage-core/src/guest-runs.ts");
+const contract = read("../../packages/compute-core/src/lab-artifact-contract.ts");
 const syncOutboxStart = workspace.indexOf("export interface GuestSyncOutboxEntry");
 const syncOutboxEnd = workspace.indexOf("export function createGuestSyncOutboxEntry", syncOutboxStart);
 const syncOutboxContract = workspace.slice(syncOutboxStart, syncOutboxEnd);
@@ -14,9 +14,9 @@ const queueSyncEnd = workspace.indexOf("export async function removeGuestSyncOut
 const queueSync = workspace.slice(queueSyncStart, queueSyncEnd);
 const library = read("components/workspace/GuestLabArtifactLibrary.tsx");
 const saveButton = read("components/workspace/SaveGuestLabArtifactButton.tsx");
-const pipelineNotebook = read("lib/compute/pipeline-notebook-export.ts");
+const pipelineNotebook = read("../../packages/compute-core/src/pipeline-notebook-export.ts");
 const autopsy = read("components/training/WrongPredictionExplorer.tsx");
-const autopsyArtifact = read("lib/compute/model-autopsy-artifact.ts");
+const autopsyArtifact = read("../../packages/compute-core/src/model-autopsy-artifact.ts");
 
 test("local lab artifacts stay bounded, project-scoped, immutable, and outside cloud sync", () => {
   assert.match(workspace, /GUEST_LAB_ARTIFACT_LIMIT = 25/u);

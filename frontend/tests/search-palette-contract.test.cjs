@@ -9,11 +9,11 @@ const {
   PALETTE_PAGES,
   filterPaletteItems,
 } = require("../src/components/layout/search-palette-contract.cjs");
-const { LAB_MODULES, COMPUTE_LABELS } = require("../src/lib/compute/lab-registry.cjs");
+const { LAB_MODULES, COMPUTE_LABELS } = require("@confluence/module-registry");
 const labsPage = fs.readFileSync(path.join(__dirname, "../src/app/labs/page.tsx"), "utf8");
 const appPage = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
 const classicalRoute = fs.readFileSync(path.join(__dirname, "../src/app/labs/ml/classical/page.tsx"), "utf8");
-const coordinator = fs.readFileSync(path.join(__dirname, "../src/lib/compute/pyodide-run-coordinator.ts"), "utf8");
+const coordinator = fs.readFileSync(path.join(__dirname, "../../packages/compute-core/src/pyodide-run-coordinator.ts"), "utf8");
 
 test("palette pages point only to routes that exist in the current app", () => {
   const routeFiles = {

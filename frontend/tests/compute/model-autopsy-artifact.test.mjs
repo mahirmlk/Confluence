@@ -7,7 +7,7 @@ import {
   modelAutopsyEvaluatorId,
   validateModelAutopsyArtifactEnvelope,
   validateModelAutopsyArtifactPayload,
-} from "../../src/lib/compute/model-autopsy-artifact.ts";
+} from "@confluence/compute-core/model-autopsy-artifact";
 
 const runtimeProvenance = {
   engine: "Pyodide Web Worker", pyodide_version: "0.27.7", python_version: "3.12", numpy_version: "2.2",

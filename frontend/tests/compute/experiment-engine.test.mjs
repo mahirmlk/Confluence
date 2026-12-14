@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ComputeEngineRegistry, JavaScriptEngine, PyodideEngine, SandboxAgentEngine, TensorFlowEngine } from "../../src/lib/compute/experiment-engine.ts";
-import { LocalMlWorkerClient } from "../../src/lib/compute/local-ml.ts";
-import { LAB_MODULES, validateLabConfig } from "../../src/lib/compute/lab-registry.cjs";
+import { ComputeEngineRegistry, JavaScriptEngine, PyodideEngine, SandboxAgentEngine, TensorFlowEngine } from "@confluence/compute-core/experiment-engine";
+import { LocalMlWorkerClient } from "@confluence/compute-core/local-ml";
+import { LAB_MODULES, validateLabConfig } from "@confluence/module-registry";
 
 const ready = {
   javascript: true,
@@ -154,7 +154,7 @@ test("local compute bounds are presented accessibly without implying a measured 
   assert.match(note, /Device-specific run time and peak memory are not measured/u);
   const app = await read("../../src/app/app/page.tsx");
   assert.match(app, /<ComputeEstimateNote estimate=\{localComputeEstimate\}/u);
-  const coordinator = await read("../../src/lib/compute/pyodide-run-coordinator.ts");
+  const coordinator = await read("../../../packages/compute-core/src/pyodide-run-coordinator.ts");
   assert.match(coordinator, /onEstimate\?\.\(estimate\)/u);
   assert.match(coordinator, /Declared input\/work limits/u);
   for (const path of [

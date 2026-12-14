@@ -63,7 +63,7 @@ test("rejects out-of-range coefficients and points", () => {
 test("derivatives lesson routes the existing numerical core through its bounded local worker", () => {
   const component = fs.readFileSync(new URL("../../src/components/math/DerivativesLesson.tsx", import.meta.url), "utf8");
   const worker = fs.readFileSync(new URL("../../src/components/math/derivatives.worker.ts", import.meta.url), "utf8");
-  const engine = fs.readFileSync(new URL("../../src/lib/compute/experiment-engine.ts", import.meta.url), "utf8");
+  const engine = fs.readFileSync(new URL("../../../packages/compute-core/src/experiment-engine.ts", import.meta.url), "utf8");
   assert.match(component, /new JavaScriptRunCoordinator/u);
   assert.match(component, /runner\.start<DerivativesInspection>\("derivatives"/u);
   assert.doesNotMatch(component, /inspectDerivatives\(/u);

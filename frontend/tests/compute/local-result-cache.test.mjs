@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { LOCAL_RESULT_CACHE_LIMITS, LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "../../src/lib/compute/local-result-cache.ts";
+import { LOCAL_RESULT_CACHE_LIMITS, LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "@confluence/compute-core/local-result-cache";
 
-const localClientSource = fs.readFileSync(new URL("../../src/lib/compute/local-ml.ts", import.meta.url), "utf8");
+const localClientSource = fs.readFileSync(new URL("../../../packages/compute-core/src/local-ml.ts", import.meta.url), "utf8");
 const workerSource = fs.readFileSync(new URL("../../public/workers/ml-core.worker.js", import.meta.url), "utf8");
 const appSource = fs.readFileSync(new URL("../../src/app/app/page.tsx", import.meta.url), "utf8");
 

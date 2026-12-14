@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 
 test("guardrails session is catalogued with executable command schema and hard resource ceilings", async () => {
-  const catalog = await readFile(resolve(here, "../../../../packages/module-registry/index.cjs"), "utf8");
-  const schema = await readFile(resolve(here, "../../../../packages/module-registry/config-schemas.cjs"), "utf8");
+  const catalog = await readFile(resolve(here, "../../../packages/module-registry/index.cjs"), "utf8");
+  const schema = await readFile(resolve(here, "../../../packages/module-registry/config-schemas.cjs"), "utf8");
   assert.match(catalog, /id: "agent-guardrails"[\s\S]*?engineId: "GuardrailsSessionEngine"/u);
   assert.match(catalog, /commandBytes: \{ max: 1024 \}[\s\S]*?responseBytes: \{ max: 8192 \}[\s\S]*?drafts: \{ max: 8 \}[\s\S]*?aggregateDraftBytes: \{ max: 1280 \}/u);
   assert.match(schema, /"agent-guardrails": Object\.freeze\(\{[\s\S]*?action: alternatives\([\s\S]*?approval\/decision/u);
@@ -16,9 +16,9 @@ test("guardrails session is catalogued with executable command schema and hard r
 });
 
 test("page-session worker correlates commands, replays idempotently, bounds state and never opens a transport", async () => {
-  const worker = await readFile(resolve(here, "guardrails.worker.ts"), "utf8");
-  const engine = await readFile(resolve(here, "guardrails-session.ts"), "utf8");
-  const core = await readFile(resolve(here, "guardrails.ts"), "utf8");
+  const worker = await readFile(resolve(here, "../../../packages/agent-core/src/guardrails.worker.ts"), "utf8");
+  const engine = await readFile(resolve(here, "../../../packages/agent-core/src/guardrails-session.ts"), "utf8");
+  const core = await readFile(resolve(here, "../../../packages/agent-core/src/guardrails.ts"), "utf8");
   assert.match(worker, /typedCommand\.requestId !== message\.request_id/u);
   assert.match(worker, /Object\.keys\(value\)\.length !== 5[\s\S]*?\["type", "request_id", "run_id", "attempt_id", "command"\]/u);
   assert.match(worker, /typedCommand\.expectedStateVersion !== stateVersion/u);
@@ -30,7 +30,7 @@ test("page-session worker correlates commands, replays idempotently, bounds stat
   assert.match(engine, /const command = this\.makeCommand\(action\)/u);
   assert.match(engine, /disposeSession\(sessionId: string\)/u);
   assert.match(engine, /new URL\("\.\/guardrails\.worker\.ts", import\.meta\.url\)/u);
-  const contract = await readFile(resolve(here, "guardrails-contract.ts"), "utf8");
+  const contract = await readFile(resolve(here, "../../../packages/agent-core/src/guardrails-contract.ts"), "utf8");
   assert.match(contract, /function isDenseArray\(/u);
   assert.match(contract, /function isToolInputSchema\(/u);
   assert.match(contract, /function isProtocolExchange\(/u);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareGuestLabRunArtifacts, validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
-import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
+import { compareGuestLabRunArtifacts, validateGuestLabRunArtifact } from "@confluence/compute-core/lab-artifact-contract";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { runAnomalyExperiment, runForecastExperiment } from "@confluence/forecast-core/baselines";
 
 const forecastConfig = (overrides = {}) => ({

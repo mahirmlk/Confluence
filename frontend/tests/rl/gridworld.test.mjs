@@ -21,7 +21,7 @@ const readRepoFile = (relative) => fs.readFileSync(path.resolve(import.meta.dirn
 test("RL learning and paired comparison run through the bounded catalogued worker", () => {
   const worker = readRepoFile("src/app/labs/reinforcement/reinforcement.worker.ts");
   const page = readRepoFile("src/app/labs/reinforcement/page.tsx");
-  const engine = readRepoFile("src/lib/compute/experiment-engine.ts");
+  const engine = readRepoFile("../packages/compute-core/src/experiment-engine.ts");
   assert.match(worker, /validateGrid\(message\.config\)/);
   assert.match(worker, /boundedNumber\(options\.interactionBudget, 0, 5_000, true\)/);
   assert.match(worker, /compareAlgorithms\(message\.config/);

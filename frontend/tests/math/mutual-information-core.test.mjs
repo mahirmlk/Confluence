@@ -58,7 +58,7 @@ test("rejects malformed, non-finite, out-of-range and all-zero joints", () => {
 test("mutual-information lesson routes the existing numerical core through its bounded local worker", () => {
   const component = fs.readFileSync(new URL("../../src/components/math/MutualInformationLesson.tsx", import.meta.url), "utf8");
   const worker = fs.readFileSync(new URL("../../src/components/math/mutual-information.worker.ts", import.meta.url), "utf8");
-  const engine = fs.readFileSync(new URL("../../src/lib/compute/experiment-engine.ts", import.meta.url), "utf8");
+  const engine = fs.readFileSync(new URL("../../../packages/compute-core/src/experiment-engine.ts", import.meta.url), "utf8");
   assert.match(component, /new JavaScriptRunCoordinator/u);
   assert.match(component, /runner\.start<MutualInformationInspection>\("mutual-information"/u);
   assert.doesNotMatch(component, /inspectMutualInformation\(/u);

@@ -1,5 +1,5 @@
 import { LAB_MODULES, validateLabConfig } from "@confluence/module-registry";
-import { bindDedicatedWorkerEvents } from "../../compute-core/src/dedicated-worker-events.ts";
+import { bindDedicatedWorkerEvents } from "@confluence/compute-core/dedicated-worker-events";
 import {
   ComputeEngineRegistry,
   createLocalExperimentIdentity,
@@ -8,8 +8,8 @@ import {
   type ComputeExperiment,
   type DeviceCapabilities,
   type SupportResult,
-} from "../../compute-core/src/experiment-engine.ts";
-import { resolveLabRouteReadiness } from "../../compute-core/src/lab-route-capability.ts";
+} from "@confluence/compute-core/experiment-engine";
+import { resolveLabRouteReadiness } from "@confluence/compute-core/lab-route-capability";
 import type { ExperimentEvent } from "@confluence/schemas/worker-contract";
 import { isGuardrailsSessionCommand, isGuardrailsSessionSnapshot } from "./guardrails-contract.ts";
 import { MCP_DEMO_LIMITS, type GuardrailsAction, type GuardrailsSessionCommand, type GuardrailsSessionSnapshot } from "./guardrails.ts";

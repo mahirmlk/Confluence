@@ -8,8 +8,8 @@ const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
 const serviceWorker = read("../public/runtime-cache-sw.js");
 const worker = read("../public/workers/ml-core.worker.js");
 const workerBytes = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"));
-const client = read("../src/lib/compute/local-ml.ts");
-const cacheHelper = read("../src/lib/compute/runtime-asset-cache.ts");
+const client = read("../../packages/compute-core/src/local-ml.ts");
+const cacheHelper = read("../../packages/compute-core/src/runtime-asset-cache.ts");
 const validator = fs.readFileSync(path.join(__dirname, "../../packages/module-registry/classical-ml-workspace-validator.cjs"));
 const validatorHash = crypto.createHash("sha256").update(validator).digest("hex");
 // The pin is canonicalized to LF (the form git/Vercel serve); hash the

@@ -11,8 +11,8 @@ test("Benchmark Suite routes bounded local runs through catalogued Pyodide and r
   const localHandler = component.slice(component.indexOf("const startBenchmark = useCallback"), component.indexOf("const startServerBenchmark = useCallback"));
   const worker = read("public/workers/ml-core.worker.js");
   const validator = read("public/workers/classical-ml-workspace-validator.js");
-  const engine = read("src/lib/compute/experiment-engine.ts");
-  const coordinator = read("src/lib/compute/pyodide-run-coordinator.ts");
+  const engine = read("../packages/compute-core/src/experiment-engine.ts");
+  const coordinator = read("../packages/compute-core/src/pyodide-run-coordinator.ts");
   const core = read("../packages/ml-core/src/confluence_ml/algorithms/classification.py");
   const catalog = read("../packages/module-registry/index.cjs");
 

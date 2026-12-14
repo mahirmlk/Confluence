@@ -10,7 +10,7 @@ test("local decision paths use the shared Pyodide engine and validate measured o
   const page = read("src/app/app/page.tsx");
   const worker = read("public/workers/ml-core.worker.js");
   const validator = read("../packages/module-registry/classical-ml-workspace-validator.cjs");
-  const engine = read("src/lib/compute/experiment-engine.ts");
+  const engine = read("../packages/compute-core/src/experiment-engine.ts");
 
   assert.match(page, /operation:\s*"decision-path"/u);
   assert.match(page, /Local query fit completed with scikit-learn/u);

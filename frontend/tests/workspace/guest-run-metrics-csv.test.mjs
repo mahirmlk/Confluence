@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGuestRunSnapshot, guestRunMetricsCsv } from "../../src/lib/workspace/guest-runs.ts";
+import { createGuestRunSnapshot, guestRunMetricsCsv } from "@confluence/storage-core/guest-runs";
 
 const provenance = {
   engine: "Pyodide Web Worker",

@@ -4,7 +4,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
-const capabilitySource = fs.readFileSync(`${projectRoot}/src/lib/compute/local-dataset-capabilities.ts`, "utf8");
+const capabilitySource = fs.readFileSync(`${projectRoot}/../packages/compute-core/src/local-dataset-capabilities.ts`, "utf8");
 const workerSource = fs.readFileSync(`${projectRoot}/public/workers/ml-core.worker.js`, "utf8");
 const panelSource = fs.readFileSync(`${projectRoot}/src/components/controls/AlgorithmPanel.tsx`, "utf8");
 const helpSource = fs.readFileSync(`${projectRoot}/src/components/controls/HelpPanel.tsx`, "utf8");

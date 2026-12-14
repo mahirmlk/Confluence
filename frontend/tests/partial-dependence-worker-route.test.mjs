@@ -11,10 +11,10 @@ test("partial dependence is a bounded local Pyodide command", async () => {
   const [worker, validator, engine, core, routing, client, page] = await Promise.all([
     read("../public/workers/ml-core.worker.js"),
     read("../public/workers/classical-ml-workspace-validator.js"),
-    read("../src/lib/compute/experiment-engine.ts"),
+    read("../../packages/compute-core/src/experiment-engine.ts"),
     read("../../packages/ml-core/src/confluence_ml/algorithms/partial_dependence.py"),
-    read("../src/lib/compute/local-first-routing.ts"),
-    read("../src/lib/compute/local-ml.ts"),
+    read("../../packages/compute-core/src/local-first-routing.ts"),
+    read("../../packages/compute-core/src/local-ml.ts"),
     read("../src/app/app/page.tsx"),
   ]);
 

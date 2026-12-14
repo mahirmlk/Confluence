@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareShiftHoldouts } from "../../src/lib/compute/robustness-metrics.ts";
+import { compareShiftHoldouts } from "@confluence/compute-core/robustness-metrics";
 
 const baseline = [
   { probability: 0.9, is_positive: true },

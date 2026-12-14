@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const source = fs.readFileSync(path.join(root, "src/lib/workspace/cloud-sync.ts"), "utf8");
+const source = fs.readFileSync(path.join(root, "../packages/storage-core/src/cloud-sync.ts"), "utf8");
 
 test("cloud experiment metadata API is explicit, bounded, revision-aware, and excludes run payloads", () => {
   assert.match(source, /interface CloudExperimentManifest/u);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent } from "../../src/lib/compute/worker-contract.ts";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent } from "@confluence/schemas/worker-contract";
 
 const provenance = {
   engine: "Pyodide Web Worker",

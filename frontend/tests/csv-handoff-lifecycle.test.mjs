@@ -5,7 +5,7 @@ import test from "node:test";
 
 const here = new URL(".", import.meta.url);
 const handoffSource = readFileSync(fileURLToPath(new URL("../../packages/datasets-core/src/csv-handoff.ts", here)), "utf8");
-const workspaceSource = readFileSync(fileURLToPath(new URL("../src/lib/workspace/guest-runs.ts", here)), "utf8");
+const workspaceSource = readFileSync(fileURLToPath(new URL("../../packages/storage-core/src/guest-runs.ts", here)), "utf8");
 
 test("permanent guest reset clears the separate local CSV handoff store", () => {
   const resetStart = workspaceSource.indexOf("export async function clearGuestWorkspace");

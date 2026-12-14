@@ -11,7 +11,7 @@ test("training-error Autopsy is a bounded local Pyodide command", async () => {
   const [worker, validator, engine, core] = await Promise.all([
     read("../public/workers/ml-core.worker.js"),
     read("../public/workers/classical-ml-workspace-validator.js"),
-    read("../src/lib/compute/experiment-engine.ts"),
+    read("../../packages/compute-core/src/experiment-engine.ts"),
     read("../../packages/ml-core/src/confluence_ml/algorithms/training_errors.py"),
   ]);
 

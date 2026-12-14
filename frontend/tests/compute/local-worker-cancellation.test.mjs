@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LocalMlWorkerClient, LOCAL_WORKER_PROTOCOL_VERSION } from "../../src/lib/compute/local-ml.ts";
+import { LocalMlWorkerClient, LOCAL_WORKER_PROTOCOL_VERSION } from "@confluence/compute-core/local-ml";
 
 const clients = [];
 const workers = [];

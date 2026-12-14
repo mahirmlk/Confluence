@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { summarizeFairnessHoldout, wilson95 } from "../../src/lib/compute/fairness-metrics.ts";
+import { summarizeFairnessHoldout, wilson95 } from "@confluence/compute-core/fairness-metrics";
 
 test("Wilson interval reports measured uncertainty and bounds the estimate", () => {
   const interval = wilson95(5, 10);

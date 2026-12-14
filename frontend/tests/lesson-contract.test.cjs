@@ -342,7 +342,7 @@ test("kernel, boosting, Naive Bayes, and linear-regression lessons state their s
 test("MLP regression lesson exposes the existing seeded estimator and local caps", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
   const help = fs.readFileSync(path.join(__dirname, "../src/components/controls/HelpPanel.tsx"), "utf8");
-  const guestRuns = fs.readFileSync(path.join(__dirname, "../src/lib/workspace/guest-runs.ts"), "utf8");
+  const guestRuns = fs.readFileSync(path.join(__dirname, "../../packages/storage-core/src/guest-runs.ts"), "utf8");
   assert.match(guestRuns, /MLPRegressor\(hidden_layer_sizes=\(\$\{h\.hidden_layer_sizes\},\), max_iter=500, random_state=42\)/u);
   assert.match(page, /MLP Regressor learns a one-hidden-layer nonlinear mapping over 500 iterations/u);
   assert.match(help, /MLP Regressor: Hidden Width/u);

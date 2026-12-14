@@ -11,7 +11,7 @@ test("Transformer Microscope routes the authored forward pass and LoRA kernels t
   const [component, worker, engine, schema, registry, core, lora, experiment] = await Promise.all([
     read("../src/app/labs/transformer/TransformerMicroscope.tsx"),
     read("../src/app/labs/transformer/transformer.worker.ts"),
-    read("../src/lib/compute/experiment-engine.ts"),
+    read("../../packages/compute-core/src/experiment-engine.ts"),
     read("../../packages/module-registry/config-schemas.cjs"),
     read("../../packages/module-registry/index.cjs"),
     read("../../packages/transformer-core/src/tiny-transformer.ts"),

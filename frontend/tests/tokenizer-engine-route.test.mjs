@@ -11,9 +11,9 @@ test("tokenizer position lesson uses the shared fixed JavaScript worker lifecycl
   const [component, worker, engine, schema, contract] = await Promise.all([
     read("../src/components/llm/TokenizerLab.tsx"),
     read("../src/components/llm/tokenizer.worker.ts"),
-    read("../src/lib/compute/experiment-engine.ts"),
+    read("../../packages/compute-core/src/experiment-engine.ts"),
     read("../../packages/module-registry/config-schemas.cjs"),
-    read("../src/lib/compute/worker-contract.ts"),
+    read("../../packages/schemas/src/worker-contract.ts"),
   ]);
 
   assert.match(component, /new JavaScriptRunCoordinator\(/u);
