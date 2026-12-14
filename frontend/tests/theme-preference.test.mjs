@@ -7,7 +7,7 @@ import {
   readThemePreference,
   writeBrowserThemePreference,
   writeThemePreference,
-} from "../src/lib/preferences/theme-preference.mjs";
+} from "@confluence/preferences-core/theme-preference";
 
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial));

@@ -1,0 +1,6 @@
+# pnpm Phase 3: package sources and former frontend copy paths are
+# LF-normalized so EOL-only phantom diffs cannot mask real drift.
+frontend/src/lib/** text eol=lf
+packages/*/src/** text eol=lf
+packages/*/scripts/** text eol=lf
+packages/*/tests/** text eol=lf

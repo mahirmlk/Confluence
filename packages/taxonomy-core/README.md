@@ -16,12 +16,9 @@ drift between surfaces.
 - **Does not own**: algorithm catalog entries themselves (lab
   registry), card/filter UI, or search indexing.
 
-## Consumption (transition mechanism)
+## Consumption
 
-Same gradual pattern as the other extracted packages: this package
-is the source of truth; `scripts/sync-taxonomy-core.cjs` copies
-the source into `frontend/src/lib/taxonomy/index.ts` (wired into
-the frontend `predev`/`prebuild`/`prestart` hooks). Parity is
-enforced by tests in this package and in the frontend suite. When
-the pnpm workspace migration lands, imports switch to package
-specifiers and the sync copies are deleted.
+This package is the source of truth and the only copy: the frontend
+imports it via `@confluence/taxonomy-core` workspace specifiers (pnpm
+Phase 3 retired the transitional sync-copy machinery — copies,
+sync scripts, and parity tests — for this package).

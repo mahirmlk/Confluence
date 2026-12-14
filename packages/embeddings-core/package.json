@@ -7,10 +7,6 @@
   "exports": {
     "./authored-embeddings": "./src/authored-embeddings.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-embeddings-core.cjs",
-    "test": "node --test tests/embeddings-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

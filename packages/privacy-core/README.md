@@ -17,12 +17,9 @@ reporting the fail-closed result instead of throwing.
   frontend-side), analytics providers themselves, or any
   server-side consent records.
 
-## Consumption (transition mechanism)
+## Consumption
 
-Same gradual pattern as the other extracted packages: this package
-is the source of truth; `scripts/sync-privacy-core.cjs` copies
-sources into `frontend/src/lib/privacy/` (wired into the frontend
-`predev`/`prebuild`/`prestart` hooks). Parity is enforced by tests
-in this package and in the frontend suite. When the pnpm workspace
-migration lands, imports switch to package specifiers and the sync
-copies are deleted.
+This package is the source of truth and the only copy: the frontend
+imports it via `@confluence/privacy-core` workspace specifiers (pnpm
+Phase 3 retired the transitional sync-copy machinery — copies,
+sync scripts, and parity tests — for this package).

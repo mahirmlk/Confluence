@@ -7,10 +7,6 @@
   "exports": {
     "./learning-explanations": "./src/learning-explanations.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-education-core.cjs",
-    "test": "node --test tests/education-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }
