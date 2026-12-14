@@ -4,8 +4,8 @@ import {
   adaptModelAutopsyEvaluation,
   compareModelAutopsyEvaluations,
   type ModelAutopsyEvaluation,
-} from "@/lib/compute/model-autopsy-evaluation";
-import { validateModelAutopsyArtifactPayload } from "@/lib/compute/model-autopsy-artifact";
+} from "@confluence/compute-core/model-autopsy-evaluation";
+import { validateModelAutopsyArtifactPayload } from "@confluence/compute-core/model-autopsy-artifact";
 import type { RunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 
 type SavedAutopsyReference = { envelope: RunArtifactEnvelope; title: string };

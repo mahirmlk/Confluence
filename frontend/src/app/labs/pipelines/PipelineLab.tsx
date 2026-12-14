@@ -2,18 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { LocalMlWorkerClient, type LocalPipelineRequest, type LocalUploadedPipelineRequest, type LocalPipelineResult } from "@/lib/compute/local-ml";
-import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine } from "@/lib/compute/experiment-engine";
-import { probeLocalRuntime } from "@/lib/compute/local-runtime-probe";
+import { LocalMlWorkerClient, type LocalPipelineRequest, type LocalUploadedPipelineRequest, type LocalPipelineResult } from "@confluence/compute-core/local-ml";
+import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine } from "@confluence/compute-core/experiment-engine";
+import { probeLocalRuntime } from "@confluence/compute-core/local-runtime-probe";
 import type { LocalRuntimeProvenance, ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
-import { compareShiftHoldouts } from "@/lib/compute/robustness-metrics";
+import { compareShiftHoldouts } from "@confluence/compute-core/robustness-metrics";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
-import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 import { consumeCsvHandoff } from "@confluence/datasets-core/csv-handoff";
 import type { ParsedCsv } from "@confluence/datasets-core/csv-studio";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
-import { derivePipelineEvaluation, hasValidHoldoutOutcomes, PIPELINE_EVALUATOR_VERSION, type PipelineEvaluation } from "@/lib/compute/pipeline-evaluation";
+import { derivePipelineEvaluation, hasValidHoldoutOutcomes, PIPELINE_EVALUATOR_VERSION, type PipelineEvaluation } from "@confluence/compute-core/pipeline-evaluation";
 import { LabModeSwitcher, type LabViewMode } from "@/components/labs/LabModeSwitcher";
 
 type Draft = Omit<LocalPipelineRequest, "operation" | "random_state">;

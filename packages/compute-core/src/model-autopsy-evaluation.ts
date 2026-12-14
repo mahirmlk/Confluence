@@ -1,13 +1,13 @@
 import type { ModelAutopsyArtifactPayload } from "./model-autopsy-artifact.ts";
 import { validateModelAutopsyArtifactEnvelope, validateModelAutopsyArtifactPayload } from "./model-autopsy-artifact.ts";
-import type { RunArtifactEnvelope } from "../../schemas/src/run-artifact-envelope.ts";
+import type { RunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import {
   createEvaluationRun,
   createEvaluationSuite,
   compareEvaluationRuns,
   deriveEvaluationSummary,
   type EvaluationRunComparison,
-} from "../../evaluation-core/src/evaluation-suite.ts";
+} from "@confluence/evaluation-core";
 
 export type ModelAutopsyEvaluation =
   | {

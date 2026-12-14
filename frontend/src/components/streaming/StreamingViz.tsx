@@ -2,9 +2,9 @@
 
 import React, { useRef, useEffect, useCallback, useState } from "react";
 import { WS_URL } from "@confluence/app-core/config";
-import { LocalMlWorkerClient, type LocalTrainingPlaygroundRequest, type LocalTrainingPlaygroundResult } from "@/lib/compute/local-ml";
-import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
-import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import { LocalMlWorkerClient, type LocalTrainingPlaygroundRequest, type LocalTrainingPlaygroundResult } from "@confluence/compute-core/local-ml";
+import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 
 interface ScrubberTimelineProps {

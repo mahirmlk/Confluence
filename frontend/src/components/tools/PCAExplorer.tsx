@@ -2,8 +2,8 @@
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { pcaExplore, type PCAResponse } from "@confluence/api-core/client";
-import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { localBuiltin2dDatasetCapability } from "@/lib/compute/local-dataset-capabilities";
+import type { LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
+import { localBuiltin2dDatasetCapability } from "@confluence/compute-core/local-dataset-capabilities";
 
 interface PCAExploreRequest extends Record<string, unknown> {
   operation: "pca-explore";

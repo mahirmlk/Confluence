@@ -6,12 +6,12 @@ import {
   listGuestLabArtifacts,
   type GuestLabArtifactRecord,
 } from "@confluence/storage-core/guest-runs";
-import type { ModelAutopsyArtifactPayload } from "@/lib/compute/model-autopsy-artifact";
+import type { ModelAutopsyArtifactPayload } from "@confluence/compute-core/model-autopsy-artifact";
 import {
   adaptModelAutopsyEvaluation,
   compareModelAutopsyEvaluations,
   type ModelAutopsyEvaluation,
-} from "@/lib/compute/model-autopsy-evaluation";
+} from "@confluence/compute-core/model-autopsy-evaluation";
 import {
   evaluateRegressionGate,
   type ClassificationMetric,

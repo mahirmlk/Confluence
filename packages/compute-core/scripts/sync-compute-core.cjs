@@ -54,34 +54,34 @@ const FILES = [
 // Package-relative specifier -> frontend-relative specifier, applied
 // only to the lab-artifact cluster files on copy.
 const SPECIFIER_REWRITES = [
-  ["../../schemas/src/run-artifact-envelope.ts", "./run-artifact-envelope.ts"],
-  ["../../evaluation-core/src/evaluation-suite.ts", "./evaluation-suite.ts"],
-  ["../../forecast-core/src/baselines.mjs", "../forecast/baselines.mjs"],
-  ["../../math-core/src/vector-core.mjs", "../math/vector-core.mjs"],
-  ["../../math-core/src/matrix-core.mjs", "../math/matrix-core.mjs"],
-  ["../../math-core/src/matrix-svd-core.mjs", "../math/matrix-svd-core.mjs"],
-  ["../../math-core/src/info-theory-core.mjs", "../math/info-theory-core.mjs"],
-  ["../../math-core/src/bayes-core.mjs", "../math/bayes-core.mjs"],
-  ["../../math-core/src/chain-rule-core.mjs", "../math/chain-rule-core.mjs"],
-  ["../../math-core/src/binomial-core.mjs", "../math/binomial-core.mjs"],
-  ["../../math-core/src/derivatives-core.mjs", "../math/derivatives-core.mjs"],
-  ["../../math-core/src/span-core.mjs", "../math/span-core.mjs"],
-  ["../../math-core/src/sampling-core.mjs", "../math/sampling-core.mjs"],
-  ["../../math-core/src/optimization-core.mjs", "../math/optimization-core.mjs"],
-  ["../../math-core/src/multivariable-core.mjs", "../math/multivariable-core.mjs"],
-  ["../../math-core/src/mutual-information-core.mjs", "../math/mutual-information-core.mjs"],
-  ["../../llm-core/src/sampling.mjs", "../transformer/sampling.mjs"],
-  ["../../llm-core/src/tokenizer-core.mjs", "../llm/tokenizer-core.mjs"],
-  ["../../llm-core/src/tokenizer-experiment.mjs", "../llm/tokenizer-experiment.mjs"],
-  ["../../llm-core/src/inference-efficiency.mjs", "../llm/inference-efficiency.mjs"],
-  ["../../retrieval-core/src/experiment.mjs", "../retrieval/experiment.mjs"],
-  ["../../vision-core/src/image-ops.ts", "../vision/image-ops.ts"],
-  ["../../transformer-core/src/experiment.ts", "../transformer/experiment.ts"],
-  ["../../schemas/src/worker-contract.ts", "./worker-contract.ts"],
+  ["@confluence/schemas/run-artifact-envelope", "./run-artifact-envelope.ts"],
+  ["@confluence/evaluation-core", "./evaluation-suite.ts"],
+  ["@confluence/forecast-core/baselines", "../forecast/baselines.mjs"],
+  ["@confluence/math-core/vector-core", "../math/vector-core.mjs"],
+  ["@confluence/math-core/matrix-core", "../math/matrix-core.mjs"],
+  ["@confluence/math-core/matrix-svd-core", "../math/matrix-svd-core.mjs"],
+  ["@confluence/math-core/info-theory-core", "../math/info-theory-core.mjs"],
+  ["@confluence/math-core/bayes-core", "../math/bayes-core.mjs"],
+  ["@confluence/math-core/chain-rule-core", "../math/chain-rule-core.mjs"],
+  ["@confluence/math-core/binomial-core", "../math/binomial-core.mjs"],
+  ["@confluence/math-core/derivatives-core", "../math/derivatives-core.mjs"],
+  ["@confluence/math-core/span-core", "../math/span-core.mjs"],
+  ["@confluence/math-core/sampling-core", "../math/sampling-core.mjs"],
+  ["@confluence/math-core/optimization-core", "../math/optimization-core.mjs"],
+  ["@confluence/math-core/multivariable-core", "../math/multivariable-core.mjs"],
+  ["@confluence/math-core/mutual-information-core", "../math/mutual-information-core.mjs"],
+  ["@confluence/llm-core/sampling", "../transformer/sampling.mjs"],
+  ["@confluence/llm-core/tokenizer-core", "../llm/tokenizer-core.mjs"],
+  ["@confluence/llm-core/tokenizer-experiment", "../llm/tokenizer-experiment.mjs"],
+  ["@confluence/llm-core/inference-efficiency", "../llm/inference-efficiency.mjs"],
+  ["@confluence/retrieval-core/experiment", "../retrieval/experiment.mjs"],
+  ["@confluence/vision-core/image-ops", "../vision/image-ops.ts"],
+  ["@confluence/transformer-core/experiment", "../transformer/experiment.ts"],
+  ["@confluence/schemas/worker-contract", "./worker-contract.ts"],
   ["../../module-registry/index.cjs", "./lab-registry.cjs"],
-  ["../../schemas/src/run-artifact-envelope", "./run-artifact-envelope"],
-  ["../../schemas/src/worker-contract", "./worker-contract"],
-  ["../../rl-core/src/gridworld.ts", "../rl/gridworld.ts"],
+  // (extensionless schemas forms collapse onto the workspace
+  // specifiers above; copies canonicalize to the .ts forms.)
+  ["@confluence/rl-core/gridworld", "../rl/gridworld.ts"],
 ];
 const REWRITTEN_FILES = new Set([
   "lab-artifact-contract.ts",
@@ -101,8 +101,8 @@ const REWRITTEN_FILES = new Set([
 // (relative in model-autopsy-artifact, "@/" alias in local-ml), so
 // their reverse rewrites are file-scoped.
 const FILE_SCOPED_REWRITES = {
-  "model-autopsy-artifact.ts": [["../../../frontend/src/lib/api/client", "../api/client"]],
-  "local-ml.ts": [["../../../frontend/src/lib/api/client", "@/lib/api/client"]],
+  "model-autopsy-artifact.ts": [["@confluence/api-core/client", "../api/client"]],
+  "local-ml.ts": [["@confluence/api-core/client", "@/lib/api/client"]],
   // Coordinators use extensionless frontend imports; package sources
   // carry explicit .ts extensions for Node resolution (reverse here
   // only — experiment-engine itself keeps its .ts-suffixed imports).
@@ -124,7 +124,7 @@ for (const file of FILES) {
   if (!fs.existsSync(source)) throw new Error(`compute-core source missing: ${file}`);
   let contents = fs.readFileSync(source, "utf8").replace(/\r\n/gu, "\n");
   if (file === "dedicated-worker-events.ts") {
-    contents = contents.replace("../../schemas/src/worker-contract.ts", "./worker-contract.ts");
+    contents = contents.replace("@confluence/schemas/worker-contract", "./worker-contract.ts");
   }
   if (REWRITTEN_FILES.has(file)) {
     for (const [from, to] of SPECIFIER_REWRITES) contents = contents.replaceAll(from, to);

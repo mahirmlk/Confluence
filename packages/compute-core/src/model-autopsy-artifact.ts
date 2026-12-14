@@ -1,5 +1,5 @@
-import type { ModelAutopsyFailure, ModelAutopsyResponse } from "../../../frontend/src/lib/api/client";
-import type { RunArtifactEnvelope } from "../../schemas/src/run-artifact-envelope.ts";
+import type { ModelAutopsyFailure, ModelAutopsyResponse } from "@confluence/api-core/client";
+import type { RunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 
 export const MODEL_AUTOPSY_ARTIFACT_VERSION = "model-autopsy-v1";
 export const modelAutopsyEvaluatorId = (provenance: {

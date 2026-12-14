@@ -1,7 +1,7 @@
 import { probeLocalRuntime } from "./local-runtime-probe";
 import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine, type ComputeEstimate } from "./experiment-engine";
 import { LocalMlWorkerClient, type LocalRuntimeProvenance } from "./local-ml";
-import type { ExperimentEvent } from "./worker-contract";
+import type { ExperimentEvent } from "./worker-contract.ts";
 
 export interface CoordinatedLocalRun<T> {
   /** Kept as the common UI handle; legacy callers may continue using numeric worker IDs. */

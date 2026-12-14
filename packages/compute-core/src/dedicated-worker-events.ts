@@ -3,7 +3,7 @@ import {
   parseExperimentEvent,
   type ExperimentEvent,
   type ExperimentEventSource,
-} from "../../schemas/src/worker-contract.ts";
+} from "@confluence/schemas/worker-contract";
 
 export interface DedicatedWorkerRunIdentity {
   source: ExperimentEventSource;

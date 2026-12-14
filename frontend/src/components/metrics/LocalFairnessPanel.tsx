@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import type { LocalFairnessResult, LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import { summarizeFairnessHoldout, type ProportionWithWilsonInterval } from "@/lib/compute/fairness-metrics";
+import type { LocalFairnessResult, LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
+import { summarizeFairnessHoldout, type ProportionWithWilsonInterval } from "@confluence/compute-core/fairness-metrics";
 
 function formatRate(rate: ProportionWithWilsonInterval): string {
   if (rate.value === null || !rate.interval) return "Unavailable (empty denominator)";

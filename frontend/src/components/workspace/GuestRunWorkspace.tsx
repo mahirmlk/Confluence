@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import type { LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
 import { createRunArtifactEnvelope, unwrapRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { guestRunSvg } from "@confluence/storage-core/guest-run-svg";
 import { LocalStorageStatus } from "./LocalStorageStatus";

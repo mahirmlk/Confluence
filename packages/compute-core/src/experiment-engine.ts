@@ -2,9 +2,9 @@ import { LAB_MODULES, validateLabConfig, type LabModule } from "../../module-reg
 import { LocalMlWorkerClient, type LocalExperimentIdentity } from "./local-ml.ts";
 import { resolveLabRouteReadiness, type BrowserComputeCapabilities, type LabRouteReadiness } from "./lab-route-capability.ts";
 import { bindDedicatedWorkerEvents } from "./dedicated-worker-events.ts";
-import type { ExperimentEvent } from "../../schemas/src/worker-contract.ts";
-import { validateGrid, type GridConfig } from "../../rl-core/src/gridworld.ts";
-import { validateEfficiencyConfig, type EfficiencyConfig } from "../../llm-core/src/inference-efficiency.mjs";
+import type { ExperimentEvent } from "@confluence/schemas/worker-contract";
+import { validateGrid, type GridConfig } from "@confluence/rl-core/gridworld";
+import { validateEfficiencyConfig, type EfficiencyConfig } from "@confluence/llm-core/inference-efficiency";
 
 export interface ComputeExperiment {
   moduleId: string;

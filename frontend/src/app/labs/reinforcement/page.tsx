@@ -14,9 +14,9 @@ import {
   type GridConfig,
   type TrainingResult,
 } from "@confluence/rl-core/gridworld";
-import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
+import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
-import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { DeepRlSection } from "./DeepRlSection";

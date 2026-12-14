@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { CounterfactualResult, LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import type { CounterfactualResult, LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
 
 export function CounterfactualPanel({
   result,

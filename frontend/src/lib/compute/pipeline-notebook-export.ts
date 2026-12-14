@@ -1,4 +1,4 @@
-import type { RunArtifactEnvelope } from "./run-artifact-envelope";
+import type { RunArtifactEnvelope } from "./run-artifact-envelope.ts";
 
 type RecordValue = Record<string, unknown>;
 

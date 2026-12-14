@@ -897,7 +897,7 @@ export interface LocalPipelineResult {
   limitations: string[];
 }
 export const LOCAL_WORKER_PROTOCOL_VERSION = LOCAL_COMPUTE_PROTOCOL_VERSION;
-export type { LocalRuntimeProvenance } from "./worker-contract";
+export type { LocalRuntimeProvenance } from "./worker-contract.ts";
 
 interface PendingRun {
   resolve: (result: { result: unknown; provenance: LocalRuntimeProvenance }) => void;

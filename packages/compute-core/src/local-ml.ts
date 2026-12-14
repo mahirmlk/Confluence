@@ -1,9 +1,9 @@
-import type { ClassificationCrossValidationResponse, ClassificationMetrics, ClusteringResponse, CoefficientResponse, DimReductionResponse, ModelAutopsyRequest, ModelAutopsyResponse, PermutationImportanceResponse, PredictionResponse, RegressionMetricsResponse, RegressionResponse } from "../../../frontend/src/lib/api/client";
+import type { ClassificationCrossValidationResponse, ClassificationMetrics, ClusteringResponse, CoefficientResponse, DimReductionResponse, ModelAutopsyRequest, ModelAutopsyResponse, PermutationImportanceResponse, PredictionResponse, RegressionMetricsResponse, RegressionResponse } from "@confluence/api-core/client";
 import type { LocalAlgorithmRaceClassifier, LocalAutopsyClassifier, LocalClassifierAlgorithm } from "./local-classifier-capabilities.ts";
 import type { LocalBinarySyntheticClassificationDataset, LocalBuiltinClassificationDataset, LocalDimReductionDataset, LocalSyntheticClassificationDataset } from "./local-dataset-capabilities.ts";
 import { probeLocalRuntime } from "./local-runtime-probe.ts";
 import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
-import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "../../schemas/src/worker-contract.ts";
+import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
 const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-5300bd468f0445e5d7079a78e150fd1d95740be692b7667b5ccb8c6e375bce39`;
@@ -897,7 +897,7 @@ export interface LocalPipelineResult {
   limitations: string[];
 }
 export const LOCAL_WORKER_PROTOCOL_VERSION = LOCAL_COMPUTE_PROTOCOL_VERSION;
-export type { LocalRuntimeProvenance } from "../../schemas/src/worker-contract";
+export type { LocalRuntimeProvenance } from "@confluence/schemas/worker-contract";
 
 interface PendingRun {
   resolve: (result: { result: unknown; provenance: LocalRuntimeProvenance }) => void;

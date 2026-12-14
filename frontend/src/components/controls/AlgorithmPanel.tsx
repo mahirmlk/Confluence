@@ -6,7 +6,7 @@ import { HyperparameterSlider } from "./HyperparameterSlider";
 import { DatasetSelector } from "./DatasetSelector";
 import { DatasetInfoPanel } from "./DatasetInfoPanel";
 import type { DatasetMetaV2 } from "@confluence/api-core/client";
-import { isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@/lib/compute/local-dataset-capabilities";
+import { isLocalBuiltinClassificationDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability } from "@confluence/compute-core/local-dataset-capabilities";
 
 const FAMILY_OPTIONS: { value: AlgorithmFamily; label: string }[] = [
   { value: "classification", label: "Classification" },

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { HyperparameterSearchResult, LocalRuntimeProvenance } from "@/lib/compute/local-ml";
+import type { HyperparameterSearchResult, LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
 
 const WIDTH = 520;
 const HEIGHT = 220;
