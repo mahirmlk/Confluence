@@ -57,7 +57,7 @@ const SPECIFIER_PAIRS = [
   ["@confluence/retrieval-core/experiment", "../retrieval/experiment.mjs"],
   ["@confluence/vision-core/image-ops", "../vision/image-ops.ts"],
   ["@confluence/transformer-core/experiment", "../transformer/experiment.ts"],
-  ["../../module-registry/index.cjs", "./lab-registry.cjs"],
+  ["@confluence/module-registry", "./lab-registry.cjs"],
   // (extensionless schemas forms collapse onto the workspace
   // specifiers above; copies canonicalize to the .ts forms.)
   ["@confluence/rl-core/gridworld", "../rl/gridworld.ts"],

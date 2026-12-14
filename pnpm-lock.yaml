@@ -56,6 +56,9 @@ importers:
       '@confluence/math-core':
         specifier: workspace:*
         version: link:../packages/math-core
+      '@confluence/module-registry':
+        specifier: workspace:*
+        version: link:../packages/module-registry
       '@confluence/preferences-core':
         specifier: workspace:*
         version: link:../packages/preferences-core
@@ -192,6 +195,9 @@ importers:
 
   packages/agent-core:
     dependencies:
+      '@confluence/module-registry':
+        specifier: workspace:*
+        version: link:../module-registry
       '@confluence/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -224,6 +230,9 @@ importers:
       '@confluence/math-core':
         specifier: workspace:*
         version: link:../math-core
+      '@confluence/module-registry':
+        specifier: workspace:*
+        version: link:../module-registry
       '@confluence/retrieval-core':
         specifier: workspace:*
         version: link:../retrieval-core

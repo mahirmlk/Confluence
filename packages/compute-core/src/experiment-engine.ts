@@ -1,4 +1,4 @@
-import { LAB_MODULES, validateLabConfig, type LabModule } from "../../module-registry/index.cjs";
+import { LAB_MODULES, validateLabConfig, type LabModule } from "@confluence/module-registry";
 import { LocalMlWorkerClient, type LocalExperimentIdentity } from "./local-ml.ts";
 import { resolveLabRouteReadiness, type BrowserComputeCapabilities, type LabRouteReadiness } from "./lab-route-capability.ts";
 import { bindDedicatedWorkerEvents } from "./dedicated-worker-events.ts";

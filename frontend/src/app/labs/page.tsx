@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { LabRouteReadiness } from "@/components/labs/LabRouteReadiness";
-import { COMPUTE_LABELS, LAB_MODULES } from "@/lib/compute/lab-registry.cjs";
+import { COMPUTE_LABELS, LAB_MODULES } from "@confluence/module-registry";
 
 export const metadata: Metadata = {
   title: "Interactive AI Labs | Confluence",

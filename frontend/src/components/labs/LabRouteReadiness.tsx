@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { LabModule } from "@/lib/compute/lab-registry.cjs";
+import type { LabModule } from "@confluence/module-registry";
 import { resolveLabRouteReadiness, type LabRouteReadiness } from "@confluence/compute-core/lab-route-capability";
 import { probeLocalRuntime } from "@confluence/compute-core/local-runtime-probe";
 

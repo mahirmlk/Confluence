@@ -1,4 +1,4 @@
-import { LAB_MODULES, validateLabConfig } from "../../module-registry/index.cjs";
+import { LAB_MODULES, validateLabConfig } from "@confluence/module-registry";
 import { bindDedicatedWorkerEvents } from "../../compute-core/src/dedicated-worker-events.ts";
 import {
   ComputeEngineRegistry,

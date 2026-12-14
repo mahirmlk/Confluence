@@ -78,7 +78,7 @@ const SPECIFIER_REWRITES = [
   ["@confluence/vision-core/image-ops", "../vision/image-ops.ts"],
   ["@confluence/transformer-core/experiment", "../transformer/experiment.ts"],
   ["@confluence/schemas/worker-contract", "./worker-contract.ts"],
-  ["../../module-registry/index.cjs", "./lab-registry.cjs"],
+  ["@confluence/module-registry", "./lab-registry.cjs"],
   // (extensionless schemas forms collapse onto the workspace
   // specifiers above; copies canonicalize to the .ts forms.)
   ["@confluence/rl-core/gridworld", "../rl/gridworld.ts"],

@@ -190,6 +190,7 @@
     "@confluence/learn-core": "workspace:*",
     "@confluence/llm-core": "workspace:*",
     "@confluence/math-core": "workspace:*",
+    "@confluence/module-registry": "workspace:*",
     "@confluence/preferences-core": "workspace:*",
     "@confluence/privacy-core": "workspace:*",
     "@confluence/research-core": "workspace:*",
