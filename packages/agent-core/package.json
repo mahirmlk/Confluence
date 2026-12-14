@@ -11,6 +11,7 @@
     "./guardrails": "./src/guardrails.ts",
     "./guardrails-contract": "./src/guardrails-contract.ts",
     "./guardrails-session": "./src/guardrails-session.ts",
+    "./mcp-wire": "./src/mcp-wire.ts",
     "./agent.worker": "./src/agent.worker.ts",
     "./evaluation.worker": "./src/evaluation.worker.ts",
     "./guardrails.worker": "./src/guardrails.worker.ts"
