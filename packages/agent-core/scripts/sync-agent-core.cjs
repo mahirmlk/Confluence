@@ -25,7 +25,7 @@ const FILES = [
 ];
 
 const SPECIFIER_REWRITES = [
-  ["../../module-registry/index.cjs", "../compute/lab-registry.cjs"],
+  ["@confluence/module-registry", "../compute/lab-registry.cjs"],
   ["../../compute-core/src/dedicated-worker-events.ts", "../compute/dedicated-worker-events"],
   ["../../compute-core/src/experiment-engine.ts", "../compute/experiment-engine"],
   ["../../compute-core/src/lab-route-capability.ts", "../compute/lab-route-capability"],

@@ -40,6 +40,7 @@
     "@confluence/forecast-core": "workspace:*",
     "@confluence/llm-core": "workspace:*",
     "@confluence/math-core": "workspace:*",
+    "@confluence/module-registry": "workspace:*",
     "@confluence/retrieval-core": "workspace:*",
     "@confluence/rl-core": "workspace:*",
     "@confluence/schemas": "workspace:*",

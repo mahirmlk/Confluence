@@ -1,4 +1,4 @@
-import { validateLabConfig } from "../../module-registry/index.cjs";
+import { validateLabConfig } from "@confluence/module-registry";
 import {
   MCP_DEMO_LIMITS,
   MCP_DEMO_POLICY_CARD_TEXT,

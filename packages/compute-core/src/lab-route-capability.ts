@@ -1,4 +1,4 @@
-import type { LabModule } from "../../module-registry/index.cjs";
+import type { LabModule } from "@confluence/module-registry";
 
 export type LabRouteReadiness =
   | { status: "ready"; engine: LabModule["compute"]; reason: string }

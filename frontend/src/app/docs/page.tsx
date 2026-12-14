@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
-import { LAB_MODULES } from "@/lib/compute/lab-registry.cjs";
+import { LAB_MODULES } from "@confluence/module-registry";
 
 export const metadata: Metadata = {
   title: "Documentation — Confluence",
