@@ -3,7 +3,7 @@
 import React, { useState, useCallback } from "react";
 import axios from "axios";
 import { API_URL } from "@/lib/config";
-import { parseCsvText } from "@/lib/datasets/csv-studio.cjs";
+import { parseCsvText } from "@confluence/datasets-core/csv-studio";
 
 interface InlineDataEditorProps {
   onDatasetReady: (datasetId: string, name: string) => void;

@@ -99,7 +99,7 @@ import { describeApiCacheStatus, describeApiResultMode } from "@/lib/visualizati
 import { GuestRunWorkspace } from "@/components/workspace/GuestRunWorkspace";
 import { guestRunRequestMatchesConfig, guestCustomPointsEvidenceDataset, guestUploadedCsvEvidenceDataset, type GuestCsvSourceData, type GuestClassificationRunConfig, type GuestCustomPointsClassificationRunConfig, type GuestUploadedClassificationRunConfig, type GuestClusteringRunResult, type GuestRunConfig, type GuestRunSnapshot } from "@/lib/workspace/guest-runs";
 import { loadAudienceMode, saveAudienceMode, type AudienceMode } from "@/lib/audience-mode.mjs";
-import { consumeCsvHandoff } from "@/lib/datasets/csv-handoff";
+import { consumeCsvHandoff } from "@confluence/datasets-core/csv-handoff";
 
 const queryClient = new QueryClient();
 

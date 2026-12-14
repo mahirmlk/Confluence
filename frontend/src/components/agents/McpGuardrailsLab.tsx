@@ -10,8 +10,8 @@ import {
   MCP_PROTOCOL_VERSION,
   type GuardrailsAction,
   type GuardrailsSessionSnapshot,
-} from "@/lib/agents/guardrails";
-import { createGuardrailsWorker, GuardrailsSessionCoordinator } from "@/lib/agents/guardrails-session";
+} from "@confluence/agent-core/guardrails";
+import { createGuardrailsWorker, GuardrailsSessionCoordinator } from "@confluence/agent-core/guardrails-session";
 
 const POLICY_TEX = "\\mathrm{allow}(call)\\iff\\mathrm{schema\\_ok}\\land\\mathrm{tool}\\in\\mathrm{allowlist}\\land\\left(\\mathrm{permission}=\\mathrm{read\\text{-}only}\\lor\\mathrm{approved}\\right)";
 

@@ -9,7 +9,7 @@ import {
   EMBEDDING_MODEL_CARD,
   nearestNeighbors,
   projectVocabulary2d,
-} from "@/lib/embeddings/authored-embeddings.mjs";
+} from "@confluence/embeddings-core/authored-embeddings";
 
 const COS_TEX = "\\cos(u,v)=\\frac{u\\cdot v}{\\|u\\|\\,\\|v\\|}";
 const DOT_TEX = "u\\cdot v=\\|u\\|\\,\\|v\\|\\cos(u,v)";

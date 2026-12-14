@@ -11,7 +11,7 @@ import {
   type GraphNodeType,
   type GraphRunResult,
   type WorkflowGraphSpec,
-} from "@/lib/agents/workflow-graph";
+} from "@confluence/agent-core/workflow-graph";
 
 function cloneSpec(spec: WorkflowGraphSpec): WorkflowGraphSpec {
   return JSON.parse(JSON.stringify(spec)) as WorkflowGraphSpec;

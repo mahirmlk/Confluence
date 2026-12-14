@@ -1,4 +1,4 @@
-import csvStudio from "@/lib/datasets/csv-studio.cjs";
+import csvStudio from "@confluence/datasets-core/csv-studio";
 
 type CsvProfileRequest = { request_id: number; bytes: ArrayBuffer; file_type: "csv" | "tsv" | "txt" | "json" };
 type CsvProfileResponse =

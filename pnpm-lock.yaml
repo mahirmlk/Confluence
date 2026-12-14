@@ -17,9 +17,21 @@ importers:
 
   frontend:
     dependencies:
+      '@confluence/agent-core':
+        specifier: workspace:*
+        version: link:../packages/agent-core
+      '@confluence/datasets-core':
+        specifier: workspace:*
+        version: link:../packages/datasets-core
       '@confluence/education-core':
         specifier: workspace:*
         version: link:../packages/education-core
+      '@confluence/embeddings-core':
+        specifier: workspace:*
+        version: link:../packages/embeddings-core
+      '@confluence/evaluation-core':
+        specifier: workspace:*
+        version: link:../packages/evaluation-core
       '@confluence/forecast-core':
         specifier: workspace:*
         version: link:../packages/forecast-core
@@ -38,6 +50,9 @@ importers:
       '@confluence/retrieval-core':
         specifier: workspace:*
         version: link:../packages/retrieval-core
+      '@confluence/rl-core':
+        specifier: workspace:*
+        version: link:../packages/rl-core
       '@confluence/schemas':
         specifier: workspace:*
         version: link:../packages/schemas
@@ -139,7 +154,11 @@ importers:
         specifier: ^5
         version: 5.9.3
 
-  packages/agent-core: {}
+  packages/agent-core:
+    dependencies:
+      '@confluence/schemas':
+        specifier: workspace:*
+        version: link:../schemas
 
   packages/api-core: {}
 

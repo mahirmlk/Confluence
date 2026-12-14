@@ -5,10 +5,10 @@ import type { ChangeEvent } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import { DatasetInfoPanel } from "@/components/controls/DatasetInfoPanel";
 import { getDatasetDetailV2, listDatasetsV2, type DatasetDetailV2Response, type DatasetMetaV2 } from "@/lib/api/client";
-import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
-import { findExactTargetCopyColumns } from "@/lib/datasets/csv-studio.cjs";
+import type { ParsedCsv } from "@confluence/datasets-core/csv-studio";
+import { findExactTargetCopyColumns } from "@confluence/datasets-core/csv-studio";
 import { readDatasetCatalogCache, readDatasetDetailCache, writeDatasetCatalogCache, writeDatasetDetailCache } from "@/lib/datasets/catalog-cache";
-import { clearCsvHandoff, saveCsvHandoff } from "@/lib/datasets/csv-handoff";
+import { clearCsvHandoff, saveCsvHandoff } from "@confluence/datasets-core/csv-handoff";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_TABULAR_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain", "text/tab-separated-values", "application/json", "text/json"]);

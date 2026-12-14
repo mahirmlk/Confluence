@@ -16,7 +16,7 @@ import {
   evaluateRegressionGate,
   type ClassificationMetric,
   type RegressionGateResult,
-} from "@/lib/compute/evaluation-suite";
+} from "@confluence/evaluation-core";
 
 type AutopsyEntry = {
   record: GuestLabArtifactRecord;

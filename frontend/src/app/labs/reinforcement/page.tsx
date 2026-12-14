@@ -13,7 +13,7 @@ import {
   type Algorithm,
   type GridConfig,
   type TrainingResult,
-} from "@/lib/rl/gridworld";
+} from "@confluence/rl-core/gridworld";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
