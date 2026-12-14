@@ -1,4 +1,4 @@
-import { siteConfig } from "./config";
+import { siteConfig } from "@confluence/seo-core/config";
 
 interface OrganizationSchema {
   "@context": string;

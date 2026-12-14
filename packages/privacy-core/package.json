@@ -7,10 +7,6 @@
   "exports": {
     "./analytics-consent": "./src/analytics-consent.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-privacy-core.cjs",
-    "test": "node --experimental-strip-types --test tests/privacy-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

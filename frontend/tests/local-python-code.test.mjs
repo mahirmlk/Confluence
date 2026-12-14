@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
-import { generateLocalPythonCode } from "../src/lib/tools/local-python-code.mjs";
+import { generateLocalPythonCode } from "@confluence/tools-core/local-python-code";
 
 const here = dirname(fileURLToPath(import.meta.url));
 

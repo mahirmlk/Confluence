@@ -7,10 +7,6 @@
   "exports": {
     "./local-python-code": "./src/local-python-code.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-tools-core.cjs",
-    "test": "node --test tests/tools-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

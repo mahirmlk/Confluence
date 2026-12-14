@@ -7,10 +7,6 @@
   "exports": {
     "./theme-preference": "./src/theme-preference.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-preferences-core.cjs",
-    "test": "node --test tests/preferences-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

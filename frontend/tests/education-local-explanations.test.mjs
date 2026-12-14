@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { explainDisplayedMetric, getLearningBoundaryTip } from "../src/lib/education/learning-explanations.mjs";
+import { explainDisplayedMetric, getLearningBoundaryTip } from "@confluence/education-core/learning-explanations";
 
 test("metric explanation uses the displayed score without fitting another model", () => {
   const score = 0.875;

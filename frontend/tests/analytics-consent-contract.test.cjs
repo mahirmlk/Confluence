@@ -5,7 +5,7 @@ const path = require("node:path");
 
 const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
 const analytics = read("../src/components/GoogleAnalytics.tsx");
-const consent = read("../src/lib/privacy/analytics-consent.ts");
+const consent = read("../../packages/privacy-core/src/analytics-consent.ts");
 const control = read("../src/components/privacy/AnalyticsConsentControl.tsx");
 const help = read("../src/components/controls/HelpPanel.tsx");
 

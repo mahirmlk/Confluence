@@ -11,7 +11,7 @@ import {
   pearsonCorrelation,
   projectVocabulary2d,
   vectorNorm,
-} from "../src/lib/embeddings/authored-embeddings.mjs";
+} from "@confluence/embeddings-core/authored-embeddings";
 
 test("authored vocabulary is well-formed over the declared feature space", () => {
   assert.equal(AUTHORED_VOCABULARY.length, 22);

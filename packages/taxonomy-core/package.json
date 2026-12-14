@@ -7,10 +7,6 @@
   "exports": {
     "./taxonomy": "./src/index.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-taxonomy-core.cjs",
-    "test": "node --experimental-strip-types --test tests/taxonomy-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

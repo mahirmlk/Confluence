@@ -7,10 +7,6 @@
   "exports": {
     "./config": "./src/config.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-seo-core.cjs",
-    "test": "node --experimental-strip-types --test tests/seo-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   },
