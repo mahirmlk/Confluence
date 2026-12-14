@@ -8,7 +8,7 @@ import { getWorkflowDefinition, replayAt, type TraceSpan, type WorkflowResult } 
 import { SandboxRunCoordinator } from "@/lib/compute/sandbox-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { GraphBuilderSection } from "./GraphBuilderSection";
 

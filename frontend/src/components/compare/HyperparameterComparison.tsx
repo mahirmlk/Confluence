@@ -5,7 +5,7 @@ import { compareHyperparameters as compareOnServer, type HyperparamComparisonRes
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import type { LocalHyperparameterComparisonRequest, LocalHyperparameterComparisonResult } from "@/lib/compute/local-ml";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
-import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
 
 interface HyperparameterComparisonProps {
   algorithm: string;

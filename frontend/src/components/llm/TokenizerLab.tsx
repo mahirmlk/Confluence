@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MAX_INPUT_BYTES, MAX_MERGES, TOKENIZER_CORPUS } from "@/lib/llm/tokenizer-core.mjs";
-import type { BpeMerge, BpeModel, BpeTraceToken, TokenRecord } from "@/lib/llm/tokenizer-core.mjs";
+import { MAX_INPUT_BYTES, MAX_MERGES, TOKENIZER_CORPUS } from "@confluence/llm-core/tokenizer-core";
+import type { BpeMerge, BpeModel, BpeTraceToken, TokenRecord } from "@confluence/llm-core/tokenizer-core";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
-import type { ExperimentEvent } from "@/lib/compute/worker-contract";
+import type { ExperimentEvent } from "@confluence/schemas/worker-contract";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
-import { TOKENIZER_EXPERIMENT_VERSION } from "@/lib/llm/tokenizer-experiment.mjs";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
+import { TOKENIZER_EXPERIMENT_VERSION } from "@confluence/llm-core/tokenizer-experiment";
 
 const BASE_VECTOR = [0.8, -0.2, 0.1, 0.9, -0.4, 0.6, 0.5, -0.7];
 const INITIAL_TRACE_PREVIEW = 96;

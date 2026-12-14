@@ -17,8 +17,8 @@ import {
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
-import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@confluence/schemas/worker-contract";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { DeepRlSection } from "./DeepRlSection";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 

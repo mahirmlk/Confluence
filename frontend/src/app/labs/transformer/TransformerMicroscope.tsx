@@ -7,10 +7,10 @@ import { MAX_PROMPT_CHARS, MODEL_PROVENANCE, outputVocabulary, type TinyTransfor
 import { createDefaultLoraFactors, type LoraFactors, type LoraUpdate } from "@confluence/transformer-core/lora-adapter";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
-import type { ExperimentEvent } from "@/lib/compute/worker-contract";
+import type { ExperimentEvent } from "@confluence/schemas/worker-contract";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@confluence/transformer-core/experiment";
 import { EmbeddingExplorerSection } from "./EmbeddingExplorerSection";
 import { SftDpoSection } from "./SftDpoSection";

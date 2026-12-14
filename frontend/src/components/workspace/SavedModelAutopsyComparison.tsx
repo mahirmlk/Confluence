@@ -6,7 +6,7 @@ import {
   type ModelAutopsyEvaluation,
 } from "@/lib/compute/model-autopsy-evaluation";
 import { validateModelAutopsyArtifactPayload } from "@/lib/compute/model-autopsy-artifact";
-import type { RunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import type { RunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 
 type SavedAutopsyReference = { envelope: RunArtifactEnvelope; title: string };
 const PERCENT = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1, signDisplay: "always" });

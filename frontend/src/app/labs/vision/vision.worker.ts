@@ -1,5 +1,5 @@
 import { runVisionExperiment, VISION_KERNELS, type VisionKernelName } from "@confluence/vision-core/image-ops";
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@/lib/compute/worker-contract";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@confluence/schemas/worker-contract";
 
 type VisionRequest = {
   type: "run";

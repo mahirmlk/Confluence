@@ -41,7 +41,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: projectRoot,
   // pnpm Phase 2 (leaf batch): app + worker bundles import these
   // workspace packages directly from their TypeScript/ESM sources.
-  transpilePackages: ["@confluence/math-core", "@confluence/retrieval-core", "@confluence/forecast-core", "@confluence/transformer-core", "@confluence/vision-core", "@confluence/generative-core"],
+  transpilePackages: ["@confluence/math-core", "@confluence/retrieval-core", "@confluence/forecast-core", "@confluence/transformer-core", "@confluence/vision-core", "@confluence/generative-core", "@confluence/llm-core", "@confluence/education-core", "@confluence/learn-core", "@confluence/schemas"],
   turbopack: { root: projectRoot },
   headers: async () => [
     {

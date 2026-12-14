@@ -5,14 +5,14 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { LocalMlWorkerClient, type LocalPipelineRequest, type LocalUploadedPipelineRequest, type LocalPipelineResult } from "@/lib/compute/local-ml";
 import { ComputeEngineRegistry, createLocalExperimentIdentity, PyodideEngine } from "@/lib/compute/experiment-engine";
 import { probeLocalRuntime } from "@/lib/compute/local-runtime-probe";
-import type { LocalRuntimeProvenance, ReplayRuntimeProvenance } from "@/lib/compute/worker-contract";
+import type { LocalRuntimeProvenance, ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { compareShiftHoldouts } from "@/lib/compute/robustness-metrics";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { consumeCsvHandoff } from "@/lib/datasets/csv-handoff";
 import type { ParsedCsv } from "@/lib/datasets/csv-studio.cjs";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { derivePipelineEvaluation, hasValidHoldoutOutcomes, PIPELINE_EVALUATOR_VERSION, type PipelineEvaluation } from "@/lib/compute/pipeline-evaluation";
 import { LabModeSwitcher, type LabViewMode } from "@/components/labs/LabModeSwitcher";
 

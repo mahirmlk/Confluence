@@ -8,7 +8,7 @@ import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinat
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { formatVector, VECTOR_LIMITS, type VectorInspection } from "@confluence/math-core/vector-core";
 
 type Preset = "projection" | "orthogonal" | "opposite";

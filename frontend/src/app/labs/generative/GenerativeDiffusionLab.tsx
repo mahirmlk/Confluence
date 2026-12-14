@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { LabModeSwitcher, type LabViewMode } from "@/components/labs/LabModeSwitcher";
-import type { JavaScriptRuntimeProvenance } from "@/lib/compute/worker-contract";
+import type { JavaScriptRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { FlowMatchingSection } from "./FlowMatchingSection";
 import { GanSection, VaeSection } from "./VaeGanSections";
 import { GuidanceSection } from "./GuidanceSection";

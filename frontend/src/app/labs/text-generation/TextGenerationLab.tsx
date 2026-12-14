@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { createSamplingArtifact, SAMPLING_PROVENANCE } from "@/lib/transformer/sampling.mjs";
-import type { SamplingMode, SamplingOptions, SamplingResult } from "@/lib/transformer/sampling.mjs";
+import { createSamplingArtifact, SAMPLING_PROVENANCE } from "@confluence/llm-core/sampling";
+import type { SamplingMode, SamplingOptions, SamplingResult } from "@confluence/llm-core/sampling";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
-import type { ExperimentEvent } from "@/lib/compute/worker-contract";
+import type { ExperimentEvent } from "@confluence/schemas/worker-contract";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 
 const MAX_NEW_TOKENS = 6;
 

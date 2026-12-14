@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinator";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import {
   formatByteEstimate,
@@ -13,7 +13,7 @@ import {
   serializeEfficiencyEstimate,
   type EfficiencyConfig,
   type EfficiencyEstimate,
-} from "@/lib/llm/inference-efficiency.mjs";
+} from "@confluence/llm-core/inference-efficiency";
 
 const INITIAL: EfficiencyConfig = {
   hiddenSize: 768,

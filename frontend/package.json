@@ -177,10 +177,14 @@
     "generate-cloud-types": "npm --prefix ../api run export-cloud-openapi && openapi-typescript ../api/cloud-openapi.generated.json -o src/lib/api/cloud-types.ts"
   },
   "dependencies": {
+    "@confluence/education-core": "workspace:*",
     "@confluence/forecast-core": "workspace:*",
     "@confluence/generative-core": "workspace:*",
+    "@confluence/learn-core": "workspace:*",
+    "@confluence/llm-core": "workspace:*",
     "@confluence/math-core": "workspace:*",
     "@confluence/retrieval-core": "workspace:*",
+    "@confluence/schemas": "workspace:*",
     "@confluence/transformer-core": "workspace:*",
     "@confluence/vision-core": "workspace:*",
     "@next/third-parties": "^16.2.9",

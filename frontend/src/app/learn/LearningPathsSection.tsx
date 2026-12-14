@@ -11,7 +11,7 @@ import {
   togglePathStep,
   writePathProgress,
   type PathProgressRecord,
-} from "@/lib/learn/learning-paths.mjs";
+} from "@confluence/learn-core/learning-paths";
 
 export function LearningPathsSection() {
   const [progress, setProgress] = useState<PathProgressRecord>(() => emptyPathProgress());

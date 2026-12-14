@@ -3,9 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, getModelAutopsy, type ModelAutopsyResponse } from "@/lib/api/client";
 import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@/lib/compute/local-ml";
-import type { LocalRuntimeProvenance } from "@/lib/compute/worker-contract";
+import type { LocalRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { createModelAutopsyArtifactPayload, MODEL_AUTOPSY_ARTIFACT_VERSION, modelAutopsyEvaluatorId, validateModelAutopsyArtifactEnvelope, type ModelAutopsyArtifactConfig, type ModelAutopsyRunRole } from "@/lib/compute/model-autopsy-artifact";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";

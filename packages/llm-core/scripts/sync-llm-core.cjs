@@ -37,7 +37,7 @@ for (const file of TRANSFORMER_FILES) {
   let contents = fs.readFileSync(source, "utf8").replace(/\r\n/gu, "\n");
   if (file === "sampling.mjs") {
     contents = contents
-      .replace("../../transformer-core/src/tiny-transformer.ts", "./tiny-transformer.ts")
+      .replace("@confluence/transformer-core/tiny-transformer", "./tiny-transformer.ts")
       .replace('from "./sampling-controls.mjs"', 'from "../llm/sampling-controls.mjs"');
   }
   fs.writeFileSync(path.join(transformerTarget, file), contents);
