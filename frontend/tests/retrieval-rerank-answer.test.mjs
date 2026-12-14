@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { buildChunkIndex, searchBM25 } from "../src/lib/retrieval/core.mjs";
-import { corpus, guidedQueries } from "../src/lib/retrieval/corpus.mjs";
+import { buildChunkIndex, searchBM25 } from "@confluence/retrieval-core/core";
+import { corpus, guidedQueries } from "@confluence/retrieval-core/corpus";
 import {
   composeExtractiveAnswer,
   evaluateReranking,
   rerankCandidates,
-} from "../src/lib/retrieval/rerank-answer.mjs";
+} from "@confluence/retrieval-core/rerank-answer";
 
 const chunks = buildChunkIndex(corpus);
 const documentsById = new Map(corpus.map((d) => [d.id, d]));

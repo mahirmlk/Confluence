@@ -57,26 +57,7 @@ const SPECIFIER_REWRITES = [
   ["@confluence/schemas/run-artifact-envelope", "./run-artifact-envelope.ts"],
   // (evaluation edge retired in pnpm Phase 3 leaf batch 2)
   // (forecast edge retired in pnpm Phase 3 leaf batch 2)
-  ["@confluence/math-core/vector-core", "../math/vector-core.mjs"],
-  ["@confluence/math-core/matrix-core", "../math/matrix-core.mjs"],
-  ["@confluence/math-core/matrix-svd-core", "../math/matrix-svd-core.mjs"],
-  ["@confluence/math-core/info-theory-core", "../math/info-theory-core.mjs"],
-  ["@confluence/math-core/bayes-core", "../math/bayes-core.mjs"],
-  ["@confluence/math-core/chain-rule-core", "../math/chain-rule-core.mjs"],
-  ["@confluence/math-core/binomial-core", "../math/binomial-core.mjs"],
-  ["@confluence/math-core/derivatives-core", "../math/derivatives-core.mjs"],
-  ["@confluence/math-core/span-core", "../math/span-core.mjs"],
-  ["@confluence/math-core/sampling-core", "../math/sampling-core.mjs"],
-  ["@confluence/math-core/optimization-core", "../math/optimization-core.mjs"],
-  ["@confluence/math-core/multivariable-core", "../math/multivariable-core.mjs"],
-  ["@confluence/math-core/mutual-information-core", "../math/mutual-information-core.mjs"],
-  ["@confluence/llm-core/sampling", "../transformer/sampling.mjs"],
-  ["@confluence/llm-core/tokenizer-core", "../llm/tokenizer-core.mjs"],
-  ["@confluence/llm-core/tokenizer-experiment", "../llm/tokenizer-experiment.mjs"],
-  ["@confluence/llm-core/inference-efficiency", "../llm/inference-efficiency.mjs"],
-  ["@confluence/retrieval-core/experiment", "../retrieval/experiment.mjs"],
-  ["@confluence/vision-core/image-ops", "../vision/image-ops.ts"],
-  ["@confluence/transformer-core/experiment", "../transformer/experiment.ts"],
+  // (math/llm/retrieval/vision/transformer edges retired in pnpm Phase 3 batch 4: copies import workspace packages)
   ["@confluence/schemas/worker-contract", "./worker-contract.ts"],
   ["@confluence/module-registry", "./lab-registry.cjs"],
   // (extensionless schemas forms collapse onto the workspace

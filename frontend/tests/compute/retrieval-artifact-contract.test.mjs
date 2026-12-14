@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
 import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
-import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "../../src/lib/retrieval/experiment.mjs";
-import { corpus } from "../../src/lib/retrieval/corpus.mjs";
+import { runRetrievalArtifactExperiment, RETRIEVAL_EXPERIMENT_VERSION } from "@confluence/retrieval-core/experiment";
+import { corpus } from "@confluence/retrieval-core/corpus";
 
 const retrievalConfig = (overrides = {}) => ({
   contentVersion: RETRIEVAL_EXPERIMENT_VERSION,

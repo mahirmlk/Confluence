@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { outputVocabulary, runTinyTransformer } from "../../src/lib/transformer/tiny-transformer.ts";
-import { createSamplingArtifact, runSamplingExperiment } from "../../src/lib/transformer/sampling.mjs";
+import { outputVocabulary, runTinyTransformer } from "@confluence/transformer-core/tiny-transformer";
+import { createSamplingArtifact, runSamplingExperiment } from "@confluence/llm-core/sampling";
 
 const options = { mode: "sample", seed: 42, maxNewTokens: 4, temperature: 0.8, topK: 3 };
 

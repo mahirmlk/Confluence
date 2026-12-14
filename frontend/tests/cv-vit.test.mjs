@@ -5,7 +5,7 @@ import {
   makeTinyShapeImage,
   patchify,
   runViTPatchPass,
-} from "../src/lib/vision/vit-core.mjs";
+} from "@confluence/vision-core/vit-core";
 
 test("patchify splits row-major with exact patch contents", () => {
   const pixels = Array.from({ length: 256 }, (_, i) => i / 255);

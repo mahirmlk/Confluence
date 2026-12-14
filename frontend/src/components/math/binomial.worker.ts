@@ -1,4 +1,4 @@
-import { inspectBinomial, BINOMIAL_LIMITS, type BinomialInspection } from "../../lib/math/binomial-core.mjs";
+import { inspectBinomial, BINOMIAL_LIMITS, type BinomialInspection } from "@confluence/math-core/binomial-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

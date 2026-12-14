@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { getTinyTransformerMlpInputWeights } from "../src/lib/transformer/tiny-transformer.ts";
+import { getTinyTransformerMlpInputWeights } from "@confluence/transformer-core/tiny-transformer";
 import {
   DPO_TRIPLE,
   SFT_HELD_OUT,
@@ -12,7 +12,7 @@ import {
   tokenLogProbability,
   trainDpoOnFixture,
   trainSftOnFixture,
-} from "../src/lib/transformer/sft-dpo-training.ts";
+} from "@confluence/transformer-core/sft-dpo-training";
 
 test("finite-difference gradient matches the analytic gradient of a quadratic", () => {
   const weights = [[1, -2], [0.5, 3]];

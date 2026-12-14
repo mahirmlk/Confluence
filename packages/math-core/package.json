@@ -19,10 +19,6 @@
     "./span-core": "./src/span-core.mjs",
     "./vector-core": "./src/vector-core.mjs"
   },
-  "scripts": {
-    "sync": "node scripts/sync-math-core.cjs",
-    "test": "node --test tests/math-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

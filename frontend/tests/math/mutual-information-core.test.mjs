@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { inspectMutualInformation } from "../../src/lib/math/mutual-information-core.mjs";
+import { inspectMutualInformation } from "@confluence/math-core/mutual-information-core";
 
 const close = (actual, expected, tolerance = 1e-12) => assert.ok(
   Math.abs(actual - expected) <= tolerance,

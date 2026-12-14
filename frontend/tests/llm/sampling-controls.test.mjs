@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   prepareSamplingDistribution,
   sampleFromDistribution,
-} from "../../src/lib/llm/sampling-controls.mjs";
+} from "@confluence/llm-core/sampling-controls";
 
 test("repetition penalty applies the sign-aware rule once per repeated token and leaves input unchanged", () => {
   const logits = [2, -2, 1];

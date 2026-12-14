@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { runTinyTransformer } from "../../src/lib/transformer/tiny-transformer.ts";
+import { runTinyTransformer } from "@confluence/transformer-core/tiny-transformer";
 
 test("fixture attention rows are valid distributions over allowed positions only", () => {
   const result = runTinyTransformer("the cat sat");

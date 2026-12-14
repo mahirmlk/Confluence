@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { inspectChainRule } from "../../src/lib/math/chain-rule-core.mjs";
+import { inspectChainRule } from "@confluence/math-core/chain-rule-core";
 
 const close = (actual, expected, tolerance = 1e-12) => assert.ok(
   Math.abs(actual - expected) <= tolerance,

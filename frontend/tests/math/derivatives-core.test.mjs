@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { inspectDerivatives } from "../../src/lib/math/derivatives-core.mjs";
+import { inspectDerivatives } from "@confluence/math-core/derivatives-core";
 
 const close = (actual, expected, tolerance = 1e-12) => assert.ok(
   Math.abs(actual - expected) <= tolerance,

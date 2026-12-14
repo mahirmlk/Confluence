@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MODEL_PROVENANCE, runTinyTransformer } from "../../src/lib/transformer/tiny-transformer.ts";
+import { MODEL_PROVENANCE, runTinyTransformer } from "@confluence/transformer-core/tiny-transformer";
 
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 

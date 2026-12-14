@@ -9,7 +9,7 @@ import {
   rotateWithPosition,
   sinusoidalPosition,
   tokenize,
-} from "../../src/lib/llm/tokenizer-core.mjs";
+} from "@confluence/llm-core/tokenizer-core";
 
 test("byte BPE learning is deterministic and records actual pair counts", () => {
   const first = learnBpe("banana bandana banana", 8);

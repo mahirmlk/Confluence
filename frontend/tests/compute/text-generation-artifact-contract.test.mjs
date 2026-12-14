@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
 import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
-import { runSamplingExperiment } from "../../src/lib/transformer/sampling.mjs";
+import { runSamplingExperiment } from "@confluence/llm-core/sampling";
 
 const options = (overrides = {}) => ({
   mode: "sample",

@@ -1,4 +1,4 @@
-import { inspectChainRule, CHAIN_RULE_ACTIVATIONS, CHAIN_RULE_LIMITS, type ChainRuleInspection } from "../../lib/math/chain-rule-core.mjs";
+import { inspectChainRule, CHAIN_RULE_ACTIVATIONS, CHAIN_RULE_LIMITS, type ChainRuleInspection } from "@confluence/math-core/chain-rule-core";
 import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../lib/compute/worker-contract";
 
 type RunRequest = {

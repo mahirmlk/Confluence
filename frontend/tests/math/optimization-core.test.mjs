@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { inspectOptimization } from "../../src/lib/math/optimization-core.mjs";
+import { inspectOptimization } from "@confluence/math-core/optimization-core";
 
 const close = (actual, expected, tolerance = 1e-12) => assert.ok(
   Math.abs(actual - expected) <= tolerance,

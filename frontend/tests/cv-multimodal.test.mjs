@@ -7,8 +7,8 @@ import {
   makeMultimodalGallery,
   retrieveByText,
   textFeatures,
-} from "../src/lib/vision/multimodal-core.mjs";
-import { makeTinyShapeImage } from "../src/lib/vision/vit-core.mjs";
+} from "@confluence/vision-core/multimodal-core";
+import { makeTinyShapeImage } from "@confluence/vision-core/vit-core";
 
 test("image features separate horizontal from vertical energy on synthetic shapes", () => {
   const horizontal = imageFeatures(makeTinyShapeImage(0, 5));

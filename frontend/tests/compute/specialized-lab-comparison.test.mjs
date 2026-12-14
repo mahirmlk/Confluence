@@ -7,11 +7,11 @@ import {
   estimateEfficiency,
   INFERENCE_EFFICIENCY_CONTENT_VERSION,
   serializeEfficiencyEstimate,
-} from "../../src/lib/llm/inference-efficiency.mjs";
-import { RETRIEVAL_EXPERIMENT_VERSION, runRetrievalArtifactExperiment } from "../../src/lib/retrieval/experiment.mjs";
-import { createDefaultLoraFactors } from "../../src/lib/transformer/lora-adapter.ts";
-import { runTransformerExperiment, TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "../../src/lib/transformer/experiment.ts";
-import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION } from "../../src/lib/vision/image-ops.ts";
+} from "@confluence/llm-core/inference-efficiency";
+import { RETRIEVAL_EXPERIMENT_VERSION, runRetrievalArtifactExperiment } from "@confluence/retrieval-core/experiment";
+import { createDefaultLoraFactors } from "@confluence/transformer-core/lora-adapter";
+import { runTransformerExperiment, TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@confluence/transformer-core/experiment";
+import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION } from "@confluence/vision-core/image-ops";
 
 async function envelope(moduleId, config, result, runId) {
   return createRunArtifactEnvelope({

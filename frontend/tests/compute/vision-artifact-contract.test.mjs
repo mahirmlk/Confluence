@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
 import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
-import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION } from "../../src/lib/vision/image-ops.ts";
+import { runVisionExperiment, VISION_EXPERIMENT_CONTENT_VERSION } from "@confluence/vision-core/image-ops";
 
 const visionConfig = (overrides = {}) => ({
   contentVersion: VISION_EXPERIMENT_CONTENT_VERSION,

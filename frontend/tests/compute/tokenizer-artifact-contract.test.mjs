@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { validateGuestLabRunArtifact } from "../../src/lib/compute/lab-artifact-contract.ts";
 import { createRunArtifactEnvelope } from "../../src/lib/compute/run-artifact-envelope.ts";
-import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "../../src/lib/llm/tokenizer-experiment.mjs";
+import { runTokenizerExperiment, TOKENIZER_EXPERIMENT_VERSION } from "@confluence/llm-core/tokenizer-experiment";
 
 const tokenizerConfig = (overrides = {}) => ({
   contentVersion: TOKENIZER_EXPERIMENT_VERSION,
