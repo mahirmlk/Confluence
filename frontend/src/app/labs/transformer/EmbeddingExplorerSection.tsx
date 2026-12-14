@@ -102,7 +102,7 @@ export function EmbeddingExplorerSection() {
       <h2 id="embedding-explorer-title" className="text-lg font-semibold">Embedding explorer · exact nearest neighbors over teaching vectors</h2>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
         Model card: <span className="font-mono">{EMBEDDING_MODEL_CARD.name}</span> — {EMBEDDING_MODEL_CARD.kind}: {EMBEDDING_MODEL_CARD.vocabularySize} words × {EMBEDDING_MODEL_CARD.dimensions} interpretable features ({EMBEDDING_FEATURES.join(", ")}).
-        These are <strong className="text-foreground">not pretrained embeddings</strong>: neighbors are meaningful because the authored features encode semantics transparently. Search is exact brute force; compare cosine (direction), dot (direction × norm), and euclidean (absolute distance) rankings — they disagree for a reason you can inspect below. A real sentence-embedding model behind this same interface (pinned revision/license) remains tracked LLM-01 work.
+        These are <strong className="text-foreground">not pretrained embeddings</strong>: neighbors are meaningful because the authored features encode semantics transparently. Search is exact brute force; compare cosine (direction), dot (direction × norm), and euclidean (absolute distance) rankings — they disagree for a reason you can inspect below. A real pretrained sentence-embedding model (pinned revision/license) runs in the next subsection below — compare its measured cosines against these exact teaching rankings.
       </p>
 
       <section className="mt-4 rounded-lg border border-border bg-card p-4" aria-labelledby="embedding-predict-title">

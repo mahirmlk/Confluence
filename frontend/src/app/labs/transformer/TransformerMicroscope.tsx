@@ -13,6 +13,7 @@ import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabA
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { TRANSFORMER_EXPERIMENT_CONTENT_VERSION } from "@confluence/transformer-core/experiment";
 import { EmbeddingExplorerSection } from "./EmbeddingExplorerSection";
+import { PretrainedEmbeddingSection } from "./PretrainedEmbeddingSection";
 import { SftDpoSection } from "./SftDpoSection";
 
 const DEFAULT_PROMPT = "the cat sat";
@@ -566,6 +567,7 @@ export function TransformerMicroscope() {
       </>}
       {!result && <section className="rounded-xl border border-indigo-100 bg-white p-5 text-sm text-slate-600">Waiting for the first bounded local forward pass. No tensors are displayed until a worker result passes validation.</section>}
       <EmbeddingExplorerSection />
+      <PretrainedEmbeddingSection />
       <SftDpoSection />
       <p className="text-xs leading-5 text-slate-500">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass: KaTeX positional/attention/LoRA formulas, top-token prediction, step strip, expandable scaling/masking derivation, key-column highlighting, Python recompute export) · live computation uses only the current browser page. Experiment content ID {TRANSFORMER_EXPERIMENT_CONTENT_VERSION} is recorded in saved runs.</p>
       <nav className="border-t border-slate-200 pt-5" aria-label="Next concept">
