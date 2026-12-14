@@ -13,7 +13,18 @@ interface TrainMessage {
   };
 }
 
-type IncomingMessage = TrainMessage | { type: "cancel" };
+interface GradCamTrainMessage {
+  type: "gradcam-train";
+  config: TrainMessage["config"];
+}
+
+interface GradCamExplainMessage {
+  type: "gradcam-explain";
+  sampleIndex: number;
+  targetClass: number | null;
+}
+
+type IncomingMessage = TrainMessage | GradCamTrainMessage | GradCamExplainMessage | { type: "cancel" };
 
 interface WorkerScope {
   postMessage(message: unknown, transfer?: Transferable[]): void;
@@ -23,6 +34,8 @@ interface WorkerScope {
 const worker = self as unknown as WorkerScope;
 let canceled = false;
 let running = false;
+let gapModel: { dispose: () => void } | null = null;
+let gapSamples: Array<{ id: number; label: number; pixels: number[] }> = [];
 
 function emit(payload: Record<string, unknown>) {
   worker.postMessage(payload);
@@ -96,6 +109,67 @@ async function train(message: TrainMessage) {
   }
 }
 
+async function trainGap(message: GradCamTrainMessage) {
+  running = true;
+  canceled = false;
+  try {
+    validateConfig(message.config);
+    emit({ type: "gradcam-started" });
+    const result = await cnnEngine.trainGapCnn(
+      message.config,
+      (event) => {
+        if (event.type === "epoch") emit({ type: "gradcam-epoch", snapshot: event.snapshot });
+      },
+      () => canceled,
+    );
+    if (canceled) {
+      (result.model as { dispose: () => void }).dispose();
+      emit({ type: "canceled" });
+      return;
+    }
+    gapModel?.dispose();
+    gapModel = result.model as { dispose: () => void };
+    gapSamples = result.validationSamples;
+    emit({
+      type: "gradcam-trained",
+      final_accuracy: result.final_accuracy,
+      parameterCount: result.parameterCount,
+      architecture: result.architecture,
+      samples: result.validationSamples,
+      class_names: result.class_names,
+      runtime: result.runtime,
+    });
+  } catch (error) {
+    if (canceled) emit({ type: "canceled" });
+    else emit({ type: "error", message: (error instanceof Error ? error.message : String(error)).slice(0, 4096) });
+  } finally {
+    running = false;
+  }
+}
+
+function explain(message: GradCamExplainMessage) {
+  if (!gapModel) {
+    emit({ type: "error", message: "Train the GAP-head model before requesting Grad-CAM." });
+    return;
+  }
+  const sample = gapSamples[message.sampleIndex];
+  if (!sample) {
+    emit({ type: "error", message: "Validation sample index is out of range." });
+    return;
+  }
+  if (message.targetClass !== null
+    && !(Number.isInteger(message.targetClass) && message.targetClass >= 0 && message.targetClass < 3)) {
+    emit({ type: "error", message: "Target class must be null (predicted) or 0, 1, or 2." });
+    return;
+  }
+  try {
+    const result = cnnEngine.computeTextbookGradCam(gapModel, sample, message.targetClass ?? undefined);
+    emit({ type: "gradcam-result", result });
+  } catch (error) {
+    emit({ type: "error", message: (error instanceof Error ? error.message : String(error)).slice(0, 4096) });
+  }
+}
+
 worker.onmessage = (event: MessageEvent<IncomingMessage>) => {
   const message = event.data;
   if (!message || typeof message !== "object") return;
@@ -103,10 +177,21 @@ worker.onmessage = (event: MessageEvent<IncomingMessage>) => {
     if (Object.keys(message).length === 1) canceled = true;
     return;
   }
-  if (message.type !== "train" || Object.keys(message).some((key) => !["type", "config"].includes(key))) return;
+  if (message.type === "gradcam-explain") {
+    if (Object.keys(message).some((key) => !["type", "sampleIndex", "targetClass"].includes(key))) return;
+    if (running) {
+      emit({ type: "error", message: "This CNN worker is already training." });
+      return;
+    }
+    explain(message);
+    return;
+  }
+  if (message.type !== "train" && message.type !== "gradcam-train") return;
+  if (Object.keys(message).some((key) => !["type", "config"].includes(key))) return;
   if (running) {
     emit({ type: "error", message: "This CNN worker is already training." });
     return;
   }
-  void train(message);
+  if (message.type === "gradcam-train") void trainGap(message);
+  else void train(message);
 };

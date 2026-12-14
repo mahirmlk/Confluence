@@ -191,7 +191,7 @@ export function CnnSection() {
         Above, kernels are fixed and hand-chosen. Here the filters are <strong>learned</strong>: a small CNN (conv → max-pool → conv → dense-softmax)
         trains in a dedicated worker on 300 seeded 16×16 synthetic images — horizontal bar, vertical bar, plus — with jittered position/size and pixel noise.
         Feature maps and the occlusion map below are computed from the trained network itself (least-confident validation sample, so occlusion has signal);
-        Textbook Grad-CAM is not claimed — an exact logit-contribution localization map for this flatten head is shown instead (below), and no pretrained weights or real photos are involved.
+        Textbook Grad-CAM is not claimed for this flatten head — an exact logit-contribution localization map is shown instead (below); textbook Grad-CAM on a GAP-head twin follows in the next subsection. No pretrained weights or real photos are involved.
       </p>
       <p className="mt-2 text-sm text-muted-foreground">Each learned filter still slides as a cross-correlation — <span role="math" aria-label="convolution" dangerouslySetInnerHTML={{ __html: equationHtml.conv }} /> — and the dense head ends in <span role="math" aria-label="softmax" dangerouslySetInnerHTML={{ __html: equationHtml.softmax }} /> over the three shape classes.</p>
 
