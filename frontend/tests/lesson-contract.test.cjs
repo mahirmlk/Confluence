@@ -89,7 +89,7 @@ test("explicit FastAPI metrics paths clear stale output and expose generation-gu
 
 test("remaining explicit FastAPI analysis paths surface failures instead of logging only", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
-  const api = fs.readFileSync(path.join(__dirname, "../src/lib/api/client.ts"), "utf8");
+  const api = fs.readFileSync(path.join(__dirname, "../../packages/api-core/src/client.ts"), "utf8");
   const spans = [
     ["fetchCV", "fetchCoef"],
     ["fetchCoef", "fetchLC"],

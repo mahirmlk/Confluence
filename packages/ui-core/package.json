@@ -8,10 +8,6 @@
     "./store": "./src/store.ts",
     "./use-is-mobile": "./src/useIsMobile.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-ui-core.cjs",
-    "test": "node --test tests/ui-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   },

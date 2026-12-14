@@ -7,10 +7,6 @@
   "exports": {
     "./client": "./src/client.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-api-core.cjs",
-    "test": "node --test tests/api-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   },

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { findExactTargetCopyColumns, parseCsvText } = require("../src/lib/datasets/csv-studio.cjs");
+const { findExactTargetCopyColumns, parseCsvText } = require("@confluence/datasets-core/csv-studio");
 
 test("exact target-copy review includes unselected categorical and numeric fields", () => {
   const parsed = parseCsvText([

@@ -17,12 +17,9 @@ contacted.
   types; moves with the API/database boundary), dataset catalog
   UI/upload flows, or server-side dataset storage.
 
-## Consumption (transition mechanism)
+## Consumption
 
-Same gradual pattern as the other extracted packages: this package
-is the source of truth; `scripts/sync-datasets-core.cjs` copies
-sources into `frontend/src/lib/datasets/` (wired into the frontend
-`predev`/`prebuild`/`prestart` hooks). Parity is enforced by tests
-in this package and in the frontend suite. When the pnpm workspace
-migration lands, imports switch to package specifiers and the sync
-copies are deleted.
+This package is the source of truth and the only copy: the frontend
+imports it via `@confluence/datasets-core` workspace specifiers (pnpm
+Phase 3 retired the transitional sync-copy machinery — copies,
+sync scripts, and parity tests — for this package).

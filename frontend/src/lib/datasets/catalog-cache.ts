@@ -1,4 +1,4 @@
-import type { DatasetDetailV2Response, DatasetListV2Response, DatasetMetaV2 } from "@/lib/api/client";
+import type { DatasetDetailV2Response, DatasetListV2Response, DatasetMetaV2 } from "@confluence/api-core/client";
 
 const DATABASE_NAME = "confluence-dataset-catalog";
 const STORE_NAME = "catalog";

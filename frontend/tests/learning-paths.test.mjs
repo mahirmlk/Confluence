@@ -12,7 +12,7 @@ import {
   validateLearningPaths,
   validatePathProgress,
   writePathProgress,
-} from "../src/lib/learn/learning-paths.mjs";
+} from "@confluence/learn-core/learning-paths";
 
 const require = createRequire(import.meta.url);
 const { LAB_MODULES } = require("../src/lib/compute/lab-registry.cjs");

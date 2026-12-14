@@ -5,7 +5,7 @@ import {
   createLineChartContract,
   projectLineChart,
   summarizeLineChart,
-} from "../../src/lib/visualization/line-chart-contract.mjs";
+} from "@confluence/visualization/line-chart-contract";
 
 const input = {
   xAxis: { label: "Training size", unit: "examples" },

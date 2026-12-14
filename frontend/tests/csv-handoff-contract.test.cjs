@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
-const handoff = read("../src/lib/datasets/csv-handoff.ts");
+const handoff = read("../../packages/datasets-core/src/csv-handoff.ts");
 const studio = read("../src/app/datasets/studio.tsx");
 const uploadPanel = read("../src/components/controls/UploadPanel.tsx");
 const inlineEditor = read("../src/components/controls/InlineDataEditor.tsx");

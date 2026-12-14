@@ -35,7 +35,6 @@ const SPECIFIER_PAIRS = [
   ["@confluence/schemas/worker-contract", "./worker-contract.ts"],
   ["@confluence/schemas/run-artifact-envelope", "./run-artifact-envelope.ts"],
   // (evaluation edge retired in pnpm Phase 3 leaf batch 2)
-  ["@confluence/api-core/client", "../api/client"],
   // (forecast edge retired in pnpm Phase 3 leaf batch 2)
   ["@confluence/math-core/vector-core", "../math/vector-core.mjs"],
   ["@confluence/math-core/matrix-core", "../math/matrix-core.mjs"],

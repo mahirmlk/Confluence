@@ -7,7 +7,7 @@ import test from "node:test";
 const here = dirname(fileURLToPath(import.meta.url));
 const explorerPath = resolve(here, "../src/components/training/WrongPredictionExplorer.tsx");
 const appPath = resolve(here, "../src/app/app/page.tsx");
-const clientPath = resolve(here, "../src/lib/api/client.ts");
+const clientPath = resolve(here, "../../packages/api-core/src/client.ts");
 
 test("existing training-error inspection remains available beside held-out review", async () => {
   const [explorer, app] = await Promise.all([

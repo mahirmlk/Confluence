@@ -19,8 +19,6 @@ const SPECIFIER_PAIRS = [
   ["../../compute-core/src/local-dataset-capabilities.ts", "../compute/local-dataset-capabilities.ts"],
   ["../../compute-core/src/lab-artifact-contract.ts", "../compute/lab-artifact-contract.ts"],
   ["@confluence/schemas/run-artifact-envelope", "../compute/run-artifact-envelope.ts"],
-  ["@confluence/datasets-core/csv-handoff", "../datasets/csv-handoff.ts"],
-  ["@confluence/visualization/colors", "../visualization/colors.ts"],
   ["../../../frontend/src/lib/api/cloud-types", "../api/cloud-types"],
 ];
 const normalize = (text) => SPECIFIER_PAIRS.reduce(
