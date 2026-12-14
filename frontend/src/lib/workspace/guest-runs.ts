@@ -3,7 +3,7 @@ import { LOCAL_CLASSIFIER_ALGORITHMS, localClassifierBudget as getLocalClassifie
 import { isLocalBuiltinClassificationDataset, isLocalDimReductionDataset, isLocalSyntheticClassificationDataset, localBuiltin2dDatasetCapability, localBuiltinClassificationCapability, localSyntheticClassificationClassCount, localSyntheticClassificationMinimumRows, supportsLocalLdaDataset, type LocalBuiltinClassificationDataset, type LocalDimReductionDataset, type LocalSyntheticClassificationDataset } from "../compute/local-dataset-capabilities.ts";
 import { validateGuestLabRunArtifact, type GuestLabArtifactModule } from "../compute/lab-artifact-contract.ts";
 import type { RunArtifactEnvelope } from "../compute/run-artifact-envelope.ts";
-import { clearCsvHandoff } from "../datasets/csv-handoff.ts";
+import { clearCsvHandoff } from "@confluence/datasets-core/csv-handoff";
 import { actionableGuestStorageError, actionableGuestTransactionError } from "./storage-errors.ts";
 
 export const GUEST_RUN_SCHEMA_VERSION = 1;

@@ -1,4 +1,4 @@
-import { CLASS_COLOR_HEX, regressionColormap } from "../visualization/colors.ts";
+import { CLASS_COLOR_HEX, regressionColormap } from "@confluence/visualization/colors";
 import type { GuestRunSnapshot } from "./guest-runs.ts";
 
 const WIDTH = 900;

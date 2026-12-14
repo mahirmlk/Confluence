@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseCsvText, parseTabSeparatedText, parseTextTable, parseJsonTable } = require("../src/lib/datasets/csv-studio.cjs");
+const { parseCsvText, parseTabSeparatedText, parseTextTable, parseJsonTable } = require("@confluence/datasets-core/csv-studio");
 
 test("parses UTF-8 CSV quoting, escaped quotes, commas and embedded line breaks", () => {
   const parsed = parseCsvText('\ufeffname,note,value\r\nA,"contains, comma",1\r\nB,"two lines\nwith ""quotes""",2\r\n');

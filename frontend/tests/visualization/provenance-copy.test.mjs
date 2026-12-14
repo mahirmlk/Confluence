@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { describeApiCacheStatus, describeApiResultMode } from "../../src/lib/visualization/provenance-copy.mjs";
+import { describeApiCacheStatus, describeApiResultMode } from "@confluence/visualization/provenance-copy";
 
 test("cached API responses are not described as saved-run replays", () => {
   const description = describeApiCacheStatus(true);

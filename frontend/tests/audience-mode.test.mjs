@@ -6,7 +6,7 @@ import {
   loadAudienceMode,
   parseAudienceMode,
   saveAudienceMode,
-} from "../src/lib/audience-mode.mjs";
+} from "@confluence/app-core/audience-mode";
 
 test("audience mode parser accepts only the three documented modes", () => {
   assert.equal(parseAudienceMode("learn"), "learn");

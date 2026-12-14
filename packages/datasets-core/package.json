@@ -8,10 +8,6 @@
     "./csv-studio": "./src/csv-studio.cjs",
     "./csv-handoff": "./src/csv-handoff.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-datasets-core.cjs",
-    "test": "node --experimental-strip-types --test tests/datasets-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

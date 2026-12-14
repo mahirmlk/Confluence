@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { agentEvaluationCsv } from "../../src/lib/agents/evaluation.ts";
 
-const { parseCsvText } = createRequire(import.meta.url)("../../src/lib/datasets/csv-studio.cjs");
+const { parseCsvText } = createRequire(import.meta.url)("@confluence/datasets-core/csv-studio");
 
 const result = {
   suiteVersion: "agent-workflow-fixed-v1",

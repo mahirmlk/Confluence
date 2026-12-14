@@ -8,10 +8,6 @@
     "./audience-mode": "./src/audience-mode.mjs",
     "./config": "./src/config.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-app-core.cjs",
-    "test": "node --experimental-strip-types --test tests/app-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

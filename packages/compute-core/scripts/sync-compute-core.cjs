@@ -101,8 +101,8 @@ const REWRITTEN_FILES = new Set([
 // (relative in model-autopsy-artifact, "@/" alias in local-ml), so
 // their reverse rewrites are file-scoped.
 const FILE_SCOPED_REWRITES = {
-  "model-autopsy-artifact.ts": [["@confluence/api-core/client", "../api/client"]],
-  "local-ml.ts": [["@confluence/api-core/client", "@/lib/api/client"]],
+  // (api/client edge retired in pnpm Phase 3 batch 3: copies import the workspace package)
+  // (api/client edge retired in pnpm Phase 3 batch 3: copies import the workspace package)
   // Coordinators use extensionless frontend imports; package sources
   // carry explicit .ts extensions for Node resolution (reverse here
   // only — experiment-engine itself keeps its .ts-suffixed imports).
