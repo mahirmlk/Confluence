@@ -6,7 +6,7 @@ import {
   expertCapacity,
   loadBalancingLoss,
   top1Routing,
-} from "@/lib/research/moe-math";
+} from "@confluence/research-core/moe-math";
 
 const DEMO_BATCH = [
   [2, 0, -1, 0.5],

@@ -7,7 +7,7 @@ import {
   implicitReward,
   logRatioAdvantage,
   winProbability,
-} from "@/lib/research/dpo-math";
+} from "@confluence/research-core/dpo-math";
 
 function LogProbSlider({ label, value, onChange }: { label: string; value: number; onChange: (next: number) => void }) {
   return (

@@ -3,7 +3,7 @@
 import Script from "next/script";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ANALYTICS_CONSENT_EVENT, readAnalyticsConsent } from "@/lib/privacy/analytics-consent";
+import { ANALYTICS_CONSENT_EVENT, readAnalyticsConsent } from "@confluence/privacy-core/analytics-consent";
 
 type AnalyticsWindow = Window & {
   dataLayer?: IArguments[];

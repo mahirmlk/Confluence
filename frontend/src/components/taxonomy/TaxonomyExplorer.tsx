@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { ALGORITHMS, type AlgorithmFamily } from "@/lib/store";
-import { BOUNDARY_TAXONOMY, type TaxonomyTag } from "@/lib/taxonomy";
+import { BOUNDARY_TAXONOMY, type TaxonomyTag } from "@confluence/taxonomy-core/taxonomy";
 
 const TAGS = Object.keys(BOUNDARY_TAXONOMY) as TaxonomyTag[];
 

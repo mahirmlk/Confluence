@@ -1,4 +1,4 @@
-import { constructMetadata, viewport as viewportConfig } from "@/lib/seo/config";
+import { constructMetadata, viewport as viewportConfig } from "@confluence/seo-core/config";
 import { JsonLd } from "@/lib/seo/json-ld";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
 import "./globals.css";

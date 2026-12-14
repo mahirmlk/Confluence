@@ -9,7 +9,7 @@ import {
   parameterCounts,
   plantedDelta,
   subtract,
-} from "@/lib/research/lora-math";
+} from "@confluence/research-core/lora-math";
 
 function MatrixTable({ caption, matrix }: { caption: string; matrix: number[][] }) {
   return (
