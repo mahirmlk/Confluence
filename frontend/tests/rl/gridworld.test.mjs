@@ -14,7 +14,7 @@ import {
   trainTd,
   transitionOutcomes,
   valueIteration,
-} from "../../src/lib/rl/gridworld.ts";
+} from "@confluence/rl-core/gridworld";
 
 const readRepoFile = (relative) => fs.readFileSync(path.resolve(import.meta.dirname, "../..", relative), "utf8");
 

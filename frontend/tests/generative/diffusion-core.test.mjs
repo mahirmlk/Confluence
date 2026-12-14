@@ -12,7 +12,7 @@ import {
   sampleReversePath,
   summarize,
   theoreticalMarginal,
-} from "../../src/app/labs/generative/diffusion-core.mjs";
+} from "@confluence/generative-core/diffusion-core";
 
 test("linear beta schedule has the declared endpoints and cumulative product", () => {
   const schedule = buildSchedule(10, 0.02, 0.2);

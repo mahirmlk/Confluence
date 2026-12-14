@@ -8,10 +8,6 @@
   "exports": {
     ".": "./src/evaluation-suite.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-evaluation-core.cjs",
-    "test": "node --experimental-strip-types --test tests/evaluation-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

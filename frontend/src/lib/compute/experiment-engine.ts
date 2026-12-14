@@ -3,7 +3,7 @@ import { LocalMlWorkerClient, type LocalExperimentIdentity } from "./local-ml.ts
 import { resolveLabRouteReadiness, type BrowserComputeCapabilities, type LabRouteReadiness } from "./lab-route-capability.ts";
 import { bindDedicatedWorkerEvents } from "./dedicated-worker-events.ts";
 import type { ExperimentEvent } from "./worker-contract.ts";
-import { validateGrid, type GridConfig } from "../rl/gridworld.ts";
+import { validateGrid, type GridConfig } from "@confluence/rl-core/gridworld";
 import { validateEfficiencyConfig, type EfficiencyConfig } from "../llm/inference-efficiency.mjs";
 
 export interface ComputeExperiment {

@@ -55,8 +55,8 @@ const FILES = [
 // only to the lab-artifact cluster files on copy.
 const SPECIFIER_REWRITES = [
   ["@confluence/schemas/run-artifact-envelope", "./run-artifact-envelope.ts"],
-  ["@confluence/evaluation-core", "./evaluation-suite.ts"],
-  ["@confluence/forecast-core/baselines", "../forecast/baselines.mjs"],
+  // (evaluation edge retired in pnpm Phase 3 leaf batch 2)
+  // (forecast edge retired in pnpm Phase 3 leaf batch 2)
   ["@confluence/math-core/vector-core", "../math/vector-core.mjs"],
   ["@confluence/math-core/matrix-core", "../math/matrix-core.mjs"],
   ["@confluence/math-core/matrix-svd-core", "../math/matrix-svd-core.mjs"],
@@ -81,7 +81,7 @@ const SPECIFIER_REWRITES = [
   ["@confluence/module-registry", "./lab-registry.cjs"],
   // (extensionless schemas forms collapse onto the workspace
   // specifiers above; copies canonicalize to the .ts forms.)
-  ["@confluence/rl-core/gridworld", "../rl/gridworld.ts"],
+  // (rl edge retired in pnpm Phase 3 leaf batch 2)
 ];
 const REWRITTEN_FILES = new Set([
   "lab-artifact-contract.ts",

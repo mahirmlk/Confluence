@@ -8,7 +8,7 @@ import {
   sampleGuided,
   summarizeGuidance,
   unconditionalScore,
-} from "../src/lib/generative/guidance-core.mjs";
+} from "@confluence/generative-core/guidance-core";
 
 test("score identities: w=0 is unconditional, w=1 is conditional, single-component score is -(x-mu)/sigma^2", () => {
   for (const x of [-3, 0.7, 2.5]) {

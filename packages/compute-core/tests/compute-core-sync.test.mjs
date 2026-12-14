@@ -34,9 +34,9 @@ const FILES = [
 const SPECIFIER_PAIRS = [
   ["@confluence/schemas/worker-contract", "./worker-contract.ts"],
   ["@confluence/schemas/run-artifact-envelope", "./run-artifact-envelope.ts"],
-  ["@confluence/evaluation-core", "./evaluation-suite.ts"],
+  // (evaluation edge retired in pnpm Phase 3 leaf batch 2)
   ["@confluence/api-core/client", "../api/client"],
-  ["@confluence/forecast-core/baselines", "../forecast/baselines.mjs"],
+  // (forecast edge retired in pnpm Phase 3 leaf batch 2)
   ["@confluence/math-core/vector-core", "../math/vector-core.mjs"],
   ["@confluence/math-core/matrix-core", "../math/matrix-core.mjs"],
   ["@confluence/math-core/matrix-svd-core", "../math/matrix-svd-core.mjs"],
@@ -60,7 +60,7 @@ const SPECIFIER_PAIRS = [
   ["@confluence/module-registry", "./lab-registry.cjs"],
   // (extensionless schemas forms collapse onto the workspace
   // specifiers above; copies canonicalize to the .ts forms.)
-  ["@confluence/rl-core/gridworld", "../rl/gridworld.ts"],
+  // (rl edge retired in pnpm Phase 3 leaf batch 2)
   ["./experiment-engine.ts", "./experiment-engine"],
   ["./local-runtime-probe.ts", "./local-runtime-probe"],
   ["./local-ml.ts", "./local-ml"],

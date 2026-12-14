@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { buildSchedule, runDiffusionExperiment } from "../../src/app/labs/generative/diffusion-core.mjs";
+import { buildSchedule, runDiffusionExperiment } from "@confluence/generative-core/diffusion-core";
 import {
   assessSignalRetentionChallenge,
   createDiffusionRunArtifact,
   DEFAULT_DIFFUSION_PRESET,
   SIGNAL_PRESERVATION_PRESET,
-} from "../../src/app/labs/generative/diffusion-ui.mjs";
+} from "@confluence/generative-core/diffusion-ui";
 
 const diffusionPage = fs.readFileSync(new URL("../../src/app/labs/generative/GenerativeDiffusionLab.tsx", import.meta.url), "utf8");
 const diffusionWorker = fs.readFileSync(new URL("../../src/app/labs/generative/diffusion.worker.ts", import.meta.url), "utf8");

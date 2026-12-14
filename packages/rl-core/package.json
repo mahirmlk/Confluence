@@ -8,10 +8,6 @@
     "./gridworld": "./src/gridworld.ts",
     "./deep-rl": "./src/deep-rl.ts"
   },
-  "scripts": {
-    "sync": "node scripts/sync-rl-core.cjs",
-    "test": "node --experimental-strip-types --test tests/rl-core-sync.test.mjs"
-  },
   "engines": {
     "node": ">=20"
   }

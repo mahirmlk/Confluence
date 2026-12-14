@@ -7,7 +7,7 @@ import {
   compareEvaluationRuns,
   deriveEvaluationSummary,
   evaluateRegressionGate,
-} from "../../src/lib/compute/evaluation-suite.ts";
+} from "@confluence/evaluation-core";
 
 function makeSuite(overrides = {}) {
   return createEvaluationSuite({

@@ -6,8 +6,8 @@ import {
   posteriorX0Mean,
   runSamplerComparison,
   wassersteinToTarget,
-} from "../src/app/labs/generative/sampler-core.mjs";
-import { buildSchedule, sampleInitial, createRandom } from "../src/app/labs/generative/diffusion-core.mjs";
+} from "@confluence/generative-core/sampler-core";
+import { buildSchedule, sampleInitial, createRandom } from "@confluence/generative-core/diffusion-core";
 
 test("DDIM quality improves with NFE on the analytic mixture (oracle ε̂)", () => {
   const low = runSamplerComparison({ sampler: "ddim-eta0", nfe: 2, samples: 300, seed: 1000 });

@@ -1,6 +1,6 @@
 import { unwrapRunArtifactEnvelope, type RunArtifactEnvelope } from "./run-artifact-envelope.ts";
 import { derivePipelineEvaluation, pipelineEvaluationCompatibilityKey, PIPELINE_EVALUATOR_VERSION, type MetricValue, type PipelineEvaluation } from "./pipeline-evaluation.ts";
-import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "../forecast/baselines.mjs";
+import { runAnomalyExperiment, runForecastExperiment, type AnomalyResult, type ForecastConfig, type ForecastResult } from "@confluence/forecast-core/baselines";
 import { inspectVectors, type VectorInspection } from "../math/vector-core.mjs";
 import { inspectMatrixTransform, type MatrixTransformInspection } from "../math/matrix-core.mjs";
 import { inspectMatrixSvd, type MatrixSvdInspection } from "../math/matrix-svd-core.mjs";

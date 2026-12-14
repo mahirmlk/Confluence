@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { buildSchedule } from "../src/app/labs/generative/diffusion-core.mjs";
+import { buildSchedule } from "@confluence/generative-core/diffusion-core";
 import {
   evaluateGenerated,
   generateImages,
   makeImageDataset,
   posteriorMeanImage,
   posteriorWeights,
-} from "../src/app/labs/generative/image-diffusion-core.mjs";
+} from "@confluence/generative-core/image-diffusion-core";
 
 test("dataset is seeded, balanced, and posterior weights are a distribution", () => {
   const dataset = makeImageDataset(96, 42);

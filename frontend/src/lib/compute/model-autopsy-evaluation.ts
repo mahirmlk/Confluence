@@ -7,7 +7,7 @@ import {
   compareEvaluationRuns,
   deriveEvaluationSummary,
   type EvaluationRunComparison,
-} from "./evaluation-suite.ts";
+} from "@confluence/evaluation-core";
 
 export type ModelAutopsyEvaluation =
   | {
