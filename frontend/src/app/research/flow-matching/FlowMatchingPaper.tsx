@@ -8,7 +8,7 @@ import {
   integrateMidpoint,
   makeParticlePairs,
   type Vec2,
-} from "@/lib/research/flow-matching-math";
+} from "@confluence/research-core/flow-matching-math";
 
 const CHALLENGE_OPTIONS = [
   { label: "It integrates a learned velocity field (an ODE) from noise to data", correct: true },

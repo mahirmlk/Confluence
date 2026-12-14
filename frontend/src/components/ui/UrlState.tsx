@@ -2,7 +2,7 @@
 
 import React, { useEffect } from "react";
 import { useAppStore, ALGORITHMS } from "@/lib/store";
-import { readBrowserThemePreference, writeBrowserThemePreference } from "@/lib/preferences/theme-preference.mjs";
+import { readBrowserThemePreference, writeBrowserThemePreference } from "@confluence/preferences-core/theme-preference";
 
 export function useUrlState() {
   const { setFamily, setAlgorithm, setHyperparameters, setDatasetName, setResolution, setNoise, setNSamples } = useAppStore();

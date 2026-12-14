@@ -47,6 +47,15 @@ importers:
       '@confluence/math-core':
         specifier: workspace:*
         version: link:../packages/math-core
+      '@confluence/preferences-core':
+        specifier: workspace:*
+        version: link:../packages/preferences-core
+      '@confluence/privacy-core':
+        specifier: workspace:*
+        version: link:../packages/privacy-core
+      '@confluence/research-core':
+        specifier: workspace:*
+        version: link:../packages/research-core
       '@confluence/retrieval-core':
         specifier: workspace:*
         version: link:../packages/retrieval-core
@@ -56,6 +65,15 @@ importers:
       '@confluence/schemas':
         specifier: workspace:*
         version: link:../packages/schemas
+      '@confluence/seo-core':
+        specifier: workspace:*
+        version: link:../packages/seo-core
+      '@confluence/taxonomy-core':
+        specifier: workspace:*
+        version: link:../packages/taxonomy-core
+      '@confluence/tools-core':
+        specifier: workspace:*
+        version: link:../packages/tools-core
       '@confluence/transformer-core':
         specifier: workspace:*
         version: link:../packages/transformer-core
@@ -206,7 +224,11 @@ importers:
 
   packages/schemas: {}
 
-  packages/seo-core: {}
+  packages/seo-core:
+    dependencies:
+      next:
+        specifier: 15.5.29
+        version: 15.5.29(@types/node@22.20.8)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
 
   packages/storage-core: {}
 

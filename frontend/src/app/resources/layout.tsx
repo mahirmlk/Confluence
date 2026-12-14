@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { constructMetadata } from "@/lib/seo/config";
+import { constructMetadata } from "@confluence/seo-core/config";
 
 export const metadata: Metadata = constructMetadata({
   title: "Machine Learning Roadmap & Resources",

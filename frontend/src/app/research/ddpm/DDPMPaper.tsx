@@ -8,7 +8,7 @@ import {
   linearBetaSchedule,
   posteriorMean,
   signalToNoise,
-} from "@/lib/research/ddpm-math";
+} from "@confluence/research-core/ddpm-math";
 
 const CHALLENGE_OPTIONS = [
   { label: "The signal is amplified until it dominates the noise", correct: false },

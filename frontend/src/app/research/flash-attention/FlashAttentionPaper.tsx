@@ -8,7 +8,7 @@ import {
   materializedBytes,
   mergeSoftmaxBlocks,
   tileWorkingBytes,
-} from "@/lib/research/flash-attention-math";
+} from "@confluence/research-core/flash-attention-math";
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;

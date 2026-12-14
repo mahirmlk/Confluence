@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ANALYTICS_CONSENT_EVENT, readAnalyticsConsent, writeAnalyticsConsent } from "@/lib/privacy/analytics-consent";
+import { ANALYTICS_CONSENT_EVENT, readAnalyticsConsent, writeAnalyticsConsent } from "@confluence/privacy-core/analytics-consent";
 
 export function AnalyticsConsentControl() {
   const [granted, setGranted] = useState<boolean | null>(null);

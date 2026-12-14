@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import {
   gradientFactor,
   gradientTrace,
-} from "@/lib/research/residual-gradients";
+} from "@confluence/research-core/residual-gradients";
 
 const CHALLENGE_OPTIONS = [
   { label: "a^L — every block multiplies the gradient by its Jacobian", correct: false },

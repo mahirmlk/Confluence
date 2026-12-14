@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { generateCode, type CodeResponse } from "@/lib/api/client";
-import { generateLocalPythonCode } from "@/lib/tools/local-python-code.mjs";
+import { generateLocalPythonCode } from "@confluence/tools-core/local-python-code";
 
 interface CodeGeneratorProps {
   algorithm: string;
