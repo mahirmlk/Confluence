@@ -174,7 +174,9 @@
     "test:mutual-information-core": "node --test tests/math/mutual-information-core.test.mjs",
     "test:rl": "node --experimental-specifier-resolution=node --experimental-strip-types --test tests/rl/gridworld.test.mjs",
     "generate-types": "openapi-typescript http://localhost:8000/openapi.json -o src/lib/api/types.ts",
-    "generate-cloud-types": "npm --prefix ../api run export-cloud-openapi && openapi-typescript ../api/cloud-openapi.generated.json -o src/lib/api/cloud-types.ts"
+    "generate-cloud-types": "npm --prefix ../api run export-cloud-openapi && openapi-typescript ../api/cloud-openapi.generated.json -o src/lib/api/cloud-types.ts",
+    "test:pretrained-embeddings": "node --experimental-strip-types --test tests/transformer/pretrained-embeddings.test.mjs",
+    "test:pretrained-embedding-lesson": "node --test tests/transformer/pretrained-embedding-vis01.test.cjs"
   },
   "dependencies": {
     "@confluence/agent-core": "workspace:*",
@@ -205,6 +207,7 @@
     "@confluence/ui-core": "workspace:*",
     "@confluence/vision-core": "workspace:*",
     "@confluence/visualization": "workspace:*",
+    "@huggingface/transformers": "4.3.2",
     "@next/third-parties": "^16.2.9",
     "@radix-ui/react-dialog": "^1.1.6",
     "@radix-ui/react-dropdown-menu": "^2.1.6",

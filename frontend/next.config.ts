@@ -28,7 +28,7 @@ const cspHeader = `
 const workerCspHeader = `
   default-src 'none';
   script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval';
-  connect-src 'self' https://cdn.jsdelivr.net;
+  connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://cdn-lfs.huggingface.co;
   object-src 'none';
   base-uri 'none';
   form-action 'none';
