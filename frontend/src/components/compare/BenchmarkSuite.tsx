@@ -4,7 +4,7 @@ import React, { useState, useCallback } from "react";
 import { runBenchmark as runServerBenchmark, type BenchmarkResult, ALL_CLASSIFICATION_ALGORITHMS, DEFAULT_DATASETS } from "./shared";
 import type { LocalBenchmarkSuiteRequest, LocalBenchmarkSuiteResult } from "@/lib/compute/local-ml";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
-import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
 
 interface BenchmarkSuiteProps {
   runLocalExperiment: <T>(request: Record<string, unknown>, onProgress: (message: string) => void) => CoordinatedLocalRun<T>;

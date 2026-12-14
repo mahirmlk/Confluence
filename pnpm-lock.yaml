@@ -17,18 +17,30 @@ importers:
 
   frontend:
     dependencies:
+      '@confluence/education-core':
+        specifier: workspace:*
+        version: link:../packages/education-core
       '@confluence/forecast-core':
         specifier: workspace:*
         version: link:../packages/forecast-core
       '@confluence/generative-core':
         specifier: workspace:*
         version: link:../packages/generative-core
+      '@confluence/learn-core':
+        specifier: workspace:*
+        version: link:../packages/learn-core
+      '@confluence/llm-core':
+        specifier: workspace:*
+        version: link:../packages/llm-core
       '@confluence/math-core':
         specifier: workspace:*
         version: link:../packages/math-core
       '@confluence/retrieval-core':
         specifier: workspace:*
         version: link:../packages/retrieval-core
+      '@confluence/schemas':
+        specifier: workspace:*
+        version: link:../packages/schemas
       '@confluence/transformer-core':
         specifier: workspace:*
         version: link:../packages/transformer-core
@@ -153,7 +165,11 @@ importers:
 
   packages/learn-core: {}
 
-  packages/llm-core: {}
+  packages/llm-core:
+    dependencies:
+      '@confluence/transformer-core':
+        specifier: workspace:*
+        version: link:../transformer-core
 
   packages/math-core: {}
 

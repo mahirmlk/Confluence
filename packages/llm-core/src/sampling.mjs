@@ -1,4 +1,4 @@
-import { MAX_PROMPT_CHARS, MAX_SEQUENCE_LENGTH, MODEL_PROVENANCE, outputVocabulary, runTinyTransformer } from "../../transformer-core/src/tiny-transformer.ts";
+import { MAX_PROMPT_CHARS, MAX_SEQUENCE_LENGTH, MODEL_PROVENANCE, outputVocabulary, runTinyTransformer } from "@confluence/transformer-core/tiny-transformer";
 import { prepareSamplingDistribution, sampleFromDistribution } from "./sampling-controls.mjs";
 
 export const SAMPLING_LIMITS = Object.freeze({ maxNewTokens: 6, maxTopK: 6, minTemperature: 0.1, maxTemperature: 2, minTopP: 0.05, maxRepetitionPenalty: 4 });

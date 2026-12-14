@@ -1,5 +1,5 @@
 import { runDiffusionExperiment, type ExperimentOptions } from "@confluence/generative-core/diffusion-core";
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../../lib/compute/worker-contract";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@confluence/schemas/worker-contract";
 
 type DiffusionWorkerOptions = Pick<ExperimentOptions, "steps" | "betaStart" | "betaEnd" | "sampleCount" | "seed">;
 type RunRequest = { type: "run"; request_id: number; run_id: string; attempt_id: string; options: DiffusionWorkerOptions };

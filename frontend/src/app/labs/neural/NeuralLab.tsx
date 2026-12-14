@@ -11,7 +11,7 @@ import lessonManifest from "./xor-lesson-manifest.cjs";
 import type { LessonManifest } from "./lesson-contract.cjs";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { ComputeEngineRegistry, createLocalExperimentIdentity, TensorFlowEngine } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";

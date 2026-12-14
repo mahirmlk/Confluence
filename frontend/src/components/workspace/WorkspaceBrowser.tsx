@@ -21,7 +21,7 @@ import {
   type GuestRunLineage,
   type GuestRunSnapshot,
 } from "@/lib/workspace/guest-runs";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 
 function downloadText(text: string, filename: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));

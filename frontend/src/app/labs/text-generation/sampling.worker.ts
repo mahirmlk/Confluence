@@ -1,6 +1,6 @@
-import { runSamplingExperiment } from "../../../lib/transformer/sampling.mjs";
-import type { SamplingOptions } from "../../../lib/transformer/sampling.mjs";
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../../lib/compute/worker-contract";
+import { runSamplingExperiment } from "@confluence/llm-core/sampling";
+import type { SamplingOptions } from "@confluence/llm-core/sampling";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@confluence/schemas/worker-contract";
 
 type RunIdentity = { request_id: number; run_id: string; attempt_id: string };
 type SamplingRequest = RunIdentity & { type: "run"; prompt: string; options: SamplingOptions };

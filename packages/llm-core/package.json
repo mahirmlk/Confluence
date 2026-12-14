@@ -17,5 +17,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@confluence/transformer-core": "workspace:*"
   }
 }

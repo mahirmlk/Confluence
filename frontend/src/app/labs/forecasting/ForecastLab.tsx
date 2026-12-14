@@ -9,7 +9,7 @@ import { JavaScriptRunCoordinator } from "@/lib/compute/javascript-run-coordinat
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
-import { createRunArtifactEnvelope } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import type { AnomalyResult, ForecastConfig, ForecastResult } from "@confluence/forecast-core/baselines";
 import { runWalkForwardEvaluation } from "@confluence/forecast-core/walkforward";
 

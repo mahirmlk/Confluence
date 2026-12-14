@@ -1,6 +1,6 @@
 "use client";
 
-import { explainDisplayedMetric, getLearningBoundaryTip } from "@/lib/education/learning-explanations.mjs";
+import { explainDisplayedMetric, getLearningBoundaryTip } from "@confluence/education-core/learning-explanations";
 
 interface LearningModeToggleProps {
   enabled: boolean;

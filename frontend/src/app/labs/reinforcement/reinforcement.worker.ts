@@ -1,5 +1,5 @@
 import { compareAlgorithms, trainTd, validateGrid, type Algorithm, type GridConfig } from "@/lib/rl/gridworld";
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@/lib/compute/worker-contract";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@confluence/schemas/worker-contract";
 
 type RunRequest = {
   type: "run";

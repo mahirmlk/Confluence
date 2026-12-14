@@ -19,7 +19,7 @@ import {
 } from "@/lib/api/client";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 import { localClassifierParameterKeys } from "@/lib/compute/local-classifier-capabilities";
-import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
 
 interface ComparisonArtifactContext {
   runId: string;

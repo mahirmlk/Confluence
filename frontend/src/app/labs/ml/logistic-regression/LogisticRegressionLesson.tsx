@@ -9,7 +9,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import { LocalMlWorkerClient, type LocalComputeResponse, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
 import type { ComputeEstimate } from "@/lib/compute/experiment-engine";
 import { PyodideRunCoordinator } from "@/lib/compute/pyodide-run-coordinator";
-import type { ReplayRuntimeProvenance } from "@/lib/compute/worker-contract";
+import type { ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import type { PredictionResponse } from "@/lib/api/client";
 import manifest from "./lesson-manifest.cjs";
 import type { LessonManifest } from "../../neural/lesson-contract.cjs";

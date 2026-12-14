@@ -1,5 +1,5 @@
 import { runAnomalyExperiment, runForecastExperiment, type ForecastConfig } from "../../../lib/forecast/baselines.mjs";
-import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "../../../lib/compute/worker-contract";
+import { EXPERIMENT_EVENT_SCHEMA_VERSION, LOCAL_COMPUTE_PROTOCOL_VERSION, type ExperimentEvent } from "@confluence/schemas/worker-contract";
 
 type RunIdentity = { request_id: number; run_id: string; attempt_id: string };
 type ForecastRequest = RunIdentity & {

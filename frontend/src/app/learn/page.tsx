@@ -17,7 +17,7 @@ import {
   recordLessonAttempt,
   writeLessonProgress,
   type LessonProgress,
-} from "@/lib/learn/sigmoid-lesson.mjs";
+} from "@confluence/learn-core/sigmoid-lesson";
 
 type Grade = ReturnType<typeof gradeSigmoidAnswer>;
 

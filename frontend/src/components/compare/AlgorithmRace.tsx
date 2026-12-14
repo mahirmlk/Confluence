@@ -8,7 +8,7 @@ import type { LocalAlgorithmRaceRequest, LocalAlgorithmRaceResult } from "@/lib/
 import type { LocalAlgorithmRaceClassifier } from "@/lib/compute/local-classifier-capabilities";
 import type { CoordinatedLocalRun } from "@/lib/compute/pyodide-run-coordinator";
 import { CLASS_COLOR_HEX } from "@/lib/visualization/colors";
-import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@/lib/compute/run-artifact-envelope";
+import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
 
 interface AlgorithmRaceProps {
   datasetName: string;
