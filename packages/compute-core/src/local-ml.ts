@@ -1,12 +1,12 @@
 import type { ClassificationCrossValidationResponse, ClassificationMetrics, ClusteringResponse, CoefficientResponse, DimReductionResponse, ModelAutopsyRequest, ModelAutopsyResponse, PermutationImportanceResponse, PredictionResponse, RegressionMetricsResponse, RegressionResponse } from "@confluence/api-core/client";
 import type { LocalAlgorithmRaceClassifier, LocalAutopsyClassifier, LocalClassifierAlgorithm } from "./local-classifier-capabilities.ts";
-import type { LocalBinarySyntheticClassificationDataset, LocalBuiltinClassificationDataset, LocalDimReductionDataset, LocalSyntheticClassificationDataset } from "./local-dataset-capabilities.ts";
+import type { LocalBinarySyntheticClassificationDataset, LocalBuiltinClassificationDataset, LocalDimReductionDataset, LocalMulticlassSyntheticClassificationDataset, LocalSyntheticClassificationDataset } from "./local-dataset-capabilities.ts";
 import { probeLocalRuntime } from "./local-runtime-probe.ts";
 import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-5300bd468f0445e5d7079a78e150fd1d95740be692b7667b5ccb8c6e375bce39`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-45ee3b948a00ad6ee803c4e7cb0b1b06e253a87298949de861dc7106bf4c298f`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -614,6 +614,52 @@ export interface FittedCalibrationResult {
   brier_improvement: number;
   feature_names: string[];
 }
+export interface LocalMulticlassTemperatureCalibrationRequest {
+  operation: "multiclass-temperature-calibration";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalMulticlassSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  n_bins: number;
+  random_state: 42;
+}
+export interface MulticlassCalibrationSide {
+  log_loss: number;
+  brier: number;
+  accuracy: number;
+  macro_ovr_ece: number;
+  per_class_ece: number[];
+}
+export interface MulticlassCalibrationBin {
+  bin: number;
+  lower: number;
+  upper: number;
+  count: number;
+  mean_predicted: number | null;
+  empirical_rate: number | null;
+}
+export interface MulticlassTemperatureCalibrationResult {
+  method: string;
+  method_description: string;
+  score_semantics: string;
+  temperature: number;
+  calibration_nll_raw: number;
+  calibration_nll_fitted: number;
+  n_bins: number;
+  n_classes: number;
+  classes: number[];
+  n_train: number;
+  n_calibration: number;
+  n_test: number;
+  raw: MulticlassCalibrationSide;
+  fitted: MulticlassCalibrationSide;
+  raw_per_class_bins: MulticlassCalibrationBin[][];
+  fitted_per_class_bins: MulticlassCalibrationBin[][];
+  log_loss_improvement: number;
+  brier_improvement: number;
+  feature_names: string[];
+}
 export interface LocalHyperparameterSearchRequest {
   operation: "hyperparameter-search";
   algorithm: LocalAutopsyClassifier;
@@ -1074,6 +1120,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: FittedCalibrationResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runMulticlassTemperatureCalibration(
+    request: LocalMulticlassTemperatureCalibrationRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: MulticlassTemperatureCalibrationResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: MulticlassTemperatureCalibrationResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 

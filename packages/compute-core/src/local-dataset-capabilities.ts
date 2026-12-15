@@ -115,6 +115,15 @@ export function isLocalBinarySyntheticClassificationDataset(dataset: string): da
     && LOCAL_DIM_REDUCTION_DATASET_CAPABILITIES[dataset].classCount === 2;
 }
 
+export type LocalMulticlassSyntheticClassificationDataset = {
+  [Dataset in LocalSyntheticClassificationDataset]: typeof LOCAL_DIM_REDUCTION_DATASET_CAPABILITIES[Dataset]["classCount"] extends 2 ? never : Dataset
+}[LocalSyntheticClassificationDataset];
+
+export function isLocalMulticlassSyntheticClassificationDataset(dataset: string): dataset is LocalMulticlassSyntheticClassificationDataset {
+  return isLocalSyntheticClassificationDataset(dataset)
+    && LOCAL_DIM_REDUCTION_DATASET_CAPABILITIES[dataset].classCount >= 3;
+}
+
 export function localSyntheticClassificationClassCount(dataset: string): number | null {
   return isLocalSyntheticClassificationDataset(dataset)
     ? LOCAL_DIM_REDUCTION_DATASET_CAPABILITIES[dataset].classCount
