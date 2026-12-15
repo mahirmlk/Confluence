@@ -92,7 +92,7 @@ import {
 } from "@confluence/api-core/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@confluence/app-core/config";
-import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type MulticlassCounterfactualResult, type LocalMulticlassCounterfactualRequest, type LocalUploadedMulticlassTemperatureCalibrationRequest, type LocalUploadedMulticlassShapleyRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type MulticlassCounterfactualResult, type LocalMulticlassCounterfactualRequest, type LocalUploadedMulticlassTemperatureCalibrationRequest, type LocalUploadedMulticlassShapleyRequest, type LocalUploadedMulticlassPartialDependenceRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -109,7 +109,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "multiclass-counterfactual" | "partial-dependence" | "multiclass-partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "uploaded-multiclass-temperature-calibration" | "uploaded-multiclass-shapley" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "multiclass-counterfactual" | "partial-dependence" | "multiclass-partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "uploaded-multiclass-temperature-calibration" | "uploaded-multiclass-shapley" | "uploaded-multiclass-partial-dependence" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
   if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
@@ -361,6 +361,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [uploadedShapleyLoading, setUploadedShapleyLoading] = useState(false);
   const [uploadedShapleyError, setUploadedShapleyError] = useState("");
   const [uploadedShapleyProgress, setUploadedShapleyProgress] = useState("");
+  const [uploadedPdpResult, setUploadedPdpResult] = useState<MulticlassPartialDependenceResult | null>(null);
+  const [uploadedPdpProvenance, setUploadedPdpProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [uploadedPdpFeature, setUploadedPdpFeature] = useState(0);
+  const [uploadedPdpGridPoints, setUploadedPdpGridPoints] = useState(10);
+  const [uploadedPdpLoading, setUploadedPdpLoading] = useState(false);
+  const [uploadedPdpError, setUploadedPdpError] = useState("");
+  const [uploadedPdpProgress, setUploadedPdpProgress] = useState("");
   const [hyperparameterSearchResult, setHyperparameterSearchResult] = useState<HyperparameterSearchResult | null>(null);
   const [hyperparameterSearchProvenance, setHyperparameterSearchProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [hyperparameterParamName, setHyperparameterParamName] = useState("C");
@@ -449,6 +456,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const uploadedMulticlassGenerationRef = useRef(0);
   const uploadedShapleyRequestRef = useRef<number | string | null>(null);
   const uploadedShapleyGenerationRef = useRef(0);
+  const uploadedPdpRequestRef = useRef<number | string | null>(null);
+  const uploadedPdpGenerationRef = useRef(0);
   const hyperparameterSearchRequestRef = useRef<number | string | null>(null);
   const hyperparameterSearchGenerationRef = useRef(0);
   const calibrationRequestRef = useRef<number | string | null>(null);
@@ -1403,6 +1412,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       cancelLocalRequest(uploadedShapleyRequestRef.current);
       uploadedShapleyRequestRef.current = null;
     }
+    uploadedPdpGenerationRef.current++;
+    if (uploadedPdpRequestRef.current !== null) {
+      cancelLocalRequest(uploadedPdpRequestRef.current);
+      uploadedPdpRequestRef.current = null;
+    }
     partialDependenceGenerationRef.current++;
     if (partialDependenceRequestRef.current !== null) {
       cancelLocalRequest(partialDependenceRequestRef.current);
@@ -1489,6 +1503,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setUploadedShapleyProvenance(null);
     setUploadedShapleyError("");
     setUploadedShapleyProgress("");
+    setUploadedPdpResult(null);
+    setUploadedPdpProvenance(null);
+    setUploadedPdpError("");
+    setUploadedPdpProgress("");
     setPartialDependenceResult(null);
     setPartialDependenceProvenance(null);
     setPartialDependenceError("");
@@ -3697,6 +3715,92 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setUploadedShapleyProgress("Local mapped-CSV multiclass SHAP attributions canceled.");
   }, [cancelLocalRequest]);
 
+  const fetchLocalUploadedMulticlassPartialDependence = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    const uploadedCsv = guestRunConfig.dataset_name === "uploaded-csv"
+      && localCsvInput
+      && localCsvInput.sha256 === guestRunConfig.source_sha256
+      && localCsvInput.targetName === guestRunConfig.target_name
+      && JSON.stringify(localCsvInput.featureNames) === JSON.stringify(guestRunConfig.feature_names)
+      && JSON.stringify(localCsvInput.classNames) === JSON.stringify(guestRunConfig.class_names)
+      && localCsvInput.sourceRowCount === guestRunConfig.source_row_count
+      && localCsvInput.excludedRows === guestRunConfig.excluded_row_count
+      && localCsvInput.X.length === guestRunConfig.n_samples
+      ? localCsvInput
+      : null;
+    if (!uploadedCsv) {
+      setUploadedPdpError("Mapped-CSV multiclass partial dependence needs the original mapped CSV (matching sha, target, features, classes, and row counts). Re-select the file and mapping, then rerun locally.");
+      setActivePanel("uploaded-multiclass-partial-dependence");
+      return;
+    }
+    if (uploadedCsv.classNames.length < 3) {
+      setUploadedPdpError("Multiclass partial dependence needs a mapped target with at least three classes. Binary mapped CSV uses the binary PDP diagnostic instead.");
+      setActivePanel("uploaded-multiclass-partial-dependence");
+      return;
+    }
+    if (uploadedCsv.X.length < 150) {
+      setUploadedPdpError("Mapped-CSV multiclass partial dependence needs at least 150 complete rows for a stratified held-out split. Add rows and rerun locally.");
+      setActivePanel("uploaded-multiclass-partial-dependence");
+      return;
+    }
+    const generation = ++uploadedPdpGenerationRef.current;
+    setUploadedPdpResult(null);
+    setUploadedPdpProvenance(null);
+    setUploadedPdpError("");
+    setUploadedPdpProgress("Starting mapped-CSV multiclass partial dependence…");
+    setUploadedPdpLoading(true);
+    setActivePanel("uploaded-multiclass-partial-dependence");
+    let requestId: number | string | null = null;
+    try {
+      const localHyperparameters: Record<string, number> = Object.fromEntries(
+        Object.entries(guestRunConfig.hyperparameters)
+          .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+      );
+      const request: LocalUploadedMulticlassPartialDependenceRequest = {
+        operation: "uploaded-multiclass-partial-dependence",
+        algorithm: guestRunConfig.algorithm as LocalUploadedMulticlassPartialDependenceRequest["algorithm"],
+        hyperparameters: localHyperparameters,
+        X: uploadedCsv.X,
+        y: uploadedCsv.y,
+        feature_names: uploadedCsv.featureNames,
+        class_names: uploadedCsv.classNames,
+        source_sha256: uploadedCsv.sha256,
+        row_ids: uploadedCsv.rowIds,
+        feature_index: uploadedPdpFeature,
+        grid_points: uploadedPdpGridPoints,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<MulticlassPartialDependenceResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === uploadedPdpGenerationRef.current) setUploadedPdpProgress(message);
+      });
+      requestId = run.requestId;
+      uploadedPdpRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === uploadedPdpGenerationRef.current) {
+        setUploadedPdpResult(output.result);
+        setUploadedPdpProvenance(output.provenance);
+        setUploadedPdpProgress("Local mapped-CSV multiclass partial dependence completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === uploadedPdpGenerationRef.current) {
+        setUploadedPdpError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || uploadedPdpRequestRef.current === requestId) {
+        uploadedPdpRequestRef.current = null;
+        if (generation === uploadedPdpGenerationRef.current) setUploadedPdpLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localCsvInput, uploadedPdpFeature, uploadedPdpGridPoints, runCataloguedLocal]);
+
+  const cancelLocalUploadedMulticlassPartialDependence = useCallback(() => {
+    uploadedPdpGenerationRef.current++;
+    if (uploadedPdpRequestRef.current !== null) cancelLocalRequest(uploadedPdpRequestRef.current);
+    uploadedPdpRequestRef.current = null;
+    setUploadedPdpLoading(false);
+    setUploadedPdpProgress("Local mapped-CSV multiclass partial dependence canceled.");
+  }, [cancelLocalRequest]);
+
   const fetchLocalHyperparameterSearch = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
     const tunableParams = [...(localClassifierParameterKeys(guestRunConfig.algorithm) ?? [])];
@@ -4534,6 +4638,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalUploadedMulticlassShapley} aria-expanded={activePanel === "uploaded-multiclass-shapley"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute exact per-class Shapley attributions for one mapped multiclass CSV holdout sample locally">
               Multiclass SHAP (CSV)
             </button>
+            <button onClick={fetchLocalUploadedMulticlassPartialDependence} aria-expanded={activePanel === "uploaded-multiclass-partial-dependence"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute per-class partial dependence and ICE curves for a mapped multiclass CSV target locally">
+              Multiclass PDP (CSV)
+            </button>
           </>
         )}
 
@@ -4956,6 +5063,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "uploaded-multiclass-shapley" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.dataset_name === "uploaded-csv" && (guestRunConfig.class_names?.length ?? 0) < 3 && <p className="text-xs text-muted-foreground" role="status">Mapped-CSV multiclass SHAP needs a target with at least three classes. Binary mapped CSV uses the binary SHAP diagnostic instead.</p>}
               {activePanel === "uploaded-multiclass-shapley" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.dataset_name !== "uploaded-csv" && <p className="text-xs text-muted-foreground" role="status">Mapped-CSV multiclass SHAP needs a mapped CSV classification run (at least three target classes, at least 150 complete rows, scaling fit on training rows only). Synthetic fixtures use multiclass SHAP above.</p>}
               {activePanel === "uploaded-multiclass-shapley" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a mapped multiclass CSV classification locally before computing per-class SHAP attributions.</p>}
+              {activePanel === "uploaded-multiclass-partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.dataset_name === "uploaded-csv" && (guestRunConfig.class_names?.length ?? 0) >= 3 && <MulticlassPartialDependencePanel inputDescription={`Mapped CSV ${guestRunConfig.source_sha256.slice(0, 12)}… · ${guestRunConfig.n_samples} rows · target ${guestRunConfig.target_name} (${guestRunConfig.class_names?.length ?? 0} classes) · training-only scaling inside the pipeline`} result={uploadedPdpResult} provenance={uploadedPdpProvenance} feature={uploadedPdpFeature} gridPoints={uploadedPdpGridPoints} loading={uploadedPdpLoading} error={uploadedPdpError} progress={uploadedPdpProgress} onFeatureChange={setUploadedPdpFeature} onGridPointsChange={setUploadedPdpGridPoints} onRun={fetchLocalUploadedMulticlassPartialDependence} onCancel={cancelLocalUploadedMulticlassPartialDependence} />}
+              {activePanel === "uploaded-multiclass-partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.dataset_name === "uploaded-csv" && (guestRunConfig.class_names?.length ?? 0) < 3 && <p className="text-xs text-muted-foreground" role="status">Mapped-CSV multiclass partial dependence needs a target with at least three classes. Binary mapped CSV uses the binary PDP diagnostic instead.</p>}
+              {activePanel === "uploaded-multiclass-partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.dataset_name !== "uploaded-csv" && <p className="text-xs text-muted-foreground" role="status">Mapped-CSV multiclass partial dependence needs a mapped CSV classification run (at least three target classes, at least 150 complete rows, scaling fit on training rows only). Synthetic fixtures use multiclass PDP above.</p>}
+              {activePanel === "uploaded-multiclass-partial-dependence" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a mapped multiclass CSV classification locally before computing per-class partial dependence.</p>}
               {activePanel === "hyperparameter-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <HyperparameterSearchPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} tunableParams={[...(localClassifierParameterKeys(guestRunConfig.algorithm) ?? [])]} paramName={hyperparameterParamName} candidatesText={hyperparameterCandidatesText} scoring={hyperparameterScoring} result={hyperparameterSearchResult} provenance={hyperparameterSearchProvenance} loading={hyperparameterSearchLoading} error={hyperparameterSearchError} progress={hyperparameterSearchProgress} onParamNameChange={setHyperparameterParamName} onCandidatesChange={setHyperparameterCandidatesText} onScoringChange={setHyperparameterScoring} onRun={fetchLocalHyperparameterSearch} onCancel={cancelLocalHyperparameterSearch} />}
               {activePanel === "hyperparameter-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && !isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <p className="text-xs text-muted-foreground" role="status">Local hyperparameter search currently supports the seeded synthetic classification fixtures. Mapped CSV and custom-point sources are not eligible yet.</p>}
               {activePanel === "hyperparameter-search" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before searching hyperparameters.</p>}

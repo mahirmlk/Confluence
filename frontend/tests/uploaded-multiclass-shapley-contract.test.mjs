@@ -40,5 +40,5 @@ test("uploaded multiclass SHAP is wired validator -> worker -> client -> page (k
 
   // Result-cache revision bumped again for the worker change (wheel unchanged at 0.1.76).
   const resultCache = read("packages/compute-core/src/local-result-cache.ts");
-  assert.match(resultCache, /worker-ml-core-0\.1\.76-r3/u);
+  assert.match(resultCache, /worker-ml-core-0\.1\.76-r4/u);
 });

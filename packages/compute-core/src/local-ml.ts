@@ -826,6 +826,20 @@ export interface LocalUploadedMulticlassShapleyRequest {
   background_size: number;
   random_state: 42;
 }
+export interface LocalUploadedMulticlassPartialDependenceRequest {
+  operation: "uploaded-multiclass-partial-dependence";
+  algorithm: LocalAutopsyClassifier;
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
+  feature_index: number;
+  grid_points: number;
+  random_state: 42;
+}
 export interface LocalCalibrationBin {
   lower: number;
   upper: number;
@@ -1294,6 +1308,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: MulticlassShapleyResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runUploadedMulticlassPartialDependence(
+    request: LocalUploadedMulticlassPartialDependenceRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: MulticlassPartialDependenceResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: MulticlassPartialDependenceResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
