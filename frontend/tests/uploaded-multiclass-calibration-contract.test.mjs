@@ -40,5 +40,5 @@ test("uploaded multiclass temperature calibration is wired validator -> worker -
 
   // Result-cache revision bumped for the worker change (wheel unchanged at 0.1.76).
   const resultCache = read("packages/compute-core/src/local-result-cache.ts");
-  assert.match(resultCache, /worker-ml-core-0\.1\.76-r2/u);
+  assert.match(resultCache, /worker-ml-core-0\.1\.76-r3/u);
 });

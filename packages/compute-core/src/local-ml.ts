@@ -812,6 +812,20 @@ export interface LocalUploadedMulticlassTemperatureCalibrationRequest {
   n_bins: number;
   random_state: 42;
 }
+export interface LocalUploadedMulticlassShapleyRequest {
+  operation: "uploaded-multiclass-shapley";
+  algorithm: LocalAutopsyClassifier;
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
+  sample_index: number;
+  background_size: number;
+  random_state: 42;
+}
 export interface LocalCalibrationBin {
   lower: number;
   upper: number;
@@ -1269,6 +1283,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: MulticlassTemperatureCalibrationResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runUploadedMulticlassShapley(
+    request: LocalUploadedMulticlassShapleyRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: MulticlassShapleyResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: MulticlassShapleyResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 

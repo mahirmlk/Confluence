@@ -12,7 +12,7 @@ const MAX_GAUSSIAN_PROCESS_WORK = 150_000_000;
 const CLASSICAL_ML_OPERATIONS = Object.freeze([
   "visualization", "uploaded-classification", "synthetic-classification", "builtin-classification",
   "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients",
-  "uploaded-autopsy", "uploaded-permutation", "uploaded-calibration", "uploaded-multiclass-temperature-calibration", "uploaded-fairness", "uploaded-robustness",
+  "uploaded-autopsy", "uploaded-permutation", "uploaded-calibration", "uploaded-multiclass-temperature-calibration", "uploaded-multiclass-shapley", "uploaded-fairness", "uploaded-robustness",
   "recommendations", "training-errors", "training-playground", "algorithm-race", "benchmark-suite",
   "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "calibration", "fairness",
   "robustness", "pipeline", "uploaded-pipeline", "clustering", "clustering-elbow", "decision-path", "prediction-explanation",
@@ -131,6 +131,8 @@ function validate(request) {
     ? ["operation", "algorithm", "hyperparameters", "X", "y", "feature_names", "class_names", "source_sha256", "row_ids", "n_bins", "random_state"]
     : operation === "uploaded-multiclass-temperature-calibration"
     ? ["operation", "algorithm", "hyperparameters", "X", "y", "feature_names", "class_names", "source_sha256", "row_ids", "n_bins", "random_state"]
+    : operation === "uploaded-multiclass-shapley"
+    ? ["operation", "algorithm", "hyperparameters", "X", "y", "feature_names", "class_names", "source_sha256", "row_ids", "sample_index", "background_size", "random_state"]
     : operation === "uploaded-fairness"
     ? ["operation", "algorithm", "hyperparameters", "X", "y", "feature_names", "class_names", "source_sha256", "row_ids", "group_feature_index", "group_quantile", "random_state"]
     : operation === "uploaded-robustness"
@@ -601,6 +603,46 @@ function validate(request) {
     if (request.algorithm === "perceptron" && minimumTrainingCounts.some((count) => count < 3)) throw new Error("Perceptron calibration needs at least three training rows per class for its internal calibration folds.");
     if (request.algorithm === "qda" && minimumTrainingCounts.some((count) => count < dimensions + 1)) throw new Error("QDA needs at least one more training row per class than the mapped feature count.");
     if (request.algorithm === "knn" && (request.hyperparameters.n_neighbors ?? 5) >= trainRows) throw new Error("KNN neighbors must be lower than the training rows in the 60% train split.");
+    validateUploadedClassifierBudget({ ...request, resolution: 1 }, classCount);
+    return { ...request, operation, X: request.X.map((row) => [...row]), y: [...request.y], feature_names: [...request.feature_names], class_names: [...request.class_names], row_ids: [...request.row_ids], hyperparameters: { ...request.hyperparameters } };
+  }
+  if (operation === "uploaded-multiclass-shapley") {
+    if (!LOCAL_AUTOPSY_CLASSIFIERS.includes(request.algorithm)) throw new Error("Local CSV multiclass SHAP attributions support the 13 reviewed probability classifiers; Gaussian Process and MLP remain excluded by the fit budget.");
+    if (!Array.isArray(request.X) || request.X.length < 150 || request.X.length > MAX_SAMPLES
+      || request.X.some((row) => !Array.isArray(row) || row.length < 2 || row.length > 8 || row.some((value) => !Number.isFinite(value)))) {
+      throw new Error(`Mapped CSV multiclass SHAP requires 150 to ${MAX_SAMPLES} complete rows and 2 to 8 finite numeric features (exact coalition enumeration cost).`);
+    }
+    const dimensions = request.X[0].length;
+    if (request.X.some((row) => row.length !== dimensions)
+      || !Array.isArray(request.feature_names) || request.feature_names.length !== dimensions
+      || request.feature_names.some((name) => typeof name !== "string" || !name.trim() || name.length > 128)
+      || new Set(request.feature_names.map((name) => name.trim())).size !== dimensions) throw new Error("Provide one unique name for every mapped feature.");
+    if (!Array.isArray(request.class_names) || request.class_names.length < 3 || request.class_names.length > 10
+      || request.class_names.some((name) => typeof name !== "string" || !name.trim() || name.length > 128)
+      || new Set(request.class_names.map((name) => name.trim())).size !== request.class_names.length) throw new Error("Each mapped multiclass target needs at least three classes with unique names.");
+    const classCount = request.class_names.length;
+    if (!Array.isArray(request.y) || request.y.length !== request.X.length
+      || request.y.some((value) => !Number.isInteger(value) || value < 0 || value >= classCount)) throw new Error("Mapped multiclass SHAP requires integer-coded targets aligned with the rows and class names.");
+    const classCounts = Array.from({ length: classCount }, (_, c) => request.y.filter((value) => value === c).length);
+    if (classCounts.some((count) => count < 20)) throw new Error("Each mapped multiclass class needs at least 20 rows for the stratified holdout.");
+    if (!Number.isInteger(request.sample_index) || request.sample_index < 0 || request.sample_index >= request.X.length) {
+      throw new Error("Sample index must identify a row inside the mapped dataset; the kernel further requires it inside the 25% holdout.");
+    }
+    if (!Number.isInteger(request.background_size) || request.background_size < 2 || request.background_size > 16) {
+      throw new Error("Background size must be an integer from 2 to 16 (exact coalition enumeration cost).");
+    }
+    if (typeof request.source_sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(request.source_sha256)
+      || !Array.isArray(request.row_ids) || request.row_ids.length !== request.X.length
+      || request.row_ids.some((rowId) => typeof rowId !== "string" || rowId.length > 96 || !new RegExp(`^${request.source_sha256}:[0-9]+$`, "i").test(rowId))
+      || new Set(request.row_ids).size !== request.row_ids.length) throw new Error("Provide one unique stable source row ID for every mapped row.");
+    if (!LOCAL_CLASSIFIER_PARAMETER_KEYS[request.algorithm]
+      || !request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype) throw new Error("Multiclass SHAP classifier parameters must be a plain object.");
+    if (Object.keys(request.hyperparameters).some((key) => !LOCAL_CLASSIFIER_PARAMETER_KEYS[request.algorithm].includes(key))) throw new Error("Multiclass SHAP received unsupported classifier parameters.");
+    if (!Number.isInteger(request.random_state) || request.random_state !== 42) throw new Error("Local CSV multiclass SHAP uses the reviewed seed 42.");
+    const trainRows = request.X.length - Math.ceil(request.X.length * 0.25);
+    const minimumTrainingCounts = classCounts.map((count) => count - Math.ceil(count * 0.25));
+    if (minimumTrainingCounts.some((count) => count < 1)) throw new Error("Every multiclass class must appear in the stratified training and holdout folds.");
+    if (request.algorithm === "knn" && (request.hyperparameters.n_neighbors ?? 5) >= trainRows) throw new Error("KNN neighbors must be lower than the training rows in the stratified 75/25 split.");
     validateUploadedClassifierBudget({ ...request, resolution: 1 }, classCount);
     return { ...request, operation, X: request.X.map((row) => [...row]), y: [...request.y], feature_names: [...request.feature_names], class_names: [...request.class_names], row_ids: [...request.row_ids], hyperparameters: { ...request.hyperparameters } };
   }
