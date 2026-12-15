@@ -24,6 +24,7 @@ import { MetricsDashboard } from "@/components/metrics/MetricsDashboard";
 import { LocalHeldoutMetrics } from "@/components/metrics/LocalHeldoutMetrics";
 import { PermutationImportancePanel, type PermutationScoring } from "@/components/metrics/PermutationImportancePanel";
 import { CounterfactualPanel } from "@/components/metrics/CounterfactualPanel";
+import { MulticlassCounterfactualPanel } from "@/components/metrics/MulticlassCounterfactualPanel";
 import { PartialDependencePanel } from "@/components/metrics/PartialDependencePanel";
 import { MulticlassPartialDependencePanel } from "@/components/metrics/MulticlassPartialDependencePanel";
 import { ImbalancePanel } from "@/components/metrics/ImbalancePanel";
@@ -91,7 +92,7 @@ import {
 } from "@confluence/api-core/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@confluence/app-core/config";
-import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type MulticlassCounterfactualResult, type LocalMulticlassCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -108,7 +109,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "multiclass-partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "multiclass-counterfactual" | "partial-dependence" | "multiclass-partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
   if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
@@ -273,6 +274,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [counterfactualLoading, setCounterfactualLoading] = useState(false);
   const [counterfactualError, setCounterfactualError] = useState("");
   const [counterfactualProgress, setCounterfactualProgress] = useState("");
+  const [multiclassCounterfactualResult, setMulticlassCounterfactualResult] = useState<MulticlassCounterfactualResult | null>(null);
+  const [multiclassCounterfactualProvenance, setMulticlassCounterfactualProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [multiclassCounterfactualImmutable, setMulticlassCounterfactualImmutable] = useState<number | null>(null);
+  const [multiclassCounterfactualLoading, setMulticlassCounterfactualLoading] = useState(false);
+  const [multiclassCounterfactualError, setMulticlassCounterfactualError] = useState("");
+  const [multiclassCounterfactualProgress, setMulticlassCounterfactualProgress] = useState("");
   const [partialDependenceResult, setPartialDependenceResult] = useState<PartialDependenceResult | null>(null);
   const [partialDependenceProvenance, setPartialDependenceProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [partialDependenceFeature, setPartialDependenceFeature] = useState(0);
@@ -405,6 +412,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const permutationGenerationRef = useRef(0);
   const counterfactualRequestRef = useRef<number | string | null>(null);
   const counterfactualGenerationRef = useRef(0);
+  const multiclassCounterfactualRequestRef = useRef<number | string | null>(null);
+  const multiclassCounterfactualGenerationRef = useRef(0);
   const partialDependenceRequestRef = useRef<number | string | null>(null);
   const partialDependenceGenerationRef = useRef(0);
   const multiclassPdpRequestRef = useRef<number | string | null>(null);
@@ -1362,6 +1371,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       cancelLocalRequest(counterfactualRequestRef.current);
       counterfactualRequestRef.current = null;
     }
+    multiclassCounterfactualGenerationRef.current++;
+    if (multiclassCounterfactualRequestRef.current !== null) {
+      cancelLocalRequest(multiclassCounterfactualRequestRef.current);
+      multiclassCounterfactualRequestRef.current = null;
+    }
     partialDependenceGenerationRef.current++;
     if (partialDependenceRequestRef.current !== null) {
       cancelLocalRequest(partialDependenceRequestRef.current);
@@ -1436,6 +1450,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setCounterfactualProvenance(null);
     setCounterfactualError("");
     setCounterfactualProgress("");
+    setMulticlassCounterfactualResult(null);
+    setMulticlassCounterfactualProvenance(null);
+    setMulticlassCounterfactualError("");
+    setMulticlassCounterfactualProgress("");
     setPartialDependenceResult(null);
     setPartialDependenceProvenance(null);
     setPartialDependenceError("");
@@ -2801,6 +2819,72 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     counterfactualRequestRef.current = null;
     setCounterfactualLoading(false);
     setCounterfactualProgress("Local counterfactual search canceled.");
+  }, [cancelLocalRequest]);
+
+  const fetchLocalMulticlassCounterfactual = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setMulticlassCounterfactualError("Multiclass counterfactual search currently supports the seeded multiclass synthetic fixtures (blobs-3class, blobs-4class). Binary fixtures use counterfactual search above; mapped CSV is not eligible yet.");
+      setActivePanel("multiclass-counterfactual");
+      return;
+    }
+    if (guestRunConfig.n_samples < 120) {
+      setMulticlassCounterfactualError("Multiclass counterfactual search needs at least 120 samples for its stratified held-out split. Increase the sample count and rerun locally.");
+      setActivePanel("multiclass-counterfactual");
+      return;
+    }
+    const generation = ++multiclassCounterfactualGenerationRef.current;
+    setMulticlassCounterfactualResult(null);
+    setMulticlassCounterfactualProvenance(null);
+    setMulticlassCounterfactualError("");
+    setMulticlassCounterfactualProgress("Starting local multiclass counterfactual search…");
+    setMulticlassCounterfactualLoading(true);
+    setActivePanel("multiclass-counterfactual");
+    let requestId: number | string | null = null;
+    try {
+      const localHyperparameters: Record<string, number> = Object.fromEntries(
+        Object.entries(guestRunConfig.hyperparameters)
+          .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+      );
+      const request: LocalMulticlassCounterfactualRequest = {
+        operation: "multiclass-counterfactual",
+        algorithm: guestRunConfig.algorithm as LocalMulticlassCounterfactualRequest["algorithm"],
+        dataset_name: guestRunConfig.dataset_name as LocalMulticlassCounterfactualRequest["dataset_name"],
+        hyperparameters: localHyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        immutable_feature_index: multiclassCounterfactualImmutable,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<MulticlassCounterfactualResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === multiclassCounterfactualGenerationRef.current) setMulticlassCounterfactualProgress(message);
+      });
+      requestId = run.requestId;
+      multiclassCounterfactualRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === multiclassCounterfactualGenerationRef.current) {
+        setMulticlassCounterfactualResult(output.result);
+        setMulticlassCounterfactualProvenance(output.provenance);
+        setMulticlassCounterfactualProgress("Local multiclass counterfactual search completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === multiclassCounterfactualGenerationRef.current) {
+        setMulticlassCounterfactualError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || multiclassCounterfactualRequestRef.current === requestId) {
+        multiclassCounterfactualRequestRef.current = null;
+        if (generation === multiclassCounterfactualGenerationRef.current) setMulticlassCounterfactualLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, multiclassCounterfactualImmutable, runCataloguedLocal]);
+
+  const cancelLocalMulticlassCounterfactual = useCallback(() => {
+    multiclassCounterfactualGenerationRef.current++;
+    if (multiclassCounterfactualRequestRef.current !== null) cancelLocalRequest(multiclassCounterfactualRequestRef.current);
+    multiclassCounterfactualRequestRef.current = null;
+    setMulticlassCounterfactualLoading(false);
+    setMulticlassCounterfactualProgress("Local multiclass counterfactual search canceled.");
   }, [cancelLocalRequest]);
 
   const fetchLocalPartialDependence = useCallback(async () => {
@@ -4205,6 +4289,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalCounterfactual} aria-expanded={activePanel === "counterfactual"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Find a single-feature counterfactual for the first misclassified held-out sample locally">
               Counterfactual
             </button>
+            <button onClick={fetchLocalMulticlassCounterfactual} aria-expanded={activePanel === "multiclass-counterfactual"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Find a single-feature counterfactual toward the true class for the first misclassified multiclass held-out sample locally">
+              Multiclass counterfactual
+            </button>
             <button onClick={fetchLocalPartialDependence} aria-expanded={activePanel === "partial-dependence"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out partial dependence and ICE curves locally">
               PDP
             </button>
@@ -4619,6 +4706,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "counterfactual" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <CounterfactualPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={counterfactualResult} provenance={counterfactualProvenance} immutableFeature={counterfactualImmutable} loading={counterfactualLoading} error={counterfactualError} progress={counterfactualProgress} onImmutableChange={setCounterfactualImmutable} onRun={fetchLocalCounterfactual} onCancel={cancelLocalCounterfactual} />}
               {activePanel === "counterfactual" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local counterfactual search currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
               {activePanel === "counterfactual" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before searching for a counterfactual.</p>}
+              {activePanel === "multiclass-counterfactual" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name) && <MulticlassCounterfactualPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={multiclassCounterfactualResult} provenance={multiclassCounterfactualProvenance} immutableFeature={multiclassCounterfactualImmutable} loading={multiclassCounterfactualLoading} error={multiclassCounterfactualError} progress={multiclassCounterfactualProgress} onImmutableChange={setMulticlassCounterfactualImmutable} onRun={fetchLocalMulticlassCounterfactual} onCancel={cancelLocalMulticlassCounterfactual} />}
+              {activePanel === "multiclass-counterfactual" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local multiclass counterfactual search currently supports the seeded multiclass synthetic fixtures (blobs-3class, blobs-4class). Binary fixtures use counterfactual search above; mapped CSV is not eligible yet.</p>}
+              {activePanel === "multiclass-counterfactual" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported multiclass classification locally before searching for a counterfactual.</p>}
               {activePanel === "partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <PartialDependencePanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={partialDependenceResult} provenance={partialDependenceProvenance} feature={partialDependenceFeature} gridPoints={partialDependenceGridPoints} loading={partialDependenceLoading} error={partialDependenceError} progress={partialDependenceProgress} onFeatureChange={setPartialDependenceFeature} onGridPointsChange={setPartialDependenceGridPoints} onRun={fetchLocalPartialDependence} onCancel={cancelLocalPartialDependence} />}
               {activePanel === "partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local partial dependence currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
               {activePanel === "partial-dependence" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing partial dependence.</p>}
