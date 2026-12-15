@@ -180,7 +180,9 @@
     "test:mcp-wire": "node --experimental-strip-types --test tests/agents/mcp-wire.test.mjs",
     "test:mcp-wire-lesson": "node --test tests/agents/mcp-wire-vis01.test.cjs",
     "test:cv-gradcam": "node --test tests/cv-gradcam.test.cjs",
-    "test:cv-gradcam-lesson": "node --test tests/cv-gradcam-vis01.test.cjs"
+    "test:cv-gradcam-lesson": "node --test tests/cv-gradcam-vis01.test.cjs",
+    "test:pretrained-denoiser": "node --experimental-strip-types --test tests/generative/pretrained-denoiser.test.mjs",
+    "test:pretrained-replay-lesson": "node --test tests/generative/pretrained-replay-vis01.test.cjs"
   },
   "dependencies": {
     "@confluence/agent-core": "workspace:*",

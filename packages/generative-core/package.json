@@ -12,7 +12,9 @@
     "./vae-core": "./src/vae-core.mjs",
     "./gan-core": "./src/gan-core.mjs",
     "./guidance-core": "./src/guidance-core.mjs",
-    "./image-diffusion-core": "./src/image-diffusion-core.mjs"
+    "./image-diffusion-core": "./src/image-diffusion-core.mjs",
+    "./pretrained-diffusion": "./src/pretrained-diffusion.ts",
+    "./pretrained-denoiser-weights": "./assets/pretrained-denoiser.json"
   },
   "engines": {
     "node": ">=20"
