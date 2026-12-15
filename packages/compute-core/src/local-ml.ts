@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-28612ebddd995dc91c243da83a2affac146fe5eaa519ea989c958232255fa377`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-b0ef1daecd59b86a1044c9fa091125c62158ab640b85c72c9c237d29ba5aeb14`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -637,6 +637,23 @@ export interface MulticlassPartialDependenceResult {
   random_state: number;
   limitations: string[];
 }
+export interface LocalMulticlassCounterfactualRequest {
+  operation: "multiclass-counterfactual";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalMulticlassSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  immutable_feature_index: number | null;
+  random_state: 42;
+}
+export interface MulticlassCounterfactualResult extends Omit<CounterfactualResult, "sample" | "counterfactual" | "best_attempt"> {
+  classes: number[];
+  n_classes: number;
+  sample: (CounterfactualResult["sample"] & { true_label: number; predicted_label: number }) | null;
+  counterfactual: CounterfactualCandidate | null;
+  best_attempt: CounterfactualCandidate | null;
+}
 export interface LocalFittedCalibrationRequest {
   operation: "fitted-calibration";
   algorithm: LocalAutopsyClassifier;
@@ -1195,6 +1212,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: MulticlassPartialDependenceResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runMulticlassCounterfactual(
+    request: LocalMulticlassCounterfactualRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: MulticlassCounterfactualResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: MulticlassCounterfactualResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 

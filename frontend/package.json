@@ -185,7 +185,8 @@
     "test:pretrained-replay-lesson": "node --test tests/generative/pretrained-replay-vis01.test.cjs",
     "test:multiclass-calibration": "node --test tests/multiclass-calibration-contract.test.mjs",
     "test:multiclass-shapley": "node --test tests/multiclass-shapley-contract.test.mjs",
-    "test:multiclass-pdp": "node --test tests/multiclass-pdp-contract.test.mjs"
+    "test:multiclass-pdp": "node --test tests/multiclass-pdp-contract.test.mjs",
+    "test:multiclass-counterfactual": "node --test tests/multiclass-counterfactual-contract.test.mjs"
   },
   "dependencies": {
     "@confluence/agent-core": "workspace:*",
