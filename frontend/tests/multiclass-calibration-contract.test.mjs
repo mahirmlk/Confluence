@@ -23,8 +23,8 @@ test("multiclass temperature calibration is wired kernel -> validator -> worker 
   const worker = read("frontend/public/workers/ml-core.worker.js");
   assert.match(worker, /request\.operation === "multiclass-temperature-calibration"/u);
   assert.match(worker, /held_out_multiclass_temperature_calibration/u);
-  assert.match(worker, /CORE_WHEEL_SHA256 = "b0ef1daecd59b86a1044c9fa091125c62158ab640b85c72c9c237d29ba5aeb14"/u);
-  assert.match(worker, /\/ml-core\/v0\.1\.76\//u);
+  assert.match(worker, /CORE_WHEEL_SHA256 = "25706a3d4c0983dc6aec770cd74784fb331ce2a9452888abf452a314761a5e01"/u);
+  assert.match(worker, /\/ml-core\/v0\.1\.77\//u);
 
   const client = read("packages/compute-core/src/local-ml.ts");
   assert.match(client, /operation: "multiclass-temperature-calibration"/u);
@@ -43,7 +43,7 @@ test("multiclass temperature calibration is wired kernel -> validator -> worker 
   assert.match(page, /fetchLocalMulticlassTemperatureCalibration/u);
 
   const pyproject = read("packages/ml-core/pyproject.toml");
-  assert.match(pyproject, /version = "0\.1\.76"/u);
+  assert.match(pyproject, /version = "0\.1\.77"/u);
   const resultCache = read("packages/compute-core/src/local-result-cache.ts");
-  assert.match(resultCache, /worker-ml-core-0\.1\.76-r5/u);
+  assert.match(resultCache, /worker-ml-core-0\.1\.77-r6/u);
 });

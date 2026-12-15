@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-b0ef1daecd59b86a1044c9fa091125c62158ab640b85c72c9c237d29ba5aeb14`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-25706a3d4c0983dc6aec770cd74784fb331ce2a9452888abf452a314761a5e01`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -966,6 +966,9 @@ export interface LocalFeatureDistribution {
   baseline_counts: number[];
   shifted_counts: number[];
   psi: number;
+  ks_statistic: number;
+  wasserstein1: number;
+  wasserstein1_over_training_std: number | null;
   pseudocount: number;
 }
 export interface LocalRobustnessResult {

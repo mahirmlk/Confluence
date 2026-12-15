@@ -34,6 +34,28 @@ def _score_rows(probabilities: np.ndarray, labels: np.ndarray, positive_class) -
     ]
 
 
+def _ks_and_wasserstein(baseline_values: np.ndarray, shifted_values: np.ndarray) -> tuple[float, float]:
+    """Exact two-sample KS statistic and Wasserstein-1 distance.
+
+    KS = sup_x |F_base(x) - F_shift(x)| over the pooled sample points.
+    W1 = integral |F_base - F_shift| dx, computed exactly for the
+    empirical distributions by summing |ΔCDF| × segment width over
+    consecutive pooled breakpoints (CDFs are constant between points).
+    """
+    a = np.sort(np.asarray(baseline_values, dtype=np.float64))
+    b = np.sort(np.asarray(shifted_values, dtype=np.float64))
+    if len(a) == 0 or len(b) == 0:
+        raise ValueError("KS/Wasserstein need non-empty baseline and shifted samples")
+    points = np.unique(np.concatenate([a, b]))
+    cdf_a = np.searchsorted(a, points, side="right") / len(a)
+    cdf_b = np.searchsorted(b, points, side="right") / len(b)
+    gaps = np.abs(cdf_a - cdf_b)
+    ks = float(gaps.max()) if len(gaps) else 0.0
+    widths = np.diff(points)
+    w1 = float(np.sum(gaps[:-1] * widths)) if len(widths) else 0.0
+    return ks, w1
+
+
 def _feature_shift_summary(
     X_train: np.ndarray,
     X_baseline: np.ndarray,
@@ -57,6 +79,10 @@ def _feature_shift_summary(
             shifted_counts.sum() + PSI_PSEUDOCOUNT * bins
         )
         psi = float(np.sum((shifted_share - baseline_share) * np.log(shifted_share / baseline_share)))
+        ks_statistic, wasserstein1 = _ks_and_wasserstein(
+            X_baseline[:, feature_index], X_shifted[:, feature_index]
+        )
+        train_std = float(np.std(X_train[:, feature_index]))
         summaries.append({
             "feature": feature_name,
             "feature_index": feature_index,
@@ -64,6 +90,11 @@ def _feature_shift_summary(
             "baseline_counts": [int(count) for count in baseline_counts],
             "shifted_counts": [int(count) for count in shifted_counts],
             "psi": psi,
+            "ks_statistic": ks_statistic,
+            "wasserstein1": wasserstein1,
+            "wasserstein1_over_training_std": (
+                float(wasserstein1 / train_std) if train_std > 0 else None
+            ),
             "pseudocount": PSI_PSEUDOCOUNT,
         })
     return summaries
@@ -213,6 +244,7 @@ def held_out_shift_diagnostics(
             "Covariate mode adds a constant only to the selected held-out feature and retains its labels; it is a synthetic perturbation.",
             "Label mode bootstraps held-out rows within each class to change class prevalence; it approximates label shift and includes resampling variability.",
             "Feature PSI uses training-derived quantile bins and a 0.5 pseudocount to keep empty bins finite; no universal PSI threshold is implied.",
+            "KS statistic and Wasserstein-1 are exact two-sample distances between the baseline and shifted holdout feature values (covariate mode only); they describe distribution change magnitude, not a universal drift alarm threshold.",
             "A distribution change alone does not establish performance degradation, and a performance change does not identify its cause.",
             "Repeatedly selecting settings based on this one holdout can overfit; confirm conclusions on a separate deployment sample.",
         ],
