@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-45ee3b948a00ad6ee803c4e7cb0b1b06e253a87298949de861dc7106bf4c298f`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-7ab14fe2764f3586173756ea120976579bee3263f8219d5a9ff894764af622eb`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -573,6 +573,36 @@ export interface ShapleyResult {
   limitations: string[];
   feature_names: string[];
 }
+export interface LocalMulticlassShapleyRequest {
+  operation: "multiclass-shapley";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalMulticlassSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  sample_index: number;
+  background_size: number;
+  random_state: 42;
+}
+export interface MulticlassShapleyResult {
+  method: string;
+  method_description: string;
+  output_semantics: string;
+  classes: number[];
+  base_values: number[];
+  sample_outputs: number[];
+  predicted_class: number;
+  actual_class: number;
+  sample_index: number;
+  correct: boolean;
+  per_class_contributions: ShapleyContribution[][];
+  background_size: number;
+  n_train: number;
+  n_test: number;
+  efficiency_residuals: number[];
+  limitations: string[];
+  feature_names: string[];
+}
 export interface LocalFittedCalibrationRequest {
   operation: "fitted-calibration";
   algorithm: LocalAutopsyClassifier;
@@ -1109,6 +1139,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: ShapleyResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runMulticlassShapley(
+    request: LocalMulticlassShapleyRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: MulticlassShapleyResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: MulticlassShapleyResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
