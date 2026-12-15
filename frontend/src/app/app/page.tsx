@@ -25,6 +25,7 @@ import { LocalHeldoutMetrics } from "@/components/metrics/LocalHeldoutMetrics";
 import { PermutationImportancePanel, type PermutationScoring } from "@/components/metrics/PermutationImportancePanel";
 import { CounterfactualPanel } from "@/components/metrics/CounterfactualPanel";
 import { PartialDependencePanel } from "@/components/metrics/PartialDependencePanel";
+import { MulticlassPartialDependencePanel } from "@/components/metrics/MulticlassPartialDependencePanel";
 import { ImbalancePanel } from "@/components/metrics/ImbalancePanel";
 import { AnomalyPanel } from "@/components/metrics/AnomalyPanel";
 import { ActiveLearningPanel } from "@/components/metrics/ActiveLearningPanel";
@@ -90,7 +91,7 @@ import {
 } from "@confluence/api-core/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@confluence/app-core/config";
-import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -107,7 +108,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "multiclass-partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
   if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
@@ -279,6 +280,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [partialDependenceLoading, setPartialDependenceLoading] = useState(false);
   const [partialDependenceError, setPartialDependenceError] = useState("");
   const [partialDependenceProgress, setPartialDependenceProgress] = useState("");
+  const [multiclassPdpResult, setMulticlassPdpResult] = useState<MulticlassPartialDependenceResult | null>(null);
+  const [multiclassPdpProvenance, setMulticlassPdpProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [multiclassPdpFeature, setMulticlassPdpFeature] = useState(0);
+  const [multiclassPdpGridPoints, setMulticlassPdpGridPoints] = useState(10);
+  const [multiclassPdpLoading, setMulticlassPdpLoading] = useState(false);
+  const [multiclassPdpError, setMulticlassPdpError] = useState("");
+  const [multiclassPdpProgress, setMulticlassPdpProgress] = useState("");
   const [imbalanceResult, setImbalanceResult] = useState<ImbalanceResult | null>(null);
   const [imbalanceProvenance, setImbalanceProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [imbalancePrevalence, setImbalancePrevalence] = useState(0.15);
@@ -399,6 +407,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const counterfactualGenerationRef = useRef(0);
   const partialDependenceRequestRef = useRef<number | string | null>(null);
   const partialDependenceGenerationRef = useRef(0);
+  const multiclassPdpRequestRef = useRef<number | string | null>(null);
+  const multiclassPdpGenerationRef = useRef(0);
   const imbalanceRequestRef = useRef<number | string | null>(null);
   const imbalanceGenerationRef = useRef(0);
   const anomalyRequestRef = useRef<number | string | null>(null);
@@ -1357,6 +1367,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       cancelLocalRequest(partialDependenceRequestRef.current);
       partialDependenceRequestRef.current = null;
     }
+    multiclassPdpGenerationRef.current++;
+    if (multiclassPdpRequestRef.current !== null) {
+      cancelLocalRequest(multiclassPdpRequestRef.current);
+      multiclassPdpRequestRef.current = null;
+    }
     imbalanceGenerationRef.current++;
     if (imbalanceRequestRef.current !== null) {
       cancelLocalRequest(imbalanceRequestRef.current);
@@ -1425,6 +1440,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setPartialDependenceProvenance(null);
     setPartialDependenceError("");
     setPartialDependenceProgress("");
+    setMulticlassPdpResult(null);
+    setMulticlassPdpProvenance(null);
+    setMulticlassPdpError("");
+    setMulticlassPdpProgress("");
     setImbalanceResult(null);
     setImbalanceProvenance(null);
     setImbalanceError("");
@@ -2855,6 +2874,73 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setPartialDependenceProgress("Local partial dependence canceled.");
   }, [cancelLocalRequest]);
 
+  const fetchLocalMulticlassPartialDependence = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setMulticlassPdpError("Multiclass partial dependence currently supports the seeded multiclass synthetic fixtures (blobs-3class, blobs-4class). Binary fixtures use PDP above; mapped CSV is not eligible yet.");
+      setActivePanel("multiclass-partial-dependence");
+      return;
+    }
+    if (guestRunConfig.n_samples < 120) {
+      setMulticlassPdpError("Multiclass partial dependence needs at least 120 samples for its stratified held-out split. Increase the sample count and rerun locally.");
+      setActivePanel("multiclass-partial-dependence");
+      return;
+    }
+    const generation = ++multiclassPdpGenerationRef.current;
+    setMulticlassPdpResult(null);
+    setMulticlassPdpProvenance(null);
+    setMulticlassPdpError("");
+    setMulticlassPdpProgress("Starting local multiclass partial dependence…");
+    setMulticlassPdpLoading(true);
+    setActivePanel("multiclass-partial-dependence");
+    let requestId: number | string | null = null;
+    try {
+      const localHyperparameters: Record<string, number> = Object.fromEntries(
+        Object.entries(guestRunConfig.hyperparameters)
+          .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+      );
+      const request: LocalMulticlassPartialDependenceRequest = {
+        operation: "multiclass-partial-dependence",
+        algorithm: guestRunConfig.algorithm as LocalMulticlassPartialDependenceRequest["algorithm"],
+        dataset_name: guestRunConfig.dataset_name as LocalMulticlassPartialDependenceRequest["dataset_name"],
+        hyperparameters: localHyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        feature_index: multiclassPdpFeature,
+        grid_points: multiclassPdpGridPoints,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<MulticlassPartialDependenceResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === multiclassPdpGenerationRef.current) setMulticlassPdpProgress(message);
+      });
+      requestId = run.requestId;
+      multiclassPdpRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === multiclassPdpGenerationRef.current) {
+        setMulticlassPdpResult(output.result);
+        setMulticlassPdpProvenance(output.provenance);
+        setMulticlassPdpProgress("Local multiclass partial dependence completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === multiclassPdpGenerationRef.current) {
+        setMulticlassPdpError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || multiclassPdpRequestRef.current === requestId) {
+        multiclassPdpRequestRef.current = null;
+        if (generation === multiclassPdpGenerationRef.current) setMulticlassPdpLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, multiclassPdpFeature, multiclassPdpGridPoints, runCataloguedLocal]);
+
+  const cancelLocalMulticlassPartialDependence = useCallback(() => {
+    multiclassPdpGenerationRef.current++;
+    if (multiclassPdpRequestRef.current !== null) cancelLocalRequest(multiclassPdpRequestRef.current);
+    multiclassPdpRequestRef.current = null;
+    setMulticlassPdpLoading(false);
+    setMulticlassPdpProgress("Local multiclass partial dependence canceled.");
+  }, [cancelLocalRequest]);
+
   const fetchLocalImbalance = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
     if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) {
@@ -4122,6 +4208,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalPartialDependence} aria-expanded={activePanel === "partial-dependence"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute held-out partial dependence and ICE curves locally">
               PDP
             </button>
+            <button onClick={fetchLocalMulticlassPartialDependence} aria-expanded={activePanel === "multiclass-partial-dependence"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute per-class held-out partial dependence and ICE curves locally">
+              Multiclass PDP
+            </button>
             <button onClick={fetchLocalImbalance} aria-expanded={activePanel === "imbalance"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Measure prevalence, resampling and threshold effects on held-out precision, recall and cost locally">
               Imbalance
             </button>
@@ -4533,6 +4622,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <PartialDependencePanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={partialDependenceResult} provenance={partialDependenceProvenance} feature={partialDependenceFeature} gridPoints={partialDependenceGridPoints} loading={partialDependenceLoading} error={partialDependenceError} progress={partialDependenceProgress} onFeatureChange={setPartialDependenceFeature} onGridPointsChange={setPartialDependenceGridPoints} onRun={fetchLocalPartialDependence} onCancel={cancelLocalPartialDependence} />}
               {activePanel === "partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local partial dependence currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
               {activePanel === "partial-dependence" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing partial dependence.</p>}
+              {activePanel === "multiclass-partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name) && <MulticlassPartialDependencePanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={multiclassPdpResult} provenance={multiclassPdpProvenance} feature={multiclassPdpFeature} gridPoints={multiclassPdpGridPoints} loading={multiclassPdpLoading} error={multiclassPdpError} progress={multiclassPdpProgress} onFeatureChange={setMulticlassPdpFeature} onGridPointsChange={setMulticlassPdpGridPoints} onRun={fetchLocalMulticlassPartialDependence} onCancel={cancelLocalMulticlassPartialDependence} />}
+              {activePanel === "multiclass-partial-dependence" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local multiclass partial dependence currently supports the seeded multiclass synthetic fixtures (blobs-3class, blobs-4class). Binary fixtures use PDP above; mapped CSV is not eligible yet.</p>}
+              {activePanel === "multiclass-partial-dependence" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported multiclass classification locally before computing per-class partial dependence.</p>}
               {activePanel === "imbalance" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <ImbalancePanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={imbalanceResult} provenance={imbalanceProvenance} targetPrevalence={imbalancePrevalence} resampling={imbalanceResampling} classWeight={imbalanceClassWeight} threshold={imbalanceThreshold} costFalsePositive={imbalanceCostFp} costFalseNegative={imbalanceCostFn} loading={imbalanceLoading} error={imbalanceError} progress={imbalanceProgress} onTargetPrevalenceChange={setImbalancePrevalence} onResamplingChange={setImbalanceResampling} onClassWeightChange={setImbalanceClassWeight} onThresholdChange={setImbalanceThreshold} onCostFalsePositiveChange={setImbalanceCostFp} onCostFalseNegativeChange={setImbalanceCostFn} onRun={fetchLocalImbalance} onCancel={cancelLocalImbalance} />}
               {activePanel === "imbalance" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local imbalance diagnostics currently support the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
               {activePanel === "imbalance" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before measuring imbalance effects.</p>}
