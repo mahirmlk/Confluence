@@ -26,6 +26,30 @@ def _run(*, shift_kind="covariate", **overrides):
     )
 
 
+def test_drift_metrics_exact_for_pure_translation():
+    # Covariate shift adds a constant to one feature: Wasserstein-1 for
+    # that feature is exactly |shift| (empirical translation identity),
+    # untouched features have both distances exactly 0.
+    result = _run(shift_value=0.5)
+    shifted_feature = result["feature_distributions"][0]
+    other_feature = result["feature_distributions"][1]
+    assert shifted_feature["wasserstein1"] == pytest.approx(0.5, abs=1e-9)
+    assert 0.0 < shifted_feature["ks_statistic"] <= 1.0
+    assert other_feature["wasserstein1"] == 0.0
+    assert other_feature["ks_statistic"] == 0.0
+    assert other_feature["psi"] == pytest.approx(0.0, abs=1e-9)
+    # Unit-free form is positive and finite for the shifted feature.
+    assert shifted_feature["wasserstein1_over_training_std"] > 0
+
+
+def test_drift_metrics_zero_shift_is_identical_distributions():
+    result = _run(shift_value=0.0)
+    for feature in result["feature_distributions"]:
+        assert feature["ks_statistic"] == 0.0
+        assert feature["wasserstein1"] == 0.0
+        assert feature["wasserstein1_over_training_std"] == 0.0
+
+
 def test_covariate_shift_is_deterministic_and_reports_training_binned_counts():
     first = _run()
     second = _run()

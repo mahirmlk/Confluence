@@ -155,7 +155,7 @@ export function LocalRobustnessPanel({
             })}
             <line x1="30" y1="122" x2="285" y2="122" stroke="currentColor" strokeOpacity="0.4" />
           </svg>
-          <figcaption id="shift-histogram-caption" className="text-center text-[10px] text-muted-foreground">{distribution.feature} bins use quantile edges learned from training rows. PSI: {distribution.psi.toFixed(3)} (0.5 pseudocount; descriptive, no universal threshold). Bin edge values and counts are available in the numerical result.</figcaption>
+          <figcaption id="shift-histogram-caption" className="text-center text-[10px] text-muted-foreground">{distribution.feature} bins use quantile edges learned from training rows. PSI: {distribution.psi.toFixed(3)} (0.5 pseudocount; descriptive, no universal threshold) · KS: {distribution.ks_statistic.toFixed(3)} · Wasserstein-1: {distribution.wasserstein1.toFixed(3)} ({distribution.wasserstein1_over_training_std === null ? "training std 0" : `${distribution.wasserstein1_over_training_std.toFixed(3)} training σ`}; exact two-sample distances on the raw feature values, likewise descriptive). Bin edge values and counts are available in the numerical result.</figcaption>
           <details className="mt-2 text-[10px]">
             <summary className="cursor-pointer text-muted-foreground">Inspect training bin edges and measured counts</summary>
             <div className="mt-2 overflow-x-auto">
