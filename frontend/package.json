@@ -190,7 +190,9 @@
     "test:uploaded-multiclass-calibration": "node --test tests/uploaded-multiclass-calibration-contract.test.mjs",
     "test:uploaded-multiclass-shapley": "node --test tests/uploaded-multiclass-shapley-contract.test.mjs",
     "test:uploaded-multiclass-pdp": "node --test tests/uploaded-multiclass-pdp-contract.test.mjs",
-    "test:uploaded-multiclass-counterfactual": "node --test tests/uploaded-multiclass-counterfactual-contract.test.mjs"
+    "test:uploaded-multiclass-counterfactual": "node --test tests/uploaded-multiclass-counterfactual-contract.test.mjs",
+    "test:fairness-frontier": "node --experimental-strip-types --test tests/compute/fairness-frontier.test.mjs",
+    "test:fairness-frontier-panel": "node --test tests/fairness-frontier-panel-contract.test.mjs"
   },
   "dependencies": {
     "@confluence/agent-core": "workspace:*",
