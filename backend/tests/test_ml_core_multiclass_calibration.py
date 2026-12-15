@@ -64,6 +64,24 @@ def test_knn_pseudo_logit_path_runs():
     assert result["calibration_nll_fitted"] <= result["calibration_nll_raw"] + 1e-9
 
 
+def test_uploaded_pipeline_scaler_path():
+    # Mapped-CSV route: scaling inside a Pipeline fits on train rows only
+    # (kernel splits first), so raw-magnitude CSV features still work.
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    X, y = generate_builtin_dataset("blobs-3class", n_samples=450, noise=1.0)
+    X_big = (np.asarray(X, dtype=float) * 100.0) + 500.0  # CSV-like raw magnitudes/offsets
+    estimator = Pipeline([("scale", StandardScaler()), ("classifier", build_autopsy_classifier("logistic-regression", {"C": 1.0}))])
+    result = held_out_multiclass_temperature_calibration(
+        estimator, X_big, y, ["Feature 1", "Feature 2"], n_bins=10, random_state=42,
+    )
+    assert result["n_classes"] == 3
+    assert result["calibration_nll_fitted"] <= result["calibration_nll_raw"] + 1e-9
+    assert result["raw"]["accuracy"] == pytest.approx(result["fitted"]["accuracy"])
+    assert all(np.isfinite(result["raw"]["per_class_ece"]))
+
+
 def test_validation_rejects_binary_and_small_inputs():
     X, y = generate_builtin_dataset("blobs", n_samples=300, noise=1.0)
     with pytest.raises(ValueError, match="at least three classes"):
