@@ -15,6 +15,7 @@ import { GanSection, VaeSection } from "./VaeGanSections";
 import { GuidanceSection } from "./GuidanceSection";
 import { SamplerSection } from "./SamplerSection";
 import { ImageDiffusionSection } from "./ImageDiffusionSection";
+import { PretrainedReplaySection } from "./PretrainedReplaySection";
 import {
   DEFAULT_MIXTURE,
   posteriorComponentProbabilities,
@@ -661,6 +662,7 @@ export default function GenerativeDiffusionLab() {
             <GuidanceSection />
             <SamplerSection />
             <ImageDiffusionSection />
+            <PretrainedReplaySection />
           </div>
         </div>
         <p className="mt-8 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the main diffusion lesson: KaTeX forward/marginal/posterior/reverse formulas, step strip, expandable composition derivation, histogram legend highlighting, SVG figure + Python schedule exports) · live computation uses only the current browser page. Flow-matching, VAE/GAN, guidance, sampler, and image-diffusion subsections are follow-up audits.</p>
