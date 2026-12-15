@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-7ab14fe2764f3586173756ea120976579bee3263f8219d5a9ff894764af622eb`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-28612ebddd995dc91c243da83a2affac146fe5eaa519ea989c958232255fa377`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -603,6 +603,40 @@ export interface MulticlassShapleyResult {
   limitations: string[];
   feature_names: string[];
 }
+export interface LocalMulticlassPartialDependenceRequest {
+  operation: "multiclass-partial-dependence";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalMulticlassSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  feature_index: number;
+  grid_points: number;
+  random_state: 42;
+}
+export interface MulticlassPartialDependenceClass {
+  class_label: number;
+  pdp_values: number[];
+  ice_std: number[];
+  ice_curves: number[][];
+}
+export interface MulticlassPartialDependenceResult {
+  method: string;
+  feature_index: number;
+  feature: string;
+  feature_names: string[];
+  grid_values: number[];
+  classes: number[];
+  per_class: MulticlassPartialDependenceClass[];
+  score_semantics: string;
+  test_fraction: number;
+  split: string;
+  n_train: number;
+  n_test: number;
+  grid_source: string;
+  random_state: number;
+  limitations: string[];
+}
 export interface LocalFittedCalibrationRequest {
   operation: "fitted-calibration";
   algorithm: LocalAutopsyClassifier;
@@ -1150,6 +1184,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: MulticlassShapleyResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runMulticlassPartialDependence(
+    request: LocalMulticlassPartialDependenceRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: MulticlassPartialDependenceResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: MulticlassPartialDependenceResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
