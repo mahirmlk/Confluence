@@ -840,6 +840,19 @@ export interface LocalUploadedMulticlassPartialDependenceRequest {
   grid_points: number;
   random_state: 42;
 }
+export interface LocalUploadedMulticlassCounterfactualRequest {
+  operation: "uploaded-multiclass-counterfactual";
+  algorithm: LocalAutopsyClassifier;
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
+  immutable_feature_index: number | null;
+  random_state: 42;
+}
 export interface LocalCalibrationBin {
   lower: number;
   upper: number;
@@ -1319,6 +1332,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: MulticlassPartialDependenceResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runUploadedMulticlassCounterfactual(
+    request: LocalUploadedMulticlassCounterfactualRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: MulticlassCounterfactualResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: MulticlassCounterfactualResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 

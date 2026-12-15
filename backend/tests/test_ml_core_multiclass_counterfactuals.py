@@ -65,6 +65,40 @@ def test_determinism_and_four_class():
     assert first == _run(dataset="blobs-4class", params={"C": 0.01}, noise=3.0, n_samples=600)
 
 
+def test_uploaded_pipeline_scaler_path():
+    # Mapped-CSV route: scaling inside a Pipeline fits on train rows only
+    # (kernel splits first), so raw-magnitude CSV features still flip.
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    X, y = generate_builtin_dataset("blobs-3class", n_samples=400, noise=3.0)
+    X_big = (np.asarray(X, dtype=float) * 100.0) + 500.0
+    estimator = Pipeline([("scale", StandardScaler()), ("classifier", build_autopsy_classifier("logistic-regression", {"C": 0.01}))])
+    result = held_out_multiclass_counterfactual(
+        estimator, X_big, y, ["Feature 1", "Feature 2"],
+        random_state=42,
+    )
+    assert result["status"] == "found"
+    assert result["n_classes"] == 3
+    sample = result["sample"]
+    counterfactual = result["counterfactual"]
+    assert counterfactual["predicted_label"] == sample["true_label"]
+    changed = [
+        i for i, (a, b) in enumerate(zip(sample["features"], counterfactual["features"]))
+        if a != b
+    ]
+    assert changed == [counterfactual["changed_feature_index"]]
+    # Immutable feature is respected through the pipeline too.
+    blocked = held_out_multiclass_counterfactual(
+        Pipeline([("scale", StandardScaler()), ("classifier", build_autopsy_classifier("logistic-regression", {"C": 0.01}))]),
+        X_big, y, ["Feature 1", "Feature 2"],
+        immutable_feature_index=counterfactual["changed_feature_index"], random_state=42,
+    )
+    candidate = blocked["counterfactual"] or blocked["best_attempt"]
+    if candidate is not None:
+        assert candidate["changed_feature_index"] != counterfactual["changed_feature_index"]
+
+
 def test_validation_rejects_binary_small_and_bad_index():
     X, y = generate_builtin_dataset("blobs", n_samples=300, noise=1.0)
     with pytest.raises(ValueError, match="at least three classes"):
