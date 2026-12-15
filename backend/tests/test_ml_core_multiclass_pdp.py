@@ -61,6 +61,28 @@ def test_decision_function_semantics_without_proba():
     assert len(result["grid_values"]) == 8
 
 
+def test_uploaded_pipeline_scaler_path():
+    # Mapped-CSV route: scaling inside a Pipeline fits on train rows only
+    # (kernel splits first), so raw-magnitude CSV features still work.
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    X, y = generate_builtin_dataset("blobs-3class", n_samples=400, noise=1.0)
+    X_big = (np.asarray(X, dtype=float) * 100.0) + 500.0
+    estimator = Pipeline([("scale", StandardScaler()), ("classifier", build_autopsy_classifier("logistic-regression", {"C": 1.0}))])
+    result = held_out_multiclass_partial_dependence(
+        estimator, X_big, y, ["Feature 1", "Feature 2"], feature_index=0,
+        random_state=42, grid_points=10,
+    )
+    assert result["classes"] == [0, 1, 2]
+    assert result["score_semantics"] == "predicted_probability_per_class"
+    for entry in result["per_class"]:
+        ice = np.array(entry["ice_curves"])
+        assert np.allclose(ice.mean(axis=0), entry["pdp_values"])
+    for grid_pos in range(len(result["grid_values"])):
+        assert sum(e["pdp_values"][grid_pos] for e in result["per_class"]) == pytest.approx(1.0, abs=1e-9)
+
+
 def test_validation_rejects_binary_and_bad_params():
     X, y = generate_builtin_dataset("blobs", n_samples=300, noise=1.0)
     with pytest.raises(ValueError, match="at least three classes"):

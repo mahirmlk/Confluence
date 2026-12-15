@@ -49,5 +49,5 @@ test("multiclass counterfactual is wired kernel -> validator -> worker -> client
   const pyproject = read("packages/ml-core/pyproject.toml");
   assert.match(pyproject, /version = "0\.1\.76"/u);
   const resultCache = read("packages/compute-core/src/local-result-cache.ts");
-  assert.match(resultCache, /worker-ml-core-0\.1\.76-r3/u);
+  assert.match(resultCache, /worker-ml-core-0\.1\.76-r4/u);
 });

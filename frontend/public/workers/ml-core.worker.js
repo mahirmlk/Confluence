@@ -148,7 +148,7 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "uploaded-autopsy", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "uploaded-permutation", "calibration", "uploaded-calibration", "uploaded-multiclass-temperature-calibration", "uploaded-multiclass-shapley", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-pipeline", "uploaded-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-multiclass-temperature-calibration" ? "multiclass-temperature-calibration" : request.operation === "uploaded-multiclass-shapley" ? "multiclass-shapley" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation === "uploaded-pipeline" ? "pipeline" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
+  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "uploaded-autopsy", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "uploaded-permutation", "calibration", "uploaded-calibration", "uploaded-multiclass-temperature-calibration", "uploaded-multiclass-shapley", "uploaded-multiclass-partial-dependence", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-pipeline", "uploaded-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-multiclass-temperature-calibration" ? "multiclass-temperature-calibration" : request.operation === "uploaded-multiclass-shapley" ? "multiclass-shapley" : request.operation === "uploaded-multiclass-partial-dependence" ? "multiclass-partial-dependence" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation === "uploaded-pipeline" ? "pipeline" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
   if (request.operation === "dataset-generator-preview") {
     sendProgress(requestId, `Generating ${request.n_samples} seeded ${request.generator} samples in the local worker…`);
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
@@ -1464,6 +1464,42 @@ result = held_out_multiclass_shapley_attribution(
     estimator, request["X"], request["y"], request["feature_names"],
     sample_index=request["sample_index"], background_size=request["background_size"],
     random_state=request["random_state"],
+)
+json.dumps(result)
+`);
+    pyodide.globals.delete("confluence_request_json");
+    const result = JSON.parse(resultJson);
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", {
+      result,
+      provenance: {
+        engine: "Pyodide Web Worker",
+        pyodide_version: PYODIDE_VERSION,
+        python_version: pyodide.runPython("import sys; sys.version.split()[0]"),
+        scikit_learn_version: pyodide.runPython("import sklearn; sklearn.__version__"),
+        numpy_version: pyodide.runPython("import numpy; numpy.__version__"),
+        scikit_image_version: null,
+        seed: request.random_state,
+        ml_core_sha256: CORE_WHEEL_SHA256,
+      },
+    });
+    return;
+  }
+  if (request.operation === "uploaded-multiclass-partial-dependence") {
+    sendProgress(requestId, `Fitting ${request.algorithm} with training-only scaling and averaging per-class holdout predictions over the ${request.feature_names[request.feature_index]} grid locally…`);
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from confluence_ml.algorithms.classification import build_autopsy_classifier
+from confluence_ml.algorithms.multiclass_pdp import held_out_multiclass_partial_dependence
+
+request = json.loads(confluence_request_json)
+estimator = Pipeline([("scale", StandardScaler()), ("classifier", build_autopsy_classifier(request["algorithm"], request["hyperparameters"]))])
+result = held_out_multiclass_partial_dependence(
+    estimator, request["X"], request["y"], request["feature_names"], request["feature_index"],
+    grid_points=request["grid_points"], random_state=request["random_state"],
 )
 json.dumps(result)
 `);
