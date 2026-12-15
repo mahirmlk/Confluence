@@ -2,7 +2,7 @@
 
 import React from "react";
 import type { LocalFairnessResult, LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
-import { summarizeFairnessHoldout, type ProportionWithWilsonInterval } from "@confluence/compute-core/fairness-metrics";
+import { summarizeFairnessFrontier, summarizeFairnessHoldout, sweepFairnessThresholds, type ProportionWithWilsonInterval } from "@confluence/compute-core/fairness-metrics";
 
 function formatRate(rate: ProportionWithWilsonInterval): string {
   if (rate.value === null || !rate.interval) return "Unavailable (empty denominator)";
@@ -40,6 +40,14 @@ export function LocalFairnessPanel({
 }) {
   const [threshold, setThreshold] = React.useState(0.5);
   const summary = result ? summarizeFairnessHoldout(result.holdout_scores, threshold) : null;
+  const frontier = React.useMemo(
+    () => (result ? summarizeFairnessFrontier(result.holdout_scores) : null),
+    [result],
+  );
+  const sweep = React.useMemo(
+    () => (result ? sweepFairnessThresholds(result.holdout_scores) : null),
+    [result],
+  );
 
   return (
     <section className="space-y-4" aria-labelledby="local-fairness-title">
@@ -116,7 +124,39 @@ export function LocalFairnessPanel({
           <figcaption id="selection-rate-caption" className="text-center text-[10px] text-muted-foreground">Intervals describe binomial sampling uncertainty per group; they are not a significance test or a claim of fairness.</figcaption>
         </figure>
 
-        <p className="text-[10px] text-muted-foreground">Selection-rate difference (slice 1 − slice 0): {summary.selection_rate_difference === null ? "unavailable" : `${(summary.selection_rate_difference * 100).toFixed(1)} percentage points`} · threshold {threshold.toFixed(2)} · seed {result.random_state} · {result.test_fraction * 100}% stratified holdout.</p>
+        {frontier && sweep && (
+          <figure className="rounded-lg border border-border bg-card p-2" aria-labelledby="fairness-frontier-caption">
+            <svg viewBox="0 0 520 220" className="mx-auto w-full" role="img" aria-label="Equal-opportunity gap and overall accuracy across decision thresholds 0 to 1 on this holdout.">
+              <title>Threshold frontier: equal-opportunity gap versus overall accuracy</title>
+              <desc>Blue line: TPR difference between slices across thresholds. Amber dashed line: overall holdout accuracy across thresholds. Vertical line: current slider threshold. The frontier is descriptive on this holdout; picking a threshold from it is optimistic.</desc>
+              <rect width={520} height={220} fill="var(--background)" />
+              {[-1, -0.5, 0, 0.5, 1].map((tick) => {
+                const y = 100 - tick * 80;
+                return <g key={tick}><line x1={44} x2={500} y1={y} y2={y} stroke="currentColor" strokeOpacity={tick === 0 ? 0.35 : 0.12} /><text x={38} y={y + 4} textAnchor="end" className="fill-current text-muted-foreground text-[8px]">{tick.toFixed(1)}</text></g>;
+              })}
+              <polyline
+                points={sweep.map((p) => `${(44 + p.threshold * 456).toFixed(1)},${(100 - (p.equal_opportunity_gap ?? 0) * 80).toFixed(1)}`).join(" ")}
+                fill="none" stroke="var(--data-blue)" strokeWidth="2.5"
+              />
+              <polyline
+                points={sweep.map((p) => `${(44 + p.threshold * 456).toFixed(1)},${(180 - p.overall_accuracy * 160).toFixed(1)}`).join(" ")}
+                fill="none" stroke="var(--data-amber)" strokeWidth="2" strokeDasharray="5 3"
+              />
+              <line x1={44 + threshold * 456} x2={44 + threshold * 456} y1={20} y2={180} stroke="currentColor" strokeOpacity="0.5" strokeDasharray="3 3" />
+              {frontier.best_equal_opportunity && (
+                <circle cx={44 + frontier.best_equal_opportunity.threshold * 456} cy={100 - (frontier.best_equal_opportunity.equal_opportunity_gap ?? 0) * 80} r="4" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1.5"><title>{`Smallest |EO gap| within accuracy tolerance at threshold ${frontier.best_equal_opportunity.threshold.toFixed(2)}`}</title></circle>
+              )}
+              <text x={500} y={208} textAnchor="end" className="fill-current text-muted-foreground text-[8px]">threshold →</text>
+            </svg>
+            <figcaption id="fairness-frontier-caption" className="mt-1 text-center text-[10px] text-muted-foreground">
+              Threshold frontier on this holdout: blue = equal-opportunity gap (TPR slice1 − slice0), amber dashed = overall accuracy (right-hand scale 0–1 mapped onto the same plot height), vertical = current slider threshold.
+              {frontier.best_equal_opportunity ? ` Smallest |gap| within ${Math.round(frontier.accuracy_tolerance * 100)}% of max accuracy occurs at threshold ${frontier.best_equal_opportunity.threshold.toFixed(2)} (gap ${(frontier.best_equal_opportunity.equal_opportunity_gap ?? 0) >= 0 ? "+" : ""}${(frontier.best_equal_opportunity.equal_opportunity_gap ?? 0).toFixed(3)}, accuracy ${frontier.best_equal_opportunity.overall_accuracy.toFixed(3)}).` : " No threshold in the sweep has a defined gap for both slices."}
+              {" "}AUC by slice: {frontier.auc_by_group.map((v, i) => `G${i} ${v === null ? "unavailable" : v.toFixed(3)}`).join(" · ")}. Selecting a threshold from this same holdout is optimistic — treat the frontier as a descriptive tradeoff, not a chosen operating point.
+            </figcaption>
+          </figure>
+        )}
+
+        <p className="text-[10px] text-muted-foreground">Selection-rate difference (slice 1 - slice 0): {summary.selection_rate_difference === null ? "unavailable" : `${(summary.selection_rate_difference * 100).toFixed(1)} percentage points`} · threshold {threshold.toFixed(2)} · seed {result.random_state} · {result.test_fraction * 100}% stratified holdout.</p>
         <ul className="list-disc space-y-1 pl-4 text-[10px] text-muted-foreground">{result.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul>
         <p className="text-[10px] text-muted-foreground">Computed locally with shared Python and the existing classifier factory. Runtime: Pyodide {provenance?.pyodide_version ?? "loading"}, Python {provenance?.python_version ?? "loading"}, scikit-learn {provenance?.scikit_learn_version ?? "loading"}. Core wheel SHA-256: {provenance?.ml_core_sha256 ?? "unavailable"}.</p>
       </>}

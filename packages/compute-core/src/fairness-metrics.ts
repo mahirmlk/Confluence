@@ -93,3 +93,101 @@ export function summarizeFairnessHoldout(
     selection_rate_difference: left === null || right === null ? null : right - left,
   };
 }
+
+export interface FairnessSweepPoint {
+  threshold: number;
+  /** Per-group TPR (group 0, group 1); null when a group has no actual positives. */
+  true_positive_rates: [number | null, number | null];
+  equal_opportunity_gap: number | null;
+  selection_gap: number | null;
+  overall_accuracy: number;
+}
+
+/**
+ * Sweep the decision threshold over measured holdout scores. Each
+ * point recomputes group rates with summarizeFairnessHoldout, so the
+ * frontier is exactly consistent with the per-threshold table.
+ */
+export function sweepFairnessThresholds(
+  rows: FairnessHoldoutScore[],
+  thresholds: readonly number[] = Array.from({ length: 21 }, (_, i) => i / 20),
+): FairnessSweepPoint[] {
+  return thresholds.map((threshold) => {
+    const summary = summarizeFairnessHoldout(rows, threshold);
+    const tpr0 = summary.groups[0].true_positive_rate.value;
+    const tpr1 = summary.groups[1].true_positive_rate.value;
+    const correct = summary.groups[0].true_positive + summary.groups[0].true_negative
+      + summary.groups[1].true_positive + summary.groups[1].true_negative;
+    return {
+      threshold,
+      true_positive_rates: [tpr0, tpr1],
+      equal_opportunity_gap: tpr0 === null || tpr1 === null ? null : tpr1 - tpr0,
+      selection_gap: summary.selection_rate_difference,
+      overall_accuracy: rows.length === 0 ? 0 : correct / rows.length,
+    };
+  });
+}
+
+/**
+ * Mann-Whitney AUC for one group from its holdout scores, with average
+ * ranks for tied scores. Null when the group lacks either class.
+ */
+export function groupedAuc(rows: FairnessHoldoutScore[], groupCode: 0 | 1): number | null {
+  const selected = rows.filter((row) => row.group_code === groupCode);
+  const positives = selected.filter((row) => row.is_positive).length;
+  const negatives = selected.length - positives;
+  if (positives === 0 || negatives === 0) return null;
+  const sorted = [...selected].sort((a, b) => a.probability - b.probability);
+  let rankSumPositives = 0;
+  for (let i = 0; i < sorted.length;) {
+    let j = i;
+    while (j < sorted.length && sorted[j].probability === sorted[i].probability) j += 1;
+    const averageRank = (i + 1 + j) / 2;
+    for (let k = i; k < j; k += 1) {
+      if (sorted[k].is_positive) rankSumPositives += averageRank;
+    }
+    i = j;
+  }
+  return (rankSumPositives - (positives * (positives + 1)) / 2) / (positives * negatives);
+}
+
+export interface FairnessFrontierSummary {
+  auc_by_group: [number | null, number | null];
+  at_default: FairnessSweepPoint;
+  /** Smallest |EO gap| threshold whose accuracy stays within tolerance of the sweep maximum. */
+  best_equal_opportunity: FairnessSweepPoint | null;
+  accuracy_tolerance: number;
+}
+
+/**
+ * Exploratory frontier summary over the default 0.05 threshold grid.
+ * "Best" means smallest absolute equal-opportunity gap among points
+ * whose overall accuracy is within `accuracyTolerance` of the sweep's
+ * maximum accuracy — a descriptive tradeoff readout on this holdout,
+ * not a recommended operating point (selecting on the holdout itself
+ * is optimistic; the UI labels it as such).
+ */
+export function summarizeFairnessFrontier(
+  rows: FairnessHoldoutScore[],
+  accuracyTolerance = 0.05,
+): FairnessFrontierSummary {
+  const sweep = sweepFairnessThresholds(rows);
+  const atDefault = sweep.find((point) => point.threshold === 0.5)
+    ?? sweep[sweep.length - 1] as FairnessSweepPoint;
+  const maxAccuracy = Math.max(...sweep.map((point) => point.overall_accuracy), 0);
+  let best: FairnessSweepPoint | null = null;
+  for (const point of sweep) {
+    const gap = point.equal_opportunity_gap;
+    if (gap === null) continue;
+    if (point.overall_accuracy < maxAccuracy - accuracyTolerance) continue;
+    if (best === null || Math.abs(gap) < Math.abs(best.equal_opportunity_gap as number)) {
+      best = point;
+    }
+  }
+  return {
+    auc_by_group: [groupedAuc(rows, 0), groupedAuc(rows, 1)],
+    at_default: atDefault,
+    best_equal_opportunity: best,
+    accuracy_tolerance: accuracyTolerance,
+  };
+}
