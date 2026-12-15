@@ -29,6 +29,7 @@ import { ImbalancePanel } from "@/components/metrics/ImbalancePanel";
 import { AnomalyPanel } from "@/components/metrics/AnomalyPanel";
 import { ActiveLearningPanel } from "@/components/metrics/ActiveLearningPanel";
 import { ShapleyPanel } from "@/components/metrics/ShapleyPanel";
+import { MulticlassShapleyPanel } from "@/components/metrics/MulticlassShapleyPanel";
 import { FittedCalibrationPanel } from "@/components/metrics/FittedCalibrationPanel";
 import { MulticlassCalibrationPanel } from "@/components/metrics/MulticlassCalibrationPanel";
 import { HyperparameterSearchPanel } from "@/components/metrics/HyperparameterSearchPanel";
@@ -89,7 +90,7 @@ import {
 } from "@confluence/api-core/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@confluence/app-core/config";
-import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -106,7 +107,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
   if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
@@ -312,6 +313,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [shapleyLoading, setShapleyLoading] = useState(false);
   const [shapleyError, setShapleyError] = useState("");
   const [shapleyProgress, setShapleyProgress] = useState("");
+  const [multiclassShapleyResult, setMulticlassShapleyResult] = useState<MulticlassShapleyResult | null>(null);
+  const [multiclassShapleyProvenance, setMulticlassShapleyProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [multiclassShapleySampleIndex, setMulticlassShapleySampleIndex] = useState(0);
+  const [multiclassShapleyBackgroundSize, setMulticlassShapleyBackgroundSize] = useState(16);
+  const [multiclassShapleyLoading, setMulticlassShapleyLoading] = useState(false);
+  const [multiclassShapleyError, setMulticlassShapleyError] = useState("");
+  const [multiclassShapleyProgress, setMulticlassShapleyProgress] = useState("");
   const [fittedCalibrationResult, setFittedCalibrationResult] = useState<FittedCalibrationResult | null>(null);
   const [fittedCalibrationProvenance, setFittedCalibrationProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [fittedCalibrationMethod, setFittedCalibrationMethod] = useState<LocalFittedCalibrationRequest["method"]>("sigmoid");
@@ -399,6 +407,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const activeLearningGenerationRef = useRef(0);
   const shapleyRequestRef = useRef<number | string | null>(null);
   const shapleyGenerationRef = useRef(0);
+  const multiclassShapleyRequestRef = useRef<number | string | null>(null);
+  const multiclassShapleyGenerationRef = useRef(0);
   const fittedCalibrationRequestRef = useRef<number | string | null>(null);
   const fittedCalibrationGenerationRef = useRef(0);
   const multiclassCalibrationRequestRef = useRef<number | string | null>(null);
@@ -3111,6 +3121,73 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setShapleyProgress("Local SHAP attributions canceled.");
   }, [cancelLocalRequest]);
 
+  const fetchLocalMulticlassShapley = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setMulticlassShapleyError("Multiclass SHAP diagnostics currently support the seeded multiclass synthetic fixtures (blobs-3class, blobs-4class). Binary fixtures use SHAP above; mapped CSV is not eligible yet.");
+      setActivePanel("multiclass-shapley");
+      return;
+    }
+    if (guestRunConfig.n_samples < 120) {
+      setMulticlassShapleyError("Multiclass SHAP diagnostics need at least 120 samples for a train/holdout split. Increase the sample count and rerun locally.");
+      setActivePanel("multiclass-shapley");
+      return;
+    }
+    const generation = ++multiclassShapleyGenerationRef.current;
+    setMulticlassShapleyResult(null);
+    setMulticlassShapleyProvenance(null);
+    setMulticlassShapleyError("");
+    setMulticlassShapleyProgress("Starting local multiclass SHAP attributions…");
+    setMulticlassShapleyLoading(true);
+    setActivePanel("multiclass-shapley");
+    let requestId: number | string | null = null;
+    try {
+      const localHyperparameters: Record<string, number> = Object.fromEntries(
+        Object.entries(guestRunConfig.hyperparameters)
+          .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+      );
+      const request: LocalMulticlassShapleyRequest = {
+        operation: "multiclass-shapley",
+        algorithm: guestRunConfig.algorithm as LocalMulticlassShapleyRequest["algorithm"],
+        dataset_name: guestRunConfig.dataset_name as LocalMulticlassShapleyRequest["dataset_name"],
+        hyperparameters: localHyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        sample_index: multiclassShapleySampleIndex,
+        background_size: multiclassShapleyBackgroundSize,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<MulticlassShapleyResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === multiclassShapleyGenerationRef.current) setMulticlassShapleyProgress(message);
+      });
+      requestId = run.requestId;
+      multiclassShapleyRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === multiclassShapleyGenerationRef.current) {
+        setMulticlassShapleyResult(output.result);
+        setMulticlassShapleyProvenance(output.provenance);
+        setMulticlassShapleyProgress("Local multiclass SHAP attributions completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === multiclassShapleyGenerationRef.current) {
+        setMulticlassShapleyError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || multiclassShapleyRequestRef.current === requestId) {
+        multiclassShapleyRequestRef.current = null;
+        if (generation === multiclassShapleyGenerationRef.current) setMulticlassShapleyLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, multiclassShapleySampleIndex, multiclassShapleyBackgroundSize, runCataloguedLocal]);
+
+  const cancelLocalMulticlassShapley = useCallback(() => {
+    multiclassShapleyGenerationRef.current++;
+    if (multiclassShapleyRequestRef.current !== null) cancelLocalRequest(multiclassShapleyRequestRef.current);
+    multiclassShapleyRequestRef.current = null;
+    setMulticlassShapleyLoading(false);
+    setMulticlassShapleyProgress("Local multiclass SHAP attributions canceled.");
+  }, [cancelLocalRequest]);
+
   const fetchLocalFittedCalibration = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
     if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) {
@@ -4060,6 +4137,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalShapley} aria-expanded={activePanel === "shapley"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute exact interventional Shapley attributions for one holdout sample locally">
               SHAP
             </button>
+            <button onClick={fetchLocalMulticlassShapley} aria-expanded={activePanel === "multiclass-shapley"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Compute exact per-class interventional Shapley attributions for one multiclass holdout sample locally">
+              Multiclass SHAP
+            </button>
             <button onClick={fetchLocalFittedCalibration} aria-expanded={activePanel === "fitted-calibration"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Fit Platt or isotonic calibration on a separate split and compare raw versus fitted probabilities on the untouched test split locally">
               Fitted calibration
             </button>
@@ -4465,6 +4545,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "shapley" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <ShapleyPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={shapleyResult} provenance={shapleyProvenance} sampleIndex={shapleySampleIndex} backgroundSize={shapleyBackgroundSize} loading={shapleyLoading} error={shapleyError} progress={shapleyProgress} onSampleIndexChange={setShapleySampleIndex} onBackgroundSizeChange={setShapleyBackgroundSize} onRun={fetchLocalShapley} onCancel={cancelLocalShapley} />}
               {activePanel === "shapley" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local SHAP diagnostics currently support the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
               {activePanel === "shapley" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before computing SHAP attributions.</p>}
+              {activePanel === "multiclass-shapley" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name) && <MulticlassShapleyPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={multiclassShapleyResult} provenance={multiclassShapleyProvenance} sampleIndex={multiclassShapleySampleIndex} backgroundSize={multiclassShapleyBackgroundSize} loading={multiclassShapleyLoading} error={multiclassShapleyError} progress={multiclassShapleyProgress} onSampleIndexChange={setMulticlassShapleySampleIndex} onBackgroundSizeChange={setMulticlassShapleyBackgroundSize} onRun={fetchLocalMulticlassShapley} onCancel={cancelLocalMulticlassShapley} />}
+              {activePanel === "multiclass-shapley" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local multiclass SHAP diagnostics currently support the seeded multiclass synthetic fixtures (blobs-3class, blobs-4class). Binary fixtures use SHAP above; mapped CSV is not eligible yet.</p>}
+              {activePanel === "multiclass-shapley" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported multiclass classification locally before computing per-class SHAP attributions.</p>}
               {activePanel === "fitted-calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name) && <FittedCalibrationPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={fittedCalibrationResult} provenance={fittedCalibrationProvenance} method={fittedCalibrationMethod} nBins={fittedCalibrationBins} loading={fittedCalibrationLoading} error={fittedCalibrationError} progress={fittedCalibrationProgress} onMethodChange={setFittedCalibrationMethod} onNBinsChange={setFittedCalibrationBins} onRun={fetchLocalFittedCalibration} onCancel={cancelLocalFittedCalibration} />}
               {activePanel === "fitted-calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalBinarySyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local fitted calibration currently supports the seven seeded binary synthetic fixtures. Mapped CSV and multiclass sources are not eligible yet.</p>}
               {activePanel === "fitted-calibration" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before fitting calibration.</p>}
