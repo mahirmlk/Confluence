@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8").replace(/\r\n/gu, "\n");
+
+test("multiclass temperature calibration is wired kernel -> validator -> worker -> client -> panel -> page", () => {
+  const kernel = read("packages/ml-core/src/confluence_ml/algorithms/multiclass_calibration.py");
+  assert.match(kernel, /held_out_multiclass_temperature_calibration/u);
+  assert.match(kernel, /golden-section|Golden-section/u);
+  assert.match(kernel, /macro_ovr_ece/u);
+  assert.match(kernel, /at least three classes/u);
+  assert.match(kernel, /pseudo-logits/u);
+
+  const validator = read("packages/module-registry/classical-ml-workspace-validator.cjs");
+  assert.match(validator, /"multiclass-temperature-calibration"/u);
+  assert.match(validator, /classCount < 3/u);
+  assert.match(validator, /60\/20\/20 train\/calibration\/test splits/u);
+
+  const worker = read("frontend/public/workers/ml-core.worker.js");
+  assert.match(worker, /request\.operation === "multiclass-temperature-calibration"/u);
+  assert.match(worker, /held_out_multiclass_temperature_calibration/u);
+  assert.match(worker, /CORE_WHEEL_SHA256 = "45ee3b948a00ad6ee803c4e7cb0b1b06e253a87298949de861dc7106bf4c298f"/u);
+  assert.match(worker, /\/ml-core\/v0\.1\.73\//u);
+
+  const client = read("packages/compute-core/src/local-ml.ts");
+  assert.match(client, /operation: "multiclass-temperature-calibration"/u);
+  assert.match(client, /runMulticlassTemperatureCalibration/u);
+  assert.match(client, /MulticlassTemperatureCalibrationResult/u);
+
+  const panel = read("frontend/src/components/metrics/MulticlassCalibrationPanel.tsx");
+  assert.match(panel, /Temperature scaling cannot change the argmax/u);
+  assert.match(panel, /macro_ovr_ece/u);
+  assert.match(panel, /calibration_nll_raw/u);
+
+  const page = read("frontend/src/app/app/page.tsx");
+  assert.match(page, /MulticlassCalibrationPanel/u);
+  assert.match(page, /Multiclass calibration/u);
+  assert.match(page, /isLocalMulticlassSyntheticClassificationDataset/u);
+  assert.match(page, /fetchLocalMulticlassTemperatureCalibration/u);
+
+  const pyproject = read("packages/ml-core/pyproject.toml");
+  assert.match(pyproject, /version = "0\.1\.73"/u);
+  const resultCache = read("packages/compute-core/src/local-result-cache.ts");
+  assert.match(resultCache, /worker-ml-core-0\.1\.73-r1/u);
+});
