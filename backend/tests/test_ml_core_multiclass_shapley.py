@@ -71,6 +71,26 @@ def test_decision_function_semantics_without_proba():
         assert total == pytest.approx(result["sample_outputs"][c], abs=1e-9)
 
 
+def test_uploaded_pipeline_scaler_path():
+    # Mapped-CSV route: scaling inside a Pipeline fits on train rows only
+    # (kernel splits first), so raw-magnitude CSV features still attribute.
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    X, y = generate_builtin_dataset("blobs-3class", n_samples=400, noise=1.0)
+    X_big = (np.asarray(X, dtype=float) * 100.0) + 500.0
+    estimator = Pipeline([("scale", StandardScaler()), ("classifier", build_autopsy_classifier("logistic-regression", {"C": 1.0}))])
+    result = held_out_multiclass_shapley_attribution(
+        estimator, X_big, y, ["Feature 1", "Feature 2"],
+        sample_index=0, background_size=8, random_state=42,
+    )
+    assert result["classes"] == [0, 1, 2]
+    for c in range(3):
+        total = result["base_values"][c] + sum(r["shapley_value"] for r in result["per_class_contributions"][c])
+        assert total == pytest.approx(result["sample_outputs"][c], abs=1e-9)
+        assert abs(result["efficiency_residuals"][c]) < 1e-9
+
+
 def test_validation_rejects_binary_and_out_of_range():
     X, y = generate_builtin_dataset("blobs", n_samples=300, noise=1.0)
     with pytest.raises(ValueError, match="at least three classes"):
