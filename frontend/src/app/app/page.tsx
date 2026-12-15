@@ -92,7 +92,7 @@ import {
 } from "@confluence/api-core/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@confluence/app-core/config";
-import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type MulticlassCounterfactualResult, type LocalMulticlassCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type MulticlassCounterfactualResult, type LocalMulticlassCounterfactualRequest, type LocalUploadedMulticlassTemperatureCalibrationRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRegressionLearningCurveResponse, type LocalRegressionCrossValidationResponse, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -109,7 +109,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "multiclass-counterfactual" | "partial-dependence" | "multiclass-partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "multiclass-counterfactual" | "partial-dependence" | "multiclass-partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "uploaded-multiclass-temperature-calibration" | "hyperparameter-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
   if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
@@ -348,6 +348,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [multiclassCalibrationLoading, setMulticlassCalibrationLoading] = useState(false);
   const [multiclassCalibrationError, setMulticlassCalibrationError] = useState("");
   const [multiclassCalibrationProgress, setMulticlassCalibrationProgress] = useState("");
+  const [uploadedMulticlassResult, setUploadedMulticlassResult] = useState<MulticlassTemperatureCalibrationResult | null>(null);
+  const [uploadedMulticlassProvenance, setUploadedMulticlassProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [uploadedMulticlassBins, setUploadedMulticlassBins] = useState(10);
+  const [uploadedMulticlassLoading, setUploadedMulticlassLoading] = useState(false);
+  const [uploadedMulticlassError, setUploadedMulticlassError] = useState("");
+  const [uploadedMulticlassProgress, setUploadedMulticlassProgress] = useState("");
   const [hyperparameterSearchResult, setHyperparameterSearchResult] = useState<HyperparameterSearchResult | null>(null);
   const [hyperparameterSearchProvenance, setHyperparameterSearchProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [hyperparameterParamName, setHyperparameterParamName] = useState("C");
@@ -432,6 +438,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const fittedCalibrationGenerationRef = useRef(0);
   const multiclassCalibrationRequestRef = useRef<number | string | null>(null);
   const multiclassCalibrationGenerationRef = useRef(0);
+  const uploadedMulticlassRequestRef = useRef<number | string | null>(null);
+  const uploadedMulticlassGenerationRef = useRef(0);
   const hyperparameterSearchRequestRef = useRef<number | string | null>(null);
   const hyperparameterSearchGenerationRef = useRef(0);
   const calibrationRequestRef = useRef<number | string | null>(null);
@@ -1376,6 +1384,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       cancelLocalRequest(multiclassCounterfactualRequestRef.current);
       multiclassCounterfactualRequestRef.current = null;
     }
+    uploadedMulticlassGenerationRef.current++;
+    if (uploadedMulticlassRequestRef.current !== null) {
+      cancelLocalRequest(uploadedMulticlassRequestRef.current);
+      uploadedMulticlassRequestRef.current = null;
+    }
     partialDependenceGenerationRef.current++;
     if (partialDependenceRequestRef.current !== null) {
       cancelLocalRequest(partialDependenceRequestRef.current);
@@ -1454,6 +1467,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setMulticlassCounterfactualProvenance(null);
     setMulticlassCounterfactualError("");
     setMulticlassCounterfactualProgress("");
+    setUploadedMulticlassResult(null);
+    setUploadedMulticlassProvenance(null);
+    setUploadedMulticlassError("");
+    setUploadedMulticlassProgress("");
     setPartialDependenceResult(null);
     setPartialDependenceProvenance(null);
     setPartialDependenceError("");
@@ -3491,6 +3508,91 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setMulticlassCalibrationProgress("Local multiclass temperature calibration canceled.");
   }, [cancelLocalRequest]);
 
+  const fetchLocalUploadedMulticlassTemperatureCalibration = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    const uploadedCsv = guestRunConfig.dataset_name === "uploaded-csv"
+      && localCsvInput
+      && localCsvInput.sha256 === guestRunConfig.source_sha256
+      && localCsvInput.targetName === guestRunConfig.target_name
+      && JSON.stringify(localCsvInput.featureNames) === JSON.stringify(guestRunConfig.feature_names)
+      && JSON.stringify(localCsvInput.classNames) === JSON.stringify(guestRunConfig.class_names)
+      && localCsvInput.sourceRowCount === guestRunConfig.source_row_count
+      && localCsvInput.excludedRows === guestRunConfig.excluded_row_count
+      && localCsvInput.X.length === guestRunConfig.n_samples
+      ? localCsvInput
+      : null;
+    if (!uploadedCsv) {
+      setUploadedMulticlassError("Mapped-CSV multiclass calibration needs the original mapped CSV (matching sha, target, features, classes, and row counts). Re-select the file and mapping, then rerun locally.");
+      setActivePanel("uploaded-multiclass-temperature-calibration");
+      return;
+    }
+    if (uploadedCsv.classNames.length < 3) {
+      setUploadedMulticlassError("Multiclass temperature calibration needs a mapped target with at least three classes. Binary mapped CSV uses fitted calibration / reliability diagnostics instead.");
+      setActivePanel("uploaded-multiclass-temperature-calibration");
+      return;
+    }
+    if (uploadedCsv.X.length < 150) {
+      setUploadedMulticlassError("Mapped-CSV multiclass temperature calibration needs at least 150 complete rows for 60/20/20 train/calibration/test splits. Add rows and rerun locally.");
+      setActivePanel("uploaded-multiclass-temperature-calibration");
+      return;
+    }
+    const generation = ++uploadedMulticlassGenerationRef.current;
+    setUploadedMulticlassResult(null);
+    setUploadedMulticlassProvenance(null);
+    setUploadedMulticlassError("");
+    setUploadedMulticlassProgress("Starting mapped-CSV multiclass temperature calibration…");
+    setUploadedMulticlassLoading(true);
+    setActivePanel("uploaded-multiclass-temperature-calibration");
+    let requestId: number | string | null = null;
+    try {
+      const localHyperparameters: Record<string, number> = Object.fromEntries(
+        Object.entries(guestRunConfig.hyperparameters)
+          .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+      );
+      const request: LocalUploadedMulticlassTemperatureCalibrationRequest = {
+        operation: "uploaded-multiclass-temperature-calibration",
+        algorithm: guestRunConfig.algorithm as LocalUploadedMulticlassTemperatureCalibrationRequest["algorithm"],
+        hyperparameters: localHyperparameters,
+        X: uploadedCsv.X,
+        y: uploadedCsv.y,
+        feature_names: uploadedCsv.featureNames,
+        class_names: uploadedCsv.classNames,
+        source_sha256: uploadedCsv.sha256,
+        row_ids: uploadedCsv.rowIds,
+        n_bins: uploadedMulticlassBins,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<MulticlassTemperatureCalibrationResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === uploadedMulticlassGenerationRef.current) setUploadedMulticlassProgress(message);
+      });
+      requestId = run.requestId;
+      uploadedMulticlassRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === uploadedMulticlassGenerationRef.current) {
+        setUploadedMulticlassResult(output.result);
+        setUploadedMulticlassProvenance(output.provenance);
+        setUploadedMulticlassProgress("Local mapped-CSV multiclass temperature calibration completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === uploadedMulticlassGenerationRef.current) {
+        setUploadedMulticlassError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || uploadedMulticlassRequestRef.current === requestId) {
+        uploadedMulticlassRequestRef.current = null;
+        if (generation === uploadedMulticlassGenerationRef.current) setUploadedMulticlassLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localCsvInput, uploadedMulticlassBins, runCataloguedLocal]);
+
+  const cancelLocalUploadedMulticlassTemperatureCalibration = useCallback(() => {
+    uploadedMulticlassGenerationRef.current++;
+    if (uploadedMulticlassRequestRef.current !== null) cancelLocalRequest(uploadedMulticlassRequestRef.current);
+    uploadedMulticlassRequestRef.current = null;
+    setUploadedMulticlassLoading(false);
+    setUploadedMulticlassProgress("Local mapped-CSV multiclass temperature calibration canceled.");
+  }, [cancelLocalRequest]);
+
   const fetchLocalHyperparameterSearch = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
     const tunableParams = [...(localClassifierParameterKeys(guestRunConfig.algorithm) ?? [])];
@@ -4322,6 +4424,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalMulticlassTemperatureCalibration} aria-expanded={activePanel === "multiclass-temperature-calibration"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Fit a temperature on a separate calibration split for multiclass probabilities and compare raw versus tempered probabilities on the untouched test split locally">
               Multiclass calibration
             </button>
+            <button onClick={fetchLocalUploadedMulticlassTemperatureCalibration} aria-expanded={activePanel === "uploaded-multiclass-temperature-calibration"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Fit temperature scaling for a mapped multiclass CSV target on a separate calibration split and compare raw versus tempered probabilities locally">
+              Multiclass calibration (CSV)
+            </button>
           </>
         )}
 
@@ -4736,6 +4841,10 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "multiclass-temperature-calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name) && <MulticlassCalibrationPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} result={multiclassCalibrationResult} provenance={multiclassCalibrationProvenance} nBins={multiclassCalibrationBins} loading={multiclassCalibrationLoading} error={multiclassCalibrationError} progress={multiclassCalibrationProgress} onNBinsChange={setMulticlassCalibrationBins} onRun={fetchLocalMulticlassTemperatureCalibration} onCancel={cancelLocalMulticlassTemperatureCalibration} />}
               {activePanel === "multiclass-temperature-calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalMulticlassSyntheticClassificationDataset(guestRunConfig.dataset_name)) && <p className="text-xs text-muted-foreground" role="status">Local multiclass temperature calibration currently supports the seeded multiclass synthetic fixtures (blobs-3class, blobs-4class). Binary fixtures use fitted calibration; mapped CSV is not eligible yet.</p>}
               {activePanel === "multiclass-temperature-calibration" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported multiclass classification locally before fitting temperature calibration.</p>}
+              {activePanel === "uploaded-multiclass-temperature-calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.dataset_name === "uploaded-csv" && (guestRunConfig.class_names?.length ?? 0) >= 3 && <MulticlassCalibrationPanel inputDescription={`Mapped CSV ${guestRunConfig.source_sha256.slice(0, 12)}… · ${guestRunConfig.n_samples} rows · target ${guestRunConfig.target_name} (${guestRunConfig.class_names?.length ?? 0} classes) · training-only scaling inside the pipeline`} result={uploadedMulticlassResult} provenance={uploadedMulticlassProvenance} nBins={uploadedMulticlassBins} loading={uploadedMulticlassLoading} error={uploadedMulticlassError} progress={uploadedMulticlassProgress} onNBinsChange={setUploadedMulticlassBins} onRun={fetchLocalUploadedMulticlassTemperatureCalibration} onCancel={cancelLocalUploadedMulticlassTemperatureCalibration} />}
+              {activePanel === "uploaded-multiclass-temperature-calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.dataset_name === "uploaded-csv" && (guestRunConfig.class_names?.length ?? 0) < 3 && <p className="text-xs text-muted-foreground" role="status">Mapped-CSV multiclass temperature calibration needs a target with at least three classes. Binary mapped CSV uses the reliability/fitted-calibration diagnostics instead.</p>}
+              {activePanel === "uploaded-multiclass-temperature-calibration" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.dataset_name !== "uploaded-csv" && <p className="text-xs text-muted-foreground" role="status">Mapped-CSV multiclass temperature calibration needs a mapped CSV classification run (at least three target classes, at least 150 complete rows, scaling fit on training rows only). Synthetic fixtures use multiclass calibration above.</p>}
+              {activePanel === "uploaded-multiclass-temperature-calibration" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a mapped multiclass CSV classification locally before fitting temperature calibration.</p>}
               {activePanel === "hyperparameter-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <HyperparameterSearchPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} tunableParams={[...(localClassifierParameterKeys(guestRunConfig.algorithm) ?? [])]} paramName={hyperparameterParamName} candidatesText={hyperparameterCandidatesText} scoring={hyperparameterScoring} result={hyperparameterSearchResult} provenance={hyperparameterSearchProvenance} loading={hyperparameterSearchLoading} error={hyperparameterSearchError} progress={hyperparameterSearchProgress} onParamNameChange={setHyperparameterParamName} onCandidatesChange={setHyperparameterCandidatesText} onScoringChange={setHyperparameterScoring} onRun={fetchLocalHyperparameterSearch} onCancel={cancelLocalHyperparameterSearch} />}
               {activePanel === "hyperparameter-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && !isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <p className="text-xs text-muted-foreground" role="status">Local hyperparameter search currently supports the seeded synthetic classification fixtures. Mapped CSV and custom-point sources are not eligible yet.</p>}
               {activePanel === "hyperparameter-search" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before searching hyperparameters.</p>}

@@ -45,5 +45,5 @@ test("multiclass temperature calibration is wired kernel -> validator -> worker 
   const pyproject = read("packages/ml-core/pyproject.toml");
   assert.match(pyproject, /version = "0\.1\.76"/u);
   const resultCache = read("packages/compute-core/src/local-result-cache.ts");
-  assert.match(resultCache, /worker-ml-core-0\.1\.76-r1/u);
+  assert.match(resultCache, /worker-ml-core-0\.1\.76-r2/u);
 });

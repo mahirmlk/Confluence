@@ -799,6 +799,19 @@ export interface LocalUploadedCalibrationRequest {
   n_bins: number;
   random_state: 42;
 }
+export interface LocalUploadedMulticlassTemperatureCalibrationRequest {
+  operation: "uploaded-multiclass-temperature-calibration";
+  algorithm: LocalAutopsyClassifier;
+  hyperparameters: Record<string, number>;
+  X: number[][];
+  y: number[];
+  feature_names: string[];
+  class_names: string[];
+  source_sha256: string;
+  row_ids: string[];
+  n_bins: number;
+  random_state: 42;
+}
 export interface LocalCalibrationBin {
   lower: number;
   upper: number;
@@ -1239,6 +1252,17 @@ export class LocalMlWorkerClient {
 
   runMulticlassTemperatureCalibration(
     request: LocalMulticlassTemperatureCalibrationRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: MulticlassTemperatureCalibrationResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: MulticlassTemperatureCalibrationResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runUploadedMulticlassTemperatureCalibration(
+    request: LocalUploadedMulticlassTemperatureCalibrationRequest,
     onProgress: (message: string) => void,
   ): { requestId: number; promise: Promise<{ result: MulticlassTemperatureCalibrationResult; provenance: LocalRuntimeProvenance }> } {
     const run = this.runRequest(request, onProgress);
