@@ -12,6 +12,7 @@ import { CnnSection, DetectionSection } from "./CnnSection";
 import { GradCamSection } from "./GradCamSection";
 import { SegmentationSection } from "./SegmentationSection";
 import { VitSection } from "./VitSection";
+import { TrainedVitSection } from "./TrainedVitSection";
 import { MultimodalSection } from "./MultimodalSection";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import {
@@ -491,6 +492,7 @@ export default function VisionLab() {
       <DetectionSection />
       <SegmentationSection />
       <VitSection />
+      <TrainedVitSection />
       <MultimodalSection />
 
       <section className="card" aria-labelledby="limitations-title" style={{ marginTop: "1rem" }}>
@@ -499,7 +501,7 @@ export default function VisionLab() {
         <ul>
           <li>2D correlation is used: the kernel is applied as written, without flipping. Some libraries call this convolution; the convention is shown explicitly.</li>
           <li>Only grayscale valid-padding convolution, stride, dilation, ReLU, non-overlapping max pooling, binary thresholding and 4-connected components are implemented in the classical section above.</li>
-          <li>The CNN and segmentation sections below train small learned networks on seeded synthetic shapes with measured feature maps, occlusion sensitivity, localization maps, and validation IoU/Dice; the detection section isolates IoU/NMS geometry on an authored fixture; the ViT section exercises untrained patch-embedding/attention mechanics only; the multimodal section retrieves by authored feature alignment, not a trained dual encoder. No pretrained model or real-world image support is implied.</li>
+          <li>The CNN and segmentation sections below train small learned networks on seeded synthetic shapes with measured feature maps, occlusion sensitivity, localization maps, and validation IoU/Dice; the detection section isolates IoU/NMS geometry on an authored fixture; the first ViT section exercises untrained patch-embedding/attention mechanics, while the trained-ViT section trains a small transformer from scratch in-browser on the same synthetic fixture with measured CLS attention and held-out accuracy; the multimodal section retrieves by authored feature alignment, not a trained dual encoder. No pretrained model or real-world image support is implied.</li>
           <li>Color heatmaps have exact values and accessible text labels; selecting a response links it to the source patch. The textual tables remain available when color or motion is unavailable.</li>
         </ul>
       </section>
