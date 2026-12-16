@@ -9,6 +9,7 @@ import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ExperimentEvent, JavaScriptRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { CnnSection, DetectionSection } from "./CnnSection";
+import { ImageUploadSection } from "./ImageUploadSection";
 import { GradCamSection } from "./GradCamSection";
 import { SegmentationSection } from "./SegmentationSection";
 import { VitSection } from "./VitSection";
@@ -374,7 +375,7 @@ export default function VisionLab() {
       <p className="intro">Choose a small image kernel, follow its dot product over the pixel grid, then threshold the same image into a mask and measure the result against known labels. This is image processing on a synthetic fixture, not a trained CNN or model prediction.</p>
       <p className="small" role="status">{computeStatus} · provenance: {provenance?.engine ?? "unavailable"}, {provenance?.algorithm ?? "unavailable"}{completedRun ? ` · run ${completedRun.runId} · completed ${completedRun.completedAt}` : ""}.</p>
       {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
-      <div className="provenance"><strong>Data source:</strong> generated in code as a 9×9 grayscale image. Background = 12, dim 5×5 halo = 96, bright 3×3 object = 210; ground truth marks only the bright 3×3 region. No upload, camera, external asset, model, or network request is used.</div>
+      <div className="provenance"><strong>Data source:</strong> generated in code as a 9×9 grayscale image. Background = 12, dim 5×5 halo = 96, bright 3×3 object = 210; ground truth marks only the bright 3×3 region. This fixed fixture uses no upload, camera, external asset, model, or network request; the separate image-upload section below handles user files locally with explicit consent.</div>
       {completedRun?.requestKey === attemptKey && preview && provenance && <section aria-label="Save this vision run" className="provenance">
         <p className="small">Saving stores the fixed fixture’s pixel maps and this kernel, stride, and threshold result only in this browser&apos;s local workspace. Nothing is uploaded.</p>
         <button className="action" type="button" onClick={exportPython}>Export Python</button>
@@ -487,6 +488,7 @@ export default function VisionLab() {
         {activeComponent && <p className="small">Largest component’s half-open bounds are x=[{activeComponent.xMin}, {activeComponent.xMaxExclusive}), y=[{activeComponent.yMin}, {activeComponent.yMaxExclusive}). Bounds use pixel-edge coordinates; area is the exact number of foreground pixels.</p>}
       </section>
 
+      <ImageUploadSection />
       <CnnSection />
       <GradCamSection />
       <DetectionSection />
@@ -501,7 +503,7 @@ export default function VisionLab() {
         <ul>
           <li>2D correlation is used: the kernel is applied as written, without flipping. Some libraries call this convolution; the convention is shown explicitly.</li>
           <li>Only grayscale valid-padding convolution, stride, dilation, ReLU, non-overlapping max pooling, binary thresholding and 4-connected components are implemented in the classical section above.</li>
-          <li>The CNN and segmentation sections below train small learned networks on seeded synthetic shapes with measured feature maps, occlusion sensitivity, localization maps, and validation IoU/Dice; the detection section isolates IoU/NMS geometry on an authored fixture; the first ViT section exercises untrained patch-embedding/attention mechanics, while the trained-ViT section trains a small transformer from scratch in-browser on the same synthetic fixture with measured CLS attention and held-out accuracy; the multimodal section retrieves by authored feature alignment, not a trained dual encoder. No pretrained model or real-world image support is implied.</li>
+          <li>The image-upload section accepts only constrained local PNG/JPEG/WebP files, validates signatures and dimensions before decoding, reports metadata marker types without reading values, and re-encodes the preview from decoded pixels so EXIF/XMP/ICC/text metadata is stripped; it demonstrates preprocessing only, with no inference. The CNN and segmentation sections below train small learned networks on seeded synthetic shapes with measured feature maps, occlusion sensitivity, localization maps, and validation IoU/Dice; the detection section isolates IoU/NMS geometry on an authored fixture; the first ViT section exercises untrained patch-embedding/attention mechanics, while the trained-ViT section trains a small transformer from scratch in-browser on the same synthetic fixture with measured CLS attention and held-out accuracy; the multimodal section retrieves by authored feature alignment, not a trained dual encoder. No pretrained model inference on uploaded photos is implied.</li>
           <li>Color heatmaps have exact values and accessible text labels; selecting a response links it to the source patch. The textual tables remain available when color or motion is unavailable.</li>
         </ul>
       </section>
