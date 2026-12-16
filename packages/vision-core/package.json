@@ -6,6 +6,7 @@
   "description": "Vision primitives: grayscale image ops, bounding-box IoU/NMS/detection evaluation, ViT patch mechanics, and authored-feature multimodal retrieval.",
   "exports": {
     "./image-ops": "./src/image-ops.ts",
+    "./image-upload-core": "./src/image-upload-core.ts",
     "./detection-core": "./src/detection-core.mjs",
     "./vit-core": "./src/vit-core.mjs",
     "./multimodal-core": "./src/multimodal-core.mjs"
