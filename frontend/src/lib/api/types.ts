@@ -869,6 +869,17 @@ export interface components {
             /** Confusion Matrix */
             confusion_matrix: number[][];
         };
+        /** AutopsyCase */
+        AutopsyCase: {
+            /** Sample Id */
+            sample_id: number;
+            /** Expected Class */
+            expected_class: number;
+            /** Predicted Class */
+            predicted_class: number;
+            /** Model probabilities when available; null means the estimator did not expose them. */
+            probabilities: components["schemas"]["AutopsyProbability"][] | null;
+        };
         /** AutopsyNeighbor */
         AutopsyNeighbor: {
             /** Sample Id */
@@ -1001,6 +1012,8 @@ export interface components {
             /** Feature Names */
             feature_names: string[];
             metrics: components["schemas"]["AutopsyMetrics"];
+            /** Cases */
+            cases: components["schemas"]["AutopsyCase"][];
             /** Failures */
             failures: components["schemas"]["AutopsyFailure"][];
             /** Failure Count */
@@ -1020,6 +1033,10 @@ export interface components {
             train_size: number;
             /** Test Size */
             test_size: number;
+            /** Train Sample Ids */
+            train_sample_ids: number[];
+            /** Holdout Sample Ids */
+            holdout_sample_ids: number[];
             /** Test Fraction */
             test_fraction: number;
             /** Random State */

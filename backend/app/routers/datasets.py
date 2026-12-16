@@ -287,7 +287,7 @@ def _get_uploaded_dataset(dataset_id: str) -> tuple[np.ndarray, np.ndarray]:
 @router.post("/recommend", response_model=RecommendResponse)
 async def recommend_algorithms(request: RecommendRequest):
     from ..algorithms.datasets import generate_dataset
-    from ..datasets.registry import DatasetRegistry
+    from confluence_ml.algorithms.recommendations import recommend_algorithms as recommend_from_shape
 
     if request.session_id:
         X, y = _get_uploaded_dataset(request.session_id)
@@ -297,75 +297,11 @@ async def recommend_algorithms(request: RecommendRequest):
             n_samples=request.n_samples, noise=request.noise
         )
 
-    n_samples_actual, n_features = X.shape
-    n_classes = len(set(y.tolist()))
     class_counts = np.bincount(y.astype(int))
-    class_balance = class_counts.min() / class_counts.max() if class_counts.max() > 0 else 0
-
-    # Get dataset metadata if available
-    dataset_entry = None
-    if DatasetRegistry.exists(request.dataset_name):
-        dataset_entry = DatasetRegistry.get(request.dataset_name)
-
-    recommendations = []
-    seen = set()
-
-    def add(name, label, reason):
-        if name not in seen:
-            seen.add(name)
-            recommendations.append(AlgorithmRecommendation(
-                name=name, label=label, confidence=None, reason=reason
-            ))
-
-    # Dataset-specific recommendations
-    dataset_tips = {
-        "titanic": ("logistic-regression", "Logistic Regression", "Titanic — sex and class are strong linear predictors"),
-        "penguins": ("knn", "K-Nearest Neighbors", "Penguins — bill/flipper measurements cluster well by neighbor proximity"),
-        "heart-disease": ("random-forest", "Random Forest", "Heart Disease — mixed feature types benefit from ensemble splits"),
-        "adult-income": ("gradient-boosting", "Gradient Boosting", "Adult Income — tabular data with mixed types, boosting excels"),
-        "mushroom": ("decision-tree", "Decision Tree", "Mushroom — categorical features with clear decision rules"),
-        "wine-quality": ("random-forest", "Random Forest", "Wine Quality — chemical features with non-linear interactions"),
-        "iris": ("knn", "K-Nearest Neighbors", "Iris — small, well-separated clusters, KNN is ideal"),
-        "wine": ("random-forest", "Random Forest", "Wine — 3 classes with feature interactions"),
-        "breast-cancer": ("logistic-regression", "Logistic Regression", "Breast Cancer — linearly separable features"),
-        "california-housing": ("random-forest-regressor", "Random Forest Regressor", "Housing — non-linear feature interactions"),
-        "california-housing-kaggle": ("gradient-boosting-regressor", "Gradient Boosting Regressor", "Housing — mixed features, boosting handles well"),
-        "diabetes": ("ridge", "Ridge Regression", "Diabetes — small dataset, regularization can reduce overfitting"),
-        "insurance": ("gradient-boosting-regressor", "Gradient Boosting Regressor", "Insurance — smoker/age interactions need boosting"),
-        "concrete": ("random-forest-regressor", "Random Forest Regressor", "Concrete — non-linear curing age relationship"),
-        "mall-customers": ("kmeans", "K-Means", "Mall Customers — clear income/spending clusters"),
-        "wholesale-customers": ("kmeans", "K-Means", "Wholesale — spending pattern clusters"),
-        "seeds": ("agglomerative", "Agglomerative Clustering", "Seeds — hierarchical structure in measurements"),
-    }
-
-    if request.dataset_name in dataset_tips:
-        name, label, reason = dataset_tips[request.dataset_name]
-        add(name, label, reason)
-
-    # Size-based recommendations
-    if n_samples_actual < 500:
-        add("knn", "K-Nearest Neighbors", "Small dataset — KNN is a simple baseline to compare")
-        add("gaussian-nb", "Gaussian Naive Bayes", "Small dataset — Naive Bayes is a lightweight baseline")
-    elif n_samples_actual < 2000:
-        add("random-forest", "Random Forest", "Medium dataset — an ensemble gives a useful nonlinear comparison")
-        add("rbf-svm", "SVM (RBF Kernel)", "Medium dataset — an RBF kernel can model nonlinear boundaries")
-    else:
-        add("gradient-boosting", "Gradient Boosting", "Large dataset — compare a boosting ensemble under the current runtime budget")
-        add("random-forest", "Random Forest", "Large dataset — compare a bagged tree ensemble under the current runtime budget")
-
-    # Class balance recommendations
-    if class_balance < 0.5:
-        add("random-forest", "Random Forest", "Class imbalance detected — inspect per-class metrics and thresholds")
-
-    # High dimensionality
-    if n_features > 10:
-        add("random-forest", "Random Forest", "Many features — compare an ensemble and inspect supported feature importance")
-
-    # Multi-class
-    if n_classes > 2:
-        add("gradient-boosting", "Gradient Boosting", "Multiple classes — compare a multiclass-capable estimator")
-
-    return RecommendResponse(recommendations=recommendations[:5])
+    recommendations = recommend_from_shape(
+        request.dataset_name, len(X), X.shape[1], class_counts.astype(int).tolist()
+    )
+    return RecommendResponse(recommendations=recommendations)
 
 
 # --- V2 Endpoints ---

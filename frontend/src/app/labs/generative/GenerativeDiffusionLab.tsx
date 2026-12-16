@@ -1,6 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
+import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
+import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
+import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import { LabModeSwitcher, type LabViewMode } from "@/components/labs/LabModeSwitcher";
+import type { JavaScriptRuntimeProvenance } from "@confluence/schemas/worker-contract";
+import { FlowMatchingSection } from "./FlowMatchingSection";
+import { GanSection, VaeSection } from "./VaeGanSections";
+import { GuidanceSection } from "./GuidanceSection";
+import { SamplerSection } from "./SamplerSection";
+import { ImageDiffusionSection } from "./ImageDiffusionSection";
+import { PretrainedReplaySection } from "./PretrainedReplaySection";
 import {
   DEFAULT_MIXTURE,
   posteriorComponentProbabilities,
@@ -8,20 +23,38 @@ import {
   summarize,
   theoreticalMarginal,
   type DiffusionResult,
-} from "./diffusion-core.mjs";
+} from "@confluence/generative-core/diffusion-core";
 import {
   assessSignalRetentionChallenge,
   createDiffusionRunArtifact,
   DEFAULT_DIFFUSION_PRESET,
   SIGNAL_PRESERVATION_PRESET,
   type DiffusionPreset,
-} from "./diffusion-ui.mjs";
+} from "@confluence/generative-core/diffusion-ui";
 
-type WorkerResponse =
-  | { type: "result"; requestId: number; result: DiffusionResult }
-  | { type: "error"; requestId: number; message: string };
+const FORWARD_TEX = "x_t=\\sqrt{\\alpha_t}\\,x_{t-1}+\\sqrt{\\beta_t}\\,\\varepsilon,\\qquad \\varepsilon\\sim\\mathcal{N}(0,1)";
+const MARGINAL_TEX = "x_t=\\sqrt{\\bar{\\alpha}_t}\\,x_0+\\sqrt{1-\\bar{\\alpha}_t}\\,\\varepsilon";
+const POSTERIOR_TEX = "p(k\\mid x_t)\\propto w_k\\,\\mathcal{N}\\!\\left(x_t;\\sqrt{\\bar{\\alpha}_t}\\,m_k,\\;\\bar{\\alpha}_t v_k+1-\\bar{\\alpha}_t\\right)";
+const REVERSE_TEX = "x_{t-1}\\mid x_t,k\\sim\\mathcal{N}(\\mu_{\\mathrm{post}},\\,v_{\\mathrm{post}})";
 
 function HistogramChart({ result, timestep }: { result: DiffusionResult; timestep: number }) {
+  const [activeSeries, setActiveSeries] = useState<string | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const exportFigureSvg = () => {
+    const node = svgRef.current;
+    if (!node) return;
+    const clone = node.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", "760");
+    clone.setAttribute("height", "278");
+    const text = new XMLSerializer().serializeToString(clone);
+    const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "diffusion-histogram.svg";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   const noisy = result.forwardSamplesByT[timestep];
   const series = [
     { label: "Target mixture", color: "#2563eb", values: result.targetValues },
@@ -46,7 +79,7 @@ function HistogramChart({ result, timestep }: { result: DiffusionResult; timeste
   const barWidth = groupWidth / series.length - 1;
   return (
     <figure aria-labelledby="distribution-title" className="min-w-0">
-      <svg viewBox="0 0 760 278" role="img" aria-labelledby="distribution-title distribution-description" className="w-full overflow-visible">
+      <svg ref={svgRef} viewBox="0 0 760 278" role="img" aria-labelledby="distribution-title distribution-description" className="w-full overflow-visible">
         <title id="distribution-title">Target, forward-noised and reverse-generated sample distributions</title>
         <desc id="distribution-description">
           Empirical histogram of {result.sampleCount} samples per series. The x axis is value from minus five to five. Values outside that interval are grouped into edge bins.
@@ -63,7 +96,7 @@ function HistogramChart({ result, timestep }: { result: DiffusionResult; timeste
           const lower = low + (bin / bins) * (high - low);
           const upper = low + ((bin + 1) / bins) * (high - low);
           const tooltip = item.label + ": " + count + " samples in [" + lower.toFixed(2) + ", " + upper.toFixed(2) + ")";
-          return <rect key={seriesIndex + "-" + bin} x={x} y={y} width={barWidth} height={height} fill={item.color} opacity="0.78"><title>{tooltip}</title></rect>;
+          return <rect key={seriesIndex + "-" + bin} x={x} y={y} width={barWidth} height={height} fill={item.color} opacity={activeSeries === null || activeSeries === item.label ? 0.78 : 0.12}><title>{tooltip}</title></rect>;
         }))}
         <line x1={chart.left} x2={chart.left + chart.width} y1={chart.top + chart.height} y2={chart.top + chart.height} stroke="currentColor" />
         {[-5, -2.5, 0, 2.5, 5].map((value) => {
@@ -73,9 +106,10 @@ function HistogramChart({ result, timestep }: { result: DiffusionResult; timeste
         <text x={chart.left + chart.width / 2} y="270" textAnchor="middle" fontSize="12" fill="currentColor">sample value</text>
         <text x="12" y={chart.top + chart.height / 2} transform={`rotate(-90 12 ${chart.top + chart.height / 2})`} textAnchor="middle" fontSize="11" fill="currentColor">fraction of samples</text>
       </svg>
-      <figcaption className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
-        {series.map((item) => <span key={item.label} className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: item.color }} />{item.label}</span>)}
+      <figcaption className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+        {series.map((item) => <button key={item.label} type="button" aria-pressed={activeSeries === item.label} onClick={() => setActiveSeries((current) => (current === item.label ? null : item.label))} className={`inline-flex items-center gap-2 rounded px-1 ${activeSeries === item.label ? "bg-accent text-foreground" : ""}`}><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: item.color }} />{item.label}</button>)}
         <span>Empirical fraction per bin · plot clipped to [−5, 5]</span>
+        <button type="button" onClick={exportFigureSvg} className="rounded border border-border px-2 py-1 text-xs hover:bg-accent">Export figure SVG</button>
       </figcaption>
     </figure>
   );
@@ -149,7 +183,55 @@ function format(value: number) {
   return value.toFixed(3);
 }
 
+function DiffusionModeContext({
+  mode, controls, result, timestep, selectedNoisySummary, selectedTheory, runtimeProvenance,
+  runId, completedAt, isStale,
+}: {
+  mode: LabViewMode;
+  controls: { steps: number; betaEnd: number; sampleCount: number; seed: number };
+  result: DiffusionResult | null;
+  timestep: number;
+  selectedNoisySummary: ReturnType<typeof summarize> | null;
+  selectedTheory: ReturnType<typeof theoreticalMarginal> | null;
+  runtimeProvenance: JavaScriptRuntimeProvenance | null;
+  runId: string | null;
+  completedAt: string | null;
+  isStale: boolean;
+}) {
+  const show = (value: number) => value.toFixed(4);
+  const schedule = result?.schedule;
+  return <section className="mb-5 rounded-lg border border-border bg-card p-5" aria-labelledby="diffusion-mode-context-title">
+    {mode === "learn" ? <>
+      <h2 id="diffusion-mode-context-title" className="text-lg font-semibold">Learn · how noise changes a known distribution</h2>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">This lesson starts with samples from three weighted bell-shaped distributions (a Gaussian mixture) centered at −3, 0, and +3. Each forward step scales the previous value by √αₜ and adds Gaussian noise with size √βₜ. αₜ = 1−βₜ; the cumulative product ᾱₜ tracks how much of the original signal variance remains.</p>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">The reverse step uses the known mixture to calculate which component could have produced the noisy value, then samples its exact Gaussian conditional. Because this target distribution is known, the reverse process does not need a trained noise-prediction network.</p>
+      <p className="mt-2 text-xs text-muted-foreground">In the distribution histogram, blue is the target mixture, orange is the forward-noised sample, and green is the exact-posterior reverse sample. In the trajectory plot, the blue line is one forward path, the green line is its reverse path, and the orange marker shows the selected forward step.</p>
+      {result && selectedNoisySummary && selectedTheory ? <div className="mt-3 rounded border border-primary/30 bg-primary/5 p-3" aria-live="polite">
+        {isStale && <p role="status" className="mb-2 text-xs">Controls changed; these observations describe the previous completed run (seed {result.seed}, {result.schedule.steps} steps).</p>}
+        <h3 className="text-sm font-semibold">Observed at t={timestep}{isStale ? " · previous run" : " · current run"}</h3>
+        <p className="mt-1 text-sm leading-6">The schedule retains {(result.schedule.alphaBar[timestep] * 100).toFixed(1)}% of the original signal variance. In this seeded sample, the mean is {show(selectedNoisySummary.mean)} versus analytic mean {show(selectedTheory.mean)} (difference {show(selectedNoisySummary.mean - selectedTheory.mean)}); sample variance is {show(selectedNoisySummary.variance)} versus analytic variance {show(selectedTheory.variance)}.</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">These are measured finite-sample differences from the analytic marginal. They are descriptive Monte Carlo variation, not a model-quality score.</p>
+      </div> : <p className="mt-3 rounded border border-dashed border-border p-3 text-sm text-muted-foreground">Run the experiment to see actual seeded sample paths and compare their measured moments with the analytic distribution. No output is pre-rendered.</p>}
+    </> : <>
+      <h2 id="diffusion-mode-context-title" className="text-lg font-semibold">Research · exact run and schedule</h2>
+      <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Seed / sample count</dt><dd className="font-mono">{result?.seed ?? controls.seed} · {result?.sampleCount ?? controls.sampleCount}</dd></div>
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Steps / β bounds</dt><dd className="font-mono">{schedule?.steps ?? controls.steps} · β₁={show(schedule ? schedule.beta[1] : 0.02)} · βT={show(schedule ? schedule.beta[schedule.steps] : controls.betaEnd)}</dd></div>
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Selected timestep</dt><dd className="font-mono">t={timestep}{schedule ? ` · βₜ=${show(schedule.beta[timestep])} · αₜ=${show(schedule.alpha[timestep])} · ᾱₜ=${show(schedule.alphaBar[timestep])}` : " · no computed frame"}</dd></div>
+        <div className="rounded border border-border bg-background p-2"><dt className="text-muted-foreground">Run / worker provenance</dt><dd className="break-all font-mono">{runId ?? "no completed run"}{completedAt ? ` · ${completedAt}` : ""}{runtimeProvenance ? ` · ${runtimeProvenance.engine} · ${runtimeProvenance.algorithm} · ${runtimeProvenance.worker_elapsed_ms ?? "time unavailable"} ms` : ""}</dd></div>
+      </dl>
+      {isStale && result && <p role="status" className="mt-3 rounded border border-amber-500/50 bg-amber-500/5 p-2 text-xs">The completed run above is unchanged; current controls differ. Run again to replace its measured evidence.</p>}
+      {schedule && <details className="mt-3 rounded border border-border p-3 text-xs">
+        <summary className="cursor-pointer font-medium">Inspect exact β, α and ᾱ schedule values</summary>
+        <div className="mt-2 max-h-64 overflow-auto"><table className="w-full border-collapse text-left font-mono text-[11px]"><caption className="sr-only">Every computed diffusion timestep and its beta, alpha, and cumulative alpha-bar values</caption><thead><tr className="border-b border-border text-muted-foreground"><th scope="col" className="p-1">t</th><th scope="col" className="p-1">βₜ</th><th scope="col" className="p-1">αₜ</th><th scope="col" className="p-1">ᾱₜ</th></tr></thead><tbody>{schedule.beta.map((beta, index) => <tr key={index} className="border-b border-border/60"><th scope="row" className="p-1 font-normal">{index}</th><td className="p-1">{show(beta)}</td><td className="p-1">{show(schedule.alpha[index])}</td><td className="p-1">{show(schedule.alphaBar[index])}</td></tr>)}</tbody></table></div>
+      </details>}
+    </>}
+    <p role="note" aria-label="Diffusion lesson limitations" className="mt-3 rounded border border-amber-400/60 bg-amber-50/60 p-3 text-xs leading-5 text-muted-foreground dark:bg-amber-950/20">Limitations in both modes: this is a one-dimensional analytic toy with a known three-component target. Reverse sampling starts from the exact final mixture distribution; real diffusion systems commonly learn to reverse noise from a simple prior. This lab does not train a neural network, load a model, or generate images. Finite-sample differences are not a quality score, and plotted reverse paths are computed samples rather than learned denoising trajectories.</p>
+  </section>;
+}
+
 export default function GenerativeDiffusionLab() {
+  const [viewMode, setViewMode] = useState<LabViewMode>("learn");
   const [steps, setSteps] = useState(DEFAULT_DIFFUSION_PRESET.steps);
   const [betaEnd, setBetaEnd] = useState(DEFAULT_DIFFUSION_PRESET.betaEnd);
   const [sampleCount, setSampleCount] = useState(DEFAULT_DIFFUSION_PRESET.sampleCount);
@@ -159,14 +241,21 @@ export default function GenerativeDiffusionLab() {
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [result, setResult] = useState<DiffusionResult | null>(null);
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
+  const [runtimeProvenance, setRuntimeProvenance] = useState<JavaScriptRuntimeProvenance | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [completedAt, setCompletedAt] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [wasCancelled, setWasCancelled] = useState(false);
   const [error, setError] = useState("");
-  const workerRef = useRef<Worker | null>(null);
+  const coordinatorRef = useRef<JavaScriptRunCoordinator | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
   const requestRef = useRef(0);
+
+  const getCoordinator = () => coordinatorRef.current ?? (coordinatorRef.current = new JavaScriptRunCoordinator({
+    "generative-diffusion": () => new Worker(new URL("./diffusion.worker.ts", import.meta.url), { type: "module", name: "confluence-diffusion" }),
+  }));
 
   const selectedPathValue = result?.selectedForwardPath[timestep] ?? 0;
   const selectedPreviousEstimate = result && timestep > 0
@@ -191,6 +280,41 @@ export default function GenerativeDiffusionLab() {
     ? assessSignalRetentionChallenge(challengeAnswer, result.schedule.alphaBar[result.schedule.steps])
     : null;
 
+  const equationHtml = useMemo(() => ({
+    forward: katex.renderToString(FORWARD_TEX, { throwOnError: false }),
+    marginal: katex.renderToString(MARGINAL_TEX, { throwOnError: false }),
+    posterior: katex.renderToString(POSTERIOR_TEX, { throwOnError: false }),
+    reverse: katex.renderToString(REVERSE_TEX, { throwOnError: false }),
+  }), []);
+  const exportPython = () => {
+    if (!result || !selectedTheory) return;
+    const betas = result.schedule.beta.slice(1);
+    const lines = [
+      "# Recompute the diffusion schedule and analytic marginal in plain Python and compare.",
+      `betas = [${betas.map((value) => value.toFixed(6)).join(", ")}]`,
+      "alpha_bar = [1.0]",
+      "running = 1.0",
+      "for beta in betas:",
+      "    running *= 1.0 - beta",
+      "    alpha_bar.append(running)",
+      `t = ${timestep}`,
+      `print(f"alpha_bar[{t}] recomputed={alpha_bar[t]:.4f} lesson computed: {result.schedule.alphaBar[timestep].toFixed(4)}")`,
+      `print(f"alpha_bar[T] recomputed={alpha_bar[-1]:.4f} lesson computed: {result.schedule.alphaBar[result.schedule.steps].toFixed(4)}")`,
+      "weights, means, sigma = [0.25, 0.50, 0.25], [-3.0, 0.0, 3.0], 0.45",
+      "mean0 = sum(w * m for w, m in zip(weights, means))",
+      "var0 = sum(w * (sigma ** 2 + (m - mean0) ** 2) for w, m in zip(weights, means))",
+      "retained = alpha_bar[t]",
+      `print(f"analytic variance at t recomputed={retained * var0 + (1 - retained):.4f} lesson computed: {selectedTheory.variance.toFixed(4)}")`,
+      "",
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/x-python;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "diffusion-schedule-recompute.py";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
   const applyPreset = (preset: DiffusionPreset) => {
     setSteps(preset.steps);
     setBetaEnd(preset.betaEnd);
@@ -204,6 +328,7 @@ export default function GenerativeDiffusionLab() {
     cancelRun(false);
     applyPreset(DEFAULT_DIFFUSION_PRESET);
     setResult(null);
+    setRuntimeProvenance(null);
     setRunId(null);
     setCompletedAt(null);
     setTimestep(0);
@@ -212,28 +337,43 @@ export default function GenerativeDiffusionLab() {
     setError("");
   };
 
-  const exportRun = () => {
-    if (!result) return;
+  const exportRun = async () => {
+    if (!result || !runtimeProvenance) return;
     const artifact = createDiffusionRunArtifact(result, new Date().toISOString(), {
       runId: runId ?? undefined,
       completedAt: completedAt ?? undefined,
     });
-    const url = URL.createObjectURL(new Blob([JSON.stringify(artifact, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `confluence-gen01-diffusion-seed-${result.seed}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    try {
+      const envelope = await createRunArtifactEnvelope({
+        run_id: runId ?? `diffusion-seed-${result.seed}`,
+        module_id: "generative-diffusion",
+        execution_mode: "deterministic-simulation",
+        created_at: artifact.createdAt,
+        engine_id: "JavaScriptEngine",
+        provenance: runtimeProvenance as unknown as Record<string, unknown>,
+        config_field: "configuration",
+        payload: artifact as unknown as Record<string, unknown>,
+      });
+      const url = URL.createObjectURL(new Blob([JSON.stringify(envelope)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `confluence-gen01-diffusion-seed-${result.seed}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : "The diffusion artifact could not be exported.");
+    }
   };
 
   const cancelRun = (markCancelled = true) => {
-    const hadActiveRun = workerRef.current !== null;
-    workerRef.current?.terminate();
-    workerRef.current = null;
+    const runId = activeRunIdRef.current;
+    if (runId) void coordinatorRef.current?.cancel(runId);
+    activeRunIdRef.current = null;
+    requestRef.current++;
     setIsRunning(false);
-    if (markCancelled && hadActiveRun) setWasCancelled(true);
+    if (markCancelled && runId) setWasCancelled(true);
   };
 
   const run = () => {
@@ -242,38 +382,44 @@ export default function GenerativeDiffusionLab() {
     setWasCancelled(false);
     setIsPlaying(false);
     setIsRunning(true);
+    setComputeEstimate(null);
     const requestId = ++requestRef.current;
-    try {
-      const worker = new Worker(new URL("./diffusion.worker.ts", import.meta.url), { type: "module" });
-      workerRef.current = worker;
-      worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
-        if (event.data.requestId !== requestId) return;
-        worker.terminate();
-        workerRef.current = null;
+    const runner = getCoordinator();
+    const started = runner.start<DiffusionResult>("generative-diffusion", {
+      options: { steps, betaStart: 0.02, betaEnd, sampleCount, seed },
+    }, () => undefined, (estimate) => {
+      if (requestId === requestRef.current) setComputeEstimate(estimate);
+    });
+    activeRunIdRef.current = started.runId;
+    void started.promise.then(({ result: returnedResult, provenance, completedAt }) => {
+      if (requestId !== requestRef.current) return;
+      if (provenance.algorithm !== "generative-diffusion" || provenance.seed !== seed) {
+        throw new Error("The diffusion worker result provenance does not match this run.");
+      }
+      try {
+        createDiffusionRunArtifact(returnedResult, completedAt, { runId: started.runId, completedAt });
+      } catch (validationError) {
+        throw new Error(validationError instanceof Error ? validationError.message : "The diffusion worker returned an invalid result.");
+      }
+      if (returnedResult.seed !== seed || returnedResult.sampleCount !== sampleCount || returnedResult.schedule.steps !== steps
+        || Math.abs(returnedResult.schedule.beta[steps] - betaEnd) > 1e-10) {
+        throw new Error("The diffusion worker result does not match the submitted configuration.");
+      }
+      setResult(returnedResult);
+      setRuntimeProvenance(provenance);
+      setRunId(started.runId);
+      setCompletedAt(completedAt);
+      setWasCancelled(false);
+      setTimestep(0);
+    }).catch((runError: unknown) => {
+      if (requestId !== requestRef.current) return;
+      setError(runError instanceof Error ? runError.message : "The local diffusion worker could not complete this run.");
+    }).finally(() => {
+      if (requestId === requestRef.current) {
+        activeRunIdRef.current = null;
         setIsRunning(false);
-        if (event.data.type === "error") {
-          setError(event.data.message);
-          return;
-        }
-        setResult(event.data.result);
-        setRunId("local-" + requestId);
-        setCompletedAt(new Date().toISOString());
-        setWasCancelled(false);
-        setTimestep(0);
-      };
-      worker.onerror = () => {
-        worker.terminate();
-        workerRef.current = null;
-        setIsRunning(false);
-        setError("The local diffusion worker stopped unexpectedly. Retry with fewer samples or steps.");
-      };
-      worker.postMessage({ type: "run", requestId, options: { steps, betaStart: 0.02, betaEnd, sampleCount, seed } });
-    } catch {
-      workerRef.current?.terminate();
-      workerRef.current = null;
-      setIsRunning(false);
-      setError("The browser could not start the local computation worker. Check worker support and retry.");
-    }
+      }
+    });
   };
 
   useEffect(() => {
@@ -307,7 +453,11 @@ export default function GenerativeDiffusionLab() {
     return () => document.removeEventListener("visibilitychange", stopWhenHidden);
   }, [isPlaying]);
 
-  useEffect(() => () => workerRef.current?.terminate(), []);
+  useEffect(() => () => {
+    requestRef.current++;
+    const activeRunId = activeRunIdRef.current;
+    if (activeRunId) void coordinatorRef.current?.cancel(activeRunId);
+  }, []);
 
   return (
     <main id="main" className="min-h-screen bg-background text-foreground">
@@ -324,7 +474,19 @@ export default function GenerativeDiffusionLab() {
           <p className="mt-3 max-w-4xl text-sm leading-6">
             <strong>This is not a trained neural diffusion model.</strong> Because the target distribution is known analytically, the reverse process can use exact Bayesian conditionals. It demonstrates the sampling math while leaving out score-network training and production image generation.
           </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3"><LabModeSwitcher mode={viewMode} onModeChange={setViewMode} /><p className="text-xs text-muted-foreground">Changing views preserves controls, the completed run, and the selected timestep; it does not rerun or reseed the experiment.</p></div>
         </header>
+
+        <DiffusionModeContext mode={viewMode} controls={{ steps, betaEnd, sampleCount, seed }} result={result} timestep={timestep} selectedNoisySummary={selectedNoisySummary} selectedTheory={selectedTheory} runtimeProvenance={runtimeProvenance} runId={runId} completedAt={completedAt} isStale={isStale} />
+
+        <section className="mb-5 rounded-lg border border-border bg-card p-5" aria-labelledby="steps-title">
+          <h2 id="steps-title" className="text-sm font-semibold">How to run this lesson</h2>
+          <ol className="mt-3 grid gap-2 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
+            <li><strong className="text-foreground">1. Predict signal retention</strong> — answer the challenge below before running the current controls.</li>
+            <li><strong className="text-foreground">2. Noise, then reverse exactly</strong> — scrub the timestep: forward samples diffuse out while exact-posterior paths come back.</li>
+            <li><strong className="text-foreground">3. Check the moments</strong> — compare analytic marginals with finite-sample summaries, then open the derivation.</li>
+          </ol>
+        </section>
 
         <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
           <aside className="space-y-5">
@@ -371,20 +533,28 @@ export default function GenerativeDiffusionLab() {
                 </button>
                 {isRunning && <button type="button" onClick={() => cancelRun()} className="min-h-10 rounded border border-border px-3 py-2 text-sm">Cancel</button>}
               </div>
-              {result && <button type="button" onClick={exportRun} className="mt-2 min-h-9 w-full rounded border border-border px-3 py-2 text-xs">{isStale ? "Export previous run JSON" : "Export run JSON"}</button>}
+              {result && <><button type="button" onClick={exportRun} className="mt-2 min-h-9 w-full rounded border border-border px-3 py-2 text-xs">{isStale ? "Export previous run JSON" : "Export run JSON"}</button><button type="button" onClick={exportPython} disabled={!selectedTheory} className="mt-2 min-h-9 w-full rounded border border-border px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50">Export Python</button>{runtimeProvenance && <SaveGuestLabArtifactButton buildEnvelope={async () => { const artifact = createDiffusionRunArtifact(result, completedAt ?? new Date().toISOString(), { runId: runId ?? undefined, completedAt: completedAt ?? undefined }); return createRunArtifactEnvelope({ run_id: runId ?? `diffusion-seed-${result.seed}`, module_id: "generative-diffusion", execution_mode: "deterministic-simulation", created_at: artifact.createdAt, engine_id: "JavaScriptEngine", provenance: runtimeProvenance as unknown as Record<string, unknown>, config_field: "configuration", payload: artifact as unknown as Record<string, unknown> }); }} title="Generative diffusion" />}</>}
               <p role="status" aria-live="polite" className="mt-3 min-h-5 text-xs text-muted-foreground">
                 {isRunning ? "Running bounded local sampling in a dedicated Web Worker." : wasCancelled ? (result ? "Run cancelled. The previous completed run remains visible with its original configuration." : "Run cancelled. No result was committed.") : result ? (isStale ? "Controls changed. Charts still show the previous completed run." : "Computed locally · " + (runId ?? "local run") + " · " + (completedAt ?? "completion time unavailable") + " · seed " + result.seed + " · " + result.sampleCount + " samples · " + result.schedule.steps + " steps.") : "No run yet. Starting a run does not upload data or use a model service."}
               </p>
+              {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
               {error && <p role="alert" className="mt-2 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
             </section>
 
             <section aria-labelledby="equation-heading" className="rounded-lg border border-border bg-card p-5">
               <h2 id="equation-heading" className="text-lg font-semibold">The process</h2>
               <div className="mt-4 space-y-4 text-sm leading-6">
-                <div><p className="font-medium">Forward Markov step</p><p className="mt-1 rounded bg-surface px-3 py-2 font-mono text-xs">xₜ = √αₜ · xₜ₋₁ + √βₜ · ε, ε ∼ N(0,1)</p></div>
-                <div><p className="font-medium">Marginal at step t</p><p className="mt-1 rounded bg-surface px-3 py-2 font-mono text-xs">xₜ = √ᾱₜ · x₀ + √(1−ᾱₜ) · ε</p></div>
-                <div><p className="font-medium">Exact component posterior</p><p className="mt-1 rounded bg-surface px-3 py-2 font-mono text-xs">p(k | xₜ) ∝ wₖ · N(xₜ; √αₜ mₖ, αₜvₖ + βₜ)</p></div>
-                <div><p className="font-medium">Reverse conditional</p><p className="mt-1 rounded bg-surface px-3 py-2 font-mono text-xs">xₜ₋₁ | xₜ,k ∼ N(μpost, vpost)</p><p className="mt-1 text-xs text-muted-foreground">The mixture posterior samples a component, then its Gaussian conditional. It is not a learned noise predictor.</p></div>
+                <div><p className="font-medium">Forward Markov step</p><p className="mt-1 overflow-x-auto rounded bg-surface px-3 py-2 text-sm" role="math" aria-label="forward Markov step" dangerouslySetInnerHTML={{ __html: equationHtml.forward }} /></div>
+                <div><p className="font-medium">Marginal at step t</p><p className="mt-1 overflow-x-auto rounded bg-surface px-3 py-2 text-sm" role="math" aria-label="forward marginal" dangerouslySetInnerHTML={{ __html: equationHtml.marginal }} /></div>
+                <div><p className="font-medium">Exact component posterior</p><p className="mt-1 overflow-x-auto rounded bg-surface px-3 py-2 text-sm" role="math" aria-label="component posterior" dangerouslySetInnerHTML={{ __html: equationHtml.posterior }} /></div>
+                <div><p className="font-medium">Reverse conditional</p><p className="mt-1 overflow-x-auto rounded bg-surface px-3 py-2 text-sm" role="math" aria-label="reverse conditional" dangerouslySetInnerHTML={{ __html: equationHtml.reverse }} /></div>
+                <p className="text-xs text-muted-foreground">The mixture posterior samples a component, then its Gaussian conditional. It is not a learned noise predictor.</p>
+                <details className="rounded border border-border p-3 text-xs">
+                  <summary className="cursor-pointer font-medium text-sm">Derivation (expandable): composing the steps, then Bayes and Gaussian conditioning</summary>
+                  <p className="mt-2 leading-5 text-muted-foreground">
+                    Unroll the forward step: xₜ is a sum of scaled copies of x₀ plus independent scaled noises. Signal scales multiply — after t steps x₀ carries the factor √(α₁⋯αₜ) = √ᾱₜ — while the noise variances accumulate as βₜ + αₜβₜ₋₁ + αₜαₜ₋₁βₜ₋₂ + ⋯, which telescopes to exactly 1−ᾱₜ because each αᵢ+βᵢ=1. That is the marginal: a scaled copy of the original mixture plus unit Gaussian noise of the complementary weight, so Var(xₜ) = ᾱₜ·Var(x₀) + (1−ᾱₜ) with no approximation. For the reverse step, condition on component k: both xₜ₋₁ and xₜ are then jointly Gaussian given k, so p(xₜ₋₁|xₜ,k) is the usual Gaussian conditioning formula (complete the square in the product of the two densities — posterior mean is a precision-weighted blend of the prior mean √ᾱₜ₋₁mₖ and the observation xₜ/√αₜ). The component itself is chosen by Bayes&apos; rule from the three forward marginals, which is exactly the responsibility readout beside the trajectory. Real diffusion models must learn this conditional from data; here it is available in closed form because the target is known.
+                  </p>
+                </details>
               </div>
             </section>
 
@@ -486,8 +656,16 @@ export default function GenerativeDiffusionLab() {
                 </section>
               </>
             )}
+            <FlowMatchingSection />
+            <VaeSection />
+            <GanSection />
+            <GuidanceSection />
+            <SamplerSection />
+            <ImageDiffusionSection />
+            <PretrainedReplaySection />
           </div>
         </div>
+        <p className="mt-8 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the main diffusion lesson: KaTeX forward/marginal/posterior/reverse formulas, step strip, expandable composition derivation, histogram legend highlighting, SVG figure + Python schedule exports) · live computation uses only the current browser page. Flow-matching, VAE/GAN, guidance, sampler, and image-diffusion subsections are follow-up audits.</p>
       </div>
     </main>
   );

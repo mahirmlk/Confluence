@@ -6,11 +6,11 @@ Deep dive into Confluence's system design, data flow, and component interactions
 
 - [System Overview](#system-overview)
 - [Frontend Architecture](#frontend-architecture)
-- [Backend Architecture](#backend-architecture)
-- [Data Flow](#data-flow)
-- [Type Safety Contract](#type-safety-contract)
-- [Caching Strategy](#caching-strategy)
-- [WebSocket Protocol](#websocket-protocol)
+- [Legacy FastAPI Backend](#legacy-fastapi-backend-migration-bridge)
+- [Legacy Data Flow](#legacy-fastapi-data-flow-migration-reference)
+- [Legacy Type Safety Contract](#legacy-type-safety-contract)
+- [Legacy Cache Strategy](#legacy-cache-strategy-redis)
+- [Legacy WebSocket Protocol](#legacy-websocket-protocol-migration-reference)
 - [Component Hierarchy](#component-hierarchy)
 - [State Management](#state-management)
 
@@ -18,50 +18,43 @@ Deep dive into Confluence's system design, data flow, and component interactions
 
 ## System Overview
 
+Confluence is migrating to the browser-first, local-first target approved in [`UPDATE.md`](../UPDATE.md). The diagram describes the target boundary; it does **not** claim that the target is deployed or that the legacy API has been retired. Current implementation evidence and remaining gates are recorded in [`IMPLEMENTATION_STATUS.md`](update/IMPLEMENTATION_STATUS.md).
+
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         BROWSER                                  │
-│                                                                  │
-│  Next.js 15 (App Router) + React 19 + TypeScript 5              │
-│                                                                  │
-│  ┌──────────┐ ┌───────────┐ ┌──────────┐ ┌──────────────────┐  │
-│  │ Zustand  │ │ TanStack  │ │ Canvas2D │ │ Three.js         │  │
-│  │ (global  │ │ Query     │ │ (2D      │ │ (3D mode)        │  │
-│  │  state)  │ │ (server   │ │  render) │ │                  │  │
-│  │          │ │  cache)   │ │          │ │                  │  │
-│  └────┬─────┘ └─────┬─────┘ └────┬─────┘ └────────┬─────────┘  │
-│       │             │            │                 │             │
-│       └─────────────┴────────────┴─────────────────┘             │
-│                            │                                     │
-│                     Axios + WebSocket                             │
-└────────────────────────────────────┬─────────────────────────────┘
-                                     │
-                          REST (JSON) + WS (JSON)
-                                     │
-┌────────────────────────────────────┴─────────────────────────────┐
-│                      FASTAPI BACKEND                              │
-│                                                                  │
-│  Python 3.11 + FastAPI 0.115 + Pydantic 2.10                    │
-│                                                                  │
-│  ┌──────────┐ ┌───────────┐ ┌──────────┐ ┌──────────────────┐  │
-│  │ Routers  │ │Algorithm  │ │ Pydantic │ │ Redis            │  │
-│  │ (HTTP    │→│ Wrappers  │→│ Schemas  │ │ (optional cache) │  │
-│  │  + WS)   │ │ (sklearn) │ │          │ │                  │  │
-│  └──────────┘ └───────────┘ └──────────┘ └──────────────────┘  │
-│                                                                  │
-│  OpenAPI Schema ──► openapi-typescript ──► TS types (auto-gen)   │
-└──────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│ BROWSER — Next.js / React                                           │
+│                                                                      │
+│  Interactive labs ── JavaScript / WASM / Web Workers                 │
+│                    └─ Pyodide + extracted Python `ml-core`            │
+│  Guest workspace ── IndexedDB; versioned runtime assets ── Cache API  │
+│  Visualizations ── measured local results; replay stays labeled      │
+└───────────────────────────┬──────────────────────────────────────────┘
+                            │ Explicit account sync / optional AI only
+                            ▼
+┌────────────────────────────────────────────────────────────────────┐
+│ CLOUDFLARE WORKER — Hono                                             │
+│ Auth, bounded metadata/snapshot sync, ownership, budgets and policy  │
+│ D1: scoped manifests/metadata         R2: private bounded artifacts  │
+│ No native numerical workloads, hosted training, or implicit uploads  │
+└────────────────────────────────────────────────────────────────────┘
+
+Migration bridge retained until parity and approval:
+FastAPI + Redis + legacy REST/WebSocket computation paths
 ```
 
-### Service Boundaries
+### Migration status and service boundaries
 
-| Service | Language | Framework | Port | Responsibility |
-|---------|----------|-----------|------|----------------|
-| Frontend | TypeScript | Next.js 15 | 3000 | UI, state, rendering |
-| Backend | Python 3.11 | FastAPI | 8000 | ML computation, API |
-| Cache | — | Redis 7 | 6379 | Prediction grid cache |
+| Service | Approved target role | Current state |
+|---------|----------------------|---------------|
+| Frontend | Browser UI, local scientific computation, visualization and guest workspace | Existing Next.js app is preserved; Pyodide paths and IndexedDB workflows are being migrated and require phase-level browser and numerical evidence. |
+| Pyodide worker | Run extracted, bounded Python scientific implementations locally | Worker and versioned `ml-core` assets are in the repository; actual browser parity, offline recovery, and lifecycle gates remain. |
+| Hono / Cloudflare Workers | Lightweight auth, explicit workspace sync, metadata, artifact access and optional bounded provider operations | Hono auth and D1/R2 workspace foundation exists in code; migration/emulation, browser auth and production bindings are unverified. |
+| FastAPI / Redis | Temporary compatibility and parity reference during migration | Retained. Do not retire or remove until route/algorithm parity, legacy user journeys, operational dependencies and the approved retirement gate are evidenced. |
+| Hosting / deployment | Browser frontend plus minimal serverless API | No production deployment is claimed by this document. See the status ledger for verified CI and remaining deployment evidence. |
 
----
+The frontend and Hono API import the public lab catalog from [`packages/module-registry`](../packages/module-registry/index.cjs). Hono exposes it at `/v1/modules`, validates it with the shared API contract and lists it in `/v1/openapi.json`. `experiment-engine.ts` adds catalog-directed `supports`/`estimate`/`execute`/`cancel` dispatch for Pyodide and TensorFlow.js, adopted by Pipeline Engineering, the Logistic Regression lesson and the Neural Network lab. Other labs still use their existing worker adapters and remain migration work.
+
+The `/labs` catalog checks the Pyodide worker canary without loading runtime assets. TensorFlow.js startup remains on demand: selecting **Check startup** starts the same isolated neural training worker, initializes the pinned TensorFlow.js CPU backend, validates a fixed arithmetic canary and terminates that worker. This establishes only worker/runtime initialization, not model training, browser performance or compatibility for other lab features. Opening the catalog alone does not fetch or initialize TensorFlow.js.
 
 ## Frontend Architecture
 
@@ -98,6 +91,20 @@ Deep dive into Confluence's system design, data flow, and component interactions
 | Landing (`/`) | Static (SSG) | Marketing content, no dynamic data |
 | App (`/app`) | Client (CSR) | Heavy interactivity, Canvas, WebSocket |
 | Encyclopedia (`/algorithms`) | Client (CSR) | Filterable, searchable reference |
+
+### Catalog-directed browser compute (P1 migration)
+
+`/labs/ml/classical` is the catalog route for the existing `/app` workspace; `/app` remains a supported compatibility URL. Every local `/app` model preview, held-out evaluation, and diagnostic, including the bounded K-Means Elbow/silhouette analysis, now enters through `PyodideRunCoordinator`, which resolves `classical-ml-workspace` in the shared module catalog, requires explicit `local-only` preference, checks the same-origin worker/WebAssembly startup canary, reports catalog resource bounds without claiming device-specific time or memory, and streams correlated worker events. The worker retains final command-specific request schema, dataset, algorithm, and work-budget validation before loading scientific packages. Elbow local mode is limited to 500 rows and a preflight fit-work budget; its FastAPI endpoint remains for explicit server mode and parity review.
+
+The coordinator maps a browser run handle to an abort signal while `PyodideEngine` maps that signal to the existing worker request ID. This preserves cancellation for the transitional numeric worker callers and supports run-scoped cancellation in the common engine API. `/app` server-backed requests remain on the explicit API path; no local engine fallback sends data to the server. Other labs still migrate from their direct typed or dedicated-worker callers, so this section describes active `/app` coverage rather than a completed universal router.
+
+The two fixed agent routes use `SandboxAgentEngine` through `SandboxRunCoordinator`. Their workers already emit the shared correlated lifecycle event schema, so the adapter preserves those events and the lab-specific result validators while enforcing each module's exact request shape. Cancellation terminates the dedicated worker; the route readiness check requires Worker support, and arbitrary code execution remains unsupported.
+
+The analytic diffusion route uses `JavaScriptEngine` through `JavaScriptRunCoordinator`. Its adapter and worker both enforce the fixed steps, beta schedule, sample count, and seed schema before invoking the existing Gaussian-mixture simulation. It reuses the same event validator and cancels by terminating the dedicated worker; no trained-model or device-performance claim is added.
+
+The vector-similarity lesson now uses the same catalog-selected JavaScript engine and a bounded local worker. The worker calls the existing `vector-core.mjs` implementation, so dot product, cosine, angle, distance, projection, and rejection formulas remain single-sourced. The caller checks returned values against the exact current inputs and hand-derived identities before visualization; zero-vector cosine and projection stay explicitly undefined. Slider updates are briefly debounced and stale worker runs are canceled. The live view identifies its JavaScript worker source, run ID and completion timestamp and reports catalog bounds without presenting device time or memory estimates as measurements. The SVG remains driven by the validated numerical result and the user-entered coordinates.
+
+The forecasting lab routes its seeded fixed-origin baseline and seasonal-residual anomaly commands through the catalog-selected JavaScript worker. The worker reuses the existing baseline/detector core and repeats its configuration, series and work-size checks. The caller validates the returned split, training-only fits, predictions, held-out metrics, injected index, training residual median/MAD, score values and detection counts before display. Positive infinity from a zero-MAD anomaly score crosses the JSON worker boundary as an explicit `positive-infinity` sentinel and is restored only after checking the zero-scale condition; the shared protocol continues to reject non-finite numbers. Forecast and anomaly runs report source, run ID, completion time and the catalog budget, and support cancellation.
 
 ### Component Architecture
 
@@ -137,7 +144,23 @@ app/page.tsx (Main Visualizer)
 
 ---
 
-## Backend Architecture
+## Portable Run Artifact Envelope (P1 migration slice)
+
+`frontend/src/lib/compute/run-artifact-envelope.ts` defines a versioned JSON wrapper for portable experiment outputs. It records the run and module IDs, execution mode, engine ID, validated runtime provenance, canonical creation timestamp, the config field in the payload, and SHA-256 hashes for both the exact config object and full payload. The envelope keeps each lab's existing payload as-is; it does not reinterpret metrics or convert a deterministic simulation into a live model run.
+
+Current adapters: guest classical-ML JSON export/import and the analytic diffusion JSON export. The guest importer accepts both the new envelope and legacy flat run snapshots, verifies checksums and metadata for envelopes, and then applies the existing strict run validator before local persistence. Exports remain local and explicit. A bounded payload budget leaves room under the file import limit.
+
+The neural lab can also export its completed live TensorFlow.js run in this envelope. The JSON includes the exact configuration captured at completion, the selected measured checkpoint, generated XOR sample IDs/coordinates/labels/splits, scalar training trace, runtime provenance and checksums. It omits repeated per-epoch decision grids to keep artifacts bounded. This is a portable export only: the neural artifact is not yet accepted by the guest workspace importer or cloud sync, and export does not claim replay or persistence.
+
+`frontend/src/lib/compute/worker-contract.ts` parses the same correlated run event shape from Pyodide, JavaScript and TensorFlow.js workers. The neural worker reports queued, started, dataset/epoch checkpoints, cancellation acknowledgement, result or error events; its caller validates source, attempt identity, monotone sequence, lifecycle transition, bounded payload and pinned runtime provenance before committing a result. Epoch decision grids use transferred `Float32Array` payloads and remain measured checkpoints. Diffusion and agent workers use the same dedicated-worker binding while retaining their result-specific validation. Neural cancellation remains cooperative at its existing epoch/batch boundary; the shared event stream does not change that compute boundary.
+
+This is a migration foundation, not a universal run store: event adapters for other engines/labs, broader artifact adapters, cloud sync unification, and browser round-trip/accessibility evidence remain open in [`IMPLEMENTATION_STATUS.md`](update/IMPLEMENTATION_STATUS.md).
+
+---
+
+## Legacy FastAPI Backend (Migration Bridge)
+
+This section inventories the retained FastAPI implementation. It is not the approved target for new production responsibilities: scientific computation is moving into browser engines and reusable `packages/ml-core`; bounded cloud operations belong in Hono on Cloudflare Workers. Keep this code available until the parity and retirement gates in `UPDATE.md` are satisfied.
 
 ### Technology Choices
 
@@ -215,7 +238,9 @@ This pattern:
 
 ---
 
-## Data Flow
+## Legacy FastAPI Data Flow (Migration Reference)
+
+The flows below describe existing compatibility paths. They are not permission to route new local experiments through the server or to remove these paths before parity evidence exists.
 
 ### Classification Prediction
 
@@ -274,7 +299,9 @@ This pattern:
 
 ---
 
-## Type Safety Contract
+## Legacy Type Safety Contract
+
+The OpenAPI generation below currently documents the retained FastAPI contract. Hono has its own validated schemas and OpenAPI document; a unified generated contract remains migration work.
 
 The frontend and backend share a type contract via OpenAPI:
 
@@ -303,7 +330,9 @@ frontend/src/lib/api/client.ts
 
 ---
 
-## Caching Strategy
+## Legacy Cache Strategy (Redis)
+
+This Redis cache is part of the retained FastAPI path. The target uses bounded in-memory/session caches for deterministic local results and the browser Cache API only for versioned runtime assets; cloud metadata/artifact storage is separate and opt-in.
 
 ### Cache Key
 
@@ -338,7 +367,13 @@ Default: 1 hour. Configurable per call.
 
 ---
 
-## WebSocket Protocol
+## Shared Local Worker Event Contract
+
+The current shared event parser accepts only fields declared by each event variant and only declared Pyodide, JavaScript, TensorFlow.js, and replay provenance fields. A replay result is emitted only after an exact request cache hit; it retains the originating run ID/runtime provenance and is labeled `ReplayEngine`, so callers can distinguish a cached output from fresh computation. The shared run artifact validator applies closed provenance shapes to imported records. `dedicated-worker-events.ts` binds one dedicated Worker to one run attempt and centrally validates source, run/attempt/request identity, exact sequence, legal transitions, message-clone failure, and terminal cleanup. Pyodide ML uses its serialized shared-worker client; Pipeline Engineering and Logistic Regression route through the Pyodide engine, and Neural Network routes through the TensorFlow.js engine after its CPU startup canary. The deterministic diffusion worker, fixed local agent workflow, and four-case Agent Evaluation worker use the dedicated-worker binding. Agent runs do not claim a seed because their fixed workflows have no random operation; cancellation terminates the dedicated worker without claiming an acknowledgment. This contract is adopted incrementally; it does not yet cover every lab engine, and legacy WebSocket routes remain available until equivalent local behavior is verified.
+
+## Legacy WebSocket Protocol (Migration Reference)
+
+This is the existing FastAPI stream protocol. Browser worker events replace scientific WebSockets only after equivalent local event, cancellation, replay and failure behavior is verified; retain the endpoint during migration.
 
 ### Connection Lifecycle
 

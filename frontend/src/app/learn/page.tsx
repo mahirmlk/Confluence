@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { LearningPathsSection } from "./LearningPathsSection";
+import { ChallengesSection } from "./ChallengesSection";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   LOGISTIC_LESSON_ID,
@@ -15,7 +17,7 @@ import {
   recordLessonAttempt,
   writeLessonProgress,
   type LessonProgress,
-} from "@/lib/learn/sigmoid-lesson.mjs";
+} from "@confluence/learn-core/sigmoid-lesson";
 
 type Grade = ReturnType<typeof gradeSigmoidAnswer>;
 
@@ -179,6 +181,10 @@ export default function LearnPage() {
           </div>
           <ProgressMessage status={storageStatus} />
         </header>
+
+        <LearningPathsSection />
+
+        <ChallengesSection />
 
         <nav aria-label="Lesson steps" className="grid gap-2 border-y border-border py-3 sm:grid-cols-4">
           {[

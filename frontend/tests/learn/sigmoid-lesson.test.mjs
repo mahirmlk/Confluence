@@ -14,7 +14,7 @@ import {
   sigmoid,
   validateLessonProgress,
   writeLessonProgress,
-} from "../../src/lib/learn/sigmoid-lesson.mjs";
+} from "@confluence/learn-core/sigmoid-lesson";
 
 function memoryStorage(initial = null) {
   const values = new Map(initial === null ? [] : [[LESSON_PROGRESS_KEY, initial]]);

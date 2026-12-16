@@ -1,8 +1,12 @@
 import type { NextConfig } from "next";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const wsBase = apiBase.replace(/^http/, "ws");
-const projectRoot = process.cwd();
+// This app is one workspace in the monorepo. Turbopack and output tracing
+// must include the repository packages used by the shared module registry.
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const cspHeader = `
   default-src 'self';
@@ -24,7 +28,7 @@ const cspHeader = `
 const workerCspHeader = `
   default-src 'none';
   script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval';
-  connect-src 'self' https://cdn.jsdelivr.net;
+  connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://cdn-lfs.huggingface.co;
   object-src 'none';
   base-uri 'none';
   form-action 'none';
@@ -35,6 +39,9 @@ const workerCspHeader = `
 const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: projectRoot,
+  // pnpm Phase 2 (leaf batch): app + worker bundles import these
+  // workspace packages directly from their TypeScript/ESM sources.
+  transpilePackages: ["@confluence/math-core", "@confluence/retrieval-core", "@confluence/forecast-core", "@confluence/transformer-core", "@confluence/vision-core", "@confluence/generative-core", "@confluence/llm-core", "@confluence/education-core", "@confluence/learn-core", "@confluence/schemas", "@confluence/agent-core", "@confluence/embeddings-core", "@confluence/evaluation-core", "@confluence/datasets-core", "@confluence/rl-core", "@confluence/preferences-core", "@confluence/privacy-core", "@confluence/research-core", "@confluence/seo-core", "@confluence/taxonomy-core", "@confluence/tools-core", "@confluence/storage-core", "@confluence/ui-core", "@confluence/visualization", "@confluence/app-core", "@confluence/api-core", "@confluence/compute-core", "@confluence/module-registry"],
   turbopack: { root: projectRoot },
   headers: async () => [
     {

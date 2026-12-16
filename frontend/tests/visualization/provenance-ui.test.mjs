@@ -12,9 +12,10 @@ test("the workspace keeps API, live local, and saved replay provenance distinct"
 });
 
 test("every currently supported local preview records its worker provenance", () => {
-  for (const algorithm of ["logistic-regression", "kmeans", "gaussian-nb", "knn", "decision-tree", "random-forest"]) {
+  for (const algorithm of ["logistic-regression", "gaussian-nb", "knn", "decision-tree", "random-forest"]) {
     assert.match(source, new RegExp(`makeLocalResultProvenance\\("${algorithm}"`));
   }
+  assert.match(source, /makeLocalResultProvenance\(algorithm, clusteringRequest\.hyperparameters/u);
 });
 
 test("saved replay evidence includes the saved run time and replay time", () => {

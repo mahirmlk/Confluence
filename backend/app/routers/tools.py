@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 from typing import Optional
 from ..algorithms.datasets import generate_dataset
+from confluence_ml.algorithms.pca_explorer import explore_pca
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/tools", tags=["tools"])
@@ -23,7 +24,6 @@ class PCAExploreRequest(BaseModel):
 
 @router.post("/pca-explore")
 async def pca_explore(request: PCAExploreRequest):
-    from sklearn.decomposition import PCA
     from ..datasets.registry import DatasetRegistry
 
     X, y = await asyncio.to_thread(generate_dataset, request.dataset_name, n_samples=request.n_samples, noise=request.noise)
@@ -31,44 +31,9 @@ async def pca_explore(request: PCAExploreRequest):
     feature_names = [f"Feature {i+1}" for i in range(X.shape[1])]
     if DatasetRegistry.exists(request.dataset_name):
         feature_names = DatasetRegistry.get(request.dataset_name).feature_names
-
-    pca_full = PCA()
-    X_full = await asyncio.to_thread(pca_full.fit_transform, X)
-
-    n_comp = min(request.n_components, X.shape[1], X.shape[0])
-    X_k = X_full[:, :n_comp]
-
-    loadings = pca_full.components_
-    var_explained = pca_full.explained_variance_ratio_
-    cumvar = np.cumsum(var_explained)
-
-    feature_contributions = []
-    for pc_idx in range(n_comp):
-        contributions = []
-        for feat_idx, feat_name in enumerate(feature_names):
-            contributions.append({
-                "feature": feat_name,
-                "loading": round(float(loadings[pc_idx, feat_idx]), 4),
-                "abs_loading": round(float(abs(loadings[pc_idx, feat_idx])), 4),
-            })
-        contributions.sort(key=lambda x: x["abs_loading"], reverse=True)
-        feature_contributions.append({
-            "pc": pc_idx + 1,
-            "variance_explained": round(float(var_explained[pc_idx]), 4),
-            "contributions": contributions,
-        })
-
-    return {
-        "embedding": X_k.tolist(),
-        "labels": y.tolist(),
-        "feature_names": feature_names,
-        "n_components": n_comp,
-        "total_variance_explained": round(float(cumvar[n_comp - 1]), 4),
-        "variance_per_component": [round(float(v), 4) for v in var_explained[:n_comp]],
-        "cumulative_variance": [round(float(v), 4) for v in cumvar[:n_comp]],
-        "all_variance": [round(float(v), 4) for v in var_explained],
-        "feature_contributions": feature_contributions,
-    }
+    if len(feature_names) != X.shape[1]:
+        feature_names = [f"Feature {index + 1}" for index in range(X.shape[1])]
+    return await asyncio.to_thread(explore_pca, X, y, feature_names, request.n_components)
 
 
 # --- Code Generator ---

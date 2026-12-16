@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { useAppStore, ALGORITHMS } from "@/lib/store";
+import { useAppStore, ALGORITHMS } from "@confluence/ui-core/store";
+import { readBrowserThemePreference, writeBrowserThemePreference } from "@confluence/preferences-core/theme-preference";
 
 export function useUrlState() {
   const { setFamily, setAlgorithm, setHyperparameters, setDatasetName, setResolution, setNoise, setNSamples } = useAppStore();
@@ -130,9 +131,7 @@ export function ThemeToggle() {
   const [dark, setDark] = React.useState(false);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const stored = localStorage.getItem("confluence-theme");
-    const isDark = stored === "dark";
+    const isDark = readBrowserThemePreference() === "dark";
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
   }, []);
@@ -141,7 +140,7 @@ export function ThemeToggle() {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("confluence-theme", next ? "dark" : "light");
+    writeBrowserThemePreference(next ? "dark" : "light");
   };
 
   return (

@@ -1,0 +1,13 @@
+{
+  "name": "@confluence/taxonomy-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Algorithm boundary taxonomy: the 13 tagged boundary families (label/color/description) shared by algorithm cards and filtering across labs.",
+  "exports": {
+    "./taxonomy": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

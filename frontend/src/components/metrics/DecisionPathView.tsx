@@ -37,7 +37,7 @@ export function DecisionPathView({ path, prediction, modelType }: DecisionPathVi
                 <div className={`w-2 h-2 rounded-full ${isLeaf ? "bg-primary" : "bg-muted-foreground"}`} />
                 {i < path.length - 1 && <div className="w-px h-4 bg-border" />}
               </div>
-              <span className={`text-[10px] font-mono ${isLeaf ? "text-primary font-semibold" : isRight ? "text-blue-500" : isLeft ? "text-orange-400" : "text-muted-foreground"}`}>
+              <span className={`rounded-sm px-1 -mx-1 text-[10px] font-mono transition-colors duration-150 hover:bg-[var(--surface)] motion-reduce:transition-none ${isLeaf ? "font-semibold text-primary" : isRight ? "text-[var(--data-blue)]" : isLeft ? "text-[var(--data-amber)]" : "text-muted-foreground"}`}>
                 {step}
               </span>
             </div>

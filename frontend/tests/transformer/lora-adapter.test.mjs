@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareProbabilities, computeLoraUpdate, createDefaultLoraFactors } from "../../src/lib/transformer/lora-adapter.ts";
+import { compareProbabilities, computeLoraUpdate, createDefaultLoraFactors } from "@confluence/transformer-core/lora-adapter";
 import {
   getTinyTransformerMlpInputWeights,
   runTinyTransformer,
   runTinyTransformerWithMlpInputWeights,
-} from "../../src/lib/transformer/tiny-transformer.ts";
+} from "@confluence/transformer-core/tiny-transformer";
 
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 

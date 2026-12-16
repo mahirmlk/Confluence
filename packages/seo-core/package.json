@@ -1,0 +1,16 @@
+{
+  "name": "@confluence/seo-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Site SEO configuration: canonical site config, per-page metadata construction (OpenGraph/Twitter/robots/canonical), and the shared viewport export.",
+  "exports": {
+    "./config": "./src/config.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "next": "15.5.29"
+  }
+}

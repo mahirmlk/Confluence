@@ -1,6 +1,6 @@
 # ADR-001: Browser-first scientific computation with a lightweight edge API
 
-- **Status:** Accepted by product owner in `UPDATE.md` §8; migration not yet implemented.
+- **Status:** Accepted by product owner in `UPDATE.md` §8; migration partially implemented and unverified.
 - **Date:** 2026-11-27
 - **Requirements:** ARCH-01–05, MIG-01, COMPUTE-01, CORE-01–03, SEC-01, COST-01.
 
@@ -19,6 +19,7 @@ The repository has no Pyodide worker, shared typed compute protocol, local immut
 5. Later, add Hono on Cloudflare Workers for bounded application operations only. D1/R2, auth, provider calls and sync are separate opt-in capabilities with server-side validation, authorization, quotas, consent and cost controls. They do no hosted scientific training.
 6. Preserve existing useful capabilities and use truthful live-local / deterministic simulation / recorded replay / concept illustration provenance for all future modules.
 7. Keep the guest core account-free and local-first. Do not add paid compute, GPU infrastructure, managed vector databases, Redis replacement services, payment, analytics on private content or unapproved hosting costs.
+8. Keep private cloud sync opt-in and additive to the guest workspace. Authenticate with verified GitHub identity; store indexed owner-scoped metadata in D1 and immutable, hash-checked snapshots in private R2. Sync only snapshots the user selects, keep a local ID-only outbox for explicit retry, enforce account quotas, reject same-ID/different-content updates, and never claim the Worker recomputed client measurements.
 
 ## Consequences
 
@@ -35,6 +36,7 @@ The repository has no Pyodide worker, shared typed compute protocol, local immut
 - Client hardware, browser storage and tab lifetime vary. Device limits, truthful fallbacks, clear progress, cache scope and reproducibility metadata are required.
 - Existing uploaded-data, custom data, comparison, training playback, 3D/PCA and export paths need migration-specific tests before server code can be removed.
 - Account, D1/R2 and hosted AI introduce additional privacy, abuse, budget, migration and deletion obligations; they are not prerequisites for guest local experiments.
+- A P1 implementation slice now contains Better Auth/GitHub wiring, a D1 migration and R2 owner-scoped sync endpoints. Account deletion locks new writes, tracks bounded in-flight syncs with renewable leases and retains auth metadata until every private R2 object is removed, allowing cleanup retries. The slice remains unverified and undeployed; reserved origins/IDs, OAuth credentials, account-deletion failure recovery and browser cross-device evidence remain release gates.
 
 ## Rejected alternatives
 

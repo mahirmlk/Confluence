@@ -9,6 +9,7 @@ from ..algorithms.datasets import generate_dataset
 from ..algorithms.classification import CLASSIFICATION_ALGORITHMS
 from ..algorithms.regression import REGRESSION_ALGORITHMS
 from ..grid import generate_meshgrid, compute_grid_bounds, extract_contours
+from confluence_ml.algorithms.classification import iter_classification_race_from_data
 from sklearn.metrics import accuracy_score
 from sklearn.model_selection import train_test_split
 
@@ -100,45 +101,23 @@ async def algorithm_race(ws: WebSocket):
         resolution = min(int(data.get("resolution", 80)), 120)
 
         X, y = await asyncio.to_thread(generate_dataset, dataset_name, n_samples=n_samples, noise=noise)
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.2, random_state=42, stratify=y
-        )
-
-        x_min, x_max, y_min, y_max = compute_grid_bounds(X)
-        xx, yy = generate_meshgrid((x_min, x_max), (y_min, y_max), resolution)
-        grid_points = np.column_stack([xx.ravel(), yy.ravel()])
-
-        all_results = {}
+        valid_algorithms = []
         for algo_name in algorithms:
             if algo_name not in CLASSIFICATION_ALGORITHMS:
                 await ws.send_json({"type": "error", "message": f"Unknown algorithm: {algo_name}"})
-                continue
-
-            start_time = time.time()
-            model = CLASSIFICATION_ALGORITHMS[algo_name]({})
-            await asyncio.to_thread(model.fit, X_train, y_train)
-            train_time = time.time() - start_time
-
-            start_pred = time.time()
-            y_pred = await asyncio.to_thread(model.predict, X_test)
-            pred_time = time.time() - start_pred
-
-            probas = await asyncio.to_thread(model.predict_proba, grid_points)
-            grid = probas[:, 1].reshape(xx.shape) if probas.shape[1] == 2 else probas.argmax(axis=1).astype(float).reshape(xx.shape)
-
-            acc = float(accuracy_score(y_test, y_pred))
-
-            result = {
-                "algorithm": algo_name,
-                "grid": grid.tolist(),
-                "accuracy": round(acc, 4),
-                "train_time": round(train_time, 4),
-                "pred_time": round(pred_time, 6),
-                "grid_bounds": {"x_min": float(x_min), "x_max": float(x_max), "y_min": float(y_min), "y_max": float(y_max)},
-            }
-            all_results[algo_name] = result
-
-            await ws.send_json({"type": "algorithm_done", "algorithm": algo_name, "result": result})
+            elif algo_name not in valid_algorithms:
+                valid_algorithms.append(algo_name)
+        if not valid_algorithms:
+            await ws.send_json({"type": "race_complete", "results": {}})
+            return
+        frames = iter_classification_race_from_data(X, y, valid_algorithms, resolution)
+        all_results = {}
+        while True:
+            result = await asyncio.to_thread(next, frames, None)
+            if result is None:
+                break
+            all_results[result["algorithm"]] = result
+            await ws.send_json({"type": "algorithm_done", "algorithm": result["algorithm"], "result": result})
 
         await ws.send_json({"type": "race_complete", "results": all_results})
 

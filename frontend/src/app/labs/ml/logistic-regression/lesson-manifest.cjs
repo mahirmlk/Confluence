@@ -2,8 +2,8 @@
 module.exports = {
   id: "ml-logistic-regression-probability-surface",
   title: "How logistic regression turns scores into probabilities",
-  version: "1.0.0",
-  reviewedOn: "2026-11-29",
+  version: "1.1.0",
+  reviewedOn: "2026-12-13",
   context: {
     problem: "Logistic regression estimates class probabilities from a weighted sum of input features, then uses a threshold such as 0.5 to assign a class.",
     whyItMatters: "A probability surface shows where the model is confident, uncertain, and likely to change its predicted class. It also separates a model's score from the thresholded decision.",
@@ -38,6 +38,7 @@ module.exports = {
   },
   math: {
     equation: "z(x) = wᵀx + b,   p(y=1 | x) = σ(z) = 1 / (1 + e⁻ᶻ),   ŷ = 1[p ≥ 0.5]",
+    equationTex: "z(x)=w^{\\top}x+b,\\qquad p(y=1\\mid x)=\\sigma(z)=\\frac{1}{1+e^{-z}},\\qquad \\hat{y}=\\mathbf{1}[p\\ge 0.5]",
     symbols: [
       { name: "x", description: "The two displayed standardized feature coordinates." },
       { name: "w, b", description: "Learned coefficients and intercept of the linear score." },
@@ -74,13 +75,18 @@ module.exports = {
   },
   references: {
     methodology: "The lesson uses the existing local worker and extracted Python implementation. Requests are fixed to logistic-regression on the synthetic two-class blobs dataset, bounded sample count and grid resolution, with seed 42. Every displayed value is computed from the response to the current run; no example metric is substituted.",
-    reviewNote: "Reviewed against the current worker and extracted Python code on 2026-11-29. Re-review if the worker request bounds, feature preprocessing, sklearn defaults or result schema change.",
+    reviewNote: "Reviewed against the current worker and extracted Python code on 2026-12-13 (VIS-01 pass: KaTeX equation rendering, expandable derivation, symbol-click highlighting, next-concept link). Re-review if the worker request bounds, feature preprocessing, sklearn defaults or result schema change.",
     sources: [
       { label: "scikit-learn 1.6.1 LogisticRegression API", description: "Version-matched API documentation for the bundled estimator defaults and inverse-C regularization convention.", url: "https://scikit-learn.org/1.6/modules/generated/sklearn.linear_model.LogisticRegression.html" },
       { label: "scikit-learn 1.6 make_blobs API", description: "Version-matched documentation for the generated two-class fixture.", url: "https://scikit-learn.org/1.6/modules/generated/sklearn.datasets.make_blobs.html" },
       { label: "Confluence Python implementation", description: "The extracted estimator builder and probability-grid computation used by the worker.", url: "https://github.com/mahirmlk/Confluence/blob/main/packages/ml-core/src/confluence_ml/algorithms/classification.py" },
       { label: "Confluence local worker", description: "Fixed-command Pyodide worker that calls the shared Python computation and reports actual runtime provenance.", url: "https://github.com/mahirmlk/Confluence/blob/main/frontend/public/workers/ml-core.worker.js" },
     ],
+  },
+  nextConcept: {
+    label: "Next: Classical ML workspace",
+    description: "Take the same local-first workflow to the full classical ML workspace: uploaded data, every catalogued classifier, and saved-run comparison in /workspace.",
+    href: "/app",
   },
   links: [
     { label: "Configure the local experiment", description: "Set C, noise and sample count before running the fixed Python worker.", view: "model-controls" },

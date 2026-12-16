@@ -29,6 +29,7 @@ Thumbs.db
 
 # Node (root level)
 node_modules/
+/api/cloud-openapi.generated.json
 
 # TypeScript
 *.tsbuildinfo
@@ -39,3 +40,6 @@ htmlcov/
 
 # Private working docs (never commit)
 .docs/
+
+# pnpm is the only installer (Phase 4): never recommit an npm lockfile
+frontend/package-lock.json

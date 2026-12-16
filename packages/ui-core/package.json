@@ -1,0 +1,20 @@
+{
+  "name": "@confluence/ui-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared UI primitives: the algorithm catalog + zustand workspace store and the useIsMobile responsive hook. Runtime dependencies (zustand/react) resolve frontend-side until the workspace migration.",
+  "exports": {
+    "./store": "./src/store.ts",
+    "./use-is-mobile": "./src/useIsMobile.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "zustand": "^5.0.3"
+  },
+  "peerDependencies": {
+    "react": "^19.2.4"
+  }
+}

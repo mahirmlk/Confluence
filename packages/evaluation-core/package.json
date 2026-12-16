@@ -1,0 +1,14 @@
+{
+  "name": "@confluence/evaluation-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Versioned evaluation-suite contracts (classification suites/runs, summaries, regression gates) shared by the frontend and future domain adapters.",
+  "main": "./src/evaluation-suite.ts",
+  "exports": {
+    ".": "./src/evaluation-suite.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -10,7 +10,7 @@ import {
   relu,
   thresholdMask,
   validateGrayImage,
-} from "../../src/lib/vision/image-ops.ts";
+} from "@confluence/vision-core/image-ops";
 
 test("valid correlation uses the stated kernel orientation and output shape", () => {
   const image = { width: 3, height: 3, pixels: [1, 2, 3, 4, 5, 6, 7, 8, 9] };

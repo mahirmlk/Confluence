@@ -1,4 +1,4 @@
-import { compareHyperparameters as apiCompareHyperparameters, runBenchmark as apiRunBenchmark, type HyperparamComparisonResult as ApiHyperparamComparisonResult, type BenchmarkResult as ApiBenchmarkResult } from "@/lib/api/client";
+import { compareHyperparameters as apiCompareHyperparameters, runBenchmark as apiRunBenchmark, type HyperparamComparisonResult as ApiHyperparamComparisonResult, type BenchmarkResult as ApiBenchmarkResult } from "@confluence/api-core/client";
 
 export type HyperparamComparisonResult = ApiHyperparamComparisonResult;
 export type BenchmarkResult = ApiBenchmarkResult;
@@ -17,8 +17,9 @@ export const HYPERPARAM_PRESETS: Record<string, { name: string; values: number[]
 };
 
 export const ALL_CLASSIFICATION_ALGORITHMS = [
-  "logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm",
-  "random-forest", "gradient-boosting", "gaussian-nb", "mlp",
+  "logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm",
+  "random-forest", "extra-trees", "adaboost", "gradient-boosting",
+  "gaussian-nb", "qda", "perceptron", "mlp",
 ];
 
 export const DEFAULT_DATASETS = ["blobs", "moons", "circles", "spirals", "iris", "wine", "breast-cancer"];

@@ -1,0 +1,17 @@
+packages:
+  - "packages/*"
+  - "frontend"
+  - "!packages/ml-core"
+allowBuilds:
+  core-js: true
+  onnxruntime-node: true
+  protobufjs: true
+# Phase 2: pin the three.js stack to the versions the npm lockfile
+# resolved (pnpm otherwise floats @types/three/drei/fiber newer,
+# which breaks three-mesh-bvh type augmentation in Scene3D).
+overrides:
+  "@types/three": "0.184.1"
+  "@react-three/drei": "10.7.7"
+  "@react-three/fiber": "9.6.1"
+  "react": "19.2.4"
+  "react-dom": "19.2.4"

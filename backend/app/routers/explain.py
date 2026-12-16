@@ -13,6 +13,8 @@ from ..algorithms.regression import REGRESSION_ALGORITHMS
 from ..algorithms.explainers import PredictionExplainer, LearningMode, MetricExplainer
 from ..algorithms.metrics import compute_classification_metrics
 from confluence_ml.algorithms.permutation import held_out_permutation_importance
+from confluence_ml.algorithms.classification import AUTOPSY_CLASSIFIER_NAMES
+from confluence_ml.algorithms.prediction_explanation import compute_classification_prediction_explanation_from_data
 
 router = APIRouter(prefix="/api/explain", tags=["explain"])
 
@@ -41,6 +43,21 @@ async def explain_prediction(request: ExplainPredictionRequest):
         n_samples=request.n_samples, noise=request.noise
     )
 
+    feature_names = _get_feature_names(request.dataset_name, X.shape[1])
+    point = np.array(request.point)
+
+    if request.algorithm in AUTOPSY_CLASSIFIER_NAMES:
+        result = await asyncio.to_thread(
+            compute_classification_prediction_explanation_from_data,
+            request.algorithm,
+            request.hyperparameters,
+            X,
+            y,
+            point,
+            feature_names,
+        )
+        return ExplainPredictionResponse(**result)
+
     if request.algorithm in CLASSIFICATION_ALGORITHMS:
         model = CLASSIFICATION_ALGORITHMS[request.algorithm](request.hyperparameters)
     elif request.algorithm in REGRESSION_ALGORITHMS:
@@ -49,9 +66,6 @@ async def explain_prediction(request: ExplainPredictionRequest):
         raise ValueError(f"Unknown algorithm: {request.algorithm}")
 
     model.fit(X, y)
-    point = np.array(request.point)
-    feature_names = _get_feature_names(request.dataset_name, X.shape[1])
-
     result = PredictionExplainer.explain(
         model, point, feature_names,
         X_train=X, y_train=y

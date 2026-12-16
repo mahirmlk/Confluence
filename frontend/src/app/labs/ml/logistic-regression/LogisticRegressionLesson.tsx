@@ -1,10 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
-import { LocalMlWorkerClient, type LocalComputeResponse, type LocalRuntimeProvenance } from "@/lib/compute/local-ml";
-import type { PredictionResponse } from "@/lib/api/client";
+import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
+import { LocalMlWorkerClient, type LocalComputeResponse, type LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
+import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
+import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
+import type { ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
+import type { PredictionResponse } from "@confluence/api-core/client";
 import manifest from "./lesson-manifest.cjs";
 import type { LessonManifest } from "../../neural/lesson-contract.cjs";
 
@@ -14,10 +20,20 @@ type Run = {
   config: Config;
   result: PredictionResponse;
   provenance: LocalRuntimeProvenance;
+  replay?: Pick<ReplayRuntimeProvenance, "source_run_id" | "replayed_at">;
 };
 
 const lesson = manifest as LessonManifest;
 const DEFAULT_CONFIG: Config = { C: 1, noise: 0.8, n_samples: 240, resolution: 60 };
+
+/** Symbol → intuition entries it highlights when clicked (§4.1 math linking). */
+const SYMBOL_TARGETS: Record<string, { encoding?: string[]; io?: string[]; anchor?: string }> = {
+  "x": { encoding: ["Blue / red points"], io: ["x₁, x₂"] },
+  "w, b": { encoding: ["Probability tint"] },
+  "σ": { encoding: ["Probability tint"], io: ["P(class 1 | x)"] },
+  "C": { anchor: "#model-controls" },
+  "ŷ": { encoding: ["0.5 contour"] },
+};
 
 function validateWorkerResult(result: LocalComputeResponse, resolution: number): asserts result is PredictionResponse {
   if (!("contour_lines" in result) || !("grid" in result) || !("points" in result)) {
@@ -75,11 +91,21 @@ export function LogisticRegressionLesson() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState("");
+  const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [error, setError] = useState("");
   const clientRef = useRef<LocalMlWorkerClient | null>(null);
-  const requestIdRef = useRef<number | null>(null);
+  const coordinatorRef = useRef<PyodideRunCoordinator | null>(null);
+  const runIdRef = useRef<string | null>(null);
+  const generationRef = useRef(0);
   const sequenceRef = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [activeSymbol, setActiveSymbol] = useState<string | null>(null);
+  const equationHtml = useMemo(
+    () => (lesson.math.equationTex
+      ? katex.renderToString(lesson.math.equationTex, { displayMode: true, throwOnError: false })
+      : null),
+    [],
+  );
   const current = runs.at(-1);
   const summary = current ? summarize(current) : null;
   const previous = runs.length > 1 ? runs.at(-2) : undefined;
@@ -93,50 +119,85 @@ export function LogisticRegressionLesson() {
     : null;
 
   const cancel = useCallback(() => {
-    const requestId = requestIdRef.current;
-    if (requestId !== null) {
-      clientRef.current?.cancel(requestId);
-      requestIdRef.current = null;
-    }
+    generationRef.current++;
+    const runId = runIdRef.current;
+    if (runId !== null && coordinatorRef.current) void coordinatorRef.current.cancel(runId);
+    runIdRef.current = null;
     setRunning(false);
     setProgress("Run canceled. No partial probability surface is shown.");
   }, []);
 
   const runExperiment = useCallback(async (nextConfig: Config) => {
+    const generation = ++generationRef.current;
     setConfig(nextConfig);
     setError("");
     setProgress("Starting local computation…");
+    setComputeEstimate(null);
     setRunning(true);
     const client = clientRef.current ?? (clientRef.current = new LocalMlWorkerClient());
-    const run = client.run({
+    const coordinator = coordinatorRef.current ?? (coordinatorRef.current = new PyodideRunCoordinator(client));
+    const request = {
       algorithm: "logistic-regression",
       dataset_name: "blobs",
       hyperparameters: { C: nextConfig.C },
       noise: nextConfig.noise,
       n_samples: nextConfig.n_samples,
       resolution: nextConfig.resolution,
-    }, setProgress);
-    requestIdRef.current = run.requestId;
+    };
+    let runId: string | null = null;
     try {
-      const output = await run.promise;
+      const coordinatedRun = coordinator.start<PredictionResponse>(
+        request,
+        (message) => { if (generation === generationRef.current) setProgress(message); },
+        "logistic-regression",
+        (estimate) => {
+          if (generation !== generationRef.current) return;
+          setComputeEstimate(estimate);
+          setProgress(`The worker will enforce local command bounds; runtime and memory are not measured. ${estimate.explanation}`);
+        },
+      );
+      runId = coordinatedRun.requestId;
+      runIdRef.current = runId;
+      const output = await coordinatedRun.promise;
+      if (generation !== generationRef.current) return;
+      validateWorkerResult(output.result as unknown as LocalComputeResponse, nextConfig.resolution);
       const result = output.result;
-      validateWorkerResult(result, nextConfig.resolution);
+      const provenance = output.provenance;
+      let replay: Run["replay"] = undefined;
+      if (output.engineId === "ReplayEngine") {
+        if (output.executionMode !== "recorded-replay") {
+          throw new Error("The logistic regression replay has an unexpected execution mode.");
+        }
+        const sourceRunId = output.artifactProvenance.source_run_id;
+        const replayedAt = output.artifactProvenance.replayed_at;
+        if (typeof sourceRunId !== "string" || typeof replayedAt !== "string") {
+          throw new Error("The logistic regression replay omitted its source run provenance.");
+        }
+        replay = { source_run_id: sourceRunId, replayed_at: replayedAt };
+      } else if (output.engineId !== "PyodideEngine" || output.executionMode !== "live-local") {
+        throw new Error("The logistic regression route received unexpected local provenance.");
+      }
+      if (generation !== generationRef.current) return;
+      setProgress(replay
+        ? `Replayed the exact result from ${replay.source_run_id}; no new model fit or grid evaluation ran.`
+        : "Local fit and grid evaluation completed.");
       sequenceRef.current += 1;
-      setRuns((existing) => [...existing.slice(-1), {
+      const completedRun: Run = {
         sequence: sequenceRef.current,
         config: nextConfig,
         result,
-        provenance: output.provenance,
-      }]);
-      setProgress("Local fit and grid evaluation completed.");
+        provenance,
+        ...(replay ? { replay } : {}),
+      };
+      setRuns((existing) => [...existing.slice(-1), completedRun]);
     } catch (cause) {
-      if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+      if (generation === generationRef.current && !(cause instanceof DOMException && cause.name === "AbortError")) {
         setError(cause instanceof Error ? cause.message : String(cause));
         setProgress("");
       }
     } finally {
-      if (requestIdRef.current === run.requestId) requestIdRef.current = null;
-      setRunning(false);
+      if (runId !== null && runIdRef.current === runId) runIdRef.current = null;
+      if (generation === generationRef.current) setRunning(false);
     }
   }, []);
 
@@ -144,13 +205,15 @@ export function LogisticRegressionLesson() {
     cancel();
     setConfig(DEFAULT_CONFIG);
     setRuns([]);
+    setComputeEstimate(null);
     setError("");
     setProgress("Reset. No result is displayed until you run the local experiment.");
   }, [cancel]);
 
   useEffect(() => () => {
-    const activeRequest = requestIdRef.current;
-    if (activeRequest !== null) clientRef.current?.cancel(activeRequest);
+    generationRef.current++;
+    const runId = runIdRef.current;
+    if (runId !== null && coordinatorRef.current) void coordinatorRef.current.cancel(runId);
     clientRef.current?.dispose();
   }, []);
 
@@ -161,6 +224,8 @@ export function LogisticRegressionLesson() {
       lesson_id: lesson.id,
       configuration: current.config,
       provenance: current.provenance,
+      execution_source: current.replay ? "ReplayEngine" : "PyodideEngine",
+      ...(current.replay ? { replayed_from_run_id: current.replay.source_run_id, replayed_at: current.replay.replayed_at } : {}),
       algorithm: current.result.algorithm,
       generated_points: current.result.points,
       probability_grid: current.result.grid,
@@ -237,8 +302,8 @@ print(json.dumps({
           <article>
             <h2 className="text-sm font-semibold">From score to probability</h2>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{lesson.intuition.story}</p>
-            <dl className="mt-2 space-y-1 text-xs">{lesson.intuition.inputs.map((entry) => <div key={entry.label}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}{lesson.intuition.outputs.map((entry) => <div key={entry.label}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}</dl>
-            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{lesson.intuition.visualEncoding.map((entry) => <li key={entry.label}><strong className="text-foreground">{entry.label}:</strong> {entry.description ?? entry.meaning}</li>)}</ul>
+            <dl className="mt-2 space-y-1 text-xs">{lesson.intuition.inputs.map((entry) => <div key={entry.label} className={activeSymbol && SYMBOL_TARGETS[activeSymbol]?.io?.includes(entry.label ?? "") ? "rounded bg-primary/10 px-1" : undefined}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}{lesson.intuition.outputs.map((entry) => <div key={entry.label} className={activeSymbol && SYMBOL_TARGETS[activeSymbol]?.io?.includes(entry.label ?? "") ? "rounded bg-primary/10 px-1" : undefined}><dt className="inline font-mono font-medium">{entry.label}: </dt><dd className="inline text-muted-foreground">{entry.description}</dd></div>)}</dl>
+            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{lesson.intuition.visualEncoding.map((entry) => <li key={entry.label} className={activeSymbol && SYMBOL_TARGETS[activeSymbol]?.encoding?.includes(entry.label ?? "") ? "rounded bg-primary/10 px-1" : undefined}><strong className="text-foreground">{entry.label}:</strong> {entry.description ?? entry.meaning}</li>)}</ul>
           </article>
           <article id="lesson-prediction">
             <h2 className="text-sm font-semibold">Predict before running</h2>
@@ -256,10 +321,24 @@ print(json.dumps({
               <p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.steps.description}</p>
               <ol className="mt-3 space-y-2">{lesson.steps.items.map((step, index) => <li key={step.title} className="text-xs leading-5"><strong>{index + 1}. {step.title} — </strong><span className="text-muted-foreground">{step.evidence} </span><a className="underline underline-offset-2" href={`#${step.view}`}>Inspect</a></li>)}</ol>
               <h2 className="mt-5 text-sm font-semibold">Math</h2>
-              <p className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 font-mono text-xs leading-6">{lesson.math.equation}</p>
-              <dl className="mt-2 grid gap-1 sm:grid-cols-2">{lesson.math.symbols.map((symbol) => <div key={symbol.name} className="text-xs"><dt className="inline font-mono font-medium">{symbol.name}: </dt><dd className="inline text-muted-foreground">{symbol.description}</dd></div>)}</dl>
+              {equationHtml
+                ? <div className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 text-sm" role="math" aria-label={lesson.math.equation} dangerouslySetInnerHTML={{ __html: equationHtml }} />
+                : <p className="mt-2 overflow-x-auto rounded bg-muted/40 px-3 py-2 font-mono text-xs leading-6">{lesson.math.equation}</p>}
+              <dl className="mt-2 grid gap-1 sm:grid-cols-2">{lesson.math.symbols.map((symbol) => {
+                const target = symbol.name ? SYMBOL_TARGETS[symbol.name] : undefined;
+                const isActive = activeSymbol === symbol.name;
+                const symbolControl = target?.anchor
+                  ? <a href={target.anchor} className="font-mono font-medium underline decoration-dotted underline-offset-2">{symbol.name}</a>
+                  : target
+                    ? <button type="button" aria-pressed={isActive} onClick={() => setActiveSymbol(isActive ? null : (symbol.name ?? null))} className={`font-mono font-medium underline decoration-dotted underline-offset-2 ${isActive ? "text-primary" : ""}`}>{symbol.name}</button>
+                    : <span className="font-mono font-medium">{symbol.name}</span>;
+                return <div key={symbol.name} className={`text-xs ${isActive ? "rounded bg-primary/10 px-1" : ""}`}><dt className="inline">{symbolControl}: </dt><dd className="inline text-muted-foreground">{symbol.description}</dd></div>;
+              })}</dl>
               <p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Numeric example:</strong> {lesson.math.numericExample}</p>
-              <p className="mt-2 text-xs leading-5 text-muted-foreground"><strong className="text-foreground">Derivation:</strong> {lesson.math.derivation}</p>
+              <details className="mt-2">
+                <summary className="cursor-pointer text-xs font-semibold">Derivation (expandable)</summary>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{lesson.math.derivation}</p>
+              </details>
             </div>
             <div>
               <h2 className="text-sm font-semibold">Evidence and limitations</h2>
@@ -294,9 +373,10 @@ print(json.dumps({
                 <button type="button" onClick={() => runExperiment(config)} disabled={running || !Number.isFinite(config.C) || config.C <= 0 || config.C > 10000 || !Number.isFinite(config.noise) || config.noise < 0 || config.noise > 5 || !Number.isInteger(config.n_samples) || config.n_samples < 10 || config.n_samples > 1000} className="rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50">{running ? "Computing…" : "Run configured model"}</button>
                 <button type="button" onClick={() => runExperiment({ ...DEFAULT_CONFIG, C: 0.1 })} disabled={running} className="rounded-md border border-border px-3 py-2 text-xs font-medium disabled:opacity-50">Run contrast · C = 0.1</button>
                 <button type="button" onClick={cancel} disabled={!running} className="rounded-md border border-border px-3 py-2 text-xs disabled:opacity-50">Cancel</button>
-                <button type="button" onClick={reset} disabled={running && requestIdRef.current === null} className="rounded-md border border-border px-3 py-2 text-xs">{lesson.challenge.resetLabel}</button>
+                <button type="button" onClick={reset} disabled={running && runIdRef.current === null} className="rounded-md border border-border px-3 py-2 text-xs">{lesson.challenge.resetLabel}</button>
               </div>
               <p role="status" aria-live="polite" className="min-h-5 text-xs text-muted-foreground">{progress}</p>
+              {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
               {error && <p role="alert" className="rounded border border-destructive/40 p-2 text-xs text-destructive">{error}</p>}
               <p className="text-[11px] leading-5 text-muted-foreground">First run downloads the pinned runtime from jsDelivr. No user data is uploaded. Cancel terminates the synchronous Python worker; an incomplete result is discarded.</p>
             </div>
@@ -312,8 +392,8 @@ print(json.dumps({
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">This view appears only after a worker result arrives. No optimizer frames or interpolated model states are shown. The 0.5 contour is a thresholded view of the actual probability grid.</p>
                 {running && current && <p role="status" className="mt-2 text-xs font-medium text-amber-700">A new run is still computing. This remains run {current.sequence} at C={current.config.C}; the new request has not returned.</p>}
               </figcaption>
-              {current ? <div className="mt-3 overflow-x-auto"><HeatmapCanvas key={current.sequence} ref={canvasRef} grid={current.result.grid} contourLines={current.result.contour_lines} points={current.result.points} gridBounds={current.result.grid_bounds} width={680} height={500} vizMetadata={current.result.viz_metadata ?? null} ariaLabel="Computed probability surface: background colors show class-one probability and the overlaid points are the generated labels. Read exact summaries and sample coordinates in the evidence section." /></div> : <div className="mt-3 flex min-h-64 items-center justify-center rounded bg-muted/30 text-center text-sm text-muted-foreground">No local run yet. Start the model to compute a surface.</div>}
-              {current && <p className="mt-2 text-center text-[11px] text-muted-foreground">Probability heatmap and generated samples · run {current.sequence} · C={current.config.C} · seed {current.provenance.seed}</p>}
+              {current ? <div className="mt-3 overflow-x-auto"><HeatmapCanvas key={current.sequence} inspectable ref={canvasRef} grid={current.result.grid} contourLines={current.result.contour_lines} points={current.result.points} gridBounds={current.result.grid_bounds} width={680} height={500} vizMetadata={current.result.viz_metadata ?? null} ariaLabel="Computed probability surface: background colors show class-one probability and the overlaid points are the generated labels. Read exact summaries and sample coordinates in the evidence section." /></div> : <div className="mt-3 flex min-h-64 items-center justify-center rounded bg-muted/30 text-center text-sm text-muted-foreground">No local run yet. Start the model to compute a surface.</div>}
+              {current && <p className="mt-2 text-center text-[11px] text-muted-foreground">Probability heatmap and generated samples · {current.replay ? "replay view" : "run"} {current.sequence} · C={current.config.C} · seed {current.provenance.seed}{current.replay ? ` · exact replay from ${current.replay.source_run_id}; no new computation` : " · computed locally"}</p>}
             </figure>
 
             <section id="result-evidence" aria-labelledby="evidence-title" className="rounded-lg border border-border p-3 md:p-5">
@@ -354,6 +434,16 @@ print(json.dumps({
           <p className="mt-1 text-xs text-muted-foreground">{lesson.challenge.contrastingPresetDescription}</p>
           <button type="button" onClick={() => runExperiment({ ...DEFAULT_CONFIG, C: 0.1 })} disabled={running} className="mt-3 rounded-md border border-border px-3 py-2 text-xs font-medium disabled:opacity-50">Run the measured contrast</button>
         </section>
+
+        {lesson.nextConcept && (
+          <nav className="mt-6 border-t border-border pt-5" aria-label="Next concept">
+            <h2 className="text-sm font-semibold">Next concept</h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              <a href={lesson.nextConcept.href} className="font-medium text-foreground underline underline-offset-2">{lesson.nextConcept.label}</a>
+              {" — "}{lesson.nextConcept.description}
+            </p>
+          </nav>
+        )}
       </main>
     </div>
   );

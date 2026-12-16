@@ -2,10 +2,12 @@
 
 import numpy as np
 import pytest
+from sklearn.model_selection import train_test_split
 
 from confluence_ml.algorithms.classification import build_autopsy_classifier
 from confluence_ml.algorithms.robustness import held_out_shift_diagnostics
 from confluence_ml.datasets.synthetic import make_blobs_dataset
+from confluence_ml.datasets.visualization import generate_builtin_dataset
 
 
 def _run(*, shift_kind="covariate", **overrides):
@@ -24,6 +26,30 @@ def _run(*, shift_kind="covariate", **overrides):
     )
 
 
+def test_drift_metrics_exact_for_pure_translation():
+    # Covariate shift adds a constant to one feature: Wasserstein-1 for
+    # that feature is exactly |shift| (empirical translation identity),
+    # untouched features have both distances exactly 0.
+    result = _run(shift_value=0.5)
+    shifted_feature = result["feature_distributions"][0]
+    other_feature = result["feature_distributions"][1]
+    assert shifted_feature["wasserstein1"] == pytest.approx(0.5, abs=1e-9)
+    assert 0.0 < shifted_feature["ks_statistic"] <= 1.0
+    assert other_feature["wasserstein1"] == 0.0
+    assert other_feature["ks_statistic"] == 0.0
+    assert other_feature["psi"] == pytest.approx(0.0, abs=1e-9)
+    # Unit-free form is positive and finite for the shifted feature.
+    assert shifted_feature["wasserstein1_over_training_std"] > 0
+
+
+def test_drift_metrics_zero_shift_is_identical_distributions():
+    result = _run(shift_value=0.0)
+    for feature in result["feature_distributions"]:
+        assert feature["ks_statistic"] == 0.0
+        assert feature["wasserstein1"] == 0.0
+        assert feature["wasserstein1_over_training_std"] == 0.0
+
+
 def test_covariate_shift_is_deterministic_and_reports_training_binned_counts():
     first = _run()
     second = _run()
@@ -38,6 +64,29 @@ def test_covariate_shift_is_deterministic_and_reports_training_binned_counts():
     assert len(feature["baseline_counts"]) == len(feature["shifted_counts"])
     assert feature["psi"] >= 0
     assert all(np.isfinite(row["probability"]) for row in first["shifted_scores"])
+
+
+def test_standardized_covariate_shift_uses_only_training_feature_scale():
+    X, y = make_blobs_dataset(n_samples=160, noise=0.8, n_classes=2)
+    train_indices, _ = train_test_split(np.arange(len(y)), test_size=0.25, random_state=42, stratify=y)
+    result = held_out_shift_diagnostics(
+        build_autopsy_classifier("logistic-regression"), X, y, ["Feature 1", "Feature 2"],
+        shift_kind="covariate", shift_feature_index=0, shift_value=1.25,
+        standardized_shift=True, row_ids=[f"{index}" for index in range(len(y))], random_state=42,
+    )
+    expected_scale = float(np.std(X[train_indices, 0]))
+    assert result["shift_scale"] == expected_scale
+    assert result["applied_shift"] == 1.25 * expected_scale
+    assert result["shift_value"] == 1.25
+    assert len(result["baseline_scores"]) == len(result["shifted_scores"])
+    assert result["baseline_row_ids"] == result["shifted_row_ids"]
+    assert len(result["baseline_row_ids"]) == result["n_baseline"]
+    raw_unit_result = held_out_shift_diagnostics(
+        build_autopsy_classifier("logistic-regression"), X, y, ["Feature 1", "Feature 2"],
+        shift_kind="covariate", shift_feature_index=0, shift_value=result["applied_shift"],
+        row_ids=[f"{index}" for index in range(len(y))], random_state=42,
+    )
+    assert result["shifted_scores"] == raw_unit_result["shifted_scores"]
 
 
 def test_label_shift_bootstraps_observed_holdout_rows_to_requested_prevalence():
@@ -72,6 +121,22 @@ def test_existing_probability_classifier_factory_supports_shift_diagnostics(algo
     )
     assert result["n_train"] + result["n_baseline"] == 120
     assert len(result["baseline_scores"]) == result["n_baseline"]
+
+
+@pytest.mark.parametrize(
+    "dataset_name",
+    ["moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"],
+)
+def test_shift_diagnostics_accept_other_seeded_binary_fixtures(dataset_name):
+    X, y = generate_builtin_dataset(dataset_name, n_samples=120, noise=0.3)
+    result = held_out_shift_diagnostics(
+        build_autopsy_classifier("logistic-regression", {"C": 1}),
+        X, y, ["Feature 1", "Feature 2"], shift_kind="covariate",
+        shift_feature_index=0, shift_value=0.25, random_state=42,
+    )
+    assert result["n_train"] + result["n_baseline"] == 120
+    assert len(result["baseline_scores"]) == len(result["shifted_scores"])
+    assert len(result["feature_distributions"]) == 2
 
 
 @pytest.mark.parametrize("overrides", [

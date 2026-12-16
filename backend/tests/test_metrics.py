@@ -15,6 +15,8 @@ from app.algorithms.generators.core import generate_spiral, generate_xor
 from app.algorithms.explainers.prediction import PredictionExplainer
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.model_selection import train_test_split
+from confluence_ml.algorithms import metrics as shared_metrics
+from confluence_ml.algorithms import regression as shared_regression
 
 
 def test_classification_metrics_support_multiclass_roc():
@@ -32,7 +34,7 @@ def test_classification_metrics_do_not_fall_back_to_training_scores(monkeypatch)
     def fail_cross_validation(*args, **kwargs):
         raise ValueError("insufficient class support")
 
-    monkeypatch.setattr(metrics, "cross_val_predict", fail_cross_validation)
+    monkeypatch.setattr(shared_metrics, "cross_val_predict", fail_cross_validation)
     with pytest.raises(ValueError, match="insufficient class support"):
         compute_classification_metrics(
             "logistic-regression", {}, "blobs", n_samples=50
@@ -43,7 +45,7 @@ def test_regression_metrics_do_not_fall_back_to_training_scores(monkeypatch):
     def fail_cross_validation(*args, **kwargs):
         raise ValueError("cross-validation unavailable")
 
-    monkeypatch.setattr(metrics, "cross_val_predict", fail_cross_validation)
+    monkeypatch.setattr(shared_regression, "cross_val_predict", fail_cross_validation)
     with pytest.raises(ValueError, match="cross-validation unavailable"):
         compute_regression_metrics(
             "linear-regression", {}, "sine", n_samples=50

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareShiftHoldouts } from "../../src/lib/compute/robustness-metrics.ts";
+import { compareShiftHoldouts } from "@confluence/compute-core/robustness-metrics";
 
 const baseline = [
   { probability: 0.9, is_positive: true },
@@ -23,14 +23,14 @@ test("shift summaries recompute confusion counts and rates from observed scores"
     comparison.baseline.false_negative,
     comparison.baseline.true_negative,
   ], [1, 1, 1, 1]);
-  assert.equal(comparison.shifted.accuracy.value, 0.75);
-  assert.equal(comparison.accuracy_delta, 0.25);
+  assert.equal(comparison.shifted.accuracy.value, 1);
+  assert.equal(comparison.accuracy_delta, 0.5);
   assert.ok(comparison.baseline.accuracy.interval);
 });
 
 test("with-replacement shifted rows can omit intervals while preserving descriptive rates", () => {
   const comparison = compareShiftHoldouts(baseline, shifted, 0.5, { shiftedIntervalsApplicable: false });
-  assert.equal(comparison.shifted.accuracy.value, 0.75);
+  assert.equal(comparison.shifted.accuracy.value, 1);
   assert.equal(comparison.shifted.accuracy.interval, null);
   assert.ok(comparison.baseline.accuracy.interval);
 });

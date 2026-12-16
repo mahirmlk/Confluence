@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "source_sha256": "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b",
+  "feature_names": ["signal left", "signal right"],
+  "class_names": ["control", "event"],
+  "X": [
+    [-2.20, -1.95], [-2.05, -2.10], [-1.90, -1.85], [-2.15, -2.00], [-1.85, -2.15],
+    [-2.10, 1.90], [-1.95, 2.10], [-1.85, 2.00], [-2.20, 2.15], [-2.00, 1.85],
+    [1.90, -2.10], [2.10, -1.95], [2.00, -1.85], [2.15, -2.20], [1.85, -2.00],
+    [1.95, 2.05], [2.15, 1.90], [1.85, 2.10], [2.00, 1.85], [2.10, 2.20]
+  ],
+  "y": [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0],
+  "row_ids": [
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:2",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:3",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:4",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:6",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:7",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:8",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:9",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:10",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:12",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:13",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:14",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:15",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:16",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:18",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:19",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:20",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:21",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:22",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:24",
+    "8d53bbb3e2a0ffb10397fb98aafcc580002dbbac7e54656cbaf2314242ecab1b:25"
+  ],
+  "algorithm": "decision-tree",
+  "hyperparameters": {"max_depth": 1},
+  "resolution": 24,
+  "test_fraction": 0.25,
+  "random_state": 42,
+  "max_cases": 10,
+  "neighbor_count": 3
+}

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assembleContext, buildChunkIndex, buildQueryVariants, chunkDocument, countByteTokens, evaluateRetrieval, extractiveSentences, getIndexStats, retrieveMultiQuery, searchBM25, tokenize, traverseCuratedGraph } from "../src/lib/retrieval/core.mjs";
-import { corpus, curatedGraphEdges, guidedQueries } from "../src/lib/retrieval/corpus.mjs";
+import { assembleContext, buildChunkIndex, buildQueryVariants, chunkDocument, countByteTokens, evaluateRetrieval, extractiveSentences, getIndexStats, retrieveMultiQuery, searchBM25, tokenize, traverseCuratedGraph } from "@confluence/retrieval-core/core";
+import { corpus, curatedGraphEdges, guidedQueries } from "@confluence/retrieval-core/corpus";
 
 const sample = {
   id: "sample", title: "Sample", topic: "chunking", source: "test", contentVersion: "1",

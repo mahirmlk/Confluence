@@ -3,9 +3,22 @@
   "name": "confluence-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "ALLOWED_ORIGINS": "http://localhost:3000"
+    "ALLOWED_ORIGINS": "http://localhost:3000",
+    "AUTH_BASE_URL": "http://localhost:8787"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "confluence-local",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "WORKSPACE_RUNS", "bucket_name": "confluence-workspace-local", "preview_bucket_name": "confluence-workspace-local-preview" }
+  ],
   "ratelimits": [
     {
       "name": "RATE_LIMITER",
@@ -17,8 +30,20 @@
     "preview": {
       "name": "confluence-api-preview",
       "vars": {
-        "ALLOWED_ORIGINS": "https://preview.confluence.example"
+        "ALLOWED_ORIGINS": "https://preview.confluence.example",
+        "AUTH_BASE_URL": "https://api-preview.confluence.example"
       },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "confluence-preview",
+          "database_id": "00000000-0000-0000-0000-000000000002",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        { "binding": "WORKSPACE_RUNS", "bucket_name": "confluence-workspace-preview" }
+      ],
       "ratelimits": [
         {
           "name": "RATE_LIMITER",
@@ -30,8 +55,20 @@
     "production": {
       "name": "confluence-api-production",
       "vars": {
-        "ALLOWED_ORIGINS": "https://confluence.example"
+        "ALLOWED_ORIGINS": "https://confluence.website",
+        "AUTH_BASE_URL": "https://api.confluence.website"
       },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "confluence-production",
+          "database_id": "00000000-0000-0000-0000-000000000003",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        { "binding": "WORKSPACE_RUNS", "bucket_name": "confluence-workspace-production" }
+      ],
       "ratelimits": [
         {
           "name": "RATE_LIMITER",

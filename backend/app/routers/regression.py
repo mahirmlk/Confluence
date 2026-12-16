@@ -1,7 +1,8 @@
 import asyncio
 import logging
 import numpy as np
-from confluence_ml.datasets.regression import make_sine_regression_dataset
+from confluence_ml.datasets.regression import make_regression_dataset
+from confluence_ml.algorithms.regression import prepare_regression_visualization_features
 from fastapi import APIRouter
 from ..models.schemas import (
     RegressionRequest, RegressionResponse, DatasetSample, DatasetListResponse,
@@ -11,7 +12,6 @@ from ..models.schemas import (
 )
 from ..algorithms.datasets import generate_dataset
 from ..algorithms.regression import REGRESSION_ALGORITHMS, fit_and_predict_grid_regression
-from ..pipeline import VisualizationPipeline
 from ..grid import generate_meshgrid, extract_contours, compute_grid_bounds
 from ..cache import make_cache_key, get_cached_grid, set_cached_grid
 
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api/regression", tags=["regression"])
 
 
 def make_sine_dataset(n_samples: int = 300, noise: float = 0.3):
-    return make_sine_regression_dataset(n_samples=n_samples, noise=noise)
+    return make_regression_dataset("sine", n_samples=n_samples, noise=noise)
 
 
 DATASET_GENERATORS_REGRESSION = {
@@ -51,9 +51,8 @@ async def predict_regression(request: RegressionRequest):
             request.dataset_name, n_samples=request.n_samples, noise=request.noise
         )
 
-    # Use unified pipeline
-    pipeline = VisualizationPipeline()
-    X_2d, metadata = pipeline.process(X, request.algorithm)
+    # Keep native API and Pyodide on the same extracted scaling/PCA path.
+    X_2d, metadata = prepare_regression_visualization_features(X, request.algorithm, request.dataset_name)
 
     # Add class names
     from ..pipeline import DATASET_CLASS_NAMES
@@ -62,16 +61,20 @@ async def predict_regression(request: RegressionRequest):
     bounds = compute_grid_bounds(X_2d)
     xx, yy = generate_meshgrid((bounds[0], bounds[1]), (bounds[2], bounds[3]), request.resolution)
 
-    if cached is not None and cached.shape == xx.shape:
+    is_gaussian_process = request.algorithm == "gaussian-process-regressor"
+    cached_std = await get_cached_grid(f"{cache_key}:uncertainty") if is_gaussian_process else None
+    if cached is not None and cached.shape == xx.shape and (not is_gaussian_process or (cached_std is not None and cached_std.shape == xx.shape)):
         pred_grid = cached
         cache_hit = True
-        std_grid = None
+        std_grid = cached_std
     else:
         pred_grid, std_grid = await asyncio.to_thread(
             fit_and_predict_grid_regression,
             request.algorithm, request.hyperparameters, X_2d, y, xx, yy
         )
         await set_cached_grid(cache_key, pred_grid)
+        if std_grid is not None:
+            await set_cached_grid(f"{cache_key}:uncertainty", std_grid)
         cache_hit = False
 
     return RegressionResponse(

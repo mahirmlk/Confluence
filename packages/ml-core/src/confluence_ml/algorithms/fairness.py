@@ -1,4 +1,4 @@
-"""Held-out classifier slices for user-defined feature groups on toy data."""
+"""Held-out classifier slices for user-defined feature groups in numeric data."""
 
 from __future__ import annotations
 
@@ -114,9 +114,9 @@ def held_out_group_diagnostics(
         "group_train_counts": [int(np.sum(group_train == code)) for code in (0, 1)],
         "holdout_scores": holdout_scores,
         "limitations": [
-            "Groups are exploratory slices defined from the user-selected synthetic feature cutoff; they are not sensitive or protected groups.",
+            "Groups are exploratory slices defined from the user-selected feature cutoff in this selected dataset; they are not sensitive or protected groups.",
             "The selected feature defines slices only; the split is stratified on the target label alone. It is not a sensitive-attribute inference or a causal explanation.",
-            "All metrics describe one seeded holdout from generated blobs. Small group or outcome counts produce wide uncertainty intervals.",
+            "All metrics describe one seeded holdout from the selected data. Small group or outcome counts produce wide uncertainty intervals.",
             "Group metric differences are descriptive and do not establish discrimination, legal compliance, or a universal fairness judgment.",
             "Threshold scenarios reuse the same holdout and may overfit if repeatedly used to select a model or threshold.",
         ],
