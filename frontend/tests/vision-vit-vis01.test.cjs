@@ -39,7 +39,7 @@ test("vision ViT subsection meets VIS-01 items: KaTeX math, prediction, steps, d
   // §4.1.8/9 exports + next + version; honest untrained framing retained
   assert.match(component, /Export Python/u);
   assert.match(component, /vit-attention-recompute\.py/u);
-  assert.match(component, /#multimodal-title/u);
+  assert.match(component, /#trained-vit-title/u);
   assert.match(component, /Content v1\.1\.0 · reviewed 13 Dec 2026/u);
   assert.match(component, /seeded random initializations, not trained weights/u);
   assert.doesNotMatch(component, /fetch\(/u, "ViT section stays local without network calls");

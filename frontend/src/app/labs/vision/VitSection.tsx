@@ -200,7 +200,7 @@ export function VitSection() {
         <p className="mt-1 text-xs text-muted-foreground"><span role="math" aria-label="scaled dot-product attention" dangerouslySetInnerHTML={{ __html: equationHtml.attn }} /> — rows sum to 1. ViT attention is not causal: every patch attends to every other patch, unlike the language-model block above.</p>
       </div>
 
-      <p className="mt-4 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the ViT subsection: KaTeX patch-embedding/attention formulas, homogenization prediction, step strip, expandable convex-combination derivation, panel highlighting, Python attention-row check) · live computation uses only the current browser page. Next in this lab: <a className="underline underline-offset-2" href="#multimodal-title">multimodal retrieval below</a> (follow-up audit).</p>
+      <p className="mt-4 text-xs leading-5 text-muted-foreground">Content v1.1.0 · reviewed 13 Dec 2026 (VIS-01 pass on the ViT subsection: KaTeX patch-embedding/attention formulas, homogenization prediction, step strip, expandable convex-combination derivation, panel highlighting, Python attention-row check) · live computation uses only the current browser page. Next in this lab: <a className="underline underline-offset-2" href="#trained-vit-title">trained ViT below</a>.</p>
     </section>
   );
 }
