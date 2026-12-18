@@ -261,6 +261,7 @@ async function main() {
       "--disable-gpu",
       "--no-first-run",
       "--no-default-browser-check",
+      ...(process.env.CONFLUENCE_BROWSER_NO_SANDBOX ? ["--no-sandbox"] : []),
       "--disable-background-networking",
       "about:blank",
     ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
