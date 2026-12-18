@@ -90,6 +90,31 @@ test("bounds questions and declines unsupported requests without echoing them as
   assert.doesNotMatch(injected.answer, /upload/i);
 });
 
+test("generalizes beyond logistic regression using shared capability rules", () => {
+  const treeRun = (maxDepth) => {
+    const snapshot = run();
+    snapshot.config.algorithm = "decision-tree";
+    snapshot.config.hyperparameters = { max_depth: maxDepth };
+    snapshot.result.algorithm = "decision-tree";
+    return snapshot;
+  };
+  assert.equal(validateGuestRunSnapshot(treeRun(3)).valid, true);
+  assert.equal(validateGuestRunSnapshot(treeRun(99)).valid, false);
+  const unknown = treeRun(3);
+  unknown.config.algorithm = "not-a-classifier";
+  assert.equal(validateGuestRunSnapshot(unknown).valid, false);
+
+  const answer = answerGroundedQuestion(treeRun(3), "What does max_depth do?");
+  assert.equal(answer.status, "answered");
+  assert.match(answer.answer, /decision-tree with max_depth = 3/u);
+  assert.match(answer.answer, /caps tree depth/u);
+  assert.ok(answer.facts.some((item) => item.label === "max_depth" && item.value === "3"));
+
+  const comparison = compareGroundedRuns(treeRun(3), treeRun(5));
+  assert.equal(comparison.compatible, true);
+  assert.deepEqual(comparison.changed?.max_depth, { from: 3, to: 5 });
+});
+
 test("compares only compatible saved surfaces and labels the result honestly", () => {
   const baseline = run({ c: 1, gridValue: 0.25 });
   const candidate = run({ c: 2, gridValue: 0.75 });

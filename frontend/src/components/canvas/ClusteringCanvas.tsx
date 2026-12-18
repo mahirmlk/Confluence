@@ -213,7 +213,7 @@ export function ClusteringCanvas({
 
     drawAxisLabels(ctx);
     drawLegend(ctx);
-  }, [labelGrid, points, gridBounds, width, height, plotW, plotH, drawAxisLabels, drawLegend]);
+  }, [labelGrid, points, sampleClusterLabels, gridBounds, width, height, plotW, plotH, drawAxisLabels, drawLegend]);
 
   return (
     <canvas

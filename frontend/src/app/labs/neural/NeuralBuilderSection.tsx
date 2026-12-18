@@ -214,7 +214,6 @@ export function NeuralBuilderSection() {
     : result.final.validation_accuracy >= 0.9 ? "high" : result.final.validation_accuracy >= 0.6 ? "mid" : "low";
   const exportPython = () => {
     if (!validation.ok || !validation.summary) return;
-    const units = [2, ...layers.map((layer) => layer.units), 1];
     const lines = [
       "# Recompute architecture shapes and parameter counts in plain Python and compare.",
       `hidden_units = [${layers.map((layer) => layer.units).join(", ")}]`,
@@ -241,6 +240,18 @@ export function NeuralBuilderSection() {
 
   const updateLayer = (index: number, patch: Partial<BuilderLayerSpec>) => {
     setLayers((current) => current.map((layer, i) => (i === index ? { ...layer, ...patch } : layer)));
+    setResult(null);
+    setHistory([]);
+  };
+
+  const moveLayer = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= layers.length) return;
+    setLayers((current) => {
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
     setResult(null);
     setHistory([]);
   };
@@ -428,6 +439,12 @@ export function NeuralBuilderSection() {
               <span className="flex justify-between gap-3 text-muted-foreground"><span>Dropout</span><output className="font-mono">{(layer.dropout ?? 0).toFixed(1)}</output></span>
               <input aria-label={`Hidden layer ${index + 1} dropout rate`} type="range" min={0} max={builderSpec.MAX_DROPOUT} step={0.1} value={layer.dropout ?? 0} disabled={running} onChange={(event) => updateLayer(index, { dropout: Number(event.target.value) })} className="mt-2 w-32 accent-[var(--data-blue)]" />
             </label>
+            <button type="button" aria-label={`Move hidden layer ${index + 1} up`} disabled={running || index === 0} onClick={() => moveLayer(index, -1)} className="rounded-md border border-border px-2 py-1.5 text-xs disabled:opacity-40">
+              ↑
+            </button>
+            <button type="button" aria-label={`Move hidden layer ${index + 1} down`} disabled={running || index === layers.length - 1} onClick={() => moveLayer(index, 1)} className="rounded-md border border-border px-2 py-1.5 text-xs disabled:opacity-40">
+              ↓
+            </button>
             <button type="button" aria-label={`Remove hidden layer ${index + 1}`} disabled={running || layers.length <= 1} onClick={() => { setLayers((current) => current.filter((_, i) => i !== index)); setResult(null); setHistory([]); }} className="rounded-md border border-border px-2 py-1.5 text-xs disabled:opacity-40">
               Remove
             </button>

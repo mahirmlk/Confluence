@@ -16,15 +16,24 @@ const root = path.resolve(__dirname, "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const names = Object.keys(pkg.scripts).filter((name) => name.startsWith("test:") && name !== "test:all").sort();
 
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+for (const name of names) {
+  if (!/^[a-zA-Z0-9:_-]+$/u.test(name)) throw new Error(`Refusing to run suspicious test script name: ${name}`);
+}
+
+// Spawn npm through Node directly instead of a shell (avoids DEP0190 arg
+// concatenation); fall back to the platform npm shim only if npm-cli.js
+// is not present next to the running Node binary.
+const npmCli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+const useNodeCli = fs.existsSync(npmCli);
+const npmCommand = useNodeCli ? process.execPath : (process.platform === "win32" ? "npm.cmd" : "npm");
 const failures = [];
 const started = Date.now();
 for (const [index, name] of names.entries()) {
-  const result = spawnSync(npmCommand, ["run", name], {
+  const result = spawnSync(npmCommand, useNodeCli ? [npmCli, "run", name] : ["run", name], {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
-    shell: process.platform === "win32",
+    shell: !useNodeCli && process.platform === "win32",
   });
   const ok = result.status === 0;
   if (!ok) {

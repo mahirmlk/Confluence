@@ -1,5 +1,4 @@
 "use strict";
-/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS mirrors the neural engine pattern. */
 
 const ACTIVATIONS = Object.freeze(["tanh", "relu", "sigmoid", "linear"]);
 const MAX_HIDDEN_LAYERS = 4;

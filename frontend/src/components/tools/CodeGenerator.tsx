@@ -63,7 +63,8 @@ export function CodeGenerator({ algorithm, datasetName, hyperparameters, noise, 
 
   useEffect(() => {
     const timer = setTimeout(generateLocally, 150);
-    return () => { clearTimeout(timer); generationRef.current++; };
+    const generationRefAtCleanup = generationRef;
+    return () => { clearTimeout(timer); generationRefAtCleanup.current++; };
   }, [generateLocally]);
 
   const handleCopy = async () => {

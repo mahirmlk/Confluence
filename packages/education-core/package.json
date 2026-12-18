@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Authored learning explanations: per-algorithm decision-boundary tips and displayed-metric explanations (formula + honest semantics) that never refit or recompute.",
   "exports": {
-    "./learning-explanations": "./src/learning-explanations.mjs"
+    "./learning-explanations": "./src/learning-explanations.mjs",
+    "./assistant-templates": "./src/assistant-templates.mjs"
   },
   "engines": {
     "node": ">=20"

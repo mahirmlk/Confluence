@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { LearningPathsSection } from "./LearningPathsSection";
+import { ConceptGraphSection } from "./ConceptGraphSection";
 import { ChallengesSection } from "./ChallengesSection";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
@@ -60,10 +61,10 @@ function SigmoidFigure({ score, threshold }: { score: number; threshold: number 
             <text x={x(value)} y={height - 17} textAnchor="middle" className="fill-muted-foreground" fontSize="11">{value}</text>
           </g>
         ))}
-        <line x1={left} x2={width - right} y1={y(threshold)} y2={y(threshold)} stroke="#d97706" strokeDasharray="6 5" strokeWidth="2" />
-        <path d={path} fill="none" stroke="#2563eb" strokeWidth="3" vectorEffect="non-scaling-stroke" />
-        <circle cx={x(score)} cy={y(current.probability)} r="6" fill="var(--background)" stroke="#2563eb" strokeWidth="3" vectorEffect="non-scaling-stroke" />
-        <text x={width - right} y={y(threshold) - 7} textAnchor="end" fill="#b45309" fontSize="11">threshold {threshold.toFixed(2)}</text>
+        <line x1={left} x2={width - right} y1={y(threshold)} y2={y(threshold)} stroke="var(--data-amber)" strokeDasharray="6 5" strokeWidth="2" />
+        <path d={path} fill="none" stroke="var(--data-blue)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+        <circle cx={x(score)} cy={y(current.probability)} r="6" fill="var(--background)" stroke="var(--data-blue)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+        <text x={width - right} y={y(threshold) - 7} textAnchor="end" fill="var(--data-amber)" fontSize="11">threshold {threshold.toFixed(2)}</text>
         <text x={width / 2} y={height - 2} textAnchor="middle" className="fill-muted-foreground" fontSize="12">Linear score z</text>
         <text x="14" y={height / 2} textAnchor="middle" className="fill-muted-foreground" fontSize="12" transform={`rotate(-90 14 ${height / 2})`}>Probability p</text>
       </svg>
@@ -183,6 +184,8 @@ export default function LearnPage() {
         </header>
 
         <LearningPathsSection />
+
+        <ConceptGraphSection />
 
         <ChallengesSection />
 

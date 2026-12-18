@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import {
   DPO_TRIPLE,
   SFT_HELD_OUT,
@@ -24,7 +25,7 @@ function LossSparkline({ history, label }: { history: TrainingHistoryPoint[]; la
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", "520");
     clone.setAttribute("height", "140");
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -47,7 +48,7 @@ function LossSparkline({ history, label }: { history: TrainingHistoryPoint[]; la
     <figure aria-label={label}>
       <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label={`${label}: loss from ${history[0].loss.toFixed(4)} to ${history.at(-1)?.loss.toFixed(4)}`}>
         <rect width={width} height={height} fill="var(--background)" />
-        <path d={path} fill="none" stroke="#2563eb" strokeWidth="2" />
+        <path d={path} fill="none" stroke="var(--data-blue)" strokeWidth="2" />
         <text x={margins.left} y={height - 6} fontSize="10" className="fill-muted-foreground">step 0 · {history[0].loss.toFixed(3)}</text>
         <text x={width - margins.right} y={height - 6} textAnchor="end" fontSize="10" className="fill-muted-foreground">step {history.at(-1)?.step} · {history.at(-1)?.loss.toFixed(3)}</text>
       </svg>

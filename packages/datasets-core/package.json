@@ -6,7 +6,8 @@
   "description": "Local dataset ingestion primitives: bounded CSV/TSV/text-table/JSON parsing with profiling and exact target-copy detection, plus the short-lived same-origin IndexedDB CSV handoff to labs.",
   "exports": {
     "./csv-studio": "./src/csv-studio.cjs",
-    "./csv-handoff": "./src/csv-handoff.ts"
+    "./csv-handoff": "./src/csv-handoff.ts",
+    "./catalog-seed": "./src/catalog-seed.json"
   },
   "engines": {
     "node": ">=20"

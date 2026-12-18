@@ -28,9 +28,9 @@ export function RerankAnswerSection() {
   const [predictionChecked, setPredictionChecked] = useState(false);
   const [showMovedOnly, setShowMovedOnly] = useState(false);
   const activeQuery = customQuery.trim() || guidedQueries.find((q) => q.id === queryId)?.query || "";
-  const relevantIds = guidedQueries.find((q) => q.id === queryId)?.relevantDocumentIds ?? [];
 
   const outcome = useMemo(() => {
+    const relevantIds = guidedQueries.find((q) => q.id === queryId)?.relevantDocumentIds ?? [];
     const chunks = buildChunkIndex(corpus, {});
     const bm25 = searchBM25(chunks, activeQuery, { topK: 6 });
     const reranked = rerankCandidates(bm25.results, activeQuery, { topK: 6 });
@@ -40,7 +40,7 @@ export function RerankAnswerSection() {
     };
     const answer = composeExtractiveAnswer(reranked.rows, activeQuery);
     return { reranked, evaluation, answer };
-  }, [activeQuery, relevantIds]);
+  }, [activeQuery, queryId]);
 
   const { reranked, evaluation, answer } = outcome;
 

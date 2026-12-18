@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { assistantChat } from "@confluence/api-core/client";
+import { generateLocalAssistantResponse } from "@confluence/education-core/assistant-templates";
 
 interface AIAssistantProps {
   algorithm: string;
@@ -46,13 +47,18 @@ export function AIAssistant({ algorithm, datasetName, metrics }: AIAssistantProp
     setLoading(true);
 
     try {
-      const res = await assistantChat({
-        message: text,
-        context: { algorithm, dataset: datasetName, metrics },
-        allow_provider: allowProvider,
-      });
-      const assistantMsg: Message = { role: "assistant", content: res.response, source: res.source };
-      setMessages((prev) => [...prev, assistantMsg]);
+      if (!allowProvider) {
+        // Built-in templates answer locally with no network call (mirrors the server local responder).
+        setMessages((prev) => [...prev, { role: "assistant", content: generateLocalAssistantResponse(text, { algorithm, dataset: datasetName }), source: "local" }]);
+      } else {
+        const res = await assistantChat({
+          message: text,
+          context: { algorithm, dataset: datasetName, metrics },
+          allow_provider: allowProvider,
+        });
+        const assistantMsg: Message = { role: "assistant", content: res.response, source: res.source };
+        setMessages((prev) => [...prev, assistantMsg]);
+      }
     } catch {
       setMessages((prev) => [...prev, { role: "assistant", content: "Sorry, I couldn't process that. Please try again.", source: "error" }]);
     }

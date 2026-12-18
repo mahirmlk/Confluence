@@ -99,7 +99,7 @@ export default function CopilotPage() {
             <h1 className="text-3xl font-semibold tracking-tight">Local run explainer</h1>
             <span className="rounded-full border border-emerald-700/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300">Provider off · local only</span>
           </div>
-          <p className="max-w-3xl text-sm leading-6 text-muted-foreground">Ask about a saved logistic-regression run. Explanations come from its recorded settings, runtime provenance, and probability grid. Questions and runs stay in this browser; no model is called.</p>
+          <p className="max-w-3xl text-sm leading-6 text-muted-foreground">Ask about a saved classification run. Explanations come from its recorded settings, runtime provenance, and probability grid. Questions and runs stay in this browser; no model is called.</p>
         </header>
 
         {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">{error}</p>}
@@ -134,7 +134,7 @@ export default function CopilotPage() {
               {selectedRun && <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3 text-sm">
                 <div><dt className="text-xs text-muted-foreground">Algorithm</dt><dd className="mt-1 font-medium">{selectedRun.config.algorithm}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Dataset</dt><dd className="mt-1 font-medium">{selectedRun.config.dataset_name}</dd></div>
-                <div><dt className="text-xs text-muted-foreground">C</dt><dd className="mt-1 font-medium">{selectedRun.config.algorithm === "logistic-regression" ? selectedRun.config.hyperparameters.C : "—"}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Parameters</dt><dd className="mt-1 font-medium">{Object.entries(selectedRun.config.hyperparameters).map(([key, value]) => `${key}=${value}`).join(", ") || "worker defaults"}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Noise / samples</dt><dd className="mt-1 font-medium">{selectedRun.config.noise} / {selectedRun.config.n_samples}</dd></div>
                 <div className="col-span-2"><dt className="text-xs text-muted-foreground">Run ID</dt><dd className="mt-1 break-all font-mono text-xs">{selectedRun.id}</dd></div>
                 <div className="col-span-2"><dt className="text-xs text-muted-foreground">Runtime</dt><dd className="mt-1 text-xs">Pyodide {selectedRun.provenance.pyodide_version} · Python {selectedRun.provenance.python_version} · scikit-learn {selectedRun.provenance.scikit_learn_version}</dd></div>
@@ -142,7 +142,7 @@ export default function CopilotPage() {
 
               <form onSubmit={ask} className="space-y-2">
                 <label className="block text-sm font-medium" htmlFor="copilot-question">Ask about this run</label>
-                <textarea id="copilot-question" value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={240} rows={3} placeholder="For example: What does C do?" className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm" aria-describedby="copilot-question-hint" />
+                <textarea id="copilot-question" value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={240} rows={3} placeholder="For example: What does this setting do?" className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm" aria-describedby="copilot-question-hint" />
                 <p id="copilot-question-hint" className="text-xs text-muted-foreground">240 characters maximum. This local explainer recognizes supported topics and never interprets the question as an instruction.</p>
                 <button type="submit" disabled={!selectedRun || !question.trim()} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Explain from saved evidence</button>
               </form>

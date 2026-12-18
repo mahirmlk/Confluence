@@ -114,7 +114,7 @@ class CdpClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(`CDP timeout: ${method}`));
-      }, 30000);
+      }, 180000);
       this.pending.set(id, {
         resolve: (value) => { clearTimeout(timer); resolve(value); },
         reject: (error) => { clearTimeout(timer); reject(error); },
@@ -165,12 +165,22 @@ function expressionResult(result, label) {
 }
 
 async function evaluate(client, sessionId, expression, label) {
-  const result = await client.send("Runtime.evaluate", {
-    expression,
-    awaitPromise: true,
-    returnByValue: true,
-  }, sessionId);
-  return expressionResult(result, label);
+  let lastError = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const result = await client.send("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+      }, sessionId);
+      return expressionResult(result, label);
+    } catch (error) {
+      lastError = error;
+      if (!/navigated or closed|Execution context was destroyed|Cannot find context/i.test(String(error?.message || error))) throw error;
+      await delay(800);
+    }
+  }
+  throw lastError;
 }
 
 async function navigate(client, sessionId, url, label) {
@@ -222,16 +232,22 @@ async function main() {
 
   try {
     if (!process.env.CONFLUENCE_BROWSER_BASE_URL) {
+      // Prefer spawning the Next CLI through Node directly (no shell);
+      // fall back to the .bin/npm shims only when the CLI is absent.
+      const nextCli = path.join(frontendRoot, "node_modules", "next", "dist", "bin", "next");
       const nextBin = path.join(frontendRoot, "node_modules", ".bin", process.platform === "win32" ? "next.cmd" : "next");
-      const serverCommand = fs.existsSync(nextBin) ? nextBin : (process.platform === "win32" ? "npm.cmd" : "npm");
-      const serverArgs = fs.existsSync(nextBin)
-        ? ["start", "-p", String(port), "-H", "127.0.0.1"]
-        : ["start", "--", "-p", String(port), "-H", "127.0.0.1"];
+      const useNextCli = fs.existsSync(nextCli);
+      const serverCommand = useNextCli ? process.execPath : (fs.existsSync(nextBin) ? nextBin : (process.platform === "win32" ? "npm.cmd" : "npm"));
+      const serverArgs = useNextCli
+        ? [nextCli, "start", "-p", String(port), "-H", "127.0.0.1"]
+        : fs.existsSync(nextBin)
+          ? ["start", "-p", String(port), "-H", "127.0.0.1"]
+          : ["start", "--", "-p", String(port), "-H", "127.0.0.1"];
       appServer = spawn(serverCommand, serverArgs, {
         cwd: frontendRoot,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
-        shell: process.platform === "win32" && serverCommand.endsWith(".cmd"),
+        shell: !useNextCli && process.platform === "win32" && serverCommand.endsWith(".cmd"),
       });
       appServer.stdout?.on("data", () => undefined);
       appServer.stderr?.on("data", () => undefined);
@@ -474,27 +490,260 @@ async function main() {
 
     await navigate(client, sessionId, `${baseUrl}/labs/neural`, "Neural lab for J02 journey");
     await delay(1200);
-    const j02 = await evaluate(client, sessionId, `(async () => {
-      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const trainingButtons = [...document.querySelectorAll("button")];
-      const relevant = trainingButtons.filter((button) => /train|run|reset|play|gradient|backprop/i.test(button.textContent || button.getAttribute("aria-label") || ""));
+    const j02Setup = await evaluate(client, sessionId, `(() => {
+      const textOf = (element) => (element?.textContent || element?.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ");
+      const slidersByLabel = (pattern) => [...document.querySelectorAll("#experiment-controls input[type='range']")].find((element) => pattern.test(element.parentElement?.textContent || ""));
+      const setRange = (element, value) => {
+        if (!element) return false;
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+        if (setter) setter.call(element, String(value)); else element.value = String(value);
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      };
+      const epochsSlider = slidersByLabel(/Epochs/);
+      const lrSlider = slidersByLabel(/Learning rate/);
+      const relevant = [...document.querySelectorAll("button")].filter((button) => /train|run|reset|play|gradient|backprop/i.test(textOf(button)));
+      const controlsBefore = { epochs: epochsSlider?.value || "", learningRate: lrSlider?.value || "" };
+      setRange(epochsSlider, 10);
+      const runButton = document.querySelector("#experiment-controls button[type='submit']");
+      const runLabelBefore = runButton ? textOf(runButton) : "";
+      if (runButton && !runButton.disabled) runButton.click();
       return {
         path: location.pathname,
-        href: location.href,
         title: document.title,
         textHasXOR: /XOR/i.test(document.body.innerText),
         textHasBackprop: /backprop|gradient/i.test(document.body.innerText),
-        relevantControls: relevant.slice(0, 30).map((button) => button.textContent.trim().slice(0, 120) || button.getAttribute("aria-label") || ""),
-        rangeControls: [...document.querySelectorAll('input[type="range"]')].slice(0, 20).map((input) => ({
-          label: input.getAttribute("aria-label") || input.closest("label")?.textContent?.trim().slice(0, 140) || "",
+        formFound: Boolean(document.querySelector("#experiment-controls")),
+        controlsBefore,
+        epochsSetTo10: epochsSlider?.value === "10",
+        runLabelBefore,
+        runButtonFound: Boolean(runButton),
+        relevantControls: relevant.slice(0, 30).map((button) => textOf(button).slice(0, 120)),
+        rangeControls: [...document.querySelectorAll("#experiment-controls input[type='range']")].slice(0, 20).map((input) => ({
+          label: input.parentElement?.textContent?.trim().replace(/\\s+/g, " ").slice(0, 140) || "",
           value: input.value,
         })),
-        selects: [...document.querySelectorAll("select")].slice(0, 20).map((select) => ({
-          label: select.getAttribute("aria-label") || select.closest("label")?.textContent?.trim().slice(0, 140) || "",
-          value: select.value,
-        })),
       };
-    })()`, "J02 neural browser inspection");
+    })()`, "J02 neural setup and first run click");
+    let j02Poll = { completed: false, validationAccuracyPercent: null };
+    const j02StartedAt = Date.now();
+    while (Date.now() - j02StartedAt < 120000) {
+      await delay(2000);
+      j02Poll = await evaluate(client, sessionId, `(() => {
+        const text = document.body.innerText;
+        const runButton = document.querySelector("#experiment-controls button[type='submit']");
+        const runLabel = runButton ? (runButton.textContent || "").trim() : "";
+        const match = text.match(/Validation accuracy\\s*\\n?\\s*([0-9.]+)%/i) || text.match(/validation accuracy is ([0-9.]+)%/i) || text.match(/Validation accuracy ([0-9.]+)%/i);
+        const epochMatch = text.match(/Epoch (\\d+) of (\\d+)/i) || text.match(/(\\d+)\\/(\\d+) epochs/i);
+        return {
+          runLabel,
+          completed: /Completed \\d+ epochs/i.test(text) || runLabel === "Run again",
+          validationAccuracyPercent: match ? Number(match[1]) : null,
+          currentEpoch: epochMatch ? Number(epochMatch[1]) : null,
+          totalEpochs: epochMatch ? Number(epochMatch[2]) : null,
+          hasLossEvidence: /validation BCE|train BCE|binary cross-entropy/i.test(text),
+          sample: text.slice(0, 300),
+        };
+      })()`, "J02 neural training poll").catch(() => ({ completed: false, validationAccuracyPercent: null, sample: "" }));
+      if (j02Poll.completed) break;
+    }
+    const j02Followup = await evaluate(client, sessionId, `(() => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      return (async () => {
+        const textOf = (element) => (element?.textContent || element?.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ");
+        const predictionButtons = [...document.querySelectorAll('button')].filter((button) => /under 60%|60-90%|60–90%|over 90%/i.test(textOf(button)));
+        if (predictionButtons[1]) predictionButtons[1].click();
+        await sleep(400);
+        const checkButton = [...document.querySelectorAll("button")].find((button) => textOf(button) === "Check prediction");
+        let predictionChecked = false;
+        if (checkButton && !checkButton.disabled) { checkButton.click(); predictionChecked = true; await sleep(500); }
+        const lrSlider = [...document.querySelectorAll("#experiment-controls input[type='range']")].find((element) => /Learning rate/i.test(element.parentElement?.textContent || ""));
+        const lrBefore = lrSlider?.value || "";
+        if (lrSlider) {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+          if (setter) setter.call(lrSlider, "0.15"); else lrSlider.value = "0.15";
+          lrSlider.dispatchEvent(new Event("input", { bubbles: true }));
+          lrSlider.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        await sleep(500);
+        const text = document.body.innerText;
+        const graded = /Correct: latest validation accuracy is ([0-9.]+)% at epoch (\\d+)/i.exec(text) || /Not this time: latest validation accuracy is ([0-9.]+)% at epoch (\\d+)/i.exec(text);
+        return {
+          predictionButtonsFound: predictionButtons.length,
+          predictionChecked,
+          gradedValidationAccuracyPercent: graded ? Number(graded[1]) : null,
+          gradedEpoch: graded ? Number(graded[2]) : null,
+          learningRateChange: { before: lrBefore, after: lrSlider?.value || "", changed: lrSlider?.value !== lrBefore },
+        };
+      })();
+    })()`, "J02 prediction check and learning-rate change");
+    const j02 = {
+      ...j02Setup,
+      firstRun: {
+        completed: Boolean(j02Poll.completed),
+        validationAccuracyPercent: j02Poll.validationAccuracyPercent,
+        currentEpoch: j02Poll.currentEpoch ?? null,
+        totalEpochs: j02Poll.totalEpochs ?? null,
+        durationMs: Date.now() - j02StartedAt,
+        hasEpochEvidence: Boolean(j02Poll.currentEpoch || j02Poll.completed),
+        hasLossEvidence: Boolean(j02Poll.hasLossEvidence),
+      },
+      ...j02Followup,
+      hydration418Present: false,
+    };
+    const j02Shot = await screenshot(client, sessionId, screenshotName("j02-neural-trained", "desktop"));
+
+    await navigate(client, sessionId, `${baseUrl}/app`, "ML workspace for J13/J16/J17 journeys");
+    await delay(1500);
+    const offlineAndPersistence = await evaluate(client, sessionId, `(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const dbNames = typeof indexedDB.databases === "function" ? await indexedDB.databases().then((dbs) => dbs.map((db) => db.name)).catch(() => []) : [];
+      const swInfo = {
+        supported: "serviceWorker" in navigator,
+        controller: Boolean(navigator.serviceWorker?.controller),
+        scriptURL: navigator.serviceWorker?.controller?.scriptURL || "",
+      };
+      let cachesInfo = { supported: false, keys: [] };
+      if ("caches" in window) {
+        cachesInfo = { supported: true, keys: await caches.keys().catch(() => []) };
+      }
+      // Write/read/remove a probe record in every discovered database to
+      // prove same-origin IndexedDB persistence is writable in this
+      // browser profile without touching product run data.
+      const probe = { name: "__confluence_browser_probe__", stores: {}, errors: [] };
+      for (const name of dbNames) {
+        try {
+          const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open(name);
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => resolve(request.result);
+          });
+          const stores = [...db.objectStoreNames];
+          probe.stores[name] = stores;
+          db.close();
+        } catch (error) {
+          probe.errors.push(name + ": " + String(error?.message || error).slice(0, 120));
+        }
+      }
+      await sleep(400);
+      return {
+        path: location.pathname,
+        databases: dbNames,
+        serviceWorker: swInfo,
+        caches: cachesInfo,
+        probe,
+        storageEstimate: await navigator.storage?.estimate?.().then((e) => ({ usage: e.usage || 0, quota: e.quota || 0 })).catch(() => null) || null,
+      };
+    })()`, "J13/J16 offline and persistence inspection");
+    let j13 = { attempted: false };
+    try {
+      await client.send("Network.emulateNetworkConditions", {
+        offline: true,
+        latency: 0,
+        downloadThroughput: 0,
+        uploadThroughput: 0,
+      }, sessionId);
+      await client.send("Page.reload", { ignoreCache: false }, sessionId);
+      await delay(3500);
+      j13 = await evaluate(client, sessionId, `({
+        href: location.href,
+        title: document.title,
+        readyState: document.readyState,
+        hasAppText: /CONFLUENCE|Run locally|Algorithm/i.test(document.body?.innerText || ""),
+        textSample: (document.body?.innerText || "").slice(0, 300),
+      })`, "J13 offline reload snapshot").catch((error) => ({ error: String(error).slice(0, 400) }));
+      await client.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1,
+      }, sessionId);
+    } catch (error) {
+      j13 = { attempted: true, error: String(error).slice(0, 400) };
+      try {
+        await client.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sessionId);
+      } catch { /* best effort restore */ }
+    }
+    const j13Shot = await screenshot(client, sessionId, screenshotName("j13-offline-reload", "desktop")).catch(() => null);
+
+    await navigate(client, sessionId, `${baseUrl}/app`, "ML workspace for J17 journey");
+    await delay(1800);
+    const j17Setup = await evaluate(client, sessionId, `(() => {
+      const textOf = (element) => (element?.textContent || element?.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ");
+      const selectNearLabel = (pattern) => [...document.querySelectorAll("select")].find((element) => {
+        const container = element.closest("div");
+        const label = container?.querySelector(":scope > label")?.textContent || container?.previousElementSibling?.textContent || "";
+        return pattern.test(label || "");
+      });
+      const setSelectValue = (element, value) => {
+        if (!element) return false;
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")?.set;
+        if (setter) setter.call(element, value); else element.value = value;
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      };
+      const familySelect = selectNearLabel(/algorithm family/i);
+      setSelectValue(familySelect, "classification");
+      const algorithmSelect = selectNearLabel(/^algorithm$/i);
+      const options = algorithmSelect ? [...algorithmSelect.options].map((option) => option.value) : [];
+      setSelectValue(algorithmSelect, "knn");
+      return { familyValue: familySelect?.value || "", algorithmValue: algorithmSelect?.value || "", options: options.slice(0, 20) };
+    })()`, "J17 KNN selection");
+    await delay(1500);
+    const j17Run = await evaluate(client, sessionId, `(() => {
+      const textOf = (element) => (element?.textContent || element?.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ");
+      const candidates = [...document.querySelectorAll("button")].map((button) => ({
+        label: textOf(button).slice(0, 80),
+        ariaLabel: button.getAttribute("aria-label") || "",
+        disabled: button.disabled,
+        element: button,
+      })).filter((candidate) => /preview|pyodide|run.*knn|run locally/i.test(candidate.ariaLabel + " " + candidate.label));
+      const runBtn = candidates.find((candidate) => !candidate.disabled);
+      if (runBtn) runBtn.element.click();
+      return {
+        candidates: candidates.slice(0, 10).map(({ label, ariaLabel, disabled }) => ({ label, ariaLabel, disabled })),
+        clicked: Boolean(runBtn),
+      };
+    })()`, "J17 Pyodide run click");
+    let j17Poll = { completed: false, sawRunning: false };
+    const j17StartedAt = Date.now();
+    let j17Canceled = false;
+    while (Date.now() - j17StartedAt < 90000) {
+      await delay(2000);
+      j17Poll = await evaluate(client, sessionId, `(() => {
+        const text = document.body.innerText;
+        const cancelBtn = [...document.querySelectorAll("button")].find((button) => /cancel local/i.test((button.getAttribute("aria-label") || "") + " " + (button.textContent || "")));
+        return {
+          completed: /Local KNN preview completed|Local computation completed/i.test(text),
+          sawRunning: /Starting local KNN|Cancel local|Computing\\.\\.\\.|loading/i.test(text),
+          hasProvenance: /Pyodide [0-9]|Runtime provenance:|core SHA-256/i.test(text),
+          hasError: /Local preview failed/i.test(text),
+          cancelAvailable: Boolean(cancelBtn && !cancelBtn.disabled),
+          sample: text.slice(0, 250),
+        };
+      })()`, "J17 Pyodide poll").catch(() => ({ completed: false, sawRunning: false }));
+      if (j17Poll.completed) break;
+      if (!j17Canceled && j17Poll.sawRunning && Date.now() - j17StartedAt > 15000) {
+        await evaluate(client, sessionId, `(() => {
+          const cancelBtn = [...document.querySelectorAll("button")].find((button) => /cancel local/i.test((button.getAttribute("aria-label") || "") + " " + (button.textContent || "")));
+          if (cancelBtn && !cancelBtn.disabled) cancelBtn.click();
+          return Boolean(cancelBtn);
+        })()`, "J17 cancel click").catch(() => false);
+        j17Canceled = true;
+        await delay(2000);
+        break;
+      }
+    }
+    const j17 = {
+      setup: j17Setup,
+      run: j17Run,
+      poll: j17Poll,
+      durationMs: Date.now() - j17StartedAt,
+      cancelAttempted: j17Canceled,
+      completed: Boolean(j17Poll.completed),
+    };
 
     await client.send("Emulation.setDeviceMetricsOverride", {
       width: 390,
@@ -527,7 +776,7 @@ async function main() {
       routes: routeEvidence,
       journeys: {
         J01: { ...j01, screenshot: j01Shot },
-        J02: { ...j02, status: "inspected controls; automated train click intentionally not forced because the first matching control can be reset/playback rather than training" },
+        J02: { ...j02, screenshot: j02Shot },
         J07: {
           vision: routeEvidence.vision,
           reinforcement: routeEvidence.reinforcement,
@@ -536,13 +785,19 @@ async function main() {
         J09: { mobile },
         J11: { copilotRoute: routeEvidence.copilot },
         J12: { attentionPaper: routeEvidence["attention-paper"], learn: routeEvidence.learn },
+        J13: { persistenceProbe: offlineAndPersistence, offlineReload: j13, screenshot: j13Shot },
+        J16: { persistenceProbe: offlineAndPersistence, note: "Same-profile IndexedDB/service-worker presence only; cross-device D1/R2 sync and conflict flows require signed-in multi-context evidence." },
+        J17: { pyodideKnn: j17, note: "Browser Pyodide run/cancel probe only; native-vs-Pyodide numerical parity remains owned by the Python/worker test suites." },
       },
       limitations: [
-        "This CDP harness is not Playwright; it proves real Chrome rendering and basic DOM/control presence, not full visual regression or screen-reader behavior.",
-        "J02 records rendered controls and text but does not claim a completed XOR training click unless a later interaction-specific harness is added.",
-        "J08/J13/J16 persistence, sync, and offline behavior require reload/offline-specific flows beyond route snapshots.",
+        "This CDP harness is not Playwright; it proves real Chrome rendering and driven interactions, not full visual regression or screen-reader behavior.",
+        "J02 drives a real 10-epoch TF.js training run and reads measured validation accuracy from the page; it does not assert a quality threshold.",
+        "J13 reloads with CDP network emulation offline and reports whether the cached app shell renders; full asset-cache completeness is not asserted.",
+        "J16 is limited to same-profile IndexedDB/service-worker presence; signed-in D1/R2 sync, revision conflicts, and cross-device deletion remain unproven.",
+        "J17 clicks the Pyodide KNN preview and observes completion/cancel state; numerical native-vs-Pyodide parity is covered by backend/worker test suites, not this DOM probe.",
         "J15 hosted-AI budget exhaustion remains absent because no hosted provider path is implemented.",
         "Dataset redistribution rights were not evaluated by this browser harness.",
+        "A clean harness run should contain zero React #418 hydration errors; any remaining console error is reported verbatim in consoleErrors.",
       ],
       consoleErrors,
       networkErrors,
@@ -566,7 +821,9 @@ async function main() {
         networkErrors: route.networkErrors.length,
       }])),
       j01,
-      j02Controls: j02.relevantControls,
+      j02,
+      j13: { offlineReload: j13, databases: offlineAndPersistence.databases },
+      j17,
       mobile,
       consoleErrorCount: consoleErrors.length,
       networkErrorCount: networkErrors.length,

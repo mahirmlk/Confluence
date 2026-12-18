@@ -402,14 +402,18 @@ export function TokenizerLab() {
       startRun();
     }, 180);
     pendingRunTimerRef.current = timer;
+    const pendingRunTimerRefAtCleanup = pendingRunTimerRef;
+    const activeRunRefAtCleanup = activeRunRef;
+    const runGenerationRefAtCleanup = runGenerationRef;
+    const coordinatorRefAtCleanup = coordinatorRef;
     return () => {
       window.clearTimeout(timer);
-      if (pendingRunTimerRef.current === timer) pendingRunTimerRef.current = null;
-      const runId = activeRunRef.current;
+      if (pendingRunTimerRefAtCleanup.current === timer) pendingRunTimerRefAtCleanup.current = null;
+      const runId = activeRunRefAtCleanup.current;
       if (runId) {
-        runGenerationRef.current++;
-        activeRunRef.current = null;
-        void coordinatorRef.current?.cancel(runId);
+        runGenerationRefAtCleanup.current++;
+        activeRunRefAtCleanup.current = null;
+        void coordinatorRefAtCleanup.current?.cancel(runId);
       }
     };
   }, [startRun]);

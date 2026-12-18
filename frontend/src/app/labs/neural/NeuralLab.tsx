@@ -190,11 +190,11 @@ function DecisionPlot({
           const common = { stroke: selected ? "var(--foreground)" : "var(--background)", strokeWidth: selected ? 2.4 : 1.2 };
           return sample.label === 0 ? (
             <circle key={sample.id} cx={cx} cy={cy} r={selected ? 5.5 : 4.3} fill="var(--data-blue)" className="cursor-pointer transition-opacity duration-150 hover:opacity-75 focus-visible:opacity-75 motion-reduce:transition-none" {...common} role="button" tabIndex={0} aria-label={`Select sample ${sample.id}, class zero`} onClick={() => onSelectSample(sample)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelectSample(sample); }}>
-              <title>Sample {sample.id}: class 0, x₁ {pretty(sample.x, 2)}, x₂ {pretty(sample.y, 2)}</title>
+              <title>{`Sample ${sample.id}: class 0, x₁ ${pretty(sample.x, 2)}, x₂ ${pretty(sample.y, 2)}`}</title>
             </circle>
           ) : (
             <rect key={sample.id} x={cx - (selected ? 5 : 4)} y={cy - (selected ? 5 : 4)} width={selected ? 10 : 8} height={selected ? 10 : 8} transform={`rotate(45 ${cx} ${cy})`} fill="var(--data-amber)" rx="1" className="cursor-pointer transition-opacity duration-150 hover:opacity-75 focus-visible:opacity-75 motion-reduce:transition-none" {...common} role="button" tabIndex={0} aria-label={`Select sample ${sample.id}, class one`} onClick={() => onSelectSample(sample)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelectSample(sample); }}>
-              <title>Sample {sample.id}: class 1, x₁ {pretty(sample.x, 2)}, x₂ {pretty(sample.y, 2)}</title>
+              <title>{`Sample ${sample.id}: class 1, x₁ ${pretty(sample.x, 2)}, x₂ ${pretty(sample.y, 2)}`}</title>
             </rect>
           );
         })}
@@ -359,8 +359,8 @@ function RepresentationDebugger({
                 }
               };
               return point.label === 0
-                ? <circle key={point.id} cx={cx} cy={cy} r={selected ? 5 : 4} fill="var(--data-blue)" className="cursor-pointer transition-opacity duration-150 hover:opacity-75 focus-visible:opacity-75 motion-reduce:transition-none" stroke={selected ? "var(--foreground)" : "var(--background)"} strokeWidth={selected ? 2 : 1} role="button" tabIndex={0} aria-label={`Select sample ${point.id}, class 0 in hidden representation`} onClick={() => onSelectSample(point.id)} onKeyDown={selectWithKeyboard}><title>Sample {point.id}, class 0, h1 {pretty(point.hidden_activation[0], 3)}, h{secondUnit + 1} {pretty(point.hidden_activation[secondUnit], 3)}</title></circle>
-                : <rect key={point.id} x={cx - (selected ? 4.5 : 3.5)} y={cy - (selected ? 4.5 : 3.5)} width={selected ? 9 : 7} height={selected ? 9 : 7} transform={`rotate(45 ${cx} ${cy})`} fill="var(--data-amber)" className="cursor-pointer transition-opacity duration-150 hover:opacity-75 focus-visible:opacity-75 motion-reduce:transition-none" stroke={selected ? "var(--foreground)" : "var(--background)"} strokeWidth={selected ? 2 : 1} role="button" tabIndex={0} aria-label={`Select sample ${point.id}, class 1 in hidden representation`} onClick={() => onSelectSample(point.id)} onKeyDown={selectWithKeyboard}><title>Sample {point.id}, class 1, h1 {pretty(point.hidden_activation[0], 3)}, h{secondUnit + 1} {pretty(point.hidden_activation[secondUnit], 3)}</title></rect>;
+                ? <circle key={point.id} cx={cx} cy={cy} r={selected ? 5 : 4} fill="var(--data-blue)" className="cursor-pointer transition-opacity duration-150 hover:opacity-75 focus-visible:opacity-75 motion-reduce:transition-none" stroke={selected ? "var(--foreground)" : "var(--background)"} strokeWidth={selected ? 2 : 1} role="button" tabIndex={0} aria-label={`Select sample ${point.id}, class 0 in hidden representation`} onClick={() => onSelectSample(point.id)} onKeyDown={selectWithKeyboard}><title>{`Sample ${point.id}, class 0, h1 ${pretty(point.hidden_activation[0], 3)}, h${secondUnit + 1} ${pretty(point.hidden_activation[secondUnit], 3)}`}</title></circle>
+                : <rect key={point.id} x={cx - (selected ? 4.5 : 3.5)} y={cy - (selected ? 4.5 : 3.5)} width={selected ? 9 : 7} height={selected ? 9 : 7} transform={`rotate(45 ${cx} ${cy})`} fill="var(--data-amber)" className="cursor-pointer transition-opacity duration-150 hover:opacity-75 focus-visible:opacity-75 motion-reduce:transition-none" stroke={selected ? "var(--foreground)" : "var(--background)"} strokeWidth={selected ? 2 : 1} role="button" tabIndex={0} aria-label={`Select sample ${point.id}, class 1 in hidden representation`} onClick={() => onSelectSample(point.id)} onKeyDown={selectWithKeyboard}><title>{`Sample ${point.id}, class 1, h1 ${pretty(point.hidden_activation[0], 3)}, h${secondUnit + 1} ${pretty(point.hidden_activation[secondUnit], 3)}`}</title></rect>;
             })}
             <text x="233" y="198" textAnchor="middle" fontSize="10" fill="var(--foreground)">hidden unit h1 · tanh output</text>
             <text x="12" y="95" textAnchor="middle" fontSize="10" fill="var(--foreground)" transform="rotate(-90 12 95)">h{secondUnit + 1} · tanh output</text>
@@ -378,7 +378,7 @@ function RepresentationDebugger({
             {[0, 0.5, 1].map((fraction) => <line key={fraction} x1="38" x2="428" y1={173 - fraction * 145} y2={173 - fraction * 145} stroke="var(--border)" />)}
             {histogram.map((count, index) => {
               const barHeight = (count / maxBin) * 145;
-              return <rect key={index} x={40 + index * barWidth} y={173 - barHeight} width={barWidth - 2} height={barHeight} rx={barHeight > 0 ? 2 : 0} fill="var(--data-blue)" opacity="0.76" className="transition-opacity duration-150 hover:opacity-100 motion-reduce:transition-none"><title>Activation bin {index + 1}: {count} samples</title></rect>;
+              return <rect key={index} x={40 + index * barWidth} y={173 - barHeight} width={barWidth - 2} height={barHeight} rx={barHeight > 0 ? 2 : 0} fill="var(--data-blue)" opacity="0.76" className="transition-opacity duration-150 hover:opacity-100 motion-reduce:transition-none"><title>{`Activation bin ${index + 1}: ${count} samples`}</title></rect>;
             })}
             <text x="38" y="196" fontSize="10" fill="var(--foreground)">−1</text><text x="233" y="196" textAnchor="middle" fontSize="10" fill="var(--foreground)">0</text><text x="428" y="196" textAnchor="end" fontSize="10" fill="var(--foreground)">1</text>
           </svg>
@@ -424,20 +424,20 @@ function NetworkDiagram({ weights, sample }: { weights: LayerWeights[]; sample: 
   const connection = (weight: number) => ({ stroke: weight >= 0 ? "var(--data-blue)" : "var(--data-amber)", opacity: 0.3 + Math.min(0.65, Math.abs(weight) * 0.45), width: 0.8 + Math.min(3.4, Math.abs(weight)) });
   return (
     <svg viewBox="0 0 310 210" role="img" aria-label={`${sample ? `Network for sample ${sample.id}` : "Neural network architecture"}: two inputs, ${hiddenCount} tanh hidden units, and one sigmoid output`} className="w-full">
-      <title>Dense 2–{hiddenCount}–1 network. Edge color and width reflect the selected snapshot&apos;s actual weight.</title>
+      <title>{`Dense 2–${hiddenCount}–1 network. Edge color and width reflect the selected snapshot's actual weight.`}</title>
       {inputY.flatMap((yValue, inputIndex) => hiddenYs.map((hiddenY, unit) => {
         const weight = inputWeights[inputIndex * hiddenCount + unit] ?? 0;
         const style = connection(weight);
-        return <line key={`in${inputIndex}-${unit}`} x1="48" y1={yValue} x2="181" y2={hiddenY + 15} stroke={style.stroke} strokeOpacity={style.opacity} strokeWidth={style.width}><title>{inputIndex === 0 ? "x₁" : "x₂"} → h{unit + 1} weight {pretty(weight, 3)}</title></line>;
+        return <line key={`in${inputIndex}-${unit}`} x1="48" y1={yValue} x2="181" y2={hiddenY + 15} stroke={style.stroke} strokeOpacity={style.opacity} strokeWidth={style.width}><title>{`${inputIndex === 0 ? "x₁" : "x₂"} → h${unit + 1} weight ${pretty(weight, 3)}`}</title></line>;
       }))}
       {hiddenYs.map((hiddenY, unit) => {
         const weight = outputWeights[unit] ?? 0;
         const style = connection(weight);
-        return <line key={`out${unit}`} x1="211" y1={hiddenY + 15} x2="264" y2="92" stroke={style.stroke} strokeOpacity={style.opacity} strokeWidth={style.width}><title>h{unit + 1} → ŷ weight {pretty(weight, 3)}</title></line>;
+        return <line key={`out${unit}`} x1="211" y1={hiddenY + 15} x2="264" y2="92" stroke={style.stroke} strokeOpacity={style.opacity} strokeWidth={style.width}><title>{`h${unit + 1} → ŷ weight ${pretty(weight, 3)}`}</title></line>;
       })}
       {inputY.map((yValue, inputIndex) => <g key={`input${inputIndex}`}><circle cx="34" cy={yValue} r="13" fill="var(--card)" stroke="var(--border-strong)" strokeWidth="1.5" /><text x="34" y={yValue + 4} fontSize="11" textAnchor="middle" fill="var(--foreground)">{inputIndex === 0 ? (sample ? pretty(sample.x, 1) : "x₁") : (sample ? pretty(sample.y, 1) : "x₂")}</text></g>)}
-      {hiddenYs.map((hiddenY, unit) => <g key={`hidden${unit}`}><circle cx="196" cy={hiddenY + 15} r="14" fill="var(--card)" stroke="var(--border-strong)" strokeWidth="1.5" /><text x="196" y={hiddenY + 19} fontSize="10" textAnchor="middle" fill="var(--foreground)">h{unit + 1}</text><title>Hidden unit {unit + 1}, tanh activation, bias {pretty(hiddenBias[unit] ?? 0, 3)}</title></g>)}
-      <g><circle cx="278" cy="92" r="15" fill="var(--card)" stroke="var(--border-strong)" strokeWidth="1.5" /><text x="278" y="96" fontSize="10" textAnchor="middle" fill="var(--foreground)">ŷ</text><title>Sigmoid output; bias {pretty(outputBias, 3)}</title></g>
+      {hiddenYs.map((hiddenY, unit) => <g key={`hidden${unit}`}><circle cx="196" cy={hiddenY + 15} r="14" fill="var(--card)" stroke="var(--border-strong)" strokeWidth="1.5" /><text x="196" y={hiddenY + 19} fontSize="10" textAnchor="middle" fill="var(--foreground)">h{unit + 1}</text><title>{`Hidden unit ${unit + 1}, tanh activation, bias ${pretty(hiddenBias[unit] ?? 0, 3)}`}</title></g>)}
+      <g><circle cx="278" cy="92" r="15" fill="var(--card)" stroke="var(--border-strong)" strokeWidth="1.5" /><text x="278" y="96" fontSize="10" textAnchor="middle" fill="var(--foreground)">ŷ</text><title>{`Sigmoid output; bias ${pretty(outputBias, 3)}`}</title></g>
       <text x="34" y="180" textAnchor="middle" fill="var(--muted-foreground)" fontSize="10">Inputs</text>
       <text x="196" y="180" textAnchor="middle" fill="var(--muted-foreground)" fontSize="10">tanh</text>
       <text x="278" y="180" textAnchor="middle" fill="var(--muted-foreground)" fontSize="10">sigmoid</text>
@@ -647,15 +647,15 @@ export function NeuralLab() {
   const selectedSample = useMemo(() => samples.find((sample) => sample.id === selectedSampleId) ?? null, [samples, selectedSampleId]);
   const forwardPass = useMemo(() => {
     if (!selectedSnapshot || !selectedSample) return null;
-    return inspection.inspectSample(selectedSnapshot.weights, selectedSample);
+    try { return inspection.inspectSample(selectedSnapshot.weights, selectedSample); } catch { return null; }
   }, [selectedSnapshot, selectedSample]);
   const activationSubstitution = useMemo(() => {
     if (!selectedSnapshot || !selectedSample) return null;
-    return inspection.inspectActivationSubstitution(selectedSnapshot.weights, selectedSample, comparisonActivation);
+    try { return inspection.inspectActivationSubstitution(selectedSnapshot.weights, selectedSample, comparisonActivation); } catch { return null; }
   }, [comparisonActivation, selectedSnapshot, selectedSample]);
   const representation = useMemo(() => {
     if (!selectedSnapshot || samples.length === 0) return null;
-    return representationDebugger.analyzeRepresentations(selectedSnapshot.weights, samples);
+    try { return representationDebugger.analyzeRepresentations(selectedSnapshot.weights, samples); } catch { return null; }
   }, [samples, selectedSnapshot]);
   const parameterCount = config.hiddenUnits * 3 + 1;
   const latest = history.at(-1) ?? null;

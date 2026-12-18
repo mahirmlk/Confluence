@@ -6,6 +6,12 @@ export const CLASS_COLORS: [number, number, number][] = CLASS_COLOR_HEX.map((col
   Number.parseInt(color.slice(5, 7), 16),
 ]);
 
+/** Exported SVG files have no page stylesheet, so resolve theme variables to the computed colors at export time. */
+export function resolveCssVarsInSvg(text: string): string {
+  const styles = getComputedStyle(document.documentElement);
+  return text.replace(/var\(--[\w-]+\)/g, (match) => styles.getPropertyValue(match.slice(4, -1)).trim() || match);
+}
+
 export const regressionColormap = (value: number): [number, number, number] => {
   const clamped = Math.max(0, Math.min(1, value));
   const r = Math.round(68 + 187 * clamped);

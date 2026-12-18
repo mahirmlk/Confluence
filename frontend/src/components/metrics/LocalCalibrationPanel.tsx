@@ -42,6 +42,34 @@ export function LocalCalibrationPanel({
     else counts.trueNegative++;
     return counts;
   }, { truePositive: 0, falsePositive: 0, falseNegative: 0, trueNegative: 0 });
+  type LinkedSelection = { kind: "bin"; index: number } | { kind: "cell"; cell: "TP" | "FP" | "FN" | "TN" } | null;
+  const [selection, setSelection] = React.useState<LinkedSelection>(null);
+  React.useEffect(() => { setSelection(null); }, [result]);
+  const toggleSelection = (next: Exclude<LinkedSelection, null>) => {
+    setSelection((current) => (current && current.kind === next.kind && JSON.stringify(current) === JSON.stringify(next) ? null : next));
+  };
+  const indexedScores = React.useMemo(
+    () => (result?.holdout_scores ?? []).map((row, index) => ({ ...row, index })),
+    [result],
+  );
+  const selectedBin = selection?.kind === "bin" ? result?.bins[selection.index] ?? null : null;
+  const selectedRows = React.useMemo(() => {
+    if (!result || !selection) return [];
+    if (selection.kind === "bin" && selectedBin) {
+      return indexedScores.filter((row) => row.probability >= selectedBin.lower
+        && (selectedBin.upper >= 1 ? row.probability <= selectedBin.upper : row.probability < selectedBin.upper));
+    }
+    if (selection.kind === "cell") {
+      return indexedScores.filter((row) => {
+        const predicted = row.probability >= thresholdValue;
+        if (selection.cell === "TP") return predicted && row.is_positive;
+        if (selection.cell === "FP") return predicted && !row.is_positive;
+        if (selection.cell === "FN") return !predicted && row.is_positive;
+        return !predicted && !row.is_positive;
+      });
+    }
+    return [];
+  }, [result, selection, selectedBin, indexedScores, thresholdValue]);
   const predictedPositive = (thresholdCounts?.truePositive ?? 0) + (thresholdCounts?.falsePositive ?? 0);
   const precision = predictedPositive ? (thresholdCounts!.truePositive / predictedPositive) : null;
   const actualPositive = (thresholdCounts?.truePositive ?? 0) + (thresholdCounts?.falseNegative ?? 0);
@@ -90,7 +118,11 @@ export function LocalCalibrationPanel({
             {[0, 0.5, 1].map((tick) => <g key={tick} className="fill-current text-muted-foreground text-[8px]"><text x={point(tick)} y="212" textAnchor="middle">{tick.toFixed(1)}</text><text x="25" y={yPoint(tick) + 3} textAnchor="end">{tick.toFixed(1)}</text></g>)}
             <text x="127" y="223" textAnchor="middle" className="fill-current text-muted-foreground text-[8px]">Mean predicted probability</text>
             <text x="8" y="105" textAnchor="middle" transform="rotate(-90 8 105)" className="fill-current text-muted-foreground text-[8px]">Observed positive rate</text>
-            {plotted.map((bin, index) => <circle key={`${bin.lower}-${index}`} cx={point(bin.mean_confidence!)} cy={yPoint(bin.observed_positive_rate!)} r={Math.min(7, 3 + Math.sqrt(bin.count) / 2)} className="fill-primary stroke-background" strokeWidth="1.5"><title>{`${bin.count} holdout rows, mean probability ${bin.mean_confidence!.toFixed(3)}, observed rate ${bin.observed_positive_rate!.toFixed(3)}`}</title></circle>)}
+            {plotted.map((bin, index) => {
+              const binIndex = result.bins.indexOf(bin);
+              const isSelected = selection?.kind === "bin" && selection.index === binIndex;
+              return <circle key={`${bin.lower}-${index}`} cx={point(bin.mean_confidence!)} cy={yPoint(bin.observed_positive_rate!)} r={Math.min(7, 3 + Math.sqrt(bin.count) / 2)} className="fill-primary cursor-pointer" stroke={isSelected ? "var(--data-amber)" : "var(--background)"} strokeWidth={isSelected ? 2.5 : 1.5} onClick={() => toggleSelection({ kind: "bin", index: binIndex })}><title>{`${bin.count} holdout rows, mean probability ${bin.mean_confidence!.toFixed(3)}, observed rate ${bin.observed_positive_rate!.toFixed(3)} — select to list its rows`}</title></circle>;
+            })}
           </svg>
           <figcaption id="reliability-caption" className="text-center text-[10px] text-muted-foreground">Measured circles are sized by holdout count. Dashed line is perfect reliability.</figcaption>
         </figure>
@@ -98,12 +130,13 @@ export function LocalCalibrationPanel({
         <div className="overflow-x-auto rounded-lg border border-border p-2">
           <table className="w-full text-[10px]">
             <caption className="sr-only">Observed reliability by uniform probability bin for the held-out rows.</caption>
-            <thead><tr><th scope="col" className="px-1 py-1 text-left">Probability bin</th><th scope="col" className="px-1 py-1 text-right">Rows</th><th scope="col" className="px-1 py-1 text-right">Mean score</th><th scope="col" className="px-1 py-1 text-right">Observed rate</th></tr></thead>
-            <tbody>{result.bins.map((bin) => <tr key={`${bin.lower}-${bin.upper}`}>
+            <thead><tr><th scope="col" className="px-1 py-1 text-left">Probability bin</th><th scope="col" className="px-1 py-1 text-right">Rows</th><th scope="col" className="px-1 py-1 text-right">Mean score</th><th scope="col" className="px-1 py-1 text-right">Observed rate</th><th scope="col" className="px-1 py-1 text-right">Linked rows</th></tr></thead>
+            <tbody>{result.bins.map((bin, binIndex) => <tr key={`${bin.lower}-${bin.upper}`} className={selection?.kind === "bin" && selection.index === binIndex ? "bg-secondary/70" : undefined}>
               <th scope="row" className="px-1 py-1 text-left font-medium">[{bin.lower.toFixed(2)}, {bin.upper.toFixed(2)}{bin.upper === 1 ? "]" : ")"}</th>
               <td className="px-1 py-1 text-right font-mono">{bin.count}</td>
               <td className="px-1 py-1 text-right font-mono">{bin.mean_confidence?.toFixed(3) ?? "—"}</td>
               <td className="px-1 py-1 text-right font-mono">{bin.observed_positive_rate?.toFixed(3) ?? "—"}</td>
+              <td className="px-1 py-1 text-right"><button type="button" aria-pressed={selection?.kind === "bin" && selection.index === binIndex} onClick={() => toggleSelection({ kind: "bin", index: binIndex })} disabled={bin.count === 0} className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-secondary disabled:opacity-40">{selection?.kind === "bin" && selection.index === binIndex ? "Hide rows" : "Show rows"}</button></td>
             </tr>)}</tbody>
           </table>
         </div>
@@ -118,8 +151,51 @@ export function LocalCalibrationPanel({
             <div><dt className="text-muted-foreground">F1</dt><dd className="font-mono">{f1 === null ? "undefined (zero denominator)" : f1.toFixed(3)}</dd></div>
             <div><dt className="text-muted-foreground">Predicted positive</dt><dd className="font-mono">{predictedPositive} / {result.n_test}</dd></div>
           </dl>
+          <div className="flex flex-wrap gap-1.5 text-[10px]" role="group" aria-label="Confusion cells at the current threshold">
+            {(["TP", "FP", "FN", "TN"] as const).map((cell) => {
+              const counts = thresholdCounts ?? { truePositive: 0, falsePositive: 0, falseNegative: 0, trueNegative: 0 };
+              const count = cell === "TP" ? counts.truePositive : cell === "FP" ? counts.falsePositive : cell === "FN" ? counts.falseNegative : counts.trueNegative;
+              const active = selection?.kind === "cell" && selection.cell === cell;
+              return (
+                <button key={cell} type="button" aria-pressed={active} onClick={() => toggleSelection({ kind: "cell", cell })} disabled={count === 0} className={`rounded border border-border px-1.5 py-0.5 font-mono hover:bg-secondary disabled:opacity-40 ${active ? "bg-primary/10 font-semibold" : ""}`}>
+                  {cell} · {count}
+                </button>
+              );
+            })}
+          </div>
           <p className="text-[10px] text-muted-foreground">Threshold metrics are measured from the holdout scores, not optimized. They describe this split and can overfit if used repeatedly to choose a threshold.</p>
         </div>
+        {selection && (
+          <div className="space-y-2 rounded-lg border border-border p-3" role="status" aria-live="polite">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold">
+                {selection.kind === "bin" && selectedBin
+                  ? `Rows in bin [${selectedBin.lower.toFixed(2)}, ${selectedBin.upper.toFixed(2)}${selectedBin.upper === 1 ? "]" : ")"} — ${selectedRows.length} of ${result.n_test}`
+                  : `Rows in ${selection.kind === "cell" ? selection.cell : ""} at threshold ${thresholdValue.toFixed(2)} — ${selectedRows.length} of ${result.n_test}`}
+              </h3>
+              <button type="button" onClick={() => setSelection(null)} className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-secondary">Clear selection</button>
+            </div>
+            {selectedRows.length === 0 ? (
+              <p className="text-[10px] text-muted-foreground">No holdout rows match this selection at the current threshold.</p>
+            ) : (
+              <div className="max-h-48 overflow-y-auto rounded border border-border">
+                <table className="w-full text-[10px]">
+                  <caption className="sr-only">Holdout rows linked to the current chart or threshold selection</caption>
+                  <thead><tr><th scope="col" className="px-1 py-1 text-left">Row</th><th scope="col" className="px-1 py-1 text-right">Probability</th><th scope="col" className="px-1 py-1 text-right">Actual</th><th scope="col" className="px-1 py-1 text-right">At threshold</th></tr></thead>
+                  <tbody>{selectedRows.slice(0, 25).map((row) => (
+                    <tr key={row.index}>
+                      <th scope="row" className="px-1 py-1 text-left font-medium">#{row.index + 1}</th>
+                      <td className="px-1 py-1 text-right font-mono">{row.probability.toFixed(3)}</td>
+                      <td className="px-1 py-1 text-right">{row.is_positive ? `class ${result.positive_class}` : "other class"}</td>
+                      <td className="px-1 py-1 text-right">{row.probability >= thresholdValue ? "predicted positive" : "predicted negative"}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+                {selectedRows.length > 25 && <p className="px-1 py-1 text-[10px] text-muted-foreground">Showing first 25 of {selectedRows.length} linked rows.</p>}
+              </div>
+            )}
+          </div>
+        )}
         <ul className="list-disc space-y-1 pl-4 text-[10px] text-muted-foreground">{result.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul>
         <p className="text-[10px] text-muted-foreground">Computed by shared Python in Pyodide. Runtime: Pyodide {provenance?.pyodide_version ?? "loading"}, Python {provenance?.python_version ?? "loading"}, scikit-learn {provenance?.scikit_learn_version ?? "loading"}. Core wheel SHA-256: {provenance?.ml_core_sha256 ?? "unavailable"}.</p>
       </>}

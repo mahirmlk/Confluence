@@ -34,7 +34,8 @@ test("rendered Chrome smoke harness is dependency-free, bounded, and records hon
   assert.match(harness, /width: 390/u);
 
   assert.match(harness, /not Playwright/u);
-  assert.match(harness, /does not claim a completed XOR training click/u);
+  assert.match(harness, /J02 neural training poll/u);
+  assert.match(harness, /validationAccuracyPercent/u);
   assert.match(harness, /J15 hosted-AI budget exhaustion remains absent/u);
   assert.match(harness, /Dataset redistribution rights were not evaluated/u);
   assert.doesNotMatch(harness, /from "playwright"|from "@playwright\/test"|require\("playwright"\)/u);

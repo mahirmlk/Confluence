@@ -2,8 +2,8 @@
 const PYODIDE_VERSION = "0.27.7";
 const INDEX_URL = new URL(`/pyodide/v${PYODIDE_VERSION}/full/`, self.location.origin).href;
 const UPSTREAM_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const CORE_WHEEL_URL = "/ml-core/v0.1.77/confluence_ml_core-0.1.77-py3-none-any.whl";
-const CORE_WHEEL_SHA256 = "25706a3d4c0983dc6aec770cd74784fb331ce2a9452888abf452a314761a5e01";
+const CORE_WHEEL_URL = "/ml-core/v0.1.78/confluence_ml_core-0.1.78-py3-none-any.whl";
+const CORE_WHEEL_SHA256 = "ee07c6a1e309148d5a103de58718d106ac6c1eb09e8fd7416d66ea6322486f05";
 const MAX_CORE_WHEEL_BYTES = 128 * 1024;
 importScripts("/workers/classical-ml-workspace-validator.js");
 const validate = self.ConfluenceClassicalMlValidator.validate;
@@ -11,6 +11,7 @@ const isBuiltinClassificationDataset = self.ConfluenceClassicalMlValidator.isBui
 const EVENT_SCHEMA_VERSION = 1;
 const PROTOCOL_VERSION = 3;
 let runtimePromise;
+let warmPromise;
 const loadedPackages = new Set();
 const requestSequences = new Map();
 const requestContexts = new Map();
@@ -137,7 +138,7 @@ async function getRuntime(requestId) {
 }
 
 async function ensurePackages(pyodide, requestId, algorithm) {
-  const required = ["kmeans", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "calibration", "fairness", "robustness", "pipeline", "uploaded-pipeline", "regression", "dim-reduction", "pca-explore"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
+  const required = ["kmeans", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "hyperparameter-grid-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "calibration", "fairness", "robustness", "pipeline", "uploaded-pipeline", "regression", "dim-reduction", "pca-explore"].includes(algorithm) ? ["scikit-learn"] : ["scikit-learn", "scikit-image"];
   const missing = required.filter((name) => !loadedPackages.has(name));
   if (!missing.length) return;
   sendProgress(requestId, `Loading required local packages: ${missing.join(", ")}…`);
@@ -148,7 +149,7 @@ async function ensurePackages(pyodide, requestId, algorithm) {
 async function run(requestId, rawRequest) {
   const request = validate(rawRequest);
   const pyodide = await getRuntime(requestId);
-  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "uploaded-autopsy", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "uploaded-permutation", "calibration", "uploaded-calibration", "uploaded-multiclass-temperature-calibration", "uploaded-multiclass-shapley", "uploaded-multiclass-partial-dependence", "uploaded-multiclass-counterfactual", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-pipeline", "uploaded-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-multiclass-temperature-calibration" ? "multiclass-temperature-calibration" : request.operation === "uploaded-multiclass-shapley" ? "multiclass-shapley" : request.operation === "uploaded-multiclass-partial-dependence" ? "multiclass-partial-dependence" : request.operation === "uploaded-multiclass-counterfactual" ? "multiclass-counterfactual" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation === "uploaded-pipeline" ? "pipeline" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
+  await ensurePackages(pyodide, requestId, ["autopsy", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview", "recommendations", "uploaded-autopsy", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "hyperparameter-grid-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "uploaded-permutation", "calibration", "uploaded-calibration", "uploaded-multiclass-temperature-calibration", "uploaded-multiclass-shapley", "uploaded-multiclass-partial-dependence", "uploaded-multiclass-counterfactual", "fairness", "uploaded-fairness", "robustness", "uploaded-robustness", "pipeline", "uploaded-pipeline", "uploaded-classification", "dim-reduction", "pca-explore", "clustering", "clustering-elbow", "decision-path", "prediction-explanation", "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients"].includes(request.operation) ? (["uploaded-autopsy", "classification-metrics", "classification-learning-curve", "classification-coefficients"].includes(request.operation) ? "autopsy" : request.operation === "uploaded-permutation" ? "permutation" : request.operation === "uploaded-calibration" ? "calibration" : request.operation === "uploaded-multiclass-temperature-calibration" ? "multiclass-temperature-calibration" : request.operation === "uploaded-multiclass-shapley" ? "multiclass-shapley" : request.operation === "uploaded-multiclass-partial-dependence" ? "multiclass-partial-dependence" : request.operation === "uploaded-multiclass-counterfactual" ? "multiclass-counterfactual" : request.operation === "uploaded-fairness" ? "fairness" : request.operation === "uploaded-robustness" ? "robustness" : request.operation === "uploaded-pipeline" ? "pipeline" : request.operation) : ["regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation"].includes(request.operation) ? "regression" : request.algorithm);
   if (request.operation === "dataset-generator-preview") {
     sendProgress(requestId, `Generating ${request.n_samples} seeded ${request.generator} samples in the local worker…`);
     pyodide.globals.set("confluence_request_json", JSON.stringify(request));
@@ -1136,6 +1137,43 @@ estimator = build_autopsy_classifier(request["algorithm"], request["hyperparamet
 result = held_out_hyperparameter_search(
     estimator, X, y, ["Feature 1", "Feature 2"],
     param_name=request["param_name"], param_values=request["param_values"],
+    scoring=request["scoring"], random_state=request["random_state"],
+)
+json.dumps(result)
+`);
+    pyodide.globals.delete("confluence_request_json");
+    const result = JSON.parse(resultJson);
+    if (canceledRequests.has(requestId)) return;
+    sendEvent(requestId, "result", {
+      result,
+      provenance: {
+        engine: "Pyodide Web Worker",
+        pyodide_version: PYODIDE_VERSION,
+        python_version: pyodide.runPython("import sys; sys.version.split()[0]"),
+        scikit_learn_version: pyodide.runPython("import sklearn; sklearn.__version__"),
+        numpy_version: pyodide.runPython("import numpy; numpy.__version__"),
+        scikit_image_version: null,
+        seed: request.random_state,
+        ml_core_sha256: CORE_WHEEL_SHA256,
+      },
+    });
+    return;
+  }
+  if (request.operation === "hyperparameter-grid-search") {
+    sendProgress(requestId, `Sweeping the ${Object.keys(request.param_grid).join(" × ")} grid for ${request.algorithm} on the validation split locally; the test split stays untouched until the winner is refit…`);
+    pyodide.globals.set("confluence_request_json", JSON.stringify(request));
+    const resultJson = await pyodide.runPythonAsync(`
+import json
+from confluence_ml.datasets.visualization import generate_builtin_dataset
+from confluence_ml.algorithms.classification import build_autopsy_classifier
+from confluence_ml.algorithms.hyperparameter_search import held_out_grid_search
+
+request = json.loads(confluence_request_json)
+X, y = generate_builtin_dataset(request["dataset_name"], n_samples=request["n_samples"], noise=request["noise"])
+estimator = build_autopsy_classifier(request["algorithm"], request["hyperparameters"])
+result = held_out_grid_search(
+    estimator, X, y, ["Feature 1", "Feature 2"],
+    param_grid=request["param_grid"],
     scoring=request["scoring"], random_state=request["random_state"],
 )
 json.dumps(result)
@@ -2167,6 +2205,18 @@ json.dumps({
 
 self.onmessage = async (event) => {
   const message = event.data || {};
+  if (message.type === "warm") {
+    let ok = true;
+    try {
+      if (!warmPromise) warmPromise = getRuntime(0).then((pyodide) => ensurePackages(pyodide, 0, "warm"));
+      await warmPromise;
+    } catch {
+      ok = false;
+      warmPromise = undefined;
+    }
+    self.postMessage({ type: "warm-result", ok });
+    return;
+  }
   if (message.type === "capability-probe") {
     if (typeof message.probe_id !== "string" || !/^[a-f0-9-]{16,64}$/.test(message.probe_id)) return;
     const startedAt = performance.now();

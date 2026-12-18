@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -87,7 +88,7 @@ function FlowPlot({
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", String(WIDTH));
     clone.setAttribute("height", String(HEIGHT));
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -121,8 +122,8 @@ function FlowPlot({
           <text x={CENTER_X + 10} y={16} className="fill-muted-foreground" fontSize="9">x₂ (dimensionless)</text>
           {result.target.means.map((mean, index) => (
             <g key={index} opacity={activeGroup === null || activeGroup === "targets" ? 1 : 0.12}>
-              <circle cx={toX(mean[0])} cy={toY(mean[1])} r={result.target.sigma * SCALE} fill="none" stroke="#15803d" strokeWidth="1.5" strokeDasharray="4 3" />
-              <circle cx={toX(mean[0])} cy={toY(mean[1])} r="3" fill="#15803d" />
+              <circle cx={toX(mean[0])} cy={toY(mean[1])} r={result.target.sigma * SCALE} fill="none" stroke="var(--data-green)" strokeWidth="1.5" strokeDasharray="4 3" />
+              <circle cx={toX(mean[0])} cy={toY(mean[1])} r="3" fill="var(--data-green)" />
             </g>
           ))}
           {showField && result.fieldGrid.map(({ point, velocity }, index) => {
@@ -136,7 +137,7 @@ function FlowPlot({
                 y1={toY(point[1])}
                 x2={toX(point[0] + velocity[0] * scale)}
                 y2={toY(point[1] + velocity[1] * scale)}
-                stroke="#94a3b8"
+                stroke="var(--muted-2)"
                 strokeWidth="1.2"
                 opacity={activeGroup === null || activeGroup === "field" ? 0.55 : 0.08}
               />
@@ -147,13 +148,13 @@ function FlowPlot({
               key={index}
               points={path.slice(0, stepIndex + 1).map((point) => `${toX(point[0]).toFixed(2)},${toY(point[1]).toFixed(2)}`).join(" ")}
               fill="none"
-              stroke="#64748b"
+              stroke="var(--border-strong)"
               strokeWidth="1"
               opacity={activeGroup === null || activeGroup === "trajectories" ? 0.45 : 0.08}
             />
           ))}
           {atStep.map((point, index) => (
-            <circle key={index} cx={toX(point[0])} cy={toY(point[1])} r="3" fill="#2563eb" opacity={activeGroup === null || activeGroup === "particles" ? 1 : 0.15} />
+            <circle key={index} cx={toX(point[0])} cy={toY(point[1])} r="3" fill="var(--data-blue)" opacity={activeGroup === null || activeGroup === "particles" ? 1 : 0.15} />
           ))}
         </svg>
       </div>

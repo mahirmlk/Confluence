@@ -14,7 +14,7 @@ const CLASSICAL_ML_OPERATIONS = Object.freeze([
   "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients",
   "uploaded-autopsy", "uploaded-permutation", "uploaded-calibration", "uploaded-multiclass-temperature-calibration", "uploaded-multiclass-shapley", "uploaded-multiclass-partial-dependence", "uploaded-multiclass-counterfactual", "uploaded-fairness", "uploaded-robustness",
   "recommendations", "training-errors", "training-playground", "algorithm-race", "benchmark-suite",
-  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "calibration", "fairness",
+  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "hyperparameter-grid-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "calibration", "fairness",
   "robustness", "pipeline", "uploaded-pipeline", "clustering", "clustering-elbow", "decision-path", "prediction-explanation",
   "regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "pca-explore", "dim-reduction",
 ]);
@@ -171,6 +171,8 @@ function validate(request) {
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "target_prevalence", "resampling", "class_weight", "threshold", "cost_false_positive", "cost_false_negative", "random_state"]
     : operation === "hyperparameter-search"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "param_name", "param_values", "scoring", "random_state"]
+    : operation === "hyperparameter-grid-search"
+      ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "param_grid", "scoring", "random_state"]
     : operation === "anomaly"
       ? ["operation", "dataset_name", "noise", "n_samples", "detector", "contamination", "n_anomalies", "random_state"]
     : operation === "active-learning"
@@ -1357,6 +1359,55 @@ function validate(request) {
     }
     if (!["accuracy", "balanced_accuracy", "f1_macro"].includes(request.scoring)) throw new Error("Choose accuracy, balanced accuracy or macro F1 scoring.");
     if (request.random_state !== 42) throw new Error("The local hyperparameter-search pilot uses the reviewed seed 42.");
+    validateSyntheticDiagnosticClassifier(request);
+    return { ...request, operation, dataset_name: request.dataset_name };
+  }
+  if (operation === "hyperparameter-grid-search") {
+    const supported = LOCAL_AUTOPSY_CLASSIFIERS;
+    const classCount = Object.hasOwn(LOCAL_SYNTHETIC_CLASS_COUNTS, request.dataset_name)
+      ? LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name]
+      : null;
+    if (!classCount || !supported.includes(request.algorithm)) {
+      throw new Error("Local hyperparameter grid search supports 13 bounded shared classifiers on the nine seeded synthetic datasets; Gaussian Process and MLP remain excluded by the fit budget.");
+    }
+    const keys = LOCAL_CLASSIFIER_PARAMETER_KEYS[request.algorithm];
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype
+      || Object.keys(request.hyperparameters).some((key) => !keys.includes(key))) {
+      throw new Error("Local hyperparameter grid search received unsupported hyperparameters.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 20 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 20 and ${MAX_SAMPLES} samples for local hyperparameter grid search.`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
+    if (!request.param_grid || Object.getPrototypeOf(request.param_grid) !== Object.prototype
+      || Object.keys(request.param_grid).length < 2 || Object.keys(request.param_grid).length > 3) {
+      throw new Error("Hyperparameter grid must name between 2 and 3 parameters.");
+    }
+    const paramBounds = {
+      "n_neighbors": [1, 30, true], "max_depth": [1, 20, true], "n_estimators": [1, 100, true],
+      "degree": [1, 5, true], "C": [0.0001, 10000, false], "var_smoothing": [0, 1, false],
+      "reg_param": [0, 1, false], "alpha": [0.000001, 1000, false], "length_scale": [0.000001, 10000, false],
+    };
+    let combinations = 1;
+    for (const paramName of Object.keys(request.param_grid)) {
+      if (!keys.includes(paramName)) {
+        throw new Error(`Parameter ${paramName} is not tunable for ${request.algorithm} in this bounded grid search.`);
+      }
+      const values = request.param_grid[paramName];
+      if (!Array.isArray(values) || values.length < 2 || values.length > 8
+        || values.some((value) => !Number.isFinite(value))
+        || new Set(values).size !== values.length) {
+        throw new Error(`Candidate values for ${paramName} must be 2 to 8 distinct finite numbers.`);
+      }
+      const bounds = paramBounds[paramName];
+      if (bounds && values.some((value) => value < bounds[0] || value > bounds[1] || (bounds[2] && !Number.isInteger(value)))) {
+        throw new Error(`Candidate values for ${paramName} are outside their bounded range.`);
+      }
+      combinations *= values.length;
+    }
+    if (combinations > 24) throw new Error("Hyperparameter grid expands to more than 24 combinations; the limit is 24 fits.");
+    if (!["accuracy", "balanced_accuracy", "f1_macro"].includes(request.scoring)) throw new Error("Choose accuracy, balanced accuracy or macro F1 scoring.");
+    if (request.random_state !== 42) throw new Error("The local hyperparameter-grid-search pilot uses the reviewed seed 42.");
     validateSyntheticDiagnosticClassifier(request);
     return { ...request, operation, dataset_name: request.dataset_name };
   }

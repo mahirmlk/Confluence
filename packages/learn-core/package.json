@@ -6,7 +6,8 @@
   "description": "Learning primitives: the sigmoid/logistic lesson math with graded challenge and local progress, plus guided learning-path definitions and step progress.",
   "exports": {
     "./sigmoid-lesson": "./src/sigmoid-lesson.mjs",
-    "./learning-paths": "./src/learning-paths.mjs"
+    "./learning-paths": "./src/learning-paths.mjs",
+    "./concept-graph": "./src/concept-graph.mjs"
   },
   "engines": {
     "node": ">=20"

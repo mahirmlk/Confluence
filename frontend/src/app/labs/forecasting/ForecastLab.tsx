@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import type { FormEvent } from "react";
 import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -41,11 +42,11 @@ const CONTRAST_CONFIG: ForecastConfig = {
 };
 
 const SERIES_COLORS = {
-  train: "#475569",
-  actual: "#0f766e",
-  naive: "#dc2626",
-  seasonalNaive: "#7c3aed",
-  linearTrend: "#2563eb",
+  train: "var(--muted-foreground)",
+  actual: "var(--data-cyan)",
+  naive: "var(--data-red)",
+  seasonalNaive: "var(--data-purple)",
+  linearTrend: "var(--data-blue)",
 };
 
 const FORECAST_PROVENANCE = "Deterministic local synthetic series; no external dataset or remote model.";
@@ -222,7 +223,7 @@ function ForecastChart({ result }: { result: ForecastResult }) {
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", "760");
     clone.setAttribute("height", "312");
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -267,7 +268,7 @@ function ForecastChart({ result }: { result: ForecastResult }) {
             </g>;
           })}
           <text x={14} y={(top + height - bottom) / 2} textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.8" transform={`rotate(-90 14 ${(top + height - bottom) / 2})`}>Series value (synthetic units)</text>
-          <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="#64748b" strokeDasharray="5 5" />
+          <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="var(--border-strong)" strokeDasharray="5 5" />
           <text x={splitX + 5} y={top + 12} fontSize="10" fill="currentColor">train → holdout</text>
           <path d={pathFor(result.training, trainIndices, x, y)} fill="none" stroke={SERIES_COLORS.train} strokeWidth="1.8" opacity={seriesOpacity("train")} />
           <path d={pathFor(result.actual, testIndices, x, y)} fill="none" stroke={SERIES_COLORS.actual} strokeWidth="2.7" opacity={seriesOpacity("actual")} />
@@ -338,7 +339,7 @@ function AnomalyTimeline({ result, activeKind }: { result: AnomalyResult; active
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", "760");
     clone.setAttribute("height", "250");
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -368,11 +369,11 @@ function AnomalyTimeline({ result, activeKind }: { result: AnomalyResult; active
           <title id="anomaly-timeline-title">Observed series with injected and detected anomaly points</title>
           <desc id="anomaly-timeline-desc">A seeded synthetic time series with a known positive impulse at holdout index {result.injectedIndex}. Red circles mark every point that the selected threshold detects. The dashed line separates training and holdout.</desc>
           <line x1={left} x2={width - right} y1={height / 2} y2={height / 2} stroke="currentColor" opacity="0.12" />
-          <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="#64748b" strokeDasharray="5 5" />
-          <path d={line} fill="none" stroke="#0f766e" strokeWidth="2" />
-          {injected && <line x1={x(injected.index)} x2={x(injected.index)} y1={top} y2={height - bottom} stroke="#d97706" strokeDasharray="3 3" opacity={activeKind === null || activeKind === "injected" ? 0.65 : 0.12} />}
-          {detections.map((point) => <circle key={point.index} cx={x(point.index)} cy={y(point.observed)} r={point.injected ? 6 : 4.5} fill={point.injected ? "#d97706" : "#dc2626"} stroke="var(--background)" strokeWidth="1.5" opacity={activeKind === null ? 1 : (activeKind === "injected" ? (point.injected ? 1 : 0.15) : (point.injected ? 1 : 1))}><title>{`Index ${point.index}: ${point.injected ? "injected anomaly" : "detected point"}, score ${Number.isFinite(point.score) ? point.score.toFixed(2) : "infinite (zero MAD)"}`}</title></circle>)}
-          {injected && !injected.detected && <circle cx={x(injected.index)} cy={y(injected.observed)} r="6" fill="none" stroke="#d97706" strokeWidth="2" opacity={activeKind === null || activeKind === "injected" ? 1 : 0.15}><title>{`Injected anomaly at index ${injected.index} was not detected`}</title></circle>}
+          <line x1={splitX} x2={splitX} y1={top} y2={height - bottom} stroke="var(--border-strong)" strokeDasharray="5 5" />
+          <path d={line} fill="none" stroke="var(--data-cyan)" strokeWidth="2" />
+          {injected && <line x1={x(injected.index)} x2={x(injected.index)} y1={top} y2={height - bottom} stroke="var(--data-amber)" strokeDasharray="3 3" opacity={activeKind === null || activeKind === "injected" ? 0.65 : 0.12} />}
+          {detections.map((point) => <circle key={point.index} cx={x(point.index)} cy={y(point.observed)} r={point.injected ? 6 : 4.5} fill={point.injected ? "var(--data-amber)" : "var(--data-red)"} stroke="var(--background)" strokeWidth="1.5" opacity={activeKind === null ? 1 : (activeKind === "injected" ? (point.injected ? 1 : 0.15) : (point.injected ? 1 : 1))}><title>{`Index ${point.index}: ${point.injected ? "injected anomaly" : "detected point"}, score ${Number.isFinite(point.score) ? point.score.toFixed(2) : "infinite (zero MAD)"}`}</title></circle>)}
+          {injected && !injected.detected && <circle cx={x(injected.index)} cy={y(injected.observed)} r="6" fill="none" stroke="var(--data-amber)" strokeWidth="2" opacity={activeKind === null || activeKind === "injected" ? 1 : 0.15}><title>{`Injected anomaly at index ${injected.index} was not detected`}</title></circle>}
           <text x={left} y={height - 20} fontSize="10" fill="currentColor" opacity="0.7">index 0</text>
           <text x={width - right} y={height - 20} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">index {result.series.length - 1}</text>
           <text x={splitX + 4} y={top + 11} fontSize="10" fill="currentColor">train → holdout</text>
@@ -447,10 +448,10 @@ function AnomalyScoreHistogram({ result }: { result: AnomalyResult }) {
           })}
           {counts.map((count, index) => {
             const barHeight = (count / maxCount) * chartHeight;
-            return <rect key={index} x={left + index * barWidth + 1} y={top + chartHeight - barHeight} width={Math.max(1, barWidth - 2)} height={barHeight} fill={index === bins - 1 ? "#d97706" : "#0f766e"} opacity="0.82"><title>{`${count} holdout score(s) in bin ${index + 1}${index === bins - 1 ? " including overflow" : ""}`}</title></rect>;
+            return <rect key={index} x={left + index * barWidth + 1} y={top + chartHeight - barHeight} width={Math.max(1, barWidth - 2)} height={barHeight} fill={index === bins - 1 ? "var(--data-amber)" : "var(--data-cyan)"} opacity="0.82"><title>{`${count} holdout score(s) in bin ${index + 1}${index === bins - 1 ? " including overflow" : ""}`}</title></rect>;
           })}
-          <line x1={thresholdX} x2={thresholdX} y1={top} y2={top + chartHeight} stroke="#dc2626" strokeWidth="2" />
-          <text x={Math.min(left + chartWidth - 45, thresholdX + 4)} y={top + 10} fontSize="9" fill="#dc2626">threshold</text>
+          <line x1={thresholdX} x2={thresholdX} y1={top} y2={top + chartHeight} stroke="var(--data-red)" strokeWidth="2" />
+          <text x={Math.min(left + chartWidth - 45, thresholdX + 4)} y={top + 10} fontSize="9" fill="var(--data-red)">threshold</text>
           <text x={left} y={height - 22} fontSize="9" fill="currentColor">score 0</text>
           <text x={left + chartWidth} y={height - 22} textAnchor="end" fontSize="9" fill="currentColor">score ≥ {axisMax.toFixed(1)} (overflow)</text>
           <text x={16} y={top + chartHeight / 2} textAnchor="middle" fontSize="9" fill="currentColor" opacity="0.8" transform={`rotate(-90 16 ${top + chartHeight / 2})`}>Holdout observations (count)</text>
@@ -706,7 +707,6 @@ export default function ForecastLab() {
     : walkForward.methods.reduce((best, method) => (walkForward.metrics[method].mae < walkForward.metrics[best].mae ? method : best), walkForward.methods[0]);
   const exportPythonWf = () => {
     if (!walkForward) return;
-    const fmt = (value: number) => value.toFixed(4);
     const foldRows = walkForward.folds.map((fold) => `[${fold.actual.toFixed(4)}, ${fold.predictions.naive.toFixed(4)}, ${fold.predictions.seasonalNaive.toFixed(4)}, ${fold.predictions.linearTrend.toFixed(4)}]`);
     const lines = [
       "# Recompute walk-forward MAE/RMSE from the displayed folds in plain Python.",

@@ -44,8 +44,8 @@ function AlphaBarCurve({ betas, t }: { betas: number[]; t: number }) {
         <line x1={margins.left} x2={width - margins.right} y1={height - margins.bottom} y2={height - margins.bottom} stroke="currentColor" strokeOpacity="0.35" />
         <text x={margins.left} y={height - 6} fontSize="10" className="fill-muted-foreground">t=1</text>
         <text x={width - margins.right} y={height - 6} textAnchor="end" fontSize="10" className="fill-muted-foreground">t=1000</text>
-        <path d={path} fill="none" stroke="#2563eb" strokeWidth="2" />
-        <circle cx={pointX} cy={pointY} r="4" fill="#d97706" />
+        <path d={path} fill="none" stroke="var(--data-blue)" strokeWidth="2" />
+        <circle cx={pointX} cy={pointY} r="4" fill="var(--data-amber)" />
       </svg>
       <figcaption id="ddpm-curve-caption" className="mt-2 text-xs text-muted-foreground">ᾱ_t for the paper&apos;s linear schedule (β: 1e-4 → 0.02); amber marker = your timestep.</figcaption>
     </figure>

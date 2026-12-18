@@ -38,17 +38,17 @@ function ParticleField({ t, pairs }: { t: number; pairs: Array<{ x0: Vec2; x1: V
         })}
         {pairs.map((pair, i) => {
           const [ex, ey] = toPx(pair.x1);
-          return <circle key={`end${i}`} cx={ex} cy={ey} r="4" fill="none" stroke="#d97706" strokeWidth="1.5" />;
+          return <circle key={`end${i}`} cx={ex} cy={ey} r="4" fill="none" stroke="var(--data-amber)" strokeWidth="1.5" />;
         })}
         {pairs.map((pair, i) => {
           const [px, py] = toPx(conditionalPath(pair.x0, pair.x1, t));
-          return <circle key={`now${i}`} cx={px} cy={py} r="3.5" fill="#2563eb" />;
+          return <circle key={`now${i}`} cx={px} cy={py} r="3.5" fill="var(--data-blue)" />;
         })}
         {pairs.slice(0, 3).map((pair, i) => {
           const [px, py] = toPx(conditionalPath(pair.x0, pair.x1, t));
           const v = conditionalVelocity(pair.x0, pair.x1);
           const scale = 0.12;
-          return <line key={`vel${i}`} x1={px} y1={py} x2={px + v[0] * scale * (width / 8)} y2={py - v[1] * scale * (height / 6)} stroke="#2563eb" strokeWidth="2" />;
+          return <line key={`vel${i}`} x1={px} y1={py} x2={px + v[0] * scale * (width / 8)} y2={py - v[1] * scale * (height / 6)} stroke="var(--data-blue)" strokeWidth="2" />;
         })}
       </svg>
       <figcaption id="flow-field-caption" className="mt-2 flex flex-wrap gap-4 text-xs text-muted-foreground">

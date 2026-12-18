@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import {
   evaluateDetections,
   nonMaximumSuppression,
@@ -395,7 +396,7 @@ export function DetectionSection() {
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", "100");
     clone.setAttribute("height", "80");
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -489,8 +490,8 @@ export function DetectionSection() {
       <svg ref={svgRef} viewBox="0 0 100 80" className="mt-3 h-auto w-full max-w-xl rounded-lg border border-border bg-background" role="img" aria-label="Detection fixture with ground-truth dashed boxes and kept predictions">
         {GROUND_TRUTH.map((box, i) => (
           <g key={i} opacity={activeGroup === null || activeGroup === "truth" ? 1 : 0.12}>
-            <rect x={box.x} y={box.y} width={box.width} height={box.height} fill="none" stroke="#059669" strokeWidth="1.2" strokeDasharray="3 2" />
-            <text x={box.x} y={box.y - 1.5} fontSize="4" fill="#059669">GT {box.label}</text>
+            <rect x={box.x} y={box.y} width={box.width} height={box.height} fill="none" stroke="var(--data-green)" strokeWidth="1.2" strokeDasharray="3 2" />
+            <text x={box.x} y={box.y - 1.5} fontSize="4" fill="var(--data-green)">GT {box.label}</text>
           </g>
         ))}
         {RAW_PREDICTIONS.map((box) => {

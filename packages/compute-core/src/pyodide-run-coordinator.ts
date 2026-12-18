@@ -53,6 +53,11 @@ export class PyodideRunCoordinator {
     return { requestId: runId, promise };
   }
 
+  /** Pre-load the browser runtime during idle time; see LocalMlWorkerClient.warm. */
+  warm(): Promise<void> {
+    return this.client.warm();
+  }
+
   async cancel(runId: string): Promise<void> {
     const controller = this.activeRuns.get(runId);
     if (controller) controller.abort();

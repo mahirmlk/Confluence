@@ -315,6 +315,7 @@ export default function ReinforcementLabPage() {
           <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Reinforcement learning</h1>
           <p className="mt-4 text-base leading-7 text-slate-700">Change an MDP, calculate its optimal values, then compare two temporal-difference learners. Every transition and number below comes from this seeded local gridworld.</p>
           <p className="mt-2 text-sm text-slate-600">This is a small tabular teaching environment. It shows classical model-based planning and model-free control; it does not represent the scale or objective of language-model post-training.</p>
+          <p className="mt-2 text-xs font-medium text-emerald-900">Deterministic simulation · seeded gridworld computed locally in a worker; no network, provider, or recorded replay is involved.</p>
         </header>
 
         <section className="mb-5 rounded-2xl border border-[#d8ded8] bg-white p-5 shadow-sm sm:p-6" aria-labelledby="predict-title">

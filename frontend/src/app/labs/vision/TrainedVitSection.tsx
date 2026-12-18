@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import type { VitEpochSnapshot, VitShapeSample, VitTrainingResult } from "./vit-engine.cjs";
 
 const CLASS_LABELS = ["horizontal bar", "vertical bar", "plus"] as const;
@@ -200,7 +201,7 @@ export function TrainedVitSection() {
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", String(SVG_EXTENT));
     clone.setAttribute("height", String(SVG_EXTENT));
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -446,7 +447,7 @@ export function TrainedVitSection() {
                       aria-label={`Attention matrix ${result.attention.token_count} by ${result.attention.token_count} for block ${currentBlock?.block ?? 1}, ${resolvedHead === -1 ? "head-averaged" : `head ${resolvedHead + 1}`}; color intensity is weight divided by the matrix maximum`}
                       className="rounded-lg border border-border bg-background"
                     >
-                      <title>Trained ViT attention matrix, block {currentBlock?.block ?? 1}, {resolvedHead === -1 ? "head-averaged" : `head ${resolvedHead + 1}`}</title>
+                      <title>{`Trained ViT attention matrix, block ${currentBlock?.block ?? 1}, ${resolvedHead === -1 ? "head-averaged" : `head ${resolvedHead + 1}`}`}</title>
                       {matrix.flatMap((rowValues, row) => rowValues.map((weight, col) => (
                         <rect
                           key={`${row}-${col}`}
@@ -463,11 +464,11 @@ export function TrainedVitSection() {
                         width={result.attention.token_count * SVG_CELL + 2}
                         height={SVG_CELL}
                         fill="none"
-                        stroke="#0f172a"
+                        stroke="var(--foreground)"
                         strokeWidth="1"
                       />
                       {matrix.map((_, index) => (
-                        <g key={index} fontSize="7" fill="#334155">
+                        <g key={index} fontSize="7" fill="var(--foreground-soft)">
                           <text x={SVG_OFFSET - 4} y={SVG_OFFSET + index * SVG_CELL + 11} textAnchor="end">{tokenShortLabel(index)}</text>
                           <text x={SVG_OFFSET + index * SVG_CELL + 5} y={SVG_OFFSET - 5} textAnchor="middle">{tokenShortLabel(index)}</text>
                         </g>

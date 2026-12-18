@@ -22,7 +22,6 @@ import {
   VISION_EXPERIMENT_CONTENT_VERSION,
   VISION_KERNELS,
   type BinaryMask,
-  type ComponentBox,
   type FeatureMap,
   type GrayImage,
   type SegmentationMetrics,
@@ -243,12 +242,13 @@ export default function VisionLab() {
     }).finally(() => {
       if (generation === generationRef.current && runIdRef.current === run.runId) runIdRef.current = null;
     });
+    const generationRefAtCleanup = generationRef;
     return () => {
-      if (generationRef.current === generation) generationRef.current++;
+      if (generationRefAtCleanup.current === generation) generationRefAtCleanup.current++;
       if (runIdRef.current === run.runId) runIdRef.current = null;
       void coordinatorRef.current?.cancel(run.runId);
     };
-  }, [requestConfig, attemptKey]);
+  }, [requestConfig, attemptKey, stride]);
 
   useEffect(() => {
     if (!preview || !playing || reducedMotion) return;

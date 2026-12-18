@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import {
   MAX_UPLOAD_BYTES,
   MAX_UPLOAD_EDGE,
@@ -298,7 +299,7 @@ export function ImageUploadSection() {
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", String(processed.image.width * SVG_CELL));
     clone.setAttribute("height", String(processed.image.height * SVG_CELL));
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -507,6 +508,8 @@ export function ImageUploadSection() {
           <div style={activePanel !== null && activePanel !== "source" ? { opacity: 0.15 } : undefined}>
             <h3 className="text-sm font-semibold">Sanitized source preview · decoded pixels re-encoded as PNG</h3>
             <figure className="mt-2">
+              {/* Object-URL preview of locally re-encoded pixels; next/image cannot optimize blob URLs and the original file must never be the source. */}
+              {/* eslint-disable-next-line @next/next/no-img-element -- sanitized object URL preview, see above */}
               <img
                 src={loaded.sanitizedUrl}
                 alt="Sanitized preview re-encoded from decoded image pixels"
@@ -570,7 +573,7 @@ export function ImageUploadSection() {
                   width={SVG_CELL + 1}
                   height={SVG_CELL + 1}
                   fill="none"
-                  stroke="#0f172a"
+                  stroke="var(--foreground)"
                   strokeWidth="1.5"
                 />
               </svg>

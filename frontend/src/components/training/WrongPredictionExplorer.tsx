@@ -232,7 +232,7 @@ export function WrongPredictionExplorer({
     random_state: 42,
     max_cases: 10,
     neighbor_count: 3,
-  }), [algorithm, datasetName, hyperparameters, noise, nSamples, uploadedCsv?.X, uploadedCsv?.y, uploadedCsv?.featureNames, uploadedCsv?.classNames]);
+  }), [algorithm, datasetName, hyperparameters, noise, nSamples]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -272,7 +272,7 @@ export function WrongPredictionExplorer({
       controller.abort();
       void coordinator.cancel(run.requestId);
     };
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedCsv?.X, uploadedCsv?.y, uploadedCsv?.featureNames, uploadedCsv?.classNames]);
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedCsv]);
 
   const runServerTrainingFallback = async () => {
     controllerRef.current?.abort();

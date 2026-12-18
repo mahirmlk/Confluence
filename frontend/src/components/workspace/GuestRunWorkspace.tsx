@@ -320,7 +320,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
       setCloudRefreshNeeded(true);
       return false;
     }
-  }, [cloudConfigured, projectId, cloudProjectId, refreshCloudExperimentList]);
+  }, [cloudConfigured, projectId, cloudProjectId]);
 
   useEffect(() => {
     if (!cloudConfigured || !cloudExperimentMetadataEnabled || cloudSession.status !== "signed-in" || !cloudSession.session.user.emailVerified
@@ -1128,9 +1128,6 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
     matchingCloudLocalProject && matchingCloudLocalProject.name !== cloudProjectNameDraft.trim()
     || syncOutbox.some((entry) => entry.project_id === selectedCloudProject.id && entry.project_name !== cloudProjectNameDraft.trim())
   ));
-  const selectedCloudLocalRunCount = selectedCloudProject
-    ? runs.filter((run) => (annotations[run.id]?.project_id ?? DEFAULT_GUEST_PROJECT_ID) === selectedCloudProject.id).length
-    : 0;
   const matchingExperimentCloudProject = Boolean(selectedCloudProject && selectedCloudProject.id === projectId
     && cloudExperimentsProjectId === cloudProjectId);
   const canDeleteCloudProject = Boolean(selectedCloudProject && selectedCloudProject.id !== DEFAULT_GUEST_PROJECT_ID

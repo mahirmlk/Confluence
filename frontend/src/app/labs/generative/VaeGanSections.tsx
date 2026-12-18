@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import {
   klToStandardNormal,
   optimizePosterior,
@@ -70,7 +71,7 @@ export function VaeSection() {
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", "560");
     clone.setAttribute("height", "64");
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -158,16 +159,16 @@ export function VaeSection() {
           <rect width="560" height="64" fill="var(--background)" />
           <line x1={px(lineMin)} x2={px(lineMax)} y1={36} y2={36} stroke="currentColor" strokeOpacity="0.35" />
           <g opacity={activeGroup === null || activeGroup === "data" ? 1 : 0.15}>
-            <circle cx={px(x)} cy={36} r="5" fill="#d97706" />
+            <circle cx={px(x)} cy={36} r="5" fill="var(--data-amber)" />
             <text x={px(x)} y={16} textAnchor="middle" fontSize="10" className="fill-muted-foreground">x={x.toFixed(1)}</text>
           </g>
           <g opacity={activeGroup === null || activeGroup === "mean" ? 1 : 0.15}>
-            <circle cx={px(mu)} cy={36} r="5" fill="#2563eb" />
+            <circle cx={px(mu)} cy={36} r="5" fill="var(--data-blue)" />
             <text x={px(mu)} y={56} textAnchor="middle" fontSize="10" className="fill-muted-foreground">μ={mu.toFixed(1)}</text>
           </g>
           <g opacity={activeGroup === null || activeGroup === "samples" ? 1 : 0.15}>
             {samples.map((z, i) => (
-              <circle key={i} cx={px(z)} cy={36} r="3" fill="#7c3aed" opacity="0.75" />
+              <circle key={i} cx={px(z)} cy={36} r="3" fill="var(--data-purple)" opacity="0.75" />
             ))}
           </g>
         </svg>
@@ -214,7 +215,7 @@ function GanLossChart({ result }: { result: GanRunResult }) {
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", "560");
     clone.setAttribute("height", "180");
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -238,8 +239,8 @@ function GanLossChart({ result }: { result: GanRunResult }) {
         <title id="gan-loss-title">Discriminator and generator losses over alternating steps</title>
         <desc id="gan-loss-desc">Blue discriminator loss and amber generator (non-saturating) loss per alternating step on seeded batches. Losses are clipped to the plotted range; divergence at high learning rates is visible.</desc>
         <rect width={width} height={height} fill="var(--background)" />
-        <path d={pathFor("discriminatorLoss")} fill="none" stroke="#2563eb" strokeWidth="2" opacity={activeLine === null || activeLine === "discriminator" ? 1 : 0.15} />
-        <path d={pathFor("generatorLoss")} fill="none" stroke="#d97706" strokeWidth="2" opacity={activeLine === null || activeLine === "generator" ? 1 : 0.15} />
+        <path d={pathFor("discriminatorLoss")} fill="none" stroke="var(--data-blue)" strokeWidth="2" opacity={activeLine === null || activeLine === "discriminator" ? 1 : 0.15} />
+        <path d={pathFor("generatorLoss")} fill="none" stroke="var(--data-amber)" strokeWidth="2" opacity={activeLine === null || activeLine === "generator" ? 1 : 0.15} />
         <text x={margins.left} y={height - 6} fontSize="10" className="fill-muted-foreground">step 0 · D {result.history[0].discriminatorLoss.toFixed(2)} / G {result.history[0].generatorLoss.toFixed(2)}</text>
         <text x={width - margins.right} y={height - 6} textAnchor="end" fontSize="10" className="fill-muted-foreground">step {result.history.at(-1)?.step} · D {result.history.at(-1)?.discriminatorLoss.toFixed(2)} / G {result.history.at(-1)?.generatorLoss.toFixed(2)}</text>
       </svg>
@@ -352,15 +353,15 @@ export function GanSection() {
               <line x1={stripPx(stripMin)} x2={stripPx(stripMax)} y1={36} y2={36} stroke="currentColor" strokeOpacity="0.35" />
               {result.targetModes.map((mode) => (
                 <g key={mode}>
-                  <line x1={stripPx(mode)} x2={stripPx(mode)} y1={8} y2={64} stroke="#2563eb" strokeOpacity="0.35" strokeDasharray="3 3" />
+                  <line x1={stripPx(mode)} x2={stripPx(mode)} y1={8} y2={64} stroke="var(--data-blue)" strokeOpacity="0.35" strokeDasharray="3 3" />
                   <text x={stripPx(mode)} y={70} textAnchor="middle" fontSize="10" className="fill-muted-foreground">{mode > 0 ? "+2" : "−2"}</text>
                 </g>
               ))}
               {result.finalReal.map((x, i) => (
-                <circle key={`r${i}`} cx={stripPx(x)} cy={28} r="2.5" fill="#2563eb" opacity="0.7" />
+                <circle key={`r${i}`} cx={stripPx(x)} cy={28} r="2.5" fill="var(--data-blue)" opacity="0.7" />
               ))}
               {result.finalSamples.map((x, i) => (
-                <circle key={`g${i}`} cx={stripPx(x)} cy={44} r="2.5" fill="#d97706" opacity="0.8" />
+                <circle key={`g${i}`} cx={stripPx(x)} cy={44} r="2.5" fill="var(--data-amber)" opacity="0.8" />
               ))}
             </svg>
             <figcaption className="mt-1 text-xs text-muted-foreground">Blue (top): fresh target samples. Amber (bottom): final generator samples. A unimodal generator stretched over both modes also fills the center where the target has no mass — coverage and the gap are both visible.</figcaption>

@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-25706a3d4c0983dc6aec770cd74784fb331ce2a9452888abf452a314761a5e01`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-ee07c6a1e309148d5a103de58718d106ac6c1eb09e8fd7416d66ea6322486f05`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -776,6 +776,38 @@ export interface HyperparameterSearchResult {
   random_state: number;
   limitations: string[];
 }
+export interface LocalHyperparameterGridSearchRequest {
+  operation: "hyperparameter-grid-search";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  param_grid: Record<string, number[]>;
+  scoring: "accuracy" | "balanced_accuracy" | "f1_macro";
+  random_state: 42;
+}
+export interface HyperparameterGridTrial {
+  index: number;
+  params: Record<string, number>;
+  validation_score: number;
+}
+export interface HyperparameterGridResult {
+  param_names: string[];
+  param_values: Record<string, number[]>;
+  scoring: string;
+  trials: HyperparameterGridTrial[];
+  best_index: number;
+  best_params: Record<string, number>;
+  best_validation_score: number;
+  test_metrics_refit: { accuracy: number; balanced_accuracy: number; f1_macro: number };
+  n_train: number;
+  n_validation: number;
+  n_test: number;
+  split: string;
+  random_state: number;
+  limitations: string[];
+}
 export interface LocalCalibrationRequest {
   operation: "calibration";
   algorithm: LocalAutopsyClassifier;
@@ -1114,6 +1146,8 @@ export class LocalMlWorkerClient {
   private worker: Worker | null = null;
   private nextRequestId = 1;
   private pending = new Map<number, PendingRun>();
+  private warmPromise: Promise<void> | null = null;
+  private warmResolve: (() => void) | null = null;
   private resultCache = new LocalResultCache<{ result: Record<string, unknown>; provenance: LocalRuntimeProvenance; source_run_id: string }>();
 
   run(
@@ -1125,6 +1159,29 @@ export class LocalMlWorkerClient {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: LocalComputeResponse; provenance: LocalRuntimeProvenance }>,
     };
+  }
+
+  /** Pre-load the pinned Pyodide runtime and scientific packages during idle time so the first local run starts instantly. Best-effort: never rejects. */
+  warm(): Promise<void> {
+    if (this.warmPromise) return this.warmPromise;
+    try {
+      const worker = this.getWorker();
+      this.warmPromise = new Promise<void>((resolve) => { this.warmResolve = resolve; });
+      worker.postMessage({ type: "warm" });
+    } catch {
+      this.warmPromise = Promise.resolve();
+    }
+    return this.warmPromise;
+  }
+
+  private finishWarm(): void {
+    this.warmResolve?.();
+    this.warmResolve = null;
+  }
+
+  private clearWarm(): void {
+    this.finishWarm();
+    this.warmPromise = null;
   }
 
   /** Run a fixed worker command through the shared event protocol. This is the adapter entry point for the common engine contract. */
@@ -1214,6 +1271,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: HyperparameterSearchResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runHyperparameterGridSearch(
+    request: LocalHyperparameterGridSearchRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: HyperparameterGridResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: HyperparameterGridResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
@@ -1599,6 +1667,7 @@ export class LocalMlWorkerClient {
     // cancellation is still the only safe boundary once this attempt starts.
     this.worker?.terminate();
     this.worker = null;
+    this.clearWarm();
     this.pending.delete(requestId);
     pending.reject(new DOMException("Local computation canceled", "AbortError"));
     for (const [otherId, other] of this.pending) {
@@ -1610,6 +1679,7 @@ export class LocalMlWorkerClient {
   dispose(): void {
     this.worker?.terminate();
     this.worker = null;
+    this.clearWarm();
     for (const pending of this.pending.values()) {
       pending.reject(new DOMException("Local worker disposed", "AbortError"));
     }
@@ -1623,6 +1693,10 @@ export class LocalMlWorkerClient {
       worker.onmessage = (event: MessageEvent<unknown>) => {
         const rawMessage = event.data;
         if (typeof rawMessage !== "object" || rawMessage === null || Array.isArray(rawMessage)) return;
+        if ((rawMessage as { type?: unknown }).type === "warm-result") {
+          this.finishWarm();
+          return;
+        }
         const requestId = (rawMessage as { request_id?: unknown }).request_id;
         if (!Number.isInteger(requestId)) return;
         const pending = this.pending.get(requestId as number);
@@ -1689,6 +1763,7 @@ export class LocalMlWorkerClient {
         this.pending.clear();
         worker.terminate();
         this.worker = null;
+        this.clearWarm();
       };
       worker.onmessageerror = () => {
         this.failProtocol(new Error("The local compute worker returned an unreadable structured-clone message."));

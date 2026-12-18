@@ -50,7 +50,7 @@ export interface EngineRoute {
 
 const PYODIDE_OPERATIONS = new Set([
   "visualization", "synthetic-classification", "builtin-classification", "uploaded-classification", "uploaded-autopsy", "uploaded-permutation",
-  "uploaded-calibration", "uploaded-fairness", "uploaded-robustness", "autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search",
+  "uploaded-calibration", "uploaded-fairness", "uploaded-robustness", "autopsy", "permutation", "counterfactual", "partial-dependence", "imbalance", "hyperparameter-search", "hyperparameter-grid-search",
   "calibration", "fairness", "robustness", "pipeline", "uploaded-pipeline", "regression", "regression-metrics", "training-errors", "training-playground", "algorithm-race", "benchmark-suite", "hyperparameter-comparison", "dataset-generator-preview",
   "regression-learning-curve", "regression-cross-validation", "classification-metrics",
   "classification-learning-curve", "classification-cross-validation", "classification-coefficients", "recommendations",
@@ -383,7 +383,7 @@ export class SandboxAgentEngine implements ComputeEngine {
 }
 
 let nextJavaScriptRequestId = 0;
-export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "discrete-probability" | "derivatives" | "span-bases" | "sampling-statistics" | "optimization" | "multivariable-calculus" | "mutual-information" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
+export type JavaScriptModuleId = "generative-diffusion" | "flow-matching" | "vectors" | "matrices" | "matrix-svd" | "info-theory" | "bayes" | "chain-rule" | "discrete-probability" | "discrete-poisson" | "continuous-distributions" | "derivatives" | "span-bases" | "sampling-statistics" | "optimization" | "multivariable-calculus" | "mutual-information" | "forecasting" | "reinforcement-learning" | "text-generation" | "computer-vision" | "retrieval" | "inference-efficiency" | "tokenizer-position" | "transformer-microscope";
 export type JavaScriptWorkerFactories = Readonly<Partial<Record<JavaScriptModuleId, DedicatedWorkerFactory>>>;
 
 /** Adapter for fixed, bounded JavaScript lab workers; it never accepts executable code. */
@@ -445,6 +445,10 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "The bounded chain-rule worker is available; results use exact local derivatives verified by finite differences."
         : experiment.moduleId === "discrete-probability"
           ? "The bounded binomial worker is available; results use exact recurrence probabilities with no sampling."
+        : experiment.moduleId === "discrete-poisson"
+          ? "The bounded Poisson worker is available; results use exact recurrence probabilities with no sampling."
+        : experiment.moduleId === "continuous-distributions"
+          ? "The bounded continuous-distribution worker is available; results use exact normal/exponential CDF formulas with no sampling."
         : experiment.moduleId === "derivatives"
           ? "The bounded derivatives worker is available; results use analytic polynomial derivatives verified by finite differences."
         : experiment.moduleId === "span-bases"
@@ -507,6 +511,10 @@ export class JavaScriptEngine implements ComputeEngine {
           ? "This is the chain-rule lesson's declared scalar bounds; execution time and memory are not estimated for this device."
         : labModule.id === "discrete-probability"
           ? "This is the discrete-probability lesson's declared trial and probability bounds; execution time and memory are not estimated for this device."
+        : labModule.id === "discrete-poisson"
+          ? "This is the discrete-Poisson lesson's declared rate and threshold bounds; execution time and memory are not estimated for this device."
+        : labModule.id === "continuous-distributions"
+          ? "This is the continuous-distributions lesson's declared parameter and interval bounds; execution time and memory are not estimated for this device."
         : labModule.id === "derivatives"
           ? "This is the derivatives lesson's declared coefficient and point bounds; execution time and memory are not estimated for this device."
         : labModule.id === "span-bases"
@@ -652,6 +660,38 @@ export class JavaScriptEngine implements ComputeEngine {
           p: experiment.request.p,
           k: experiment.request.k,
           }
+        : moduleId === "discrete-poisson"
+          ? {
+          type: "run",
+          request_id: requestId,
+          run_id: experiment.runId,
+          attempt_id: experiment.attemptId,
+          lambda: experiment.request.lambda,
+          k: experiment.request.k,
+          }
+        : moduleId === "continuous-distributions"
+          ? experiment.request.distribution === "exponential"
+            ? {
+            type: "run",
+            request_id: requestId,
+            run_id: experiment.runId,
+            attempt_id: experiment.attemptId,
+            distribution: "exponential",
+            rate: experiment.request.rate,
+            a: experiment.request.a,
+            b: experiment.request.b,
+            }
+            : {
+            type: "run",
+            request_id: requestId,
+            run_id: experiment.runId,
+            attempt_id: experiment.attemptId,
+            distribution: "normal",
+            mean: experiment.request.mean,
+            stdDev: experiment.request.stdDev,
+            a: experiment.request.a,
+            b: experiment.request.b,
+            }
         : moduleId === "derivatives"
           ? {
           type: "run",
@@ -864,6 +904,27 @@ export class JavaScriptEngine implements ComputeEngine {
       return Number.isInteger(request.n) && (request.n as number) >= 1 && (request.n as number) <= 30
         && typeof request.p === "number" && Number.isFinite(request.p) && request.p > 0 && request.p < 1
         && Number.isInteger(request.k) && (request.k as number) >= 0 && (request.k as number) <= (request.n as number);
+    }
+    if (moduleId === "discrete-poisson") {
+      if (Object.keys(request).length !== 2 || !Object.hasOwn(request, "lambda") || !Object.hasOwn(request, "k")) return false;
+      return typeof request.lambda === "number" && Number.isFinite(request.lambda) && request.lambda > 0 && request.lambda <= 20
+        && Number.isInteger(request.k) && (request.k as number) >= 0 && (request.k as number) <= 80;
+    }
+    if (moduleId === "continuous-distributions") {
+      const finite = (value: unknown) => typeof value === "number" && Number.isFinite(value);
+      if (!finite(request.a) || !finite(request.b) || (request.a as number) > (request.b as number)) return false;
+      if (request.distribution === "normal") {
+        if (Object.keys(request).length !== 5 || !["mean", "stdDev", "a", "b"].every((key) => Object.hasOwn(request, key))) return false;
+        return finite(request.mean) && Math.abs(request.mean as number) <= 5
+          && finite(request.stdDev) && (request.stdDev as number) >= 0.1 && (request.stdDev as number) <= 5
+          && Math.abs(request.a as number) <= 30 && Math.abs(request.b as number) <= 30;
+      }
+      if (request.distribution === "exponential") {
+        if (Object.keys(request).length !== 4 || !["rate", "a", "b"].every((key) => Object.hasOwn(request, key))) return false;
+        return finite(request.rate) && (request.rate as number) >= 0.05 && (request.rate as number) <= 5
+          && (request.a as number) >= 0 && Math.abs(request.b as number) <= 30;
+      }
+      return false;
     }
     if (moduleId === "chain-rule") {
       if (Object.keys(request).length !== 6

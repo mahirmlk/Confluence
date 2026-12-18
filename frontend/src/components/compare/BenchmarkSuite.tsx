@@ -118,7 +118,7 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
       if (activeId !== null) setRunHandle(null);
       setLoading(false);
     }
-  }, [selectedAlgos, selectedDatasets, nSamples, runLocalExperiment, runHandle]);
+  }, [selectedAlgos, selectedDatasets, nSamples, runLocalExperiment]);
 
   const startServerBenchmark = useCallback(async () => {
     setLoading(true);

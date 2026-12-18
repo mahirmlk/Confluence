@@ -59,8 +59,8 @@ function GradientChart({ jacobian, maxDepth }: { jacobian: number; maxDepth: num
         <line x1={margins.left} x2={width - margins.right} y1={py(0)} y2={py(0)} stroke="currentColor" strokeOpacity="0.35" strokeDasharray="4 3" />
         <text x={margins.left} y={height - 8} fontSize="10" className="fill-muted-foreground">0 blocks</text>
         <text x={width - margins.right} y={height - 8} textAnchor="end" fontSize="10" className="fill-muted-foreground">{maxDepth} blocks</text>
-        <path d={pathFor("plain")} fill="none" stroke="#d97706" strokeWidth="2" />
-        <path d={pathFor("residual")} fill="none" stroke="#2563eb" strokeWidth="2" />
+        <path d={pathFor("plain")} fill="none" stroke="var(--data-amber)" strokeWidth="2" />
+        <path d={pathFor("residual")} fill="none" stroke="var(--data-blue)" strokeWidth="2" />
       </svg>
       <figcaption id="resnet-chart-caption" className="mt-2 flex flex-wrap gap-4 text-xs text-muted-foreground">
         <span><span className="mr-1 inline-block h-0 w-3 border-t-2 border-amber-600" />plain stack: a^L</span>

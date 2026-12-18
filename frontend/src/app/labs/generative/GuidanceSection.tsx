@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import {
   conditionalScore,
   guidedScore,
@@ -24,7 +25,7 @@ function ScoreCurves({ guidanceWeight, classLabel }: { guidanceWeight: number; c
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", "560");
     clone.setAttribute("height", "180");
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -83,7 +84,7 @@ function Histogram({ samples }: { samples: number[] }) {
       <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label={`Histogram of ${samples.length} guided samples; tallest bin holds ${max} samples`}>
         <rect width={width} height={height} fill="var(--background)" />
         {bins.map((count, i) => (
-          <rect key={i} x={i * barWidth + 1} y={height - 18 - (count / max) * (height - 34)} width={barWidth - 2} height={(count / max) * (height - 34)} fill="#2563eb" opacity="0.85" />
+          <rect key={i} x={i * barWidth + 1} y={height - 18 - (count / max) * (height - 34)} width={barWidth - 2} height={(count / max) * (height - 34)} fill="var(--data-blue)" opacity="0.85" />
         ))}
         <text x={4} y={height - 4} fontSize="10" className="fill-muted-foreground">−6.5</text>
         <text x={width - 4} y={height - 4} textAnchor="end" fontSize="10" className="fill-muted-foreground">+6.5</text>

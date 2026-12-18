@@ -24,8 +24,8 @@ test("multiclass counterfactual is wired kernel -> validator -> worker -> client
   const worker = read("frontend/public/workers/ml-core.worker.js");
   assert.match(worker, /request\.operation === "multiclass-counterfactual"/u);
   assert.match(worker, /held_out_multiclass_counterfactual/u);
-  assert.match(worker, /CORE_WHEEL_SHA256 = "25706a3d4c0983dc6aec770cd74784fb331ce2a9452888abf452a314761a5e01"/u);
-  assert.match(worker, /\/ml-core\/v0\.1\.77\//u);
+  assert.match(worker, /CORE_WHEEL_SHA256 = "ee07c6a1e309148d5a103de58718d106ac6c1eb09e8fd7416d66ea6322486f05"/u);
+  assert.match(worker, /\/ml-core\/v0\.1\.78\//u);
 
   const client = read("packages/compute-core/src/local-ml.ts");
   assert.match(client, /operation: "multiclass-counterfactual"/u);
@@ -47,7 +47,7 @@ test("multiclass counterfactual is wired kernel -> validator -> worker -> client
   assert.match(page, /multiclassCounterfactualGenerationRef/u);
 
   const pyproject = read("packages/ml-core/pyproject.toml");
-  assert.match(pyproject, /version = "0\.1\.77"/u);
+  assert.match(pyproject, /version = "0\.1\.78"/u);
   const resultCache = read("packages/compute-core/src/local-result-cache.ts");
-  assert.match(resultCache, /worker-ml-core-0\.1\.77-r6/u);
+  assert.match(resultCache, /worker-ml-core-0\.1\.78-r7/u);
 });

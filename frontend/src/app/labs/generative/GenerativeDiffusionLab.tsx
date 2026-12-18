@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import { createRunArtifactEnvelope } from "@confluence/schemas/run-artifact-envelope";
 import { SaveGuestLabArtifactButton } from "@/components/workspace/SaveGuestLabArtifactButton";
 import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
@@ -47,7 +48,7 @@ function HistogramChart({ result, timestep }: { result: DiffusionResult; timeste
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", "760");
     clone.setAttribute("height", "278");
-    const text = new XMLSerializer().serializeToString(clone);
+    const text = resolveCssVarsInSvg(new XMLSerializer().serializeToString(clone));
     const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -137,10 +138,10 @@ function TrajectoryChart({ result, timestep }: { result: DiffusionResult; timest
           const value = max - fraction * (max - min);
           return <g key={fraction}><line x1="45" x2="709" y1={y} y2={y} stroke="currentColor" opacity="0.12" /><text x="38" y={y + 4} textAnchor="end" fontSize="10" fill="currentColor" opacity="0.7">{value.toFixed(1)}</text></g>;
         })}
-        <polyline points={toPoints(forward)} fill="none" stroke="#2563eb" strokeWidth="2" />
-        <polyline points={toPoints(reverse)} fill="none" stroke="#16a34a" strokeWidth="2" />
-        <circle cx={xAt(timestep)} cy={yAt(forward[timestep])} r="4.5" fill="#d97706" stroke="white" strokeWidth="1.5"><title>{selectedTitle}</title></circle>
-        <circle cx={xAt(timestep)} cy={yAt(reverse[timestep])} r="4.5" fill="#16a34a" stroke="white" strokeWidth="1.5"><title>{"Reverse sample at t=" + timestep + ": " + reverse[timestep].toFixed(3)}</title></circle>
+        <polyline points={toPoints(forward)} fill="none" stroke="var(--data-blue)" strokeWidth="2" />
+        <polyline points={toPoints(reverse)} fill="none" stroke="var(--data-green)" strokeWidth="2" />
+        <circle cx={xAt(timestep)} cy={yAt(forward[timestep])} r="4.5" fill="var(--data-amber)" stroke="var(--background)" strokeWidth="1.5"><title>{selectedTitle}</title></circle>
+        <circle cx={xAt(timestep)} cy={yAt(reverse[timestep])} r="4.5" fill="var(--data-green)" stroke="var(--background)" strokeWidth="1.5"><title>{"Reverse sample at t=" + timestep + ": " + reverse[timestep].toFixed(3)}</title></circle>
         <text x="12" y="112" transform="rotate(-90 12 112)" textAnchor="middle" fontSize="11" fill="currentColor">sample value</text>
         <text x="45" y="232" fontSize="10" fill="currentColor">t = 0</text>
         <text x="709" y="232" textAnchor="end" fontSize="10" fill="currentColor">t = {result.schedule.steps}</text>

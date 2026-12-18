@@ -9,6 +9,12 @@ import type { ParsedCsv } from "@confluence/datasets-core/csv-studio";
 import { findExactTargetCopyColumns } from "@confluence/datasets-core/csv-studio";
 import { readDatasetCatalogCache, readDatasetDetailCache, writeDatasetCatalogCache, writeDatasetDetailCache } from "@/lib/datasets/catalog-cache";
 import { clearCsvHandoff, saveCsvHandoff } from "@confluence/datasets-core/csv-handoff";
+import catalogSeed from "@confluence/datasets-core/catalog-seed";
+
+/** Bundled registry metadata (no sample rows) so the catalog renders before/without the API. */
+const BUNDLED_CATALOG: DatasetMetaV2[] = Array.isArray((catalogSeed as { datasets?: unknown }).datasets)
+  ? (catalogSeed as { datasets: DatasetMetaV2[] }).datasets
+  : [];
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_TABULAR_MIME = new Set(["", "text/csv", "application/csv", "application/vnd.ms-excel", "text/plain", "text/tab-separated-values", "application/json", "text/json"]);
@@ -33,13 +39,14 @@ function countTargetValues(dataset: LocalDataset, target: string) {
 }
 
 export function DatasetStudio() {
-  const [catalog, setCatalog] = useState<DatasetMetaV2[]>([]);
+  const [catalog, setCatalog] = useState<DatasetMetaV2[]>(BUNDLED_CATALOG);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
   const [catalogQuery, setCatalogQuery] = useState("");
   const [selectedDataset, setSelectedDataset] = useState<DatasetDetailV2Response | null>(null);
   const [selectedDatasetName, setSelectedDatasetName] = useState("");
   const [selectedDatasetIsCached, setSelectedDatasetIsCached] = useState(false);
+  const [selectedDatasetIsBundled, setSelectedDatasetIsBundled] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const detailRequestRef = useRef(0);
 
@@ -80,7 +87,9 @@ export function DatasetStudio() {
         void writeDatasetCatalogCache(response).catch(() => undefined);
       })
       .catch(() => {
-        if (active) setCatalogError((current) => current || "Registered catalog metadata is unavailable. Local tabular profiling still works without the API.");
+        if (active) setCatalogError((current) => current || (BUNDLED_CATALOG.length > 0
+          ? "Showing the bundled catalog metadata. Live refresh and uncached sample previews need a connection."
+          : "Registered catalog metadata is unavailable. Local tabular profiling still works without the API."));
       })
       .finally(() => { if (active) setCatalogLoading(false); });
     return () => {
@@ -102,6 +111,7 @@ export function DatasetStudio() {
     setSelectedDataset(null);
     setDetailLoading(true);
     setSelectedDatasetIsCached(false);
+    setSelectedDatasetIsBundled(false);
     const requestId = ++detailRequestRef.current;
     let cachedLookupSettled = false;
     let cachedDetailAvailable = false;
@@ -109,7 +119,9 @@ export function DatasetStudio() {
     let liveDetailFailed = false;
     const reportMissingDetail = () => {
       if (detailRequestRef.current === requestId && cachedLookupSettled && liveDetailFailed && !cachedDetailAvailable) {
-        setCatalogError("Dataset detail could not be loaded from the registered catalog.");
+        setSelectedDataset({ metadata: dataset, sample: [] });
+        setSelectedDatasetIsBundled(true);
+        setCatalogError("");
       }
     };
     void readDatasetDetailCache(dataset.name)
@@ -330,6 +342,7 @@ export function DatasetStudio() {
                 <h3 className="text-xs font-semibold">Actual catalog sample</h3>
                 <p className="mt-1 text-[10px] text-muted-foreground">Five rows from the registered loader; no license status is inferred from sample values.</p>
                 {selectedDatasetIsCached && <p role="status" className="mt-1 text-[10px] text-muted-foreground">Showing the previously loaded five-row sample saved in this browser. It is cached sample data, not a fresh dataset download.</p>}
+                {selectedDatasetIsBundled && <p role="status" className="mt-1 text-[10px] text-muted-foreground">Showing bundled catalog metadata. The five-row sample preview needs a connection or a previous load in this browser.</p>}
                 <table className="mt-2 w-full border-collapse text-left text-[10px]">
                   <thead><tr>{[...Array.from({ length: catalogSampleFeatureCount }, (_, index) => selectedDataset.metadata.feature_names[index] ?? `feature_${index + 1}`), selectedDataset.metadata.target_column ?? "label"].map((name) => <th key={name} className="border-b border-border px-1.5 py-1 font-medium">{name}</th>)}</tr></thead>
                   <tbody>{selectedDataset.sample.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className="border-b border-border/60 px-1.5 py-1 font-mono">{value}</td>)}</tr>)}</tbody>

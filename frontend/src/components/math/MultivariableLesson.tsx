@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { resolveCssVarsInSvg } from "@confluence/visualization/colors";
 import { JavaScriptRunCoordinator } from "@confluence/compute-core/javascript-run-coordinator";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -24,12 +25,7 @@ const PRESETS: Record<Preset, { a: number; b: number; c: number; d: number; e: n
 
 const WIDTH = 440;
 const HEIGHT = 340;
-const CENTER_X = WIDTH / 2;
-const CENTER_Y = HEIGHT / 2;
 const EXTENT = 3;
-const SCALE = Math.min(CENTER_X - 8, CENTER_Y - 8) / EXTENT;
-const toX = (value: number) => CENTER_X + value * SCALE;
-const toY = (value: number) => CENTER_Y - value * SCALE;
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -112,12 +108,12 @@ function HeatmapPlot({ result, activeElement, onToggleElement }: {
               />
             );
           })}
-          <line x1={pointX} y1={pointY} x2={pointX + result.direction[0] * 34} y2={pointY - result.direction[1] * 34} stroke="#7c3aed" strokeWidth="2.5" opacity={opacityFor("direction")} />
-          <line x1={pointX} y1={pointY} x2={pointX + result.gradient[0] * gradScale} y2={pointY - result.gradient[1] * gradScale} stroke="#d97706" strokeWidth="2.5" opacity={opacityFor("gradient")} />
+          <line x1={pointX} y1={pointY} x2={pointX + result.direction[0] * 34} y2={pointY - result.direction[1] * 34} stroke="var(--data-purple)" strokeWidth="2.5" opacity={opacityFor("direction")} />
+          <line x1={pointX} y1={pointY} x2={pointX + result.gradient[0] * gradScale} y2={pointY - result.gradient[1] * gradScale} stroke="var(--data-amber)" strokeWidth="2.5" opacity={opacityFor("gradient")} />
           {result.stationaryPoint && (
-            <circle cx={gridLeft + ((result.stationaryPoint[0] + EXTENT) / (2 * EXTENT)) * (WIDTH - 16)} cy={gridTop + ((EXTENT - result.stationaryPoint[1]) / (2 * EXTENT)) * (HEIGHT - 16)} r="7" fill="none" stroke="#15803d" strokeWidth="2" opacity={opacityFor("stationary")} />
+            <circle cx={gridLeft + ((result.stationaryPoint[0] + EXTENT) / (2 * EXTENT)) * (WIDTH - 16)} cy={gridTop + ((EXTENT - result.stationaryPoint[1]) / (2 * EXTENT)) * (HEIGHT - 16)} r="7" fill="none" stroke="var(--data-green)" strokeWidth="2" opacity={opacityFor("stationary")} />
           )}
-          <circle cx={pointX} cy={pointY} r="4.5" fill="#111827" stroke="#fff" strokeWidth="1.5" opacity={opacityFor("point")} />
+          <circle cx={pointX} cy={pointY} r="4.5" fill="var(--foreground)" stroke="var(--background)" strokeWidth="1.5" opacity={opacityFor("point")} />
         </svg>
       </div>
       <figcaption id="heat-caption" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -228,7 +224,7 @@ export function MultivariableLesson() {
   const exportFigure = () => {
     const svg = document.getElementById("multivariable-heatmap-svg");
     if (!svg) return;
-    downloadText("multivariable-heatmap.svg", new XMLSerializer().serializeToString(svg), "image/svg+xml;charset=utf-8");
+    downloadText("multivariable-heatmap.svg", resolveCssVarsInSvg(new XMLSerializer().serializeToString(svg)), "image/svg+xml;charset=utf-8");
   };
   const exportPython = () => {
     if (!result) return;

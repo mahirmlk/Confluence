@@ -276,7 +276,7 @@ export function StreamingViz({
         throw new Error("The local worker returned invalid streaming frames.");
       }
       framesRef.current = frames;
-      localResultConfigKeyRef.current = localConfigKey;
+      localResultConfigKeyRef.current = JSON.stringify([algorithm, hyperparameters, datasetName, resolution, noise, nSamples]);
       setTotalSteps(frames.length);
       setCurrentStep(1);
       drawGrid(frames[0].grid, frames[0].grid_kind, frames[0].class_count);

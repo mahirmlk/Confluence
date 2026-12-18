@@ -1,21 +1,30 @@
 "use strict";
 
 function inspectSample(weights, sample) {
-  const hidden = weights[0];
-  const output = weights[1];
-  const inputKernel = hidden.weights[0];
-  const hiddenBias = hidden.weights[1].values;
+  const hidden = weights?.[0];
+  const output = weights?.[1];
+  const inputKernel = hidden?.weights?.[0]?.values;
+  const hiddenBias = hidden?.weights?.[1]?.values;
+  const outputKernelValues = output?.weights?.[0]?.values;
+  const outputBiasValue = output?.weights?.[1]?.values?.[0];
+  if (!inputKernel || !hiddenBias || !outputKernelValues || !Number.isFinite(outputBiasValue)
+    || !Number.isFinite(sample?.x) || !Number.isFinite(sample?.y)) {
+    throw new Error("Sample inspection requires a finite two-layer checkpoint and a finite two-feature sample.");
+  }
   const hiddenUnits = hiddenBias.length;
+  if (hiddenUnits < 1 || inputKernel.length !== hiddenUnits * 2 || outputKernelValues.length !== hiddenUnits) {
+    throw new Error("Checkpoint tensor shapes do not match the two-feature network.");
+  }
   const hiddenPreactivation = new Array(hiddenUnits);
   const hiddenActivation = new Array(hiddenUnits);
   for (let unit = 0; unit < hiddenUnits; unit++) {
-    const value = sample.x * inputKernel.values[unit] +
-      sample.y * inputKernel.values[hiddenUnits + unit] + hiddenBias[unit];
+    const value = sample.x * inputKernel[unit] +
+      sample.y * inputKernel[hiddenUnits + unit] + hiddenBias[unit];
     hiddenPreactivation[unit] = value;
     hiddenActivation[unit] = Math.tanh(value);
   }
-  const outputKernel = output.weights[0].values;
-  const outputBias = output.weights[1].values[0];
+  const outputKernel = outputKernelValues;
+  const outputBias = outputBiasValue;
   let logit = outputBias;
   for (let unit = 0; unit < hiddenUnits; unit++) logit += hiddenActivation[unit] * outputKernel[unit];
   const probability = 1 / (1 + Math.exp(-logit));
@@ -59,15 +68,19 @@ function inspectSample(weights, sample) {
 }
 
 function predictProbability(weights, x, y) {
-  const hidden = weights[0];
-  const output = weights[1];
-  const kernel = hidden.weights[0];
-  const bias = hidden.weights[1].values;
+  const hidden = weights?.[0];
+  const output = weights?.[1];
+  const kernel = hidden?.weights?.[0]?.values;
+  const bias = hidden?.weights?.[1]?.values;
+  const outputKernel = output?.weights?.[0]?.values;
+  const outputBias = output?.weights?.[1]?.values?.[0];
+  if (!kernel || !bias || !outputKernel || !Number.isFinite(outputBias) || !Number.isFinite(x) || !Number.isFinite(y)) {
+    throw new Error("Prediction requires a finite two-layer checkpoint and finite inputs.");
+  }
   const units = bias.length;
-  const outputKernel = output.weights[0].values;
-  let logit = output.weights[1].values[0];
+  let logit = outputBias;
   for (let unit = 0; unit < units; unit++) {
-    const preactivation = x * kernel.values[unit] + y * kernel.values[units + unit] + bias[unit];
+    const preactivation = x * kernel[unit] + y * kernel[units + unit] + bias[unit];
     logit += Math.tanh(preactivation) * outputKernel[unit];
   }
   return 1 / (1 + Math.exp(-logit));

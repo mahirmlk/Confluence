@@ -1,3 +1,5 @@
+import { isLocalClassifierAlgorithm, localClassifierParameterError } from "../../compute-core/src/local-classifier-capabilities.ts";
+
 export const MAX_QUESTION_CHARS = 240;
 export const COPILOT_PROVENANCE = "Deterministic local explanation from a saved guest run; no model or network request.";
 
@@ -21,12 +23,14 @@ export function validateGuestRunSnapshot(value) {
     return { valid: false, reason: "Snapshot identity or version is invalid." };
   }
   const config = run.config;
-  if (!config || config.family !== "classification" || config.algorithm !== "logistic-regression" || config.dataset_name !== "blobs"
-    || !config.hyperparameters || !finite(config.hyperparameters.C) || config.hyperparameters.C <= 0 || config.hyperparameters.C > 10_000
+  if (!config || config.family !== "classification" || !isLocalClassifierAlgorithm(config.algorithm)
+    || typeof config.dataset_name !== "string" || config.dataset_name.length < 1 || config.dataset_name.length > 40
+    || !config.hyperparameters || typeof config.hyperparameters !== "object" || Array.isArray(config.hyperparameters)
+    || localClassifierParameterError(config.algorithm, config.hyperparameters) !== null
     || !finite(config.noise) || config.noise < 0 || config.noise > 5
     || !Number.isInteger(config.n_samples) || config.n_samples < 10 || config.n_samples > 1_000
     || !Number.isInteger(config.resolution) || config.resolution < 10 || config.resolution > 120
-    || config.seed !== 42) {
+    || !Number.isInteger(config.seed) || config.seed < 0 || config.seed > 100_000) {
     return { valid: false, reason: "Snapshot configuration is outside the supported local preview contract." };
   }
   const result = run.result;
@@ -83,16 +87,60 @@ export function answerGroundedQuestion(snapshotInput, questionInput) {
   const facts = [
     fact("Saved run", run.title, `Run ID ${run.id}`),
     fact("Algorithm", run.config.algorithm, "Recorded in the saved configuration"),
-    fact("Dataset", run.config.dataset_name, "A seeded two-class synthetic blobs dataset"),
+    fact("Dataset", run.config.dataset_name, "Recorded dataset name from the saved configuration"),
   ];
 
-  if (/\b(c|regulari[sz]|penalty|overfit|complexity)\b/.test(normalized)) {
+  if (run.config.algorithm === "logistic-regression" && finite(run.config.hyperparameters.C) && /\b(c|regulari[sz]|penalty|overfit|complexity)\b/.test(normalized)) {
     facts.push(fact("C", run.config.hyperparameters.C, "Recorded inverse regularization strength"));
     return {
       status: "answered",
       answer: `This saved run used scikit-learn logistic regression with C = ${run.config.hyperparameters.C}. In that implementation, C is the inverse regularization strength: smaller C applies stronger regularization, while larger C permits a less-regularized fit. The usual binary model maps a linear score z = wᵀx + b through σ(z) = 1 / (1 + e⁻ᶻ) to produce a class probability. This snapshot does not store held-out validation or calibration metrics, so I can explain the parameter but cannot say whether this setting generalizes better.`,
       facts,
       references: [{ label: "scikit-learn 1.6.1 LogisticRegression API", href: "https://scikit-learn.org/1.6/modules/generated/sklearn.linear_model.LogisticRegression.html" }],
+      provenance: COPILOT_PROVENANCE,
+    };
+  }
+
+  const parameterMeanings = {
+    C: "Inverse regularization strength recorded for this run",
+    max_depth: "Maximum decision-tree depth recorded for this run",
+    n_neighbors: "Neighbors averaged for each prediction",
+    n_estimators: "Ensemble members recorded for this run",
+    var_smoothing: "Variance smoothing applied before class probabilities",
+    reg_param: "Covariance regularization recorded for this run",
+    alpha: "Perceptron learning-rate parameter recorded for this run",
+    length_scale: "RBF kernel length scale recorded for this run",
+    hidden_layer_sizes: "Hidden units in the bounded MLP recorded for this run",
+    degree: "Polynomial kernel degree recorded for this run",
+  };
+  const parameterExplanations = {
+    max_depth: "max_depth caps tree depth: smaller values constrain the tree and usually generalize better on small data, while larger values can memorize noise.",
+    n_neighbors: "n_neighbors averages that many nearest training points: small values fit local detail including noise, larger values smooth the boundary.",
+    n_estimators: "n_estimators sets the ensemble size: more members usually stabilize predictions with diminishing returns.",
+    var_smoothing: "var_smoothing shrinks variance estimates toward a fraction of the largest feature variance, avoiding extreme probabilities from near-constant features.",
+    reg_param: "reg_param shrinks class covariances toward a spherical shape, softening extreme probabilities.",
+    alpha: "alpha scales perceptron updates before calibration; this snapshot stores the calibrated probabilities, not the raw perceptron scores.",
+    length_scale: "length_scale controls how quickly GP correlation decays with distance: larger values produce smoother boundaries.",
+    hidden_layer_sizes: "hidden_layer_sizes is the hidden-unit count of this bounded single-hidden-layer MLP.",
+    degree: "degree sets the polynomial kernel degree for this SVM.",
+    C: "C is the inverse regularization strength: smaller C applies stronger regularization, while larger C permits a less-regularized fit.",
+  };
+  const recordedParams = Object.entries(run.config.hyperparameters);
+  const asksAboutParameter = /\b(max_depth|depth|n_neighbors|neighbors?|n_estimators|estimators?|trees?|var_smoothing|reg_param|alpha|length_scale|hidden_layer_sizes|hidden units?|degree|kernel|hyperparameters?|params?|regulari[sz]ation|penalty|overfit|complexity)\b/.test(normalized)
+    || recordedParams.some(([key]) => new RegExp(`\\b${key.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(normalized));
+  if (asksAboutParameter) {
+    for (const [key, value] of recordedParams) {
+      facts.push(fact(key, value, parameterMeanings[key] ?? "Recorded hyperparameter for this run"));
+    }
+    const explained = Object.keys(parameterExplanations).filter((key) => (key === "C" ? /\bc\b/.test(normalized) : normalized.includes(key)) || (key === "max_depth" && normalized.includes("depth")) || (key === "n_neighbors" && normalized.includes("neighbor")) || (key === "n_estimators" && normalized.includes("tree")) || (key === "hidden_layer_sizes" && normalized.includes("hidden")));
+    const explanationText = explained.map((key) => parameterExplanations[key]).join(" ");
+    const recordedText = recordedParams.length > 0
+      ? recordedParams.map(([key, value]) => `${key} = ${value}`).join(", ")
+      : "worker defaults (no explicit hyperparameters recorded)";
+    return {
+      status: "answered",
+      answer: `This saved run used ${run.config.algorithm} with ${recordedText}. ${explanationText} This snapshot does not store held-out validation or calibration metrics, so I can explain the recorded settings but cannot say whether this setting generalizes better.`.replace("  ", " "),
+      facts,
       provenance: COPILOT_PROVENANCE,
     };
   }
@@ -108,7 +156,7 @@ export function answerGroundedQuestion(snapshotInput, questionInput) {
     );
     return {
       status: "answered",
-      answer: `This run stores a ${run.result.grid.length} × ${run.result.grid.length} grid of logistic-regression positive-class probability outputs. I computed the summary below directly from those ${run.result.grid.length ** 2} saved cells. A probability surface describes model outputs across the displayed coordinates; it is not a validation metric, and the snapshot does not establish calibration or test accuracy.`,
+      answer: `This run stores a ${run.result.grid.length} × ${run.result.grid.length} grid of ${run.config.algorithm} positive-class probability outputs. I computed the summary below directly from those ${run.result.grid.length ** 2} saved cells. A probability surface describes model outputs across the displayed coordinates; it is not a validation metric, and the snapshot does not establish calibration or test accuracy.`,
       facts,
       provenance: COPILOT_PROVENANCE,
     };
@@ -136,7 +184,7 @@ export function answerGroundedQuestion(snapshotInput, questionInput) {
 
   return {
     status: "unsupported-topic",
-    answer: "I can explain the saved run’s regularization parameter, probability surface, data settings, runtime provenance, or which evaluation metrics are absent. I only use fields recorded in this local snapshot; I do not call a model or infer unrecorded results.",
+    answer: "I can explain the saved run’s recorded hyperparameters, probability surface, data settings, runtime provenance, or which evaluation metrics are absent. I only use fields recorded in this local snapshot; I do not call a model or infer unrecorded results.",
     facts,
     provenance: COPILOT_PROVENANCE,
   };
@@ -159,12 +207,16 @@ export function compareGroundedRuns(leftInput, rightInput) {
   for (let row = 0; row < left.config.resolution; row += 1) {
     for (let column = 0; column < left.config.resolution; column += 1) sum += Math.abs(left.result.grid[row][column] - right.result.grid[row][column]);
   }
+  const changed = {};
+  for (const key of new Set([...Object.keys(left.config.hyperparameters), ...Object.keys(right.config.hyperparameters)])) {
+    if (left.config.hyperparameters[key] !== right.config.hyperparameters[key]) {
+      changed[key] = { from: left.config.hyperparameters[key], to: right.config.hyperparameters[key] };
+    }
+  }
+  changed.noise = left.config.noise === right.config.noise ? null : { from: left.config.noise, to: right.config.noise };
   return {
     compatible: true,
-    changed: {
-      C: left.config.hyperparameters.C === right.config.hyperparameters.C ? null : { from: left.config.hyperparameters.C, to: right.config.hyperparameters.C },
-      noise: left.config.noise === right.config.noise ? null : { from: left.config.noise, to: right.config.noise },
-    },
+    changed,
     meanAbsoluteGridChange: sum / (left.config.resolution ** 2),
     interpretation: "Stored probability-surface difference only; not an accuracy or quality score.",
   };
