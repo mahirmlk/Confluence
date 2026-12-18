@@ -43,3 +43,6 @@ htmlcov/
 
 # pnpm is the only installer (Phase 4): never recommit an npm lockfile
 frontend/package-lock.json
+
+# Generated rendered-browser evidence (regenerate with npm run browser:journeys)
+frontend/.browser-evidence/

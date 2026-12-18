@@ -18,7 +18,10 @@ test("mapped CSV fixture matches the fixed Pyodide worker source contract", asyn
     read("../src/app/app/page.tsx"),
   ]);
   const fixture = JSON.parse(fixtureText);
-  const sourceSha256 = createHash("sha256").update(sourceBytes).digest("hex");
+  // The fixture is stored LF-canonical in Git but Windows checkouts may
+  // materialize CRLF. Hash the LF-normalized bytes so the pinned fixture
+  // identity is stable across platforms (row parsing below also tolerates CRLF).
+  const sourceSha256 = createHash("sha256").update(Buffer.from(sourceBytes.toString("utf8").replace(/\r\n/gu, "\n"), "utf8")).digest("hex");
   const sourceLines = sourceBytes.toString("utf8").trimEnd().split(/\r?\n/u);
   const sourceHeaders = sourceLines[0].split(",");
   const mappedRows = sourceLines.slice(1).flatMap((line, sourceIndex) => {
