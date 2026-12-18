@@ -71,10 +71,11 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
       - name: Upload journey evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: browser-journeys-evidence
-          path: frontend/.browser-evidence
+          path: frontend/.browser-evidence/**
+          if-no-files-found: error
           retention-days: 14
 
   api:
@@ -87,9 +88,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile
-        working-directory: .
+      # api is a standalone npm package (own lockfile, not a pnpm
+      # workspace member), so install with npm ci in the api directory.
+      - run: npm ci
       - run: npm run typecheck
       - run: npm test
 
