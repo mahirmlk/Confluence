@@ -302,6 +302,9 @@ async function main() {
     const routes = [
       { id: "home", path: "/", label: "Homepage" },
       { id: "ml-app", path: "/app", label: "ML workspace" },
+      { id: "ml-app-compare", path: "/app?view=compare", label: "ML Compare destination" },
+      { id: "labs", path: "/labs", label: "Lab Bench catalogue" },
+      { id: "lab-study", path: "/labs/study/vectors", label: "Lab Bench study" },
       { id: "neural", path: "/labs/neural", label: "Neural XOR lab" },
       { id: "vision", path: "/labs/vision", label: "Vision lab" },
       { id: "reinforcement", path: "/labs/reinforcement", label: "Reinforcement lab" },
@@ -397,7 +400,7 @@ async function main() {
         element.dispatchEvent(new Event("change", { bubbles: true }));
       };
 
-      const familySelect = selectNearLabel(/algorithm family/i);
+      const familySelect = selectNearLabel(/^(task|algorithm family)$/i);
       if (familySelect?.value !== "classification") {
         setSelectValue(familySelect, "classification");
         await sleep(700);
@@ -651,7 +654,7 @@ async function main() {
         href: location.href,
         title: document.title,
         readyState: document.readyState,
-        hasAppText: /CONFLUENCE|Run locally|Algorithm/i.test(document.body?.innerText || ""),
+        hasAppText: /CONFLUENCE|Run locally|Run model|Algorithm/i.test(document.body?.innerText || ""),
         textSample: (document.body?.innerText || "").slice(0, 300),
       })`, "J13 offline reload snapshot").catch((error) => ({ error: String(error).slice(0, 400) }));
       await client.send("Network.emulateNetworkConditions", {
@@ -685,7 +688,7 @@ async function main() {
         element.dispatchEvent(new Event("change", { bubbles: true }));
         return true;
       };
-      const familySelect = selectNearLabel(/algorithm family/i);
+      const familySelect = selectNearLabel(/^(task|algorithm family)$/i);
       setSelectValue(familySelect, "classification");
       const algorithmSelect = selectNearLabel(/^algorithm$/i);
       const options = algorithmSelect ? [...algorithmSelect.options].map((option) => option.value) : [];
@@ -700,7 +703,7 @@ async function main() {
         ariaLabel: button.getAttribute("aria-label") || "",
         disabled: button.disabled,
         element: button,
-      })).filter((candidate) => /preview|pyodide|run.*knn|run locally/i.test(candidate.ariaLabel + " " + candidate.label));
+      })).filter((candidate) => /preview|pyodide|run.*knn|run locally|run model/i.test(candidate.ariaLabel + " " + candidate.label));
       const runBtn = candidates.find((candidate) => !candidate.disabled);
       if (runBtn) runBtn.element.click();
       return {
@@ -747,6 +750,25 @@ async function main() {
     };
 
     await client.send("Emulation.setDeviceMetricsOverride", {
+      width: 834,
+      height: 1112,
+      deviceScaleFactor: 1,
+      mobile: false,
+    }, sessionId);
+    const tablet = {};
+    for (const route of routes.slice(1, 3)) {
+      await navigate(client, sessionId, `${baseUrl}${route.path}`, `${route.label} tablet`);
+      const snapshot = await evaluate(client, sessionId, `({
+        href: location.href,
+        title: document.title,
+        overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        viewport: { width: innerWidth, height: innerHeight },
+      })`, `${route.label} tablet snapshot`);
+      const shot = await screenshot(client, sessionId, screenshotName(route.id, "tablet"));
+      tablet[route.id] = { ...snapshot, screenshot: shot };
+    }
+
+    await client.send("Emulation.setDeviceMetricsOverride", {
       width: 390,
       height: 844,
       deviceScaleFactor: 2,
@@ -783,7 +805,7 @@ async function main() {
           reinforcement: routeEvidence.reinforcement,
           generative: routeEvidence.generative,
         },
-        J09: { mobile },
+        J09: { mobile, tablet },
         J11: { copilotRoute: routeEvidence.copilot },
         J12: { attentionPaper: routeEvidence["attention-paper"], learn: routeEvidence.learn },
         J13: { persistenceProbe: offlineAndPersistence, offlineReload: j13, screenshot: j13Shot },
@@ -826,6 +848,7 @@ async function main() {
       j13: { offlineReload: j13, databases: offlineAndPersistence.databases },
       j17,
       mobile,
+      tablet,
       consoleErrorCount: consoleErrors.length,
       networkErrorCount: networkErrors.length,
     }, null, 2));

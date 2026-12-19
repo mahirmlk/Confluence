@@ -9,7 +9,7 @@ const read = (path) => readFileSync(resolve(root, path), "utf8");
 test("tree builder reuses fitted shared frames in local Pyodide with no server path", () => {
   const core = read("packages/ml-core/src/confluence_ml/algorithms/training_playground.py");
   const component = read("frontend/src/components/explain/TreeBuilder.tsx");
-  const app = read("frontend/src/app/app/page.tsx");
+  const app = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
 
   assert.match(core, /def extract_tree_structure/u);
   assert.match(core, /"tree": extract_tree_structure\(model, feature_names\)/u);

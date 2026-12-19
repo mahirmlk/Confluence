@@ -8,7 +8,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
 test("Data Generator Studio previews through bounded local Python and hands real generated rows into the local workspace", () => {
   const component = read("src/components/controls/DataGeneratorStudio.tsx");
-  const page = read("src/app/app/page.tsx");
+  const page = (read("src/components/lab/ExperimentView.tsx") + read("src/components/lab/LabShell.tsx") + read("src/components/lab/CompareView.tsx") + read("src/components/lab/NotebookView.tsx") + read("src/components/lab/SetupFolder.tsx") + read("src/components/lab/LabSession.tsx"));
   const worker = read("public/workers/ml-core.worker.js");
   const validator = read("public/workers/classical-ml-workspace-validator.js");
   const core = read("../packages/ml-core/src/confluence_ml/datasets/visualization.py");

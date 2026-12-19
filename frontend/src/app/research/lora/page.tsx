@@ -1,6 +1,7 @@
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { LoRAPaper } from "./LoRAPaper";
+import { PaperGuide } from "@/components/paper-trail/PaperGuide";
 
 export const metadata = {
   title: "LoRA: Low-Rank Adaptation — Interactive Paper — Confluence",
@@ -11,7 +12,7 @@ export default function LoRAPaperPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Navbar />
-      <main id="main"><LoRAPaper /></main>
+      <main id="main"><LoRAPaper /><PaperGuide slug="lora" /></main>
       <Footer />
     </div>
   );

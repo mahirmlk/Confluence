@@ -910,7 +910,7 @@ test("uploaded row CSV neutralizes spreadsheet formulas in mapped labels", () =>
 });
 
 test("replacing or clearing a local CSV invalidates active app work before parsing the next file", () => {
-  const appSource = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const appSource = fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8");
   const uploadSource = fs.readFileSync(path.join(__dirname, "../src/components/controls/UploadPanel.tsx"), "utf8");
   assert.match(appSource, /const clearUploadedCsv = useCallback\(\(resetSource = true\) => \{[\s\S]*?resultGenerationRef\.current\+\+/);
   assert.match(appSource, /cancelLocalRequest\(localRequestRef\.current\)/);

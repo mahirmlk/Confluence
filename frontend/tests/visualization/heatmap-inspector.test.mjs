@@ -4,7 +4,7 @@ import test from "node:test";
 
 const [source, appSource, logisticSource] = await Promise.all([
   readFile(new URL("../../src/components/canvas/HeatmapCanvas.tsx", import.meta.url), "utf8"),
-  readFile(new URL("../../src/app/app/page.tsx", import.meta.url), "utf8"),
+  ((async () => { const parts = await Promise.all([readFile(new URL("../../src/components/lab/ExperimentView.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/LabShell.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/CompareView.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/NotebookView.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/SetupFolder.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/LabSession.tsx", import.meta.url), "utf8")]); return parts.join(""); })()),
   readFile(new URL("../../src/app/labs/ml/logistic-regression/LogisticRegressionLesson.tsx", import.meta.url), "utf8"),
 ]);
 
@@ -15,11 +15,15 @@ test("heatmap inspector maps scaled pointer coordinates to exact source grid cel
   assert.match(source, /canvas\.clientLeft/u, "border pixels are excluded from the plot mapping");
   assert.match(source, /gridRows - 1 - displayedRow/u, "the inspector reverses the canvas image's vertical row flip");
   assert.match(source, /grid\[bounded\.row\]\?\.\[bounded\.column\]/u);
-  assert.match(source, /gridBounds\.x_min \+ \(\(bounded\.column \+ 0\.5\) \/ gridColumns\)/u,
+  // With pan/zoom the inspected centre is computed in the effective view
+  // window (effBounds), which equals gridBounds at full domain.
+  assert.match(source, /effBounds\.x_min \+ \(\(bounded\.column \+ 0\.5\) \/ gridColumns\)/u,
     "axis coordinates identify the selected cell center");
   assert.match(source, /onPointerMove=\{inspectable \? handlePointerMove : undefined\}/u);
   assert.match(source, /onPointerLeave=\{inspectable \? handlePointerLeave : undefined\}/u);
-  assert.match(source, /onClick=\{inspectable \? handlePointerClick : undefined\}/u);
+  // Clicks also select plotted points when the host wires onPointSelect
+  // (ML lab point inspector); cell inspection still applies elsewhere.
+  assert.match(source, /onClick=\{inspectable \|\| onPointSelect \? handlePointerClick : undefined\}/u);
   assert.match(source, /current\?\.row === next\?\.row && current\?\.column === next\?\.column \? current : next/u,
     "pointer motion within a cell does not rerender the inspector");
   assert.match(source, /plotted value \$\{String\(value\)\}/u, "values retain their exact JavaScript numeric representation");

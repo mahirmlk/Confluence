@@ -7,6 +7,16 @@ const STATIC_PAGES = [
   { label: "Home", href: "/", hint: "Page" },
   { label: "Interactive labs", href: "/labs", hint: "Page" },
   { label: "Launch ML visualizer", href: "/app", hint: "Tool" },
+  // ML-lab destinations under their new names, indexed by every old name so
+  // muscle memory keeps working (ML_LAB_DESIGN §1/§4 migration map).
+  { label: "ML Lab — Experiment", href: "/app?view=experiment", hint: "Tool", aliases: ["explore", "visualizer", "run a model", "open the ml lab"] },
+  { label: "ML Lab — Compare", href: "/app?view=compare", hint: "Tool", aliases: ["compare models", "comparison", "hyperparameter comparison", "algorithm race", "benchmark"] },
+  { label: "ML Lab — Notebook", href: "/app?view=notebook", hint: "Tool", aliases: ["save run", "saved runs", "projects", "workspace", "guest runs", "history"] },
+  { label: "Model suggestions", href: "/app", hint: "Tool", aliases: ["recommend", "recommendations", "suggest model"] },
+  { label: "Training playback", href: "/app", hint: "Tool", aliases: ["train", "playground", "training playground"] },
+  { label: "Live training", href: "/app", hint: "Tool", aliases: ["stream", "streaming", "live training"] },
+  { label: "Reading view", href: "/app", hint: "Tool", aliases: ["presentation", "audience mode", "learn mode", "explore mode"] },
+  { label: "Lab Bench studies", href: "/labs", hint: "Page", aliases: ["study", "guided studies", "exercises", "bench"] },
   { label: "Algorithm encyclopedia", href: "/algorithms", hint: "Page" },
   { label: "Learning resources", href: "/resources", hint: "Page" },
   { label: "Dataset Studio", href: "/datasets", hint: "Tool" },
@@ -39,7 +49,7 @@ function filterPaletteItems(items, query, limit = MAX_RESULTS) {
 
   return items
     .filter((item) =>
-      [item.label, item.name, item.taxonomyTag, item.family, item.href]
+      [item.label, item.name, item.taxonomyTag, item.family, item.href, ...(Array.isArray(item.aliases) ? item.aliases : [])]
         .filter((value) => typeof value === "string")
         .some((value) => value.toLocaleLowerCase().includes(normalizedQuery)),
     )

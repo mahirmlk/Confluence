@@ -1,6 +1,7 @@
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { MoEPaper } from "./MoEPaper";
+import { PaperGuide } from "@/components/paper-trail/PaperGuide";
 
 export const metadata = {
   title: "Switch Transformer (Mixture of Experts) — Interactive Paper — Confluence",
@@ -11,7 +12,7 @@ export default function MoEPaperPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Navbar />
-      <main id="main"><MoEPaper /></main>
+      <main id="main"><MoEPaper /><PaperGuide slug="moe" /></main>
       <Footer />
     </div>
   );

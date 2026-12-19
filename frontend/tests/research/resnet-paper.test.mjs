@@ -49,7 +49,7 @@ test("resnet paper page computes from the shared math, cites the primary source,
   assert.match(component, /https:\/\/arxiv\.org\/abs\/1512\.03385/u);
   assert.match(component, /\(1 \+ a\)\^L/u);
   assert.match(component, /training error is higher|deeper model.{0,80}training error/u);
-  assert.match(component, /No training and no benchmark replication/u);
+  assert.match(component, /scalar calculation isolates the shortcut/u);
   assert.match(component, /\/labs\/vision/u);
   assert.match(page, /ResNetPaper/u);
   assert.doesNotMatch(component, /ImageNet accuracy|benchmark (replicated|results)|top-1 error of \d/u);

@@ -6,6 +6,7 @@
   "description": "Shared visualization contract primitives: class-color palettes and regression colormap, the measured line-chart contract (validation, SVG projection, summary), and API provenance copy.",
   "exports": {
     "./colors": "./src/colors.ts",
+    "./lab-theme": "./src/lab-theme.ts",
     "./line-chart-contract": "./src/line-chart-contract.mjs",
     "./provenance-copy": "./src/provenance-copy.mjs"
   },

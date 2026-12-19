@@ -10,7 +10,7 @@ test("local clustering uses the shared bounded built-in generator and parity tra
   const worker = read("public/workers/ml-core.worker.js");
   const backend = read("../backend/app/routers/clustering.py");
   const core = read("../packages/ml-core/src/confluence_ml/algorithms/clustering.py");
-  const page = read("src/app/app/page.tsx");
+  const page = (read("src/components/lab/ExperimentView.tsx") + read("src/components/lab/LabShell.tsx") + read("src/components/lab/CompareView.tsx") + read("src/components/lab/NotebookView.tsx") + read("src/components/lab/SetupFolder.tsx") + read("src/components/lab/LabSession.tsx"));
   const canvas = read("src/components/canvas/ClusteringCanvas.tsx");
 
   for (const dataset of ["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard", "iris", "wine", "breast-cancer"]) {

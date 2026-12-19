@@ -8,7 +8,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
 test("Comparison Mode runs each selected family through the catalogued local coordinator by default", () => {
   const component = read("src/components/comparison/ComparisonMode.tsx");
-  const page = read("src/app/app/page.tsx");
+  const page = (read("src/components/lab/ExperimentView.tsx") + read("src/components/lab/LabShell.tsx") + read("src/components/lab/CompareView.tsx") + read("src/components/lab/NotebookView.tsx") + read("src/components/lab/SetupFolder.tsx") + read("src/components/lab/LabSession.tsx"));
 
   assert.match(component, /operation: "synthetic-classification"/u);
   assert.match(component, /operation: "regression"/u);
@@ -21,5 +21,8 @@ test("Comparison Mode runs each selected family through the catalogued local coo
   assert.match(component, /no fit ran/u);
   assert.doesNotMatch(component, /Use Server for All|predictClassification|predictRegression|predictClustering/u);
   assert.match(component, /cancelLocalExperiment\(slot\.runHandle/u);
-  assert.match(page, /<ComparisonMode runLocalExperiment=\{runCataloguedLocal\} cancelLocalExperiment=\{cancelLocalRequest\} \/>/u);
+  // Wiring moved with the §8 split: LabShell passes the coordinator into
+  // CompareView, which renders ComparisonMode with the baseline props.
+  assert.match(page, /<CompareView runLocalExperiment=\{runCataloguedLocal\} cancelLocalExperiment=\{cancelLocalRequest\} baselineAlgorithm=\{[^}]+\} baselineFamily=\{[^}]+\}/u);
+  assert.match(page, /<ComparisonMode\s+runLocalExperiment=\{runLocalExperiment\}\s+cancelLocalExperiment=\{cancelLocalExperiment\}\s+baselineAlgorithm=\{baselineAlgorithm\}\s+baselineFamily=\{baselineFamily\}\s+\/>/u);
 });

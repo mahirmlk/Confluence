@@ -32,7 +32,7 @@ test("uploaded multiclass counterfactual is wired validator -> worker -> client 
   assert.match(client, /source_sha256/u);
   assert.match(client, /immutable_feature_index/u);
 
-  const page = read("frontend/src/app/app/page.tsx");
+  const page = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
   assert.match(page, /Multiclass counterfactual \(CSV\)/u);
   assert.match(page, /MulticlassCounterfactualPanel/u);
   assert.match(page, /fetchLocalUploadedMulticlassCounterfactual/u);

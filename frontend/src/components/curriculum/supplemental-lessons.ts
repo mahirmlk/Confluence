@@ -1,0 +1,43 @@
+import type { Lesson } from "@/components/bench/lessons";
+
+export const supplementalLessons: Record<string, Lesson> = {
+  "retrieval-ingestion": {
+    id: "retrieval-ingestion", group: "Language models", title: "Document ingestion",
+    question: "What does a search index remember about a document?",
+    context: "A retrieval system must turn source text into searchable units while preserving enough provenance to show where a result came from. Chunking, ranking, and deletion are parts of one data lifecycle.",
+    method: "The in-page corpus is split into character windows with exact offsets. Lexical BM25, a signed hashing-vector surrogate, or reciprocal-rank fusion orders the resulting chunks. The index is rebuilt from current documents after each edit.",
+    equation: "chunk start = j(size − overlap)",
+    example: "For ten characters and windows of four with one-character overlap, idealized fixed starts are 0, 3, and 6: spans [0,4), [3,7), [6,10). The source remains ten characters even though indexed spans total twelve.",
+    tryIt: "Load the sample corpus, run the same query with different chunk sizes and overlap, and inspect title, offsets, duplicate text, and rank source.",
+    challenge: "Predict whether deleting a document can leave its chunks in the next search result when the index is rebuilt from the current corpus.",
+    answer: "It cannot: a pure rebuild from the current document list has no deleted document to chunk. This local behavior does not model delayed deletion in an external ANN service.",
+    transfer: "Compare BM25, signed token hashing, and hybrid RRF on the same query. Record which method moved a passage and whether that passage actually supports the answer.",
+    pitfall: "The dense mode uses a deterministic hashing surrogate, not a neural semantic embedding; a paraphrase with no shared tokens may not match.",
+  },
+  "grounded-copilot": {
+    id: "grounded-copilot", group: "Agents", title: "Grounded run explainer",
+    question: "Can an explanation say only what a saved run supports?",
+    context: "A model explanation is trustworthy only if its claims can be tied to specific recorded settings, outputs, or provenance. Missing evidence should produce an explicit limit, not a plausible invented story.",
+    method: "The local explainer reads validated saved-run snapshots and recognizes supported question types. It composes an answer from recorded facts and may decline questions that require evidence the snapshot lacks.",
+    equation: "supported claim ⊆ facts in the validated run",
+    example: "If a snapshot stores an algorithm, dataset, and probability grid but no held-out labels, it can describe the surface and provenance. It cannot compute accuracy from that grid alone.",
+    tryIt: "Save a classification run, ask about its settings, then ask for a metric absent from its evidence. Compare answer text with the fact list.",
+    challenge: "Predict what the explainer should say when a requested evaluation metric is absent from the saved snapshot.",
+    answer: "It should state that the metric is unavailable and identify the missing evidence. A guessed value would not be grounded.",
+    transfer: "Save two compatible runs and compare stored probability surfaces. Explain why mean absolute grid change is not a performance score.",
+    pitfall: "An immutable snapshot preserves what was recorded, not everything that happened during training. Provenance and validation are necessary but do not prove model correctness.",
+  },
+  "ml-lab": {
+    id: "ml-lab", group: "Machine learning", title: "ML experiment design",
+    question: "How do we know a model learned a useful pattern?",
+    context: "The ML Lab lets users select data, fit a model, inspect a decision surface, and compare runs. Sound conclusions require a controlled experiment and an evaluation set that did not influence fitting.",
+    method: "Keep data split and seed fixed when changing one model setting. Fit preprocessing and model on training data, inspect the prediction surface, then evaluate on held-out examples with task-appropriate metrics.",
+    equation: "generalization gap = training score − held-out score",
+    example: "A classifier that gets 19 of 20 training labels right and 14 of 20 held-out labels right has training accuracy 95%, held-out accuracy 70%, and a 25 percentage-point gap. These are illustrative counts, not observed lab results.",
+    tryIt: "Start with the default moons and logistic regression, run once, then vary only model family or one hyperparameter. Inspect the boundary and held-out metrics before interpreting a change.",
+    challenge: "Predict whether a linear classifier can follow both curved moons perfectly in the original two features.",
+    answer: "A single linear boundary cannot trace both interleaving curves exactly; performance depends on noise, sample and split. A nonlinear model or feature map can represent more flexible boundaries.",
+    transfer: "Save two runs with the same data and split, annotate their changed setting, and compare metrics and boundary shapes in Notebook.",
+    pitfall: "A visually attractive boundary does not establish held-out performance, calibration, or robustness. Never infer those properties from the plot alone.",
+  },
+};

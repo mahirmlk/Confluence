@@ -15,7 +15,7 @@ test("mapped CSV fixture matches the fixed Pyodide worker source contract", asyn
     read("../public/workers/ml-core.worker.js"),
     read("../public/workers/classical-ml-workspace-validator.js"),
     read("../../packages/compute-core/src/experiment-engine.ts"),
-    read("../src/app/app/page.tsx"),
+    ((await Promise.all([read("../src/components/lab/ExperimentView.tsx"), read("../src/components/lab/LabShell.tsx"), read("../src/components/lab/CompareView.tsx"), read("../src/components/lab/NotebookView.tsx"), read("../src/components/lab/SetupFolder.tsx"), read("../src/components/lab/LabSession.tsx")])).join("")),
   ]);
   const fixture = JSON.parse(fixtureText);
   // The fixture is stored LF-canonical in Git but Windows checkouts may

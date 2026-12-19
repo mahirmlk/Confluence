@@ -1156,7 +1156,7 @@ export function GuestRunWorkspace({ result, config, provenance, sourceData, onRe
               placeholder="Optional run title"
               className="w-40 rounded-md border border-border bg-background px-2 py-1.5 text-xs"
             />
-            <button type="button" onClick={saveCurrent} disabled={busy} className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50">
+            <button id="guest-run-save-current" type="button" onClick={saveCurrent} disabled={busy} className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50">
               {busy ? "Saving…" : "Save local run"}
             </button>
           </>

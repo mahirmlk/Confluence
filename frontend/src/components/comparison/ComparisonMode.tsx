@@ -29,6 +29,43 @@ interface ComparisonArtifactContext {
 interface ComparisonModeProps {
   runLocalExperiment: <T>(request: Record<string, unknown>, onProgress: (message: string) => void) => CoordinatedLocalRun<T>;
   cancelLocalExperiment: (runHandle: number | string | null) => void;
+  /** Latest compatible Experiment run (design §6): slot A starts from it. */
+  baselineAlgorithm?: string;
+  baselineFamily?: string;
+}
+
+type SlotConfig = Record<string, unknown>;
+
+function slotConfigOf(slot: ComparisonSlot): SlotConfig | null {
+  return slot.artifact?.config ?? null;
+}
+
+/** Fields that must match before two slots may be compared numerically. */
+const COMPARISON_MATCH_FIELDS = ["operation", "dataset_name", "noise", "n_samples", "resolution"] as const;
+
+function configDifferences(a: SlotConfig, b: SlotConfig): string[] {
+  return COMPARISON_MATCH_FIELDS.filter((field) => JSON.stringify(a[field]) !== JSON.stringify(b[field]));
+}
+
+function pointsIdentical(a: PredictionResponse, b: PredictionResponse): boolean {
+  if (a.points.X.length !== b.points.X.length) return false;
+  return a.points.X.every((point, i) =>
+    point.length === b.points.X[i]?.length
+    && point.every((value, j) => value === b.points.X[i][j])
+    && a.points.y[i] === b.points.y[i],
+  );
+}
+
+function predictedClassAt(result: PredictionResponse, point: number[]): number | null {
+  const bounds = result.grid_bounds;
+  const rows = result.grid.length;
+  const cols = result.grid[0]?.length ?? 0;
+  if (!bounds || cols === 0 || bounds.x_max === bounds.x_min || bounds.y_max === bounds.y_min) return null;
+  const column = Math.max(0, Math.min(cols - 1, Math.floor(((point[0] - bounds.x_min) / (bounds.x_max - bounds.x_min)) * cols)));
+  const rowFromBottom = Math.max(0, Math.min(rows - 1, Math.floor(((point[1] - bounds.y_min) / (bounds.y_max - bounds.y_min)) * rows)));
+  const value = result.grid[rows - 1 - rowFromBottom]?.[column];
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return result.contour_lines.length > 0 ? (value >= 0.5 ? 1 : 0) : Math.round(value);
 }
 
 interface ComparisonSlot {
@@ -42,13 +79,23 @@ interface ComparisonSlot {
   artifact?: ComparisonArtifactContext;
 }
 
-export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: ComparisonModeProps) {
+export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment, baselineAlgorithm, baselineFamily }: ComparisonModeProps) {
   const { datasetName, hyperparameters, resolution, noise, nSamples } = useAppStore();
-  const [slots, setSlots] = useState<ComparisonSlot[]>([
-    { algorithm: "logistic-regression", family: "classification", result: null, loading: false },
-    { algorithm: "knn", family: "classification", result: null, loading: false },
-  ]);
+  const [slots, setSlots] = useState<ComparisonSlot[]>(() => {
+    const baselineValid = baselineAlgorithm
+      && ALGORITHMS.some((a) => a.name === baselineAlgorithm && (!baselineFamily || a.family === baselineFamily));
+    return [
+      {
+        algorithm: baselineValid ? baselineAlgorithm : "logistic-regression",
+        family: baselineValid && baselineFamily ? baselineFamily : "classification",
+        result: null,
+        loading: false,
+      },
+      { algorithm: "knn", family: "classification", result: null, loading: false },
+    ];
+  });
   const [overlayMode, setOverlayMode] = useState(false);
+  const [pinnedBaselineIndex, setPinnedBaselineIndex] = useState<number | null>(null);
   const [syncZoom, setSyncZoom] = useState(true);
   const [transform, setTransform] = useState<Transform>({ offsetX: 0, offsetY: 0, scale: 1 });
   const activeRuns = useRef(new Set<number | string>());
@@ -160,6 +207,7 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
   const removeSlot = (index: number) => {
     if (slots.length > 1) {
       setSlots((prev) => prev.filter((_, i) => i !== index));
+      setPinnedBaselineIndex((pin) => (pin === null ? null : pin === index ? null : pin > index ? pin - 1 : pin));
     }
   };
 
@@ -178,14 +226,72 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
   const showOverlay = overlayMode && slots.length >= 2 && slots[0].result && slots[1].result &&
     isClassification(slots[0].result) && isClassification(slots[1].result);
 
+  // Compatibility gate (§6): a disagreement count is shown only when both
+  // slots ran the same task/data/rows at the same resolution and plotted
+  // identical rows in identical order. Performance deltas are never claimed
+  // here — slots carry no common held-out evaluation.
+  const baselineIndex = pinnedBaselineIndex !== null && slots[pinnedBaselineIndex] ? pinnedBaselineIndex : 0;
+  const candidateIndex = slots.findIndex((_, i) => i !== baselineIndex);
+  const firstSlot = slots[baselineIndex];
+  const secondSlot = candidateIndex >= 0 ? slots[candidateIndex] : undefined;
+  const firstConfig = firstSlot ? slotConfigOf(firstSlot) : null;
+  const secondConfig = secondSlot ? slotConfigOf(secondSlot) : null;
+  const configDiffs = firstConfig && secondConfig ? configDifferences(firstConfig, secondConfig) : [];
+  const bothClassification = Boolean(
+    firstSlot && secondSlot
+    && firstSlot.result && secondSlot.result
+    && isClassification(firstSlot.result) && isClassification(secondSlot.result),
+  );
+  const rowsIdentical = bothClassification && firstSlot && secondSlot
+    ? pointsIdentical(firstSlot.result as PredictionResponse, secondSlot.result as PredictionResponse)
+    : false;
+  const pairCompatible = Boolean(firstConfig && secondConfig && configDiffs.length === 0 && rowsIdentical);
+  const disagreement = (() => {
+    if (!pairCompatible || !bothClassification || !firstSlot || !secondSlot) return null;
+    const a = firstSlot.result as PredictionResponse;
+    const b = secondSlot.result as PredictionResponse;
+    if (a.grid.length !== b.grid.length || (a.grid[0]?.length ?? 0) !== (b.grid[0]?.length ?? 0)) return null;
+    const predict = (result: PredictionResponse, value: number) =>
+      result.contour_lines.length > 0 ? (value >= 0.5 ? 1 : 0) : Math.round(value);
+    let cells = 0;
+    let totalCells = 0;
+    a.grid.forEach((row, r) => {
+      row.forEach((value, c) => {
+        if (predict(a, value) !== predict(b, b.grid[r][c])) cells += 1;
+        totalCells += 1;
+      });
+    });
+    let rows = 0;
+    a.points.X.forEach((point, i) => {
+      const pa = predictedClassAt(a, point);
+      const pb = predictedClassAt(b, point);
+      if (pa !== null && pb !== null && pa !== pb) rows += 1;
+      return i;
+    });
+    return { cells, totalCells, rows, totalRows: a.points.y.length };
+  })();
+  const tasksDiffer = Boolean(firstSlot && secondSlot && firstSlot.family !== secondSlot.family);
+  const alignTasksToFirst = () => {
+    if (!firstSlot) return;
+    const family = firstSlot.family;
+    setSlots((prev) => prev.map((slot) => {
+      const valid = ALGORITHMS.some((a) => a.name === slot.algorithm && a.family === family);
+      const fallback = ALGORITHMS.find((a) => a.family === family)?.name ?? slot.algorithm;
+      return { ...slot, family, algorithm: valid ? slot.algorithm : fallback, result: null, artifact: undefined, status: undefined };
+    }));
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-semibold text-foreground">Comparison Mode</h2>
+        <div>
+          <h2 className="text-xl font-semibold text-foreground">Comparison Mode</h2>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">Run models under the same dataset and settings, pin a baseline, and inspect where their predictions disagree. Disagreement is reported only for matched configurations.</p>
+        </div>
         <div className="flex flex-wrap gap-2 ml-auto">
           <button
             onClick={() => setSyncZoom(!syncZoom)}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
+            className={`inline-flex min-h-11 items-center px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
               syncZoom ? "bg-primary text-primary-foreground border-primary" : "border-border text-foreground hover:bg-accent"
             }`}
           >
@@ -193,7 +299,7 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
           </button>
           <button
             onClick={() => setOverlayMode(!overlayMode)}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
+            className={`inline-flex min-h-11 items-center px-3 py-1.5 rounded-md text-sm font-medium border transition-colors ${
               overlayMode ? "bg-primary text-primary-foreground border-primary" : "border-border text-foreground hover:bg-accent"
             }`}
           >
@@ -202,14 +308,14 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
           <button
             onClick={() => void runAll()}
             disabled={slots.some((slot) => slot.loading)}
-            className="px-3 py-1.5 rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+            className="inline-flex min-h-11 items-center px-4 py-1.5 rounded-md text-sm font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
           >
             Run All Locally
           </button>
           {slots.length < 4 && (
             <button
               onClick={addSlot}
-              className="px-3 py-1.5 rounded-md text-xs font-medium border border-border text-foreground hover:bg-accent"
+              className="inline-flex min-h-11 items-center px-3 py-1.5 rounded-md text-sm font-medium border border-border text-foreground hover:bg-accent transition-colors"
             >
               + Add Model
             </button>
@@ -217,12 +323,63 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
         </div>
       </div>
 
+      <section aria-labelledby="compare-compatibility-title" className="rounded-lg border border-border bg-card p-3 text-xs leading-5">
+        <h3 id="compare-compatibility-title" className="text-sm font-semibold text-foreground">Compatibility check</h3>
+        {baselineAlgorithm && (
+          <p className="mt-1 text-muted-foreground">
+            Slot A starts from your latest Experiment run ({ALGORITHMS.find((a) => a.name === baselineAlgorithm)?.label ?? baselineAlgorithm}). A second slot runs only when you press its Run or Run All Locally.
+          </p>
+        )}
+        {firstConfig && secondConfig ? (
+          pairCompatible ? (
+            <p className="mt-1" role="status">
+              Matched pair: same task, dataset, noise, sample count, resolution and plotted rows.
+              {disagreement ? (
+                <> The models disagree on <strong>{disagreement.rows} of {disagreement.totalRows} displayed rows</strong> and {disagreement.cells} of {disagreement.totalCells} surface cells. Disagreement is not a performance delta — no common held-out evaluation is claimed here.</>
+              ) : (
+                <> No numeric disagreement is available for this pair.</>
+              )}
+            </p>
+          ) : (
+            <div className="mt-1 space-y-2">
+              <p role="status">
+                These runs are independent, so no disagreement count or performance delta is shown.
+                {configDiffs.length > 0 ? <> Differing settings: {configDiffs.join(", ")}.</> : null}
+                {!rowsIdentical && bothClassification ? <> Plotted rows differ in identity, order or values.</> : null}
+                {tasksDiffer ? <> The slots use different tasks.</> : null}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {tasksDiffer && (
+                  <button type="button" onClick={alignTasksToFirst} className="min-h-11 rounded-md border border-border px-3 py-1.5 font-medium transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Align tasks to slot A
+                  </button>
+                )}
+                {!tasksDiffer && (
+                  <button
+                    type="button"
+                    disabled={slots.some((slot) => slot.loading)}
+                    onClick={() => void runAll()}
+                    className="min-h-11 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Run matched pair with current shared settings
+                  </button>
+                )}
+              </div>
+              <p className="text-muted-foreground">A matched rerun refits every slot against the same current dataset, noise, samples and resolution, then re-checks row identity before comparing.</p>
+            </div>
+          )
+        ) : (
+          <p className="mt-1 text-muted-foreground" role="status">
+            Run both slots to check compatibility. Until then, each plot stands alone and no winner is selected from plot shape.
+          </p>
+        )}
+      </section>
+
       {showOverlay && (
         <div className="flex justify-center overflow-x-auto">
           <div className="space-y-2 max-w-full">
             <div className="text-xs text-center text-muted-foreground px-2">
-              Blue = {ALGORITHMS.find(a => a.name === slots[0].algorithm)?.label ?? slots[0].algorithm} &nbsp;|&nbsp;
-              Red = {ALGORITHMS.find(a => a.name === slots[1].algorithm)?.label ?? slots[1].algorithm}
+              Overlay: {ALGORITHMS.find(a => a.name === slots[0].algorithm)?.label ?? slots[0].algorithm} vs {ALGORITHMS.find(a => a.name === slots[1].algorithm)?.label ?? slots[1].algorithm} — see each slot panel for its class key.
             </div>
             <OverlayCanvas
               grid1={(slots[0].result as PredictionResponse).grid}
@@ -247,6 +404,10 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
               { value: "dim-reduction", label: "Dim. Reduction" },
             ];
             const filteredAlgos = ALGORITHMS.filter((a) => a.family === slot.family);
+            const slotConfig = slotConfigOf(slot);
+            const slotParamSummary = slotConfig && typeof slotConfig.hyperparameters === "object" && slotConfig.hyperparameters !== null
+              ? Object.entries(slotConfig.hyperparameters as Record<string, unknown>).map(([k, v]) => `${k}=${String(v)}`).join(", ")
+              : "";
 
             const renderCanvas = () => {
               const size = 300;
@@ -311,9 +472,22 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
             return (
               <div key={index} className="rounded-lg border border-border bg-card p-3 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-foreground">{algoConfig?.label ?? slot.algorithm}</span>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-foreground">{algoConfig?.label ?? slot.algorithm}</span>
+                    {index === baselineIndex && slots.length > 1 && (
+                      <span className="rounded-full bg-accent-2/15 px-2 py-0.5 text-xs font-semibold text-accent-2">Baseline</span>
+                    )}
+                  </span>
                   <div className="flex items-center gap-2">
-                    {slot.artifact && <button type="button" onClick={() => void exportSlot(index)} className="text-[10px] text-muted-foreground underline">Export run JSON</button>}
+                    <button
+                      type="button"
+                      aria-pressed={pinnedBaselineIndex === index}
+                      onClick={() => setPinnedBaselineIndex(pinnedBaselineIndex === index ? null : index)}
+                      className="min-h-9 rounded-md px-2 text-xs font-medium text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {pinnedBaselineIndex === index ? "Unpin baseline" : "Pin as baseline"}
+                    </button>
+                    {slot.artifact && <button type="button" onClick={() => void exportSlot(index)} className="min-h-9 text-xs text-muted-foreground underline underline-offset-2">Export run JSON</button>}
                     <button
                       onClick={() => removeSlot(index)}
                       disabled={slot.loading}
@@ -329,7 +503,7 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
                     value={slot.family}
                     onChange={(e) => updateSlot(index, { family: e.target.value, algorithm: "", result: null, artifact: undefined, status: undefined })}
                     disabled={slot.loading}
-                    className="flex-1 rounded border border-border bg-background px-1 py-0.5 max-md:min-h-[44px] max-md:text-[16px] text-[10px] text-foreground"
+                    className="flex-1 min-h-11 rounded-lg border border-border bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {families.map((f) => (
                       <option key={f.value} value={f.value}>{f.label}</option>
@@ -339,7 +513,7 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
                     value={slot.algorithm}
                     onChange={(e) => updateSlot(index, { algorithm: e.target.value, result: null, artifact: undefined, status: undefined })}
                     disabled={slot.loading}
-                    className="flex-1 rounded border border-border bg-background px-1 py-0.5 max-md:min-h-[44px] max-md:text-[16px] text-[10px] text-foreground"
+                    className="flex-1 min-h-11 rounded-lg border border-border bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {filteredAlgos.map((a) => (
                       <option key={a.name} value={a.name}>{a.label}</option>
@@ -348,7 +522,7 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
                   <button
                     onClick={() => fetchSlot(index)}
                     disabled={slot.loading}
-                    className="px-2 py-0.5 max-md:px-3 max-md:py-2 max-md:min-h-[44px] max-md:flex-1 rounded bg-primary text-primary-foreground text-[10px] max-md:text-[12px] disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center px-4 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium max-md:flex-1 disabled:opacity-50 transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {slot.loading ? "Running…" : "Run locally"}
                   </button>
@@ -363,6 +537,16 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
                 ) : canvasContent}
                 {slot.error && <p className="text-[10px] text-red-500" role="alert">{slot.error}</p>}
                 {slot.status && <p className="text-[10px] text-muted-foreground" role="status">{slot.status}</p>}
+                {slotConfig ? (
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    <span className="font-medium text-foreground">Configuration:</span>{" "}
+                    {String(slotConfig.dataset_name ?? datasetName)} · {String(slotConfig.n_samples ?? nSamples)} samples · noise {String(slotConfig.noise ?? noise)}
+                    {slotConfig.resolution ? ` · grid ${String(slotConfig.resolution)}×${String(slotConfig.resolution)}` : ""}
+                    {slotParamSummary ? ` · ${slotParamSummary}` : ""}
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Configuration will be recorded when this slot runs.</p>
+                )}
               </div>
             );
           })}

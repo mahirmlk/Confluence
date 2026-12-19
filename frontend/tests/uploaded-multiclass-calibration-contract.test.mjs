@@ -31,7 +31,7 @@ test("uploaded multiclass temperature calibration is wired validator -> worker -
   assert.match(client, /source_sha256/u);
   assert.match(client, /row_ids/u);
 
-  const page = read("frontend/src/app/app/page.tsx");
+  const page = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
   assert.match(page, /Multiclass calibration \(CSV\)/u);
   assert.match(page, /fetchLocalUploadedMulticlassTemperatureCalibration/u);
   assert.match(page, /uploaded-multiclass-temperature-calibration/u);

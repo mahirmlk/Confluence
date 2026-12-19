@@ -39,7 +39,7 @@ test("multiclass SHAP is wired kernel -> validator -> worker -> client -> panel 
   assert.match(panel, /Attributed class/u);
   assert.match(panel, /causal claim/u);
 
-  const page = read("frontend/src/app/app/page.tsx");
+  const page = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
   assert.match(page, /MulticlassShapleyPanel/u);
   assert.match(page, /Multiclass SHAP/u);
   assert.match(page, /isLocalMulticlassSyntheticClassificationDataset/u);

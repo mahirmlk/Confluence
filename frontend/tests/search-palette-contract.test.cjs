@@ -11,7 +11,8 @@ const {
 } = require("../src/components/layout/search-palette-contract.cjs");
 const { LAB_MODULES, COMPUTE_LABELS } = require("@confluence/module-registry");
 const labsPage = fs.readFileSync(path.join(__dirname, "../src/app/labs/page.tsx"), "utf8");
-const appPage = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+const benchCatalogue = fs.readFileSync(path.join(__dirname, "../src/components/bench/Bench.tsx"), "utf8");
+const appPage = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
 const classicalRoute = fs.readFileSync(path.join(__dirname, "../src/app/labs/ml/classical/page.tsx"), "utf8");
 const coordinator = fs.readFileSync(path.join(__dirname, "../../packages/compute-core/src/pyodide-run-coordinator.ts"), "utf8");
 
@@ -20,6 +21,9 @@ test("palette pages point only to routes that exist in the current app", () => {
     "/": "../src/app/page.tsx",
     "/labs": "../src/app/labs/page.tsx",
     "/app": "../src/app/app/page.tsx",
+    "/app?view=experiment": "../src/app/app/page.tsx",
+    "/app?view=compare": "../src/app/app/page.tsx",
+    "/app?view=notebook": "../src/app/app/page.tsx",
     "/algorithms": "../src/app/algorithms/page.tsx",
     "/labs/reinforcement": "../src/app/labs/reinforcement/page.tsx",
     "/resources": "../src/app/resources/page.tsx",
@@ -71,6 +75,8 @@ test("palette pages point only to routes that exist in the current app", () => {
 
   const staticPages = [
     ["Home", "/"], ["Interactive labs", "/labs"], ["Launch ML visualizer", "/app"],
+    ["ML Lab — Experiment", "/app?view=experiment"], ["ML Lab — Compare", "/app?view=compare"], ["ML Lab — Notebook", "/app?view=notebook"],
+    ["Model suggestions", "/app"], ["Training playback", "/app"], ["Live training", "/app"], ["Reading view", "/app"], ["Lab Bench studies", "/labs"],
     ["Algorithm encyclopedia", "/algorithms"], ["Learning resources", "/resources"],
     ["Dataset Studio", "/datasets"], ["Grounded Copilot", "/labs/copilot"], ["Your documents (RAG ingestion)", "/labs/retrieval/ingestion"], ["Workspace", "/workspace"], ["Evaluation Studio", "/evals"], ["Documentation", "/docs"], ["Learn foundations", "/learn"], ["Attention paper", "/research/attention"], ["ResNet paper", "/research/resnet"], ["LoRA paper", "/research/lora"], ["FlashAttention paper", "/research/flash-attention"], ["DDPM paper", "/research/ddpm"], ["DPO paper", "/research/dpo"], ["Mixture of Experts paper", "/research/moe"], ["Flow Matching paper", "/research/flow-matching"],
   ];
@@ -191,20 +197,24 @@ test("reviewed lab capability metadata records real modes, limits, and exports",
 });
 
 test("the lab directory exposes user-relevant run details without presenting revision markers as schemas", () => {
-  assert.match(labsPage, /<details className="mt-2 rounded-md border/);
+  // The Lab Bench catalogue (LAB_BENCH.md) replaces the old module table:
+  // run details now render per study in Bench.tsx, fed by the registry
+  // mapping in labs/page.tsx. The same labels and truthfulness rules apply.
+  assert.match(benchCatalogue, /<details className="mt-2 rounded-md border/);
   for (const label of ["Modes:", "Inputs:", "Limits:", "Presets:", "Outputs:", "Evaluation:", "Exports:", "Data:", "Model\/compute:", "Learning context:", "Browser requirements:"]) {
-    assert.ok(labsPage.includes(label), `directory shows ${label}`);
+    assert.ok(benchCatalogue.includes(label), `directory shows ${label}`);
   }
-  assert.match(labsPage, /No evaluator implemented/);
-  assert.match(labsPage, /No export implemented/);
-  assert.match(labsPage, /Default preset:/);
-  assert.match(labsPage, /Run details/);
-  assert.match(labsPage, /Explanations are integrated into this lab\./);
-  assert.doesNotMatch(labsPage, /Config schema:/);
-  assert.doesNotMatch(labsPage, /Engine\/device:/);
-  assert.match(labsPage, /Compute estimate:/);
-  assert.doesNotMatch(labsPage, /<Link[^>]*>[^<]*<details/);
-  assert.match(labsPage, /lab\.learningLink && <Link href=\{lab\.learningLink\.href\}/);
+  assert.match(benchCatalogue, /No evaluator implemented/);
+  assert.match(benchCatalogue, /No export implemented/);
+  assert.match(benchCatalogue, /Default preset:/);
+  assert.match(benchCatalogue, /Run details/);
+  assert.match(benchCatalogue, /Explanations are integrated into this lab\./);
+  assert.doesNotMatch(benchCatalogue, /Config schema:/);
+  assert.doesNotMatch(benchCatalogue, /Engine\/device:/);
+  assert.match(benchCatalogue, /Compute estimate:/);
+  assert.doesNotMatch(benchCatalogue, /<Link[^>]*>[^<]*<details/);
+  assert.match(labsPage, /learningHref: module\.learningLink\?\.href/);
+  assert.match(labsPage, /compute: COMPUTE_LABELS\[module\.compute\]/);
 });
 
 test("search filters real algorithm metadata and caps results", () => {

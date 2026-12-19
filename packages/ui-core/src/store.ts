@@ -133,6 +133,50 @@ export interface AppState {
   setCustomDatasetId: (id: string | null) => void;
 }
 
+/**
+ * Fresh ML-lab entry proposal (ML_LAB_DESIGN §3): Classification · Two moons ·
+ * Logistic regression · 150 samples · noise 0.20 · C = 1. Applied only for a
+ * clean lab entry with no explicit URL/handoff intent — the shared store
+ * defaults above stay blobs/300/0.5 for presets, fixtures and other consumers.
+ */
+export const LAB_FRESH_ENTRY = {
+  family: "classification" as AlgorithmFamily,
+  algorithm: "logistic-regression",
+  datasetName: "moons",
+  noise: 0.2,
+  nSamples: 150,
+  hyperparameters: { C: 1.0 } as Record<string, number>,
+} as const;
+
+/** URL keys that count as explicit entry intent (a deep link, never replaced). */
+export const LAB_INTENT_PARAM_KEYS = ["algo", "dataset", "family", "noise", "nSamples", "resolution"] as const;
+
+/** True when the store still holds the untouched shared defaults. */
+export function isAtSharedStoreDefaults(state: Pick<AppState, "family" | "algorithm" | "datasetName" | "noise" | "nSamples">): boolean {
+  return state.family === "classification"
+    && state.algorithm === "logistic-regression"
+    && state.datasetName === "blobs"
+    && state.noise === 0.5
+    && state.nSamples === 300;
+}
+
+/** Apply the fresh-entry proposal through the store setters. */
+export function applyLabFreshEntry(setters: {
+  setFamily: (family: AlgorithmFamily) => void;
+  setAlgorithm: (algorithm: string) => void;
+  setDatasetName: (name: string) => void;
+  setNoise: (noise: number) => void;
+  setNSamples: (nSamples: number) => void;
+  setHyperparameters: (params: Record<string, number>) => void;
+}): void {
+  setters.setFamily(LAB_FRESH_ENTRY.family);
+  setters.setAlgorithm(LAB_FRESH_ENTRY.algorithm);
+  setters.setDatasetName(LAB_FRESH_ENTRY.datasetName);
+  setters.setNoise(LAB_FRESH_ENTRY.noise);
+  setters.setNSamples(LAB_FRESH_ENTRY.nSamples);
+  setters.setHyperparameters({ ...LAB_FRESH_ENTRY.hyperparameters });
+}
+
 export const useAppStore = create<AppState>((set) => ({
   family: "classification",
   algorithm: "logistic-regression",

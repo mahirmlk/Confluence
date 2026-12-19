@@ -41,11 +41,11 @@ export function FlashAttentionPaper() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Interactive paper · PAPER-01</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 04 / 08 · inference systems</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           Tri Dao et al. · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/2205.14135">arXiv:2205.14135</a> (2022).
-          This page teaches the mechanism — tiling plus online softmax to avoid materializing attention matrices — with exact accounting you can recompute. No kernel is benchmarked here; every number is labeled formula or model.
+          FlashAttention tiles attention and combines softmax statistics as blocks arrive. Change sequence length and the tile budget to inspect the paper&apos;s memory model. The counters are calculated estimates, not measurements from a GPU kernel.
         </p>
       </header>
 

@@ -39,7 +39,7 @@ test("multiclass counterfactual is wired kernel -> validator -> worker -> client
   assert.match(panel, /Best attempt \(no flip\)/u);
   assert.match(panel, /misclassified holdout sample\(s\)/u);
 
-  const page = read("frontend/src/app/app/page.tsx");
+  const page = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
   assert.match(page, /MulticlassCounterfactualPanel/u);
   assert.match(page, /Multiclass counterfactual/u);
   assert.match(page, /isLocalMulticlassSyntheticClassificationDataset/u);

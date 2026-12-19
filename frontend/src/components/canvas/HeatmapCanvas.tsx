@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useEffect, useCallback, forwardRef } from "react";
-import { CLASS_COLORS, CLASS_COLOR_HEX } from "@confluence/visualization/colors";
+import { getLabTheme, isDarkMode, labClassInk, labFieldRgb, labProbabilityRgb, labShapeForClass, traceLabMarker } from "@confluence/visualization/lab-theme";
 export { regressionColormap } from "@confluence/visualization/colors";
 
 interface VizMetadata {
@@ -38,19 +38,41 @@ interface HeatmapCanvasProps {
   ariaLabel?: string;
   /** Enable bounded numeric cell inspection on primary-sized views only. */
   inspectable?: boolean;
+  /** Draw the in-canvas legend. The ML lab renders an HTML legend above the
+   * chart instead (ML_LAB_DESIGN §5); other labs keep the canvas legend. */
+  showCanvasLegend?: boolean;
+  /** Row index (into points) shown with a stable selection halo. */
+  selectedPointIndex?: number | null;
+  /** Row indices ringed as mistakes by the point inspector. */
+  highlightPointIndices?: readonly number[];
+  /** Called with a point row index when the visitor clicks/taps a plotted
+   * point. Grid-cell inspection still applies away from points. */
+  onPointSelect?: (index: number) => void;
+  /** Remove surface fills and strengthen the contour (design §5). */
+  highContrast?: boolean;
+  /** Wheel zoom, drag pan and +/-/0 keys for dense plots (design §5). */
+  zoomable?: boolean;
 }
 
-const defaultColormap = (value: number): [number, number, number] => {
+interface ViewWindow { x0: number; x1: number; y0: number; y1: number; }
+
+/**
+ * Lab default surface: integer grids use the predicted class's soft field;
+ * continuous probability grids blend the two binary fields. A value is
+ * treated as a class index only when it is (near-)integral, which is how the
+ * local worker encodes multiclass surfaces; probabilities stay continuous.
+ */
+const labDefaultColormap = (value: number, dark: boolean): [number, number, number] => {
   const rounded = Math.round(value);
-  if (Math.abs(value - rounded) < 0.01 && rounded >= 0 && rounded < CLASS_COLORS.length) {
-    return CLASS_COLORS[rounded];
+  if (Math.abs(value - rounded) < 0.01 && rounded >= 0) {
+    return labFieldRgb(rounded, dark);
   }
-  const clamped = Math.max(0, Math.min(1, value));
-  const r = Math.round(59 + 196 * (1 - clamped));
-  const g = Math.round(130 + 125 * (1 - clamped));
-  const b = Math.round(246 - 100 * (1 - clamped));
-  return [r, g, b];
+  return labProbabilityRgb(value, dark);
 };
+
+function formatAxisTick(value: number): string {
+  return Number.parseFloat(value.toPrecision(3)).toString();
+}
 
 function gridToImageData(grid: number[][], colormap: (v: number) => [number, number, number]): ImageData {
   const rows = grid.length;
@@ -83,13 +105,27 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     gridBounds,
     width,
     height,
-    colormap = defaultColormap,
+    colormap,
     vizMetadata,
     ariaLabel,
     inspectable = false,
+    showCanvasLegend = true,
+    selectedPointIndex = null,
+    highlightPointIndices,
+    onPointSelect,
+    highContrast = false,
+    zoomable = false,
   },
   ref
 ) {
+  const dark = isDarkMode();
+  const theme = getLabTheme(dark);
+  const activeColormap = React.useMemo(
+    () => colormap ?? (highContrast
+      ? () => (dark ? [36, 38, 37] as [number, number, number] : [255, 254, 251] as [number, number, number])
+      : (value: number) => labDefaultColormap(value, dark)),
+    [colormap, dark, highContrast],
+  );
   const internalRef = useRef<HTMLCanvasElement>(null);
   const inspectorId = React.useId();
   const selectedCellDescriptionId = `${inspectorId}-selected-cell-description`;
@@ -105,6 +141,53 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
   const gridRows = grid.length;
   const gridColumns = grid[0]?.length ?? 0;
 
+  // Pan/zoom view window (dense plots): null = full fitted domain. A new
+  // fit (gridBounds change) resets it so stale domains never carry over.
+  const [viewWindow, setViewWindow] = React.useState<ViewWindow | null>(null);
+  const lastBoundsRef = React.useRef<string>("");
+  React.useEffect(() => {
+    const key = gridBounds ? `${gridBounds.x_min}|${gridBounds.x_max}|${gridBounds.y_min}|${gridBounds.y_max}` : "";
+    if (key !== lastBoundsRef.current) {
+      lastBoundsRef.current = key;
+      setViewWindow(null);
+    }
+  }, [gridBounds]);
+  const effBounds = React.useMemo(
+    () => (viewWindow && gridBounds
+      ? { x_min: viewWindow.x0, x_max: viewWindow.x1, y_min: viewWindow.y0, y_max: viewWindow.y1 }
+      : gridBounds),
+    [viewWindow, gridBounds],
+  );
+  const clampViewWindow = React.useCallback((next: ViewWindow): ViewWindow | null => {
+    if (!gridBounds) return null;
+    const fullX = gridBounds.x_max - gridBounds.x_min;
+    const fullY = gridBounds.y_max - gridBounds.y_min;
+    if (!(fullX > 0) || !(fullY > 0)) return null;
+    const spanX = Math.min(fullX, Math.max(fullX / 60, next.x1 - next.x0));
+    const spanY = Math.min(fullY, Math.max(fullY / 60, next.y1 - next.y0));
+    const centerX = (next.x0 + next.x1) / 2;
+    const centerY = (next.y0 + next.y1) / 2;
+    const halfX = spanX / 2;
+    const halfY = spanY / 2;
+    const clampedCenterX = Math.min(gridBounds.x_max - halfX, Math.max(gridBounds.x_min + halfX, centerX));
+    const clampedCenterY = Math.min(gridBounds.y_max - halfY, Math.max(gridBounds.y_min + halfY, centerY));
+    if (spanX >= fullX && spanY >= fullY) return null;
+    return { x0: clampedCenterX - halfX, x1: clampedCenterX + halfX, y0: clampedCenterY - halfY, y1: clampedCenterY + halfY };
+  }, [gridBounds]);
+
+  // Uniform (aspect-preserving) letterbox inside the padded plot area so
+  // distances stay truthful in data units (design §5). Every painter and
+  // hit test below shares this one transform; axes state the ranges.
+  const dataXRange = effBounds && effBounds.x_max > effBounds.x_min ? effBounds.x_max - effBounds.x_min : null;
+  const dataYRange = effBounds && effBounds.y_max > effBounds.y_min ? effBounds.y_max - effBounds.y_min : null;
+  const fitScale = dataXRange && dataYRange && plotW > 0 && plotH > 0
+    ? Math.min(plotW / dataXRange, plotH / dataYRange)
+    : 1;
+  const destW = dataXRange ? dataXRange * fitScale : Math.max(0, plotW);
+  const destH = dataYRange ? dataYRange * fitScale : Math.max(0, plotH);
+  const destX = PAD_LEFT + Math.max(0, (plotW - destW) / 2);
+  const destY = PAD_TOP + Math.max(0, (plotH - destH) / 2);
+
   const clampCell = useCallback((cell: GridCell): GridCell => ({
     row: Math.max(0, Math.min(gridRows - 1, cell.row)),
     column: Math.max(0, Math.min(gridColumns - 1, cell.column)),
@@ -117,40 +200,40 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     const bounded = clampCell(cell);
     const value = grid[bounded.row]?.[bounded.column];
     if (typeof value !== "number" || !Number.isFinite(value)) return `Grid row ${bounded.row + 1}, column ${bounded.column + 1}: value unavailable.`;
-    const coordinates = gridBounds
-      ? `; x ${String(gridBounds.x_min + ((bounded.column + 0.5) / gridColumns) * (gridBounds.x_max - gridBounds.x_min))}, y ${String(gridBounds.y_min + ((bounded.row + 0.5) / gridRows) * (gridBounds.y_max - gridBounds.y_min))}`
+    const coordinates = effBounds
+      ? `; x ${String(effBounds.x_min + ((bounded.column + 0.5) / gridColumns) * (effBounds.x_max - effBounds.x_min))}, y ${String(effBounds.y_min + ((bounded.row + 0.5) / gridRows) * (effBounds.y_max - effBounds.y_min))}`
       : "";
     return `Grid row ${bounded.row + 1}, column ${bounded.column + 1}${coordinates}; plotted value ${String(value)}.`;
-  }, [clampCell, grid, gridBounds, gridColumns, gridRows]);
+  }, [clampCell, grid, effBounds, gridColumns, gridRows]);
 
   const getCellFromPointer = useCallback((event: CanvasPointEvent): GridCell | null => {
-    if (gridRows === 0 || gridColumns === 0 || plotW <= 0 || plotH <= 0) return null;
+    if (gridRows === 0 || gridColumns === 0 || destW <= 0 || destH <= 0) return null;
     const rect = event.currentTarget.getBoundingClientRect();
     const canvas = event.currentTarget;
     if (canvas.clientWidth <= 0 || canvas.clientHeight <= 0) return null;
     const x = (event.clientX - rect.left - canvas.clientLeft) * (canvas.width / canvas.clientWidth);
     const y = (event.clientY - rect.top - canvas.clientTop) * (canvas.height / canvas.clientHeight);
-    if (x < PAD_LEFT || x >= PAD_LEFT + plotW || y < PAD_TOP || y >= PAD_TOP + plotH) return null;
-    const column = Math.min(gridColumns - 1, Math.floor(((x - PAD_LEFT) / plotW) * gridColumns));
-    const displayedRow = Math.min(gridRows - 1, Math.floor(((y - PAD_TOP) / plotH) * gridRows));
+    if (x < destX || x >= destX + destW || y < destY || y >= destY + destH) return null;
+    const column = Math.min(gridColumns - 1, Math.floor(((x - destX) / destW) * gridColumns));
+    const displayedRow = Math.min(gridRows - 1, Math.floor(((y - destY) / destH) * gridRows));
     // The rendered ImageData flips rows vertically; map the inspected pixel back to its source grid row.
     return { row: gridRows - 1 - displayedRow, column };
-  }, [gridColumns, gridRows, plotH, plotW]);
+  }, [gridColumns, gridRows, destX, destY, destW, destH]);
 
   const drawGrid = useCallback((ctx: CanvasRenderingContext2D, g: number[][], alpha: number) => {
     if (!g.length) return;
     const rows = g.length;
     const cols = g[0].length;
-    const imageData = gridToImageData(g, colormap);
+    const imageData = gridToImageData(g, activeColormap);
     const offscreen = document.createElement("canvas");
     offscreen.width = cols;
     offscreen.height = rows;
     offscreen.getContext("2d")!.putImageData(imageData, 0, 0);
     ctx.globalAlpha = alpha;
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(offscreen, PAD_LEFT, PAD_TOP, plotW, plotH);
+    ctx.drawImage(offscreen, destX, destY, destW, destH);
     ctx.globalAlpha = 1;
-  }, [plotW, plotH, colormap]);
+  }, [destX, destY, destW, destH, activeColormap]);
 
   const drawAxisLabels = useCallback((ctx: CanvasRenderingContext2D) => {
     ctx.save();
@@ -163,8 +246,8 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     } else if (vizMetadata?.feature_names?.length === 2) {
       xLabel = `${vizMetadata.feature_names[0]} · scaled`;
     }
-    ctx.font = "11px monospace";
-    ctx.fillStyle = "#6b7280";
+    ctx.font = "12px sans-serif";
+    ctx.fillStyle = theme.muted;
     ctx.textAlign = "center";
     ctx.fillText(xLabel, PAD_LEFT + plotW / 2, height - 6, plotW);
 
@@ -183,20 +266,46 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     ctx.fillText(yLabel, 0, 0, plotH);
     ctx.restore();
 
-    // Axis tick marks
-    ctx.strokeStyle = "#9ca3af";
+    // Axis frame at the letterboxed data rect
+    ctx.strokeStyle = theme.rule;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(PAD_LEFT, PAD_TOP);
-    ctx.lineTo(PAD_LEFT, PAD_TOP + plotH);
-    ctx.lineTo(PAD_LEFT + plotW, PAD_TOP + plotH);
+    ctx.moveTo(destX, destY);
+    ctx.lineTo(destX, destY + destH);
+    ctx.lineTo(destX + destW, destY + destH);
     ctx.stroke();
 
+    // Numeric ticks in data units (5 per axis, fitted to the letterbox).
+    if (effBounds && destW > 0 && destH > 0) {
+      ctx.font = "10px sans-serif";
+      ctx.fillStyle = theme.muted;
+      ctx.strokeStyle = theme.rule;
+      for (let i = 0; i <= 4; i += 1) {
+        const fraction = i / 4;
+        const tickX = destX + fraction * destW;
+        const valueX = effBounds.x_min + fraction * (effBounds.x_max - effBounds.x_min);
+        ctx.beginPath();
+        ctx.moveTo(tickX, destY + destH);
+        ctx.lineTo(tickX, destY + destH + 4);
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.fillText(formatAxisTick(valueX), tickX, destY + destH + 16, 64);
+        const tickY = destY + destH - fraction * destH;
+        const valueY = effBounds.y_min + fraction * (effBounds.y_max - effBounds.y_min);
+        ctx.beginPath();
+        ctx.moveTo(destX - 4, tickY);
+        ctx.lineTo(destX, tickY);
+        ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(formatAxisTick(valueY), destX - 6, tickY + 3, 52);
+      }
+    }
+
     ctx.restore();
-  }, [vizMetadata, plotW, plotH, height]);
+  }, [vizMetadata, plotW, plotH, height, theme, effBounds, destX, destY, destW, destH]);
 
   const drawLegend = useCallback((ctx: CanvasRenderingContext2D) => {
-    if (!points) return;
+    if (!showCanvasLegend || !points) return;
     const uniqueLabels = [...new Set(points.y)].sort((a, b) => a - b);
     if (uniqueLabels.length === 0) return;
 
@@ -211,98 +320,77 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     // Background
     const itemHeight = 16;
     const legendHeight = (contourLines.length > 0 ? uniqueLabels.length + 1 : uniqueLabels.length) * itemHeight + 22;
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.strokeStyle = "#e5e7eb";
+    ctx.fillStyle = theme.panel;
+    ctx.globalAlpha = 0.94;
+    ctx.strokeStyle = theme.rule;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(legendX - 6, legendY - 4, 124, legendHeight, 4);
     ctx.fill();
     ctx.stroke();
+    ctx.globalAlpha = 1;
 
     // Title
     ctx.font = "bold 10px sans-serif";
-    ctx.fillStyle = "#1f2937";
+    ctx.fillStyle = theme.text;
     ctx.textAlign = "left";
     ctx.fillText("Legend", legendX, legendY + 8);
     legendY += 22;
 
-    // Class items
+    // Class items (observed class = shape + ink)
     ctx.font = "10px sans-serif";
     uniqueLabels.forEach((label) => {
-      const color = CLASS_COLOR_HEX[label] ?? CLASS_COLOR_HEX[label % CLASS_COLOR_HEX.length];
       const name = classNamesList[label] ?? `Class ${label}`;
-
-      ctx.beginPath();
-      ctx.arc(legendX + 6, legendY - 3, 4, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.85;
+      traceLabMarker(ctx, labShapeForClass(label), legendX + 6, legendY - 3, 4.5);
+      ctx.fillStyle = labClassInk(label, dark);
       ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.strokeStyle = theme.plot;
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.fillStyle = "#1f2937";
+      ctx.fillStyle = theme.text;
       ctx.fillText(name.length > 18 ? `${name.slice(0, 17)}…` : name, legendX + 16, legendY, 104);
       legendY += itemHeight;
     });
 
     // Decision boundary indicator
     if (contourLines.length > 0) {
-      ctx.strokeStyle = "rgba(0,0,0,0.3)";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(legendX, legendY - 3);
-      ctx.lineTo(legendX + 12, legendY - 3);
-      ctx.stroke();
-
-      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.strokeStyle = theme.boundary;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(legendX, legendY - 3);
       ctx.lineTo(legendX + 12, legendY - 3);
       ctx.stroke();
 
-      ctx.fillStyle = "#1f2937";
+      ctx.fillStyle = theme.text;
       ctx.font = "10px sans-serif";
       ctx.fillText("Boundary", legendX + 16, legendY);
     }
 
     ctx.restore();
-  }, [points, contourLines, plotW, vizMetadata]);
+  }, [showCanvasLegend, points, contourLines, plotW, vizMetadata, theme, dark]);
 
   const drawOverlays = useCallback((ctx: CanvasRenderingContext2D) => {
-    // Draw decision boundary contour (thicker, with shadow)
+    // Clip surface features to the (possibly zoomed) data rect.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(destX, destY, destW, destH);
+    ctx.clip();
+    // Draw decision boundary contour: one restrained 2px ink line at the
+    // run's threshold. Boundary distance is not certainty (design §5).
     if (contourLines.length > 0) {
       const rows = grid.length;
       const cols = grid[0]?.length ?? 0;
 
-      // Shadow pass
-      ctx.strokeStyle = "rgba(0,0,0,0.3)";
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = theme.boundary;
+      ctx.lineWidth = highContrast ? 3 : 2;
       ctx.lineJoin = "round";
       contourLines.forEach((contour) => {
         if (contour.length < 2) return;
         ctx.beginPath();
         contour.forEach((point, i) => {
-          const px = PAD_LEFT + (point[1] / (cols - 1)) * plotW;
-          const py = PAD_TOP + ((rows - 1 - point[0]) / (rows - 1)) * plotH;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        });
-        ctx.stroke();
-      });
-
-      // Main line pass
-      ctx.strokeStyle = "rgba(255,255,255,0.9)";
-      ctx.lineWidth = 2.5;
-      ctx.lineJoin = "round";
-      contourLines.forEach((contour) => {
-        if (contour.length < 2) return;
-        ctx.beginPath();
-        contour.forEach((point, i) => {
-          const px = PAD_LEFT + (point[1] / (cols - 1)) * plotW;
-          const py = PAD_TOP + ((rows - 1 - point[0]) / (rows - 1)) * plotH;
+          const px = destX + (point[1] / (cols - 1)) * destW;
+          const py = destY + ((rows - 1 - point[0]) / (rows - 1)) * destH;
           if (i === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
         });
@@ -310,40 +398,52 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
       });
     }
 
-    // Draw data points (larger, with white outline)
-    if (points && gridBounds) {
+    // Draw data points: observed class by shape + ink, contrasting edge.
+    if (points && effBounds) {
       const { X, y } = points;
-      const { x_min, x_max, y_min, y_max } = gridBounds;
+      const { x_min, x_max, y_min, y_max } = effBounds;
       const xRange = x_max - x_min;
       const yRange = y_max - y_min;
+      const highlighted = new Set(highlightPointIndices ?? []);
 
       X.forEach((point, i) => {
-        const px = PAD_LEFT + ((point[0] - x_min) / xRange) * plotW;
-        const py = PAD_TOP + plotH - ((point[1] - y_min) / yRange) * plotH;
-        const color = CLASS_COLOR_HEX[y[i] % CLASS_COLOR_HEX.length];
+        const px = destX + ((point[0] - x_min) / xRange) * destW;
+        const py = destY + destH - ((point[1] - y_min) / yRange) * destH;
+        const label = y[i];
+        const shape = labShapeForClass(label);
 
-        // White outline
-        ctx.beginPath();
-        ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255,255,255,0.9)";
-        ctx.fill();
+        // Selection halo / mistake ring (drawn first so the mark stays on top)
+        if (selectedPointIndex === i) {
+          ctx.beginPath();
+          ctx.arc(px, py, 9, 0, Math.PI * 2);
+          ctx.strokeStyle = theme.boundary;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        } else if (highlighted.has(i)) {
+          ctx.beginPath();
+          ctx.arc(px, py, 8, 0, Math.PI * 2);
+          ctx.strokeStyle = theme.errorAccent;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
 
-        // Point fill
-        ctx.beginPath();
-        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.85;
+        traceLabMarker(ctx, shape, px, py, 5);
+        ctx.fillStyle = labClassInk(label, dark);
         ctx.fill();
-        ctx.globalAlpha = 1;
+        ctx.strokeStyle = theme.plot;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
       });
     }
+
+    ctx.restore();
 
     // Draw axis labels
     drawAxisLabels(ctx);
 
-    // Draw legend
+    // Draw legend (skipped when the host renders an HTML legend)
     drawLegend(ctx);
-  }, [grid, contourLines, points, gridBounds, plotW, plotH, drawAxisLabels, drawLegend]);
+  }, [grid, contourLines, points, effBounds, destX, destY, destW, destH, drawAxisLabels, drawLegend, theme, dark, selectedPointIndex, highlightPointIndices, highContrast]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -362,8 +462,18 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
         animRef.current = null;
       }
     };
+    // Crisp backing store at device pixel ratio (hit tests already scale by
+    // canvas.width / canvas.clientWidth, so geometry is unchanged).
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    const applyDprTransform = () => ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
     const drawCurrentGrid = () => {
       cancelAnimation();
+      applyDprTransform();
       ctx.clearRect(0, 0, width, height);
       drawGrid(ctx, grid, 1);
       drawOverlays(ctx);
@@ -380,6 +490,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
         const t = Math.min(1, elapsed / duration);
         const eased = 1 - Math.pow(1 - t, 3);
 
+        applyDprTransform();
         ctx.clearRect(0, 0, width, height);
         drawGrid(ctx, prevGrid, 1 - eased);
         drawGrid(ctx, grid, eased);
@@ -408,11 +519,142 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
   }, [grid, drawGrid, drawOverlays, width, height, canvasRef]);
 
   const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    handlePanPointerMove(event);
     const next = getCellFromPointer(event);
     setHoveredCell((current) => current?.row === next?.row && current?.column === next?.column ? current : next);
   };
   const handlePointerLeave = () => setHoveredCell(null);
+
+  /** Nearest plotted point within a forgiving touch radius, in canvas pixels. */
+  const getPointFromPointer = useCallback((event: React.MouseEvent<HTMLCanvasElement>): number | null => {
+    if (!points || !effBounds || destW <= 0 || destH <= 0) return null;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const canvas = event.currentTarget;
+    if (canvas.clientWidth <= 0 || canvas.clientHeight <= 0) return null;
+    const x = (event.clientX - rect.left - canvas.clientLeft) * (canvas.width / canvas.clientWidth);
+    const y = (event.clientY - rect.top - canvas.clientTop) * (canvas.height / canvas.clientHeight);
+    const { X } = points;
+    const { x_min, x_max, y_min, y_max } = effBounds;
+    const xRange = x_max - x_min;
+    const yRange = y_max - y_min;
+    let best: number | null = null;
+    let bestDistance = 16;
+    X.forEach((point, i) => {
+      const px = destX + ((point[0] - x_min) / xRange) * destW;
+      const py = destY + destH - ((point[1] - y_min) / yRange) * destH;
+      const distance = Math.hypot(px - x, py - y);
+      if (distance <= bestDistance) {
+        bestDistance = distance;
+        best = i;
+      }
+    });
+    return best;
+  }, [points, effBounds, destX, destY, destW, destH]);
+
+  // Pan/zoom (§5 dense plots): wheel zooms around the pointer, drag pans,
+  // +/-/0 keys zoom/reset. A drag past a few pixels suppresses click select.
+  const panRef = React.useRef<{ startX: number; startY: number; view: ViewWindow | null; moved: boolean } | null>(null);
+  const pannedRef = React.useRef(false);
+  const zoomAround = React.useCallback((centerX: number, centerY: number, factor: number) => {
+    if (!gridBounds) return;
+    const current = viewWindow ?? { x0: gridBounds.x_min, x1: gridBounds.x_max, y0: gridBounds.y_min, y1: gridBounds.y_max };
+    const spanX = (current.x1 - current.x0) * factor;
+    const spanY = (current.y1 - current.y0) * factor;
+    setViewWindow(clampViewWindow({ x0: centerX - spanX / 2, x1: centerX + spanX / 2, y0: centerY - spanY / 2, y1: centerY + spanY / 2 }));
+  }, [gridBounds, viewWindow, clampViewWindow]);
+  React.useEffect(() => {
+    if (!zoomable) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!effBounds || destW <= 0 || destH <= 0) return;
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / canvas.clientWidth;
+      const scaleY = canvas.height / canvas.clientHeight;
+      const x = (event.clientX - rect.left - canvas.clientLeft) * scaleX;
+      const y = (event.clientY - rect.top - canvas.clientTop) * scaleY;
+      const fx = (x - destX) / destW;
+      const fy = (y - destY) / destH;
+      const centerX = effBounds.x_min + fx * (effBounds.x_max - effBounds.x_min);
+      const centerY = effBounds.y_max - fy * (effBounds.y_max - effBounds.y_min);
+      zoomAround(centerX, centerY, event.deltaY < 0 ? 1 / 1.2 : 1.2);
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, [zoomable, effBounds, destX, destY, destW, destH, zoomAround, canvasRef]);
+  const handlePanPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!zoomable || event.button !== 0) return;
+    pannedRef.current = false;
+    panRef.current = { startX: event.clientX, startY: event.clientY, view: viewWindow, moved: false };
+  };
+  const handlePanPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const pan = panRef.current;
+    if (!zoomable || !pan || !effBounds || destW <= 0 || destH <= 0) return;
+    const dx = event.clientX - pan.startX;
+    const dy = event.clientY - pan.startY;
+    if (!pan.moved && Math.hypot(dx, dy) < 4) return;
+    pan.moved = true;
+    pannedRef.current = true;
+    const base = pan.view ?? (gridBounds ? { x0: gridBounds.x_min, x1: gridBounds.x_max, y0: gridBounds.y_min, y1: gridBounds.y_max } : null);
+    if (!base) return;
+    const spanX = base.x1 - base.x0;
+    const spanY = base.y1 - base.y0;
+    const shiftX = (dx / destW) * spanX;
+    const shiftY = (dy / destH) * spanY;
+    setViewWindow(clampViewWindow({ x0: base.x0 - shiftX, x1: base.x1 - shiftX, y0: base.y0 + shiftY, y1: base.y1 + shiftY }));
+  };
+  const handlePanPointerUp = () => {
+    panRef.current = null;
+  };
+
+  /** Arrow keys walk plotted rows without hundreds of tab stops (§7). */
+  const handleCanvasKeyDown = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
+    if (zoomable && (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "_")) {
+      event.preventDefault();
+      const bounds = effBounds ?? gridBounds;
+      if (bounds) {
+        zoomAround((bounds.x_min + bounds.x_max) / 2, (bounds.y_min + bounds.y_max) / 2, event.key === "+" || event.key === "=" ? 1 / 1.25 : 1.25);
+      }
+      return;
+    }
+    if (zoomable && event.key === "0") {
+      event.preventDefault();
+      setViewWindow(null);
+      return;
+    }
+    if (!onPointSelect || !points || points.y.length === 0) return;
+    const total = points.y.length;
+    const current = selectedPointIndex ?? 0;
+    let next: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") next = current + 1;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = current - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = total - 1;
+    else if (event.key === "Escape") {
+      event.preventDefault();
+      onPointSelect(-1);
+      return;
+    } else return;
+    event.preventDefault();
+    onPointSelect(Math.max(0, Math.min(total - 1, next)));
+  };
+
   const handlePointerClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    if (pannedRef.current) {
+      pannedRef.current = false;
+      panRef.current = null;
+      return;
+    }
+    // A clicked plotted point selects that row (point inspector); clicks
+    // elsewhere keep the numeric grid-cell inspection behaviour.
+    if (onPointSelect) {
+      const index = getPointFromPointer(event);
+      if (index !== null) {
+        onPointSelect(index);
+        return;
+      }
+    }
     const cell = getCellFromPointer(event);
     if (!cell) return;
     setSelectedCell(cell);
@@ -437,9 +679,17 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
         : vizMetadata?.feature_names?.length === 2
           ? `Scientific heatmap using scaled ${vizMetadata.feature_names[0]} horizontally and scaled ${vizMetadata.feature_names[1]} vertically.`
           : "Scientific heatmap visualization; see nearby explanation for meaning.")}
+      onPointerDown={zoomable ? handlePanPointerDown : undefined}
       onPointerMove={inspectable ? handlePointerMove : undefined}
+      onPointerUp={zoomable ? handlePanPointerUp : undefined}
       onPointerLeave={inspectable ? handlePointerLeave : undefined}
-      onClick={inspectable ? handlePointerClick : undefined}
+      onDoubleClick={zoomable ? () => setViewWindow(null) : undefined}
+      onClick={inspectable || onPointSelect ? handlePointerClick : undefined}
+      onKeyDown={onPointSelect || zoomable ? handleCanvasKeyDown : undefined}
+      tabIndex={onPointSelect || zoomable ? 0 : undefined}
+      title={zoomable
+        ? "Drag to pan, scroll or +/− to zoom, double-click or 0 to reset. Arrow keys move between plotted rows."
+        : onPointSelect ? "Arrow keys move between plotted rows; Escape clears the selection" : undefined}
       className={`rounded-lg border border-border block${inspectable ? " cursor-crosshair" : ""}`}
       style={{ imageRendering: "auto" }}
     />

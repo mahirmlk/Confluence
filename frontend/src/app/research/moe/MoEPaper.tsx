@@ -41,11 +41,11 @@ export function MoEPaper() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Interactive paper · PAPER-01</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 07 / 08 · model architecture</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Mixture of Experts: Switch Transformer</h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           William Fedus et al. · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/2101.03961">arXiv:2101.03961</a> (2021), building on sparsely-gated MoE.
-          This page teaches token routing with exact softmax arithmetic you control. No expert network runs here; the limits section is explicit.
+          Switch routes each token to one expert. Move the four router scores to see the selected expert, probability distribution and batch balancing term. Expert feed-forward networks and distributed training remain outside this local calculation.
         </p>
       </header>
 
@@ -121,7 +121,7 @@ export function MoEPaper() {
           </div>
         </dl>
         <p className="mt-3 text-xs leading-5 text-muted-foreground">
-          The first batch row is your token; the other eight are fixed demo tokens. Push your logits to [4, −4, −4, −4]: dispatch concentrates on expert 0 and the loss climbs toward its collapsed regime. Equal logits give the balanced minimum for uniform dispatch fractions.
+          The first batch row is your token; the other eight are fixed demo tokens. Push your logits to [4, −4, −4, −4] and watch the dispatch and balancing term. Equal logits produce equal probabilities, though a deterministic top-1 tie can still send tokens unevenly. Check assignments as well as the loss.
         </p>
       </section>
 

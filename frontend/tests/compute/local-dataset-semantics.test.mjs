@@ -8,7 +8,9 @@ const capabilitySource = fs.readFileSync(`${projectRoot}/../packages/compute-cor
 const workerSource = fs.readFileSync(`${projectRoot}/public/workers/ml-core.worker.js`, "utf8");
 const panelSource = fs.readFileSync(`${projectRoot}/src/components/controls/AlgorithmPanel.tsx`, "utf8");
 const helpSource = fs.readFileSync(`${projectRoot}/src/components/controls/HelpPanel.tsx`, "utf8");
-const workspaceSource = fs.readFileSync(`${projectRoot}/src/app/app/page.tsx`, "utf8");
+const workspaceSource = ["ExperimentView", "LabShell", "CompareView", "NotebookView", "SetupFolder", "LabSession"]
+  .map((name) => fs.readFileSync(`${projectRoot}/src/components/lab/${name}.tsx`, "utf8"))
+  .join("\n");
 const heatmapSource = fs.readFileSync(`${projectRoot}/src/components/canvas/HeatmapCanvas.tsx`, "utf8");
 const calibrationPanelSource = fs.readFileSync(`${projectRoot}/src/components/metrics/LocalCalibrationPanel.tsx`, "utf8");
 const fairnessPanelSource = fs.readFileSync(`${projectRoot}/src/components/metrics/LocalFairnessPanel.tsx`, "utf8");

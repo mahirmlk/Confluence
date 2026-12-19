@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const page = await readFile(new URL("../../src/app/app/page.tsx", import.meta.url), "utf8");
+const page = await ((async () => { const parts = await Promise.all([readFile(new URL("../../src/components/lab/ExperimentView.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/LabShell.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/CompareView.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/NotebookView.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/SetupFolder.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/LabSession.tsx", import.meta.url), "utf8")]); return parts.join(""); })());
 const engine = await readFile(new URL("../../../packages/compute-core/src/experiment-engine.ts", import.meta.url), "utf8");
 const pyodideOperations = engine.match(/const PYODIDE_OPERATIONS = new Set\(\[([\s\S]*?)\]\);/u)?.[1] ?? "";
 

@@ -45,14 +45,14 @@ test("regression metrics explain the out-of-fold evaluation boundary", () => {
 
 test("classification metrics explain cross-validation and keep unsupported local cases on-device", () => {
   const metrics = fs.readFileSync(path.join(__dirname, "../src/components/metrics/MetricsDashboard.tsx"), "utf8");
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   assert.match(metrics, /at most five folds; each prediction comes from a fold that did not train on that row/u);
   assert.match(metrics, /not an untouched final test set/u);
   assert.match(page, /Local classification metrics support the nine seeded synthetic datasets and 13 bounded classifiers\. Reduce the settings or choose a supported preset\./u);
 });
 
 test("metrics paths are local-only and expose generation-guarded status", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   const classHandler = page.slice(page.indexOf("const fetchClassMetrics = useCallback"), page.indexOf("const fetchRegMetrics = useCallback"));
   const regressionHandler = page.slice(page.indexOf("const fetchRegMetrics = useCallback"), page.indexOf("const fetchClustMetrics = useCallback"));
 
@@ -67,7 +67,7 @@ test("metrics paths are local-only and expose generation-guarded status", () => 
 });
 
 test("remaining analysis paths are local-only and surface failures instead of logging only", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   const spans = [
     ["fetchCV", "fetchCoef"],
     ["fetchCoef", "fetchLC"],
@@ -91,7 +91,7 @@ test("remaining analysis paths are local-only and surface failures instead of lo
 });
 
 test("local-only runs report failures in the workspace without a server path", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   assert.doesNotMatch(page, /const fetchPrediction = useCallback|startServerRun|Run with server/u);
   assert.doesNotMatch(page, /The explicitly selected legacy server run failed/u);
   assert.doesNotMatch(page, /Send custom points to legacy server API/u);
@@ -100,7 +100,7 @@ test("local-only runs report failures in the workspace without a server path", (
 });
 
 test("restoring a saved configuration cancels all prior-config evaluation handles", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   const configEffectStart = page.search(/useLayoutEffect\(\(\) => \{\r?\n\s*if \(previousPreviewConfigKeyRef\.current === previewConfigKey\) return;/u);
   assert.notEqual(configEffectStart, -1, "config-change invalidation effect should be present");
   const configEffect = page.slice(configEffectStart);
@@ -140,7 +140,7 @@ test("restoring a saved configuration cancels all prior-config evaluation handle
 });
 
 test("regression learning curves and fold metrics use bounded local worker routes", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
   const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/regression.py"), "utf8");
   const foldView = fs.readFileSync(path.join(__dirname, "../src/components/metrics/RegressionCrossValidationView.tsx"), "utf8");
@@ -157,7 +157,7 @@ test("regression learning curves and fold metrics use bounded local worker route
 });
 
 test("classification learning curves route locally only within reviewed bounds", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
   const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
   assert.match(page, /operation: "classification-learning-curve"/u);
@@ -169,7 +169,7 @@ test("classification learning curves route locally only within reviewed bounds",
 });
 
 test("classification cross-validation preserves measured fold surfaces and labels local results", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
   const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
   const view = fs.readFileSync(path.join(__dirname, "../src/components/metrics/CrossValidationView.tsx"), "utf8");
@@ -183,7 +183,7 @@ test("classification cross-validation preserves measured fold surfaces and label
 });
 
 test("classifier coefficient summaries preserve the fitted model and explain unavailable terms", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   const worker = fs.readFileSync(path.join(__dirname, "../public/workers/ml-core.worker.js"), "utf8");
   const core = fs.readFileSync(path.join(__dirname, "../../packages/ml-core/src/confluence_ml/algorithms/metrics.py"), "utf8");
   const view = fs.readFileSync(path.join(__dirname, "../src/components/metrics/CoefficientInspector.tsx"), "utf8");
@@ -269,7 +269,7 @@ test("logistic lesson is wired to the existing fixed Pyodide worker and shared P
 });
 
 test("Gaussian Process uncertainty lesson describes and displays measured posterior standard deviation", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   const help = fs.readFileSync(path.join(__dirname, "../src/components/controls/HelpPanel.tsx"), "utf8");
   const diagrams = fs.readFileSync(path.join(__dirname, "../src/components/algorithms/diagrams.tsx"), "utf8");
   assert.match(page, /grid=\{result\.uncertainty_grid\}/u);
@@ -313,7 +313,7 @@ test("kernel, boosting, Naive Bayes, and linear-regression lessons state their s
 });
 
 test("MLP regression lesson exposes the existing seeded estimator and local caps", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
+  const page = (fs.readFileSync(path.join(__dirname, "../src/components/lab/ExperimentView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabShell.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/CompareView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/NotebookView.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/SetupFolder.tsx"), "utf8") + fs.readFileSync(path.join(__dirname, "../src/components/lab/LabSession.tsx"), "utf8"));
   const help = fs.readFileSync(path.join(__dirname, "../src/components/controls/HelpPanel.tsx"), "utf8");
   const guestRuns = fs.readFileSync(path.join(__dirname, "../../packages/storage-core/src/guest-runs.ts"), "utf8");
   assert.match(guestRuns, /MLPRegressor\(hidden_layer_sizes=\(\$\{h\.hidden_layer_sizes\},\), max_iter=500, random_state=42\)/u);

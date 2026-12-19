@@ -31,8 +31,8 @@ test("uploaded multiclass PDP is wired validator -> worker -> client -> page (ke
   assert.match(client, /source_sha256/u);
   assert.match(client, /feature_index/u);
 
-  const page = read("frontend/src/app/app/page.tsx");
-  assert.match(page, /Multiclass PDP \(CSV\)/u);
+  const page = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
+  assert.match(page, /Multiclass partial dependence \(CSV\)/u);
   assert.match(page, /MulticlassPartialDependencePanel/u);
   assert.match(page, /fetchLocalUploadedMulticlassPartialDependence/u);
   assert.match(page, /training-only scaling inside the pipeline/u);

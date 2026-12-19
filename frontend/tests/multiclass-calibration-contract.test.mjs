@@ -36,7 +36,7 @@ test("multiclass temperature calibration is wired kernel -> validator -> worker 
   assert.match(panel, /macro_ovr_ece/u);
   assert.match(panel, /calibration_nll_raw/u);
 
-  const page = read("frontend/src/app/app/page.tsx");
+  const page = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
   assert.match(page, /MulticlassCalibrationPanel/u);
   assert.match(page, /Multiclass calibration/u);
   assert.match(page, /isLocalMulticlassSyntheticClassificationDataset/u);

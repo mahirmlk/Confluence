@@ -8,7 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 test("local previews route synthetic and registered datasets through shared classifier operations", async () => {
   const [app, worker, engine] = await Promise.all([
-    readFile(resolve(here, "../../src/app/app/page.tsx"), "utf8"),
+    ((async () => { const parts = await Promise.all([readFile(resolve(here, "../../src/components/lab/ExperimentView.tsx"), "utf8"), readFile(resolve(here, "../../src/components/lab/LabShell.tsx"), "utf8"), readFile(resolve(here, "../../src/components/lab/CompareView.tsx"), "utf8"), readFile(resolve(here, "../../src/components/lab/NotebookView.tsx"), "utf8"), readFile(resolve(here, "../../src/components/lab/SetupFolder.tsx"), "utf8"), readFile(resolve(here, "../../src/components/lab/LabSession.tsx"), "utf8")]); return parts.join(""); })()),
     readFile(resolve(here, "../../public/workers/ml-core.worker.js"), "utf8"),
     readFile(resolve(here, "../../../packages/compute-core/src/experiment-engine.ts"), "utf8"),
   ]);

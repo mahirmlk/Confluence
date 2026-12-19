@@ -58,11 +58,11 @@ export function LoRAPaper() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Interactive paper · PAPER-01</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 03 / 08 · model adaptation</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">LoRA: Low-Rank Adaptation of Large Language Models</h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           Edward Hu et al. · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/2106.09685">arXiv:2106.09685</a> (2021).
-          This page teaches the mechanism — a frozen weight plus a trainable low-rank update — with exact small-matrix computations you can drive yourself. No pretrained model is fine-tuned here and no benchmark result is replicated; the limits section is explicit.
+          LoRA freezes a weight matrix and trains a smaller update through two factors. Use the controls to check parameter counts and a small matrix factorization. The original paper evaluates adapted language models; this file computes the update and its storage cost.
         </p>
       </header>
 

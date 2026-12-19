@@ -7,7 +7,7 @@ const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(fileURLToPath(new URL(path, root)), "utf8");
 
 test("Elbow local mode routes the bounded result through the catalogued Pyodide command", () => {
-  const page = read("src/app/app/page.tsx");
+  const page = (read("src/components/lab/ExperimentView.tsx") + read("src/components/lab/LabShell.tsx") + read("src/components/lab/CompareView.tsx") + read("src/components/lab/NotebookView.tsx") + read("src/components/lab/SetupFolder.tsx") + read("src/components/lab/LabSession.tsx"));
   const fetchElbow = page.slice(page.indexOf("const fetchElbow = useCallback"), page.indexOf("const fetchDecisionPath = useCallback"));
   const worker = read("public/workers/ml-core.worker.js");
   const engine = read("../packages/compute-core/src/experiment-engine.ts");

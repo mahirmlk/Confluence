@@ -82,11 +82,11 @@ export function FlowMatchingPaper() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Interactive paper · PAPER-01</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 08 / 08 · generative models</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Flow Matching for Generative Modeling</h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           Yaron Lipman et al. · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/2210.02747">arXiv:2210.02747</a> (2022).
-          This page teaches the conditional-flow-matching objective with exact particle arithmetic you can drive. No velocity network is trained here; the runnable generative lab below is where Confluence integrates fields numerically. Limits are explicit.
+          Follow paired particles along straight conditional paths and inspect their constant velocities. The <Link href="/labs/generative#flow-matching" className="underline underline-offset-4 hover:text-foreground">generative lab</Link> also integrates a curved analytic field. This page does not train a velocity network.
         </p>
       </header>
 

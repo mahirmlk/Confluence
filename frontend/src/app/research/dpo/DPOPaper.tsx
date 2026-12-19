@@ -44,11 +44,11 @@ export function DPOPaper() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Interactive paper · PAPER-01</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 06 / 08 · language model alignment</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Direct Preference Optimization</h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           Rafael Rafailov et al. · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/2305.18290">arXiv:2305.18290</a> (2023).
-          This page teaches the DPO objective with exact arithmetic on preference-pair log-probabilities you control. No policy is trained here; the limits section is explicit.
+          Change four response log probabilities to see how a preferred and rejected pair enters the DPO loss. The calculation is exact for the chosen numbers. Training a policy requires many such pairs and model updates, which this page does not run.
         </p>
       </header>
 
@@ -71,7 +71,7 @@ export function DPOPaper() {
           For a chosen response y_w and rejected y_l, DPO minimizes{" "}
           <span className="font-mono text-foreground">L = −log σ(β·[(logπ(y_w) − logπ_ref(y_w)) − (logπ(y_l) − logπ_ref(y_l))])</span>.
           The bracketed advantages are exactly the sliders below. β controls how far the policy may move from the reference per unit reward evidence:
-          small β trusts preferences strongly (large implicit rewards, risk of degeneration); large β stays close to π_ref.
+          at fixed log-probability differences, a larger β makes the displayed margin sharper. In policy training, β also sets the scale of the reference constraint in the derivation. The slider shows the first effect without fitting a policy.
         </p>
         <p>
           <strong className="text-foreground">Predict first:</strong> if the policy already prefers the chosen response (both advantages equal), what is the loss?

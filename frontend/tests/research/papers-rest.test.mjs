@@ -115,7 +115,7 @@ test("flow matching conditional OT: constant velocity, midpoint integration exac
 test("all five paper pages wire their math, cite primary sources, and state limits", () => {
   const cases = [
     ["../../src/app/research/flash-attention/FlashAttentionPaper.tsx", "../../src/app/research/flash-attention/page.tsx", "FlashAttentionPaper", /2205\.14135/, /hbmAccessModel/, /never|not replicated|not timings/i],
-    ["../../src/app/research/ddpm/DDPMPaper.tsx", "../../src/app/research/ddpm/page.tsx", "DDPMPaper", /2005\.11401/, /alphaBarAt/, /No denoising network|cannot|not computed/i],
+    ["../../src/app/research/ddpm/DDPMPaper.tsx", "../../src/app/research/ddpm/page.tsx", "DDPMPaper", /2006\.11239/, /alphaBarAt/, /No denoising network|cannot|not computed/i],
     ["../../src/app/research/dpo/DPOPaper.tsx", "../../src/app/research/dpo/page.tsx", "DPOPaper", /2305\.18290/, /dpoLoss/, /No policy is trained|not training/i],
     ["../../src/app/research/moe/MoEPaper.tsx", "../../src/app/research/moe/page.tsx", "MoEPaper", /2101\.03961/, /loadBalancingLoss/, /No expert|not computed/i],
     ["../../src/app/research/flow-matching/FlowMatchingPaper.tsx", "../../src/app/research/flow-matching/page.tsx", "FlowMatchingPaper", /2210\.02747/, /conditionalPath/, /No velocity network is trained/i],

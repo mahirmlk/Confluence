@@ -31,8 +31,8 @@ test("uploaded multiclass SHAP is wired validator -> worker -> client -> page (k
   assert.match(client, /source_sha256/u);
   assert.match(client, /background_size/u);
 
-  const page = read("frontend/src/app/app/page.tsx");
-  assert.match(page, /Multiclass SHAP \(CSV\)/u);
+  const page = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
+  assert.match(page, /Multiclass SHAP attributions \(CSV\)/u);
   assert.match(page, /MulticlassShapleyPanel/u);
   assert.match(page, /fetchLocalUploadedMulticlassShapley/u);
   assert.match(page, /training-only scaling inside the pipeline/u);

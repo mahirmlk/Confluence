@@ -1,0 +1,33 @@
+.paperReading { background: #ede9df; color: #292925; }
+.paperReading > div { background: #ede9df; }
+.paperReading main { padding: 1px 18px 76px; background: #ede9df; }
+.paperReading main > div { width: min(100%, 1060px); max-width: none; margin: 32px auto 0; padding: clamp(24px, 4vw, 52px); border: 1px solid #c9c1b3; background: #f7f3e9; box-shadow: 13px 17px 0 rgb(64 56 47 / .09), 0 22px 42px rgb(47 39 32 / .09); }
+.paperReading main > div > header { position: relative; max-width: none; border-bottom: 2px solid #827a6c; padding: 4px 0 28px; }
+.paperReading main > div > header::before { position: absolute; right: 0; top: -52px; width: 28px; height: 74px; background: #cc765e; clip-path: polygon(0 0,100% 0,100% 100%,50% 79%,0 100%); content: ""; }
+.paperReading main > div > header > p:first-child { color: #8b4a3c; font: 700 .72rem/1.4 "Courier New", Courier, monospace; letter-spacing: .12em; }
+.paperReading main > div > header h1 { max-width: 900px; margin: 12px 0 0; color: #242521; font-family: Arial, "Helvetica Neue", sans-serif; font-size: clamp(2.45rem, 5vw, 4.7rem); font-weight: 500; letter-spacing: -.065em; line-height: 1.03; text-wrap: balance; }
+.paperReading main > div > header p { max-width: 72ch; color: #58544e; }
+.paperReading main > div > section { margin-top: 0; border-bottom: 1px solid #c9c1b3; padding: 32px 0; color: #4c4943; font-size: .94rem; line-height: 1.7; }
+.paperReading main > div > section h2 { margin: 0 0 14px; color: #292925; font-family: Georgia, "Iowan Old Style", serif; font-size: clamp(1.5rem, 2.2vw, 2rem); font-weight: 400; letter-spacing: -.035em; line-height: 1.15; }
+.paperReading main > div > section h3 { color: #292925; }
+.paperReading main > div > section p { max-width: 80ch; }
+.paperReading main > div > section[aria-labelledby="demo-heading"], .paperReading main > div > section[aria-labelledby="challenge-heading"] { margin: 26px 0; border: 1px solid #aeb7a1; border-radius: 0; padding: clamp(20px, 3vw, 32px); background: #e6e9db; }
+.paperReading main > div > section[aria-labelledby="challenge-heading"] { border-color: #c5b7bb; background: #ede7e9; }
+.paperReading main > div > section[aria-labelledby="demo-heading"] h2, .paperReading main > div > section[aria-labelledby="challenge-heading"] h2 { margin-bottom: 6px; }
+.paperReading main :is(input[type="text"], select) { border-color: #aaa396; border-radius: 2px; background: #fffcf5; color: #292925; }
+.paperReading main input[type="range"] { accent-color: #a44f3c; }
+.paperReading main button { border-radius: 2px; }
+.paperReading main button:hover { filter: brightness(.96); }
+.paperReading main :is(button, a, input, select, summary):focus-visible { outline: 2px solid #a44f3c; outline-offset: 3px; }
+.paperReading main :is(table, svg) { color: #292925; }
+.paperReading main table { background: #fffcf5; }
+.paperReading main table thead { background: #e9e4d9; }
+.paperReading main a { color: #874736; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.paperReading main a:hover { color: #5c3025; }
+.paperReading main [role="status"] { font-variant-numeric: tabular-nums; }
+@media (max-width: 680px) {
+  .paperReading main { padding: 1px 12px 44px; }
+  .paperReading main > div { margin-top: 16px; padding: 22px 18px; box-shadow: 6px 8px 0 rgb(64 56 47 / .08); }
+  .paperReading main > div > header::before { right: 4px; top: -22px; width: 19px; height: 46px; }
+  .paperReading main > div > section { padding: 24px 0; }
+}

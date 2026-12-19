@@ -101,26 +101,34 @@
 
 /* Printed research notes. */
 .papers { background: #302c29; color: #eee9df; }
-.paperLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 0.9fr); align-items: center; gap: clamp(55px, 8vw, 130px); }
+.paperLayout { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(350px, 1fr); align-items: center; gap: clamp(45px, 7vw, 110px); }
 .papers .sectionCopy > p:not(.kicker) { color: #d6cec3; }
-.paperList { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; margin-top: 35px; }
-.paperList button { display: flex; justify-content: space-between; gap: 8px; border: 0; border-bottom: 1px solid #77706a; padding: 12px 2px; background: transparent; color: #eee9df; font-size: 0.8rem; text-align: left; cursor: pointer; }
-.paperList button span { opacity: 0.45; }
-.paperList button[aria-pressed="true"] { color: #f1c5a2; font-weight: 700; }
-.paperList button:hover { color: #f1c5a2; }
-.paperStack { position: relative; min-height: 580px; padding: 28px 14px; }
+.paperList { display: grid; grid-template-columns: 1fr; margin-top: 32px; border-top: 1px solid #77706a; }
+.paperList button { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) 2.5rem; align-items: start; gap: 12px; border: 0; border-bottom: 1px solid #77706a; padding: 11px 5px; background: transparent; color: #eee9df; font-size: 0.85rem; text-align: left; cursor: pointer; transition: padding .18s, background .18s; }
+.paperList button:hover, .paperList button[aria-pressed="true"] { padding-left: 13px; background: rgb(255 255 255 / 0.08); }
+.paperList button[aria-pressed="true"] { color: #f1c5a2; }
+.paperListNumber, .paperListYear { opacity: .6; font: 0.68rem/1.8 "Courier New", Courier, monospace; }
+.paperListYear { text-align: right; }
+.paperListTitle { display: grid; gap: 2px; font-weight: 600; }
+.paperListTitle small { opacity: .64; font-size: .7rem; font-weight: 400; }
+.paperStack { position: relative; min-height: 700px; padding: 28px 14px; }
 .paperBack, .paperMiddle, .paperFront { position: absolute; inset: 28px 14px; border: 1px solid #c6c0b4; background: #f7f3e9; }
 .paperBack { transform: rotate(-10deg) translate(-12px, 7px); background: #d6d8bd; }
 .paperMiddle { transform: rotate(6deg) translate(14px, 0); background: #e5dfce; }
-.paperFront { display: flex; flex-direction: column; align-items: flex-start; padding: clamp(27px, 4vw, 53px); transform: rotate(-2deg); color: #292925; box-shadow: 4px 11px 28px rgb(0 0 0 / 0.22); }
+.paperFront { display: flex; flex-direction: column; align-items: flex-start; padding: clamp(25px, 3vw, 44px); transform: rotate(-2deg); color: #292925; box-shadow: 4px 11px 28px rgb(0 0 0 / 0.22); }
 .paperFront > p:first-of-type { font-family: "Courier New", Courier, monospace; font-size: 0.65rem; letter-spacing: 0.15em; }
-.paperFront h3 { max-width: 370px; margin-top: 75px; font-family: Georgia, serif; font-size: clamp(2.3rem, 3.7vw, 4rem); font-weight: 400; letter-spacing: -0.06em; line-height: 1.05; }
-.paperRule { width: 100%; height: 2px; margin: 22px 0; background: #aea79c; }
+.paperByline { margin-top: 24px; color: #6f685e; font: .66rem/1.4 "Courier New", Courier, monospace; text-transform: uppercase; letter-spacing: .07em; }
+.paperFront h3 { max-width: 410px; margin-top: 12px; font-family: Georgia, serif; font-size: clamp(2.2rem, 3.3vw, 3.7rem); font-weight: 400; letter-spacing: -0.06em; line-height: 1.05; }
+.paperRule { width: 100%; height: 1px; margin: 20px 0; background: #aea79c; }
 .paperConcept { display: inline-block; background: linear-gradient(transparent 40%, #ebd887 40% 88%, transparent 88%); font-size: 1.02rem; font-weight: 700; }
-.paperBody { max-width: 310px; margin-top: 20px; line-height: 1.55; }
-.paperFront a { display: inline-flex; gap: 12px; margin-top: auto; border-bottom: 1px solid currentColor; padding: 35px 0 6px; font-size: 0.87rem; font-weight: 700; }
+.paperQuestion { max-width: 360px; margin-top: 16px; font-size: 1.05rem; line-height: 1.35; }
+.paperNotes { display: grid; gap: 12px; width: 100%; margin-top: 22px; }
+.paperNotes div { display: grid; grid-template-columns: 90px 1fr; gap: 12px; border-top: 1px solid #d8d1c3; padding-top: 10px; }
+.paperNotes dt { color: #8a4b3d; font: 700 .64rem/1.5 "Courier New", Courier, monospace; text-transform: uppercase; }
+.paperNotes dd { color: #47443f; font-size: .8rem; line-height: 1.4; }
+.paperEquation { margin-top: 20px; color: #6b6257; font: .84rem/1.4 "Courier New", Courier, monospace; }
+.paperFront a { display: inline-flex; gap: 12px; margin-top: auto; border-bottom: 1px solid currentColor; padding: 26px 0 6px; font-size: 0.87rem; font-weight: 700; }
 .paperBookmark { position: absolute; top: -15px; right: 46px; width: 38px; height: 82px; background: #cc765e; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); }
-.paperMargin { position: absolute; right: 18px; bottom: 110px; color: #a05046; font-family: "Segoe Print", cursive; font-size: 0.8rem; transform: rotate(-8deg); }
 
 /* Open notebook with two honest experiment prompts. */
 .notebook { background: #f3e6b7; color: #342f25; }
@@ -218,10 +226,15 @@
   .inspectionLens { display: none; }
   .inspectionNote { padding: 26px; }
   .paperList { grid-template-columns: 1fr; }
-  .paperStack { min-height: 490px; }
-  .paperFront { padding: 29px; }
-  .paperFront h3 { margin-top: 55px; font-size: 2.7rem; }
-  .paperMargin { display: none; }
+  .paperStack { display: grid; min-height: 0; padding: 16px 4px; }
+  .paperBack, .paperMiddle, .paperFront { position: relative; grid-area: 1 / 1; inset: auto; }
+  .paperBack { transform: rotate(-4deg) translate(-4px, 4px); }
+  .paperMiddle { transform: rotate(3deg) translate(5px, 0); }
+  .paperFront { padding: 24px 20px; transform: rotate(-1deg); }
+  .paperFront h3 { margin-top: 12px; font-size: clamp(2rem, 8vw, 2.75rem); }
+  .paperFront a { margin-top: 14px; padding-top: 10px; }
+  .paperBookmark { right: 28px; width: 25px; height: 58px; }
+  .paperNotes div { grid-template-columns: 1fr; gap: 2px; }
   .openNotebook { min-height: 360px; }
   .notebookPage { padding: 17px 13px; }
   .notebookPage h3 { font-size: 0.88rem; }

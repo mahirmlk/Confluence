@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useEffect, useCallback } from "react";
+import { getLabTheme, isDarkMode, labClassInk, labShapeForClass, traceLabMarker } from "@confluence/visualization/lab-theme";
 
 interface DimReductionCanvasProps {
   embedding: number[][];
@@ -10,7 +11,8 @@ interface DimReductionCanvasProps {
   info?: Record<string, unknown> & { class_names?: string[] };
 }
 
-const CLASS_COLORS = ["#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed", "#ec4899", "#06b6d4"];
+// Colour source (true class or cluster) uses the semantic lab palette with
+// shape-encoded markers; the method name and variance stay in the labels.
 
 const PAD_LEFT = 60;
 const PAD_BOTTOM = 40;
@@ -24,6 +26,8 @@ export function DimReductionCanvas({
   height,
   info,
 }: DimReductionCanvasProps) {
+  const dark = isDarkMode();
+  const theme = getLabTheme(dark);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const plotW = width - PAD_LEFT - PAD_RIGHT;
   const plotH = height - PAD_TOP - PAD_BOTTOM;
@@ -43,42 +47,39 @@ export function DimReductionCanvas({
     // Background
     const itemHeight = 16;
     const legendHeight = uniqueLabels.length * itemHeight + 22;
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.strokeStyle = "#e5e7eb";
+    ctx.fillStyle = theme.panel;
+    ctx.globalAlpha = 0.94;
+    ctx.strokeStyle = theme.rule;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(legendX - 6, legendY - 4, 124, legendHeight, 4);
     ctx.fill();
     ctx.stroke();
+    ctx.globalAlpha = 1;
 
     ctx.font = "bold 10px sans-serif";
-    ctx.fillStyle = "#1f2937";
+    ctx.fillStyle = theme.text;
     ctx.textAlign = "left";
     ctx.fillText("Classes", legendX, legendY + 8);
     legendY += 22;
 
     ctx.font = "10px sans-serif";
     uniqueLabels.forEach((label) => {
-      const color = CLASS_COLORS[label % CLASS_COLORS.length];
       const name = classNamesList[label] ?? `Class ${label}`;
-
-      ctx.beginPath();
-      ctx.arc(legendX + 6, legendY - 3, 4, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.85;
+      traceLabMarker(ctx, labShapeForClass(label), legendX + 6, legendY - 3, 4.5);
+      ctx.fillStyle = labClassInk(label, dark);
       ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.strokeStyle = theme.plot;
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.fillStyle = "#1f2937";
+      ctx.fillStyle = theme.text;
       ctx.fillText(name, legendX + 16, legendY);
       legendY += itemHeight;
     });
 
     ctx.restore();
-  }, [points, plotW, info]);
+  }, [points, plotW, info, theme, dark]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -87,11 +88,17 @@ export function DimReductionCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
     // Background
-    ctx.fillStyle = "#f9fafb";
-    ctx.fillRect(PAD_LEFT, PAD_TOP, plotW, plotH);
+    ctx.fillStyle = theme.plot;
+    ctx.fillRect(0, 0, width, height);
 
     const xs = embedding.map((p) => p[0]);
     const ys = embedding.map((p) => p[1]);
@@ -101,41 +108,48 @@ export function DimReductionCanvas({
     const yMax = Math.max(...ys);
     const xRange = xMax - xMin || 1;
     const yRange = yMax - yMin || 1;
+    // Uniform letterbox so embedding distances keep one scale on both axes.
+    const fitScale = Math.min(plotW / xRange, plotH / yRange);
+    const destW = xRange * fitScale;
+    const destH = yRange * fitScale;
+    const destX = PAD_LEFT + Math.max(0, (plotW - destW) / 2);
+    const destY = PAD_TOP + Math.max(0, (plotH - destH) / 2);
+    const formatTick = (value: number) => Number.parseFloat(value.toPrecision(3)).toString();
 
-    // Axis lines
-    ctx.strokeStyle = "#9ca3af";
+    // Axis lines + numeric ticks in component units
+    ctx.strokeStyle = theme.rule;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(PAD_LEFT, PAD_TOP);
-    ctx.lineTo(PAD_LEFT, PAD_TOP + plotH);
-    ctx.lineTo(PAD_LEFT + plotW, PAD_TOP + plotH);
+    ctx.moveTo(destX, destY);
+    ctx.lineTo(destX, destY + destH);
+    ctx.lineTo(destX + destW, destY + destH);
     ctx.stroke();
+    ctx.font = "10px sans-serif";
+    ctx.fillStyle = theme.muted;
+    for (let i = 0; i <= 4; i += 1) {
+      const fraction = i / 4;
+      ctx.textAlign = "center";
+      ctx.fillText(formatTick(xMin + fraction * xRange), destX + fraction * destW, destY + destH + 16, 64);
+      ctx.textAlign = "right";
+      ctx.fillText(formatTick(yMin + fraction * yRange), destX - 6, destY + destH - fraction * destH + 3, 52);
+    }
 
-    // Points with improved visibility
+    // Points with improved visibility (observed class = shape + ink)
     embedding.forEach((point, i) => {
-      const px = PAD_LEFT + ((point[0] - xMin) / xRange) * plotW;
-      const py = PAD_TOP + plotH - ((point[1] - yMin) / yRange) * plotH;
+      const px = destX + ((point[0] - xMin) / xRange) * destW;
+      const py = destY + destH - ((point[1] - yMin) / yRange) * destH;
       const label = points?.y[i] ?? 0;
-      const color = CLASS_COLORS[label % CLASS_COLORS.length];
-
-      // White outline
-      ctx.beginPath();
-      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      traceLabMarker(ctx, labShapeForClass(label), px, py, 5);
+      ctx.fillStyle = labClassInk(label, dark);
       ctx.fill();
-
-      // Point fill
-      ctx.beginPath();
-      ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.85;
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      ctx.strokeStyle = theme.plot;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
     });
 
     // Axis labels
-    ctx.fillStyle = "#6b7280";
-    ctx.font = "11px monospace";
+    ctx.fillStyle = theme.muted;
+    ctx.font = "12px sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("Component 1", PAD_LEFT + plotW / 2, height - 6);
 
@@ -148,8 +162,8 @@ export function DimReductionCanvas({
     // Variance info
     if (info?.explained_variance) {
       const variance = info.explained_variance as number[];
-      ctx.fillStyle = "#374151";
-      ctx.font = "10px monospace";
+      ctx.fillStyle = theme.text;
+      ctx.font = "11px monospace";
       ctx.textAlign = "left";
       ctx.fillText(
         `Var: ${variance.map((v) => `${(v * 100).toFixed(1)}%`).join(", ")}`,
@@ -158,7 +172,7 @@ export function DimReductionCanvas({
     }
 
     drawLegend(ctx);
-  }, [embedding, points, width, height, info, plotW, plotH, drawLegend]);
+  }, [embedding, points, width, height, info, plotW, plotH, drawLegend, theme, dark]);
 
   return (
     <canvas

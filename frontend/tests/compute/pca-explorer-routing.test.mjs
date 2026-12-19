@@ -8,7 +8,7 @@ const [component, worker, engine, core, runtimeCache, app] = await Promise.all([
   readFile(new URL("../../../packages/compute-core/src/experiment-engine.ts", import.meta.url), "utf8"),
   readFile(new URL("../../../packages/ml-core/src/confluence_ml/algorithms/pca_explorer.py", import.meta.url), "utf8"),
   readFile(new URL("../../public/runtime-cache-sw.js", import.meta.url), "utf8"),
-  readFile(new URL("../../app/app/page.tsx", import.meta.url), "utf8"),
+  (async () => { const parts = await Promise.all([readFile(new URL("../../src/components/lab/ExperimentView.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/LabShell.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/CompareView.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/NotebookView.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/SetupFolder.tsx", import.meta.url), "utf8"), readFile(new URL("../../src/components/lab/LabSession.tsx", import.meta.url), "utf8")]); return parts.join(""); })(),
 ]);
 
 test("PCA Explorer uses a catalogued local command and retains the server route", () => {

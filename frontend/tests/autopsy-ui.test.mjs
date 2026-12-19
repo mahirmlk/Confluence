@@ -12,7 +12,7 @@ const clientPath = resolve(here, "../../packages/api-core/src/client.ts");
 test("existing training-error inspection remains available beside held-out review", async () => {
   const [explorer, app] = await Promise.all([
     readFile(explorerPath, "utf8"),
-    readFile(appPath, "utf8"),
+    ((async () => { const parts = await Promise.all([readFile(resolve(here, "../src/components/lab/ExperimentView.tsx"), "utf8"), readFile(resolve(here, "../src/components/lab/LabShell.tsx"), "utf8"), readFile(resolve(here, "../src/components/lab/CompareView.tsx"), "utf8"), readFile(resolve(here, "../src/components/lab/NotebookView.tsx"), "utf8"), readFile(resolve(here, "../src/components/lab/SetupFolder.tsx"), "utf8"), readFile(resolve(here, "../src/components/lab/LabSession.tsx"), "utf8")]); return parts.join(""); })()),
   ]);
 
   assert.match(explorer, /api\.post<WrongPredictionsResult>\("\/wrong-predictions"/u);

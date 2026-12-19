@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useEffect, useCallback } from "react";
+import { getLabTheme, isDarkMode, labClassInk, labFieldRgb, labShapeForClass, traceLabMarker } from "@confluence/visualization/lab-theme";
 
 interface VizMetadata {
   original_features: number;
@@ -22,10 +23,10 @@ interface ClusteringCanvasProps {
   vizMetadata?: VizMetadata | null;
 }
 
-const CLUSTER_COLORS = [
-  "#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed",
-  "#ec4899", "#06b6d4", "#f97316", "#84cc16", "#a855f7",
-];
+// Cluster fields come from the semantic lab extras (design §5); cluster
+// numbers are arbitrary, so IDs are matched before cross-fit linking.
+const clusterFieldRgb = (label: number, dark: boolean): [number, number, number] =>
+  label < 0 ? (dark ? [36, 38, 37] : [247, 243, 234]) : labFieldRgb(label, dark);
 
 const PAD_LEFT = 60;
 const PAD_BOTTOM = 40;
@@ -41,9 +42,22 @@ export function ClusteringCanvas({
   height,
   vizMetadata,
 }: ClusteringCanvasProps) {
+  const dark = isDarkMode();
+  const theme = getLabTheme(dark);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const plotW = width - PAD_LEFT - PAD_RIGHT;
   const plotH = height - PAD_TOP - PAD_BOTTOM;
+  // Uniform letterbox (shared with HeatmapCanvas) keeps cluster distances
+  // in data units; ticks below state the ranges.
+  const clusterXRange = gridBounds && gridBounds.x_max > gridBounds.x_min ? gridBounds.x_max - gridBounds.x_min : null;
+  const clusterYRange = gridBounds && gridBounds.y_max > gridBounds.y_min ? gridBounds.y_max - gridBounds.y_min : null;
+  const clusterScale = clusterXRange && clusterYRange && plotW > 0 && plotH > 0
+    ? Math.min(plotW / clusterXRange, plotH / clusterYRange)
+    : 1;
+  const destW = clusterXRange ? clusterXRange * clusterScale : Math.max(0, plotW);
+  const destH = clusterYRange ? clusterYRange * clusterScale : Math.max(0, plotH);
+  const destX = PAD_LEFT + Math.max(0, (plotW - destW) / 2);
+  const destY = PAD_TOP + Math.max(0, (plotH - destH) / 2);
 
   const drawAxisLabels = useCallback((ctx: CanvasRenderingContext2D) => {
     ctx.save();
@@ -52,8 +66,8 @@ export function ClusteringCanvas({
     if (vizMetadata?.pca_applied && vizMetadata.explained_variance_ratio) {
       xLabel = `PC1 (${(vizMetadata.explained_variance_ratio[0] * 100).toFixed(1)}%)`;
     }
-    ctx.font = "11px monospace";
-    ctx.fillStyle = "#6b7280";
+    ctx.font = "12px sans-serif";
+    ctx.fillStyle = theme.muted;
     ctx.textAlign = "center";
     ctx.fillText(xLabel, PAD_LEFT + plotW / 2, height - 6);
 
@@ -68,16 +82,29 @@ export function ClusteringCanvas({
     ctx.fillText(yLabel, 0, 0);
     ctx.restore();
 
-    ctx.strokeStyle = "#9ca3af";
+    ctx.strokeStyle = theme.rule;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(PAD_LEFT, PAD_TOP);
-    ctx.lineTo(PAD_LEFT, PAD_TOP + plotH);
-    ctx.lineTo(PAD_LEFT + plotW, PAD_TOP + plotH);
+    ctx.moveTo(destX, destY);
+    ctx.lineTo(destX, destY + destH);
+    ctx.lineTo(destX + destW, destY + destH);
     ctx.stroke();
 
+    if (gridBounds && destW > 0 && destH > 0) {
+      const formatTick = (value: number) => Number.parseFloat(value.toPrecision(3)).toString();
+      ctx.font = "10px sans-serif";
+      ctx.fillStyle = theme.muted;
+      for (let i = 0; i <= 4; i += 1) {
+        const fraction = i / 4;
+        ctx.textAlign = "center";
+        ctx.fillText(formatTick(gridBounds.x_min + fraction * (gridBounds.x_max - gridBounds.x_min)), destX + fraction * destW, destY + destH + 16, 64);
+        ctx.textAlign = "right";
+        ctx.fillText(formatTick(gridBounds.y_min + fraction * (gridBounds.y_max - gridBounds.y_min)), destX - 6, destY + destH - fraction * destH + 3, 52);
+      }
+    }
+
     ctx.restore();
-  }, [vizMetadata, plotW, plotH, height]);
+  }, [vizMetadata, plotW, plotH, height, theme, gridBounds, destX, destY, destW, destH]);
 
   const drawLegend = useCallback((ctx: CanvasRenderingContext2D) => {
     if (!sampleClusterLabels) return;
@@ -92,42 +119,52 @@ export function ClusteringCanvas({
     // Background
     const itemHeight = 16;
     const legendHeight = uniqueLabels.length * itemHeight + 22;
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.strokeStyle = "#e5e7eb";
+    ctx.fillStyle = theme.panel;
+    ctx.globalAlpha = 0.94;
+    ctx.strokeStyle = theme.rule;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(legendX - 6, legendY - 4, 124, legendHeight, 4);
     ctx.fill();
     ctx.stroke();
+    ctx.globalAlpha = 1;
 
     ctx.font = "bold 10px sans-serif";
-    ctx.fillStyle = "#1f2937";
+    ctx.fillStyle = theme.text;
     ctx.textAlign = "left";
     ctx.fillText("Clusters", legendX, legendY + 8);
     legendY += 22;
 
     ctx.font = "10px sans-serif";
     uniqueLabels.forEach((label) => {
-      const color = label < 0 ? "#6b7280" : CLUSTER_COLORS[label % CLUSTER_COLORS.length];
-      const name = label < 0 ? "Noise" : `Cluster ${label}`;
+      const name = label < 0 ? "Noise (×)" : `Cluster ${label}`;
 
-      ctx.beginPath();
-      ctx.arc(legendX + 6, legendY - 3, 4, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.85;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = "rgba(255,255,255,0.9)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      if (label < 0) {
+        // Noise points are crosses, distinct from every cluster marker.
+        ctx.strokeStyle = theme.muted;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(legendX + 2, legendY - 7);
+        ctx.lineTo(legendX + 10, legendY + 1);
+        ctx.moveTo(legendX + 10, legendY - 7);
+        ctx.lineTo(legendX + 2, legendY + 1);
+        ctx.stroke();
+      } else {
+        traceLabMarker(ctx, labShapeForClass(label), legendX + 6, legendY - 3, 4.5);
+        ctx.fillStyle = labClassInk(label, dark);
+        ctx.fill();
+        ctx.strokeStyle = theme.plot;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
 
-      ctx.fillStyle = "#1f2937";
+      ctx.fillStyle = theme.text;
       ctx.fillText(name, legendX + 16, legendY);
       legendY += itemHeight;
     });
 
     ctx.restore();
-  }, [sampleClusterLabels, plotW]);
+  }, [sampleClusterLabels, plotW, theme, dark]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -136,11 +173,17 @@ export function ClusteringCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
     // Draw background
-    ctx.fillStyle = "#f9fafb";
-    ctx.fillRect(PAD_LEFT, PAD_TOP, plotW, plotH);
+    ctx.fillStyle = theme.plot;
+    ctx.fillRect(PAD_LEFT, PAD_TOP, width, height);
 
     const rows = labelGrid.length;
     const cols = labelGrid[0].length;
@@ -150,22 +193,11 @@ export function ClusteringCanvas({
       for (let x = 0; x < cols; x++) {
         const label = labelGrid[rows - 1 - y][x];
         const idx = (y * cols + x) * 4;
-
-        if (label < 0) {
-          imageData.data[idx] = 249;
-          imageData.data[idx + 1] = 250;
-          imageData.data[idx + 2] = 251;
-          imageData.data[idx + 3] = 200;
-        } else {
-          const color = CLUSTER_COLORS[label % CLUSTER_COLORS.length];
-          const r = parseInt(color.slice(1, 3), 16);
-          const g = parseInt(color.slice(3, 5), 16);
-          const b = parseInt(color.slice(5, 7), 16);
-          imageData.data[idx] = r;
-          imageData.data[idx + 1] = g;
-          imageData.data[idx + 2] = b;
-          imageData.data[idx + 3] = 180;
-        }
+        const [r, g, b] = clusterFieldRgb(label, dark);
+        imageData.data[idx] = r;
+        imageData.data[idx + 1] = g;
+        imageData.data[idx + 2] = b;
+        imageData.data[idx + 3] = label < 0 ? 200 : 180;
       }
     }
 
@@ -176,7 +208,7 @@ export function ClusteringCanvas({
     offCtx.putImageData(imageData, 0, 0);
 
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(offscreen, PAD_LEFT, PAD_TOP, plotW, plotH);
+    ctx.drawImage(offscreen, destX, destY, destW, destH);
 
     // Draw points
     if (points && gridBounds) {
@@ -186,34 +218,35 @@ export function ClusteringCanvas({
       const yRange = y_max - y_min;
 
       X.forEach((point, i) => {
-        const px = PAD_LEFT + ((point[0] - x_min) / xRange) * plotW;
-        const py = PAD_TOP + plotH - ((point[1] - y_min) / yRange) * plotH;
+        const px = destX + ((point[0] - x_min) / xRange) * destW;
+        const py = destY + destH - ((point[1] - y_min) / yRange) * destH;
         const cluster = sampleClusterLabels?.[i];
         // Old saved responses without fitted labels stay neutral instead of
         // implying that source ground-truth labels are predicted clusters.
-        const color = cluster === undefined || cluster < 0
-          ? "#6b7280"
-          : CLUSTER_COLORS[cluster % CLUSTER_COLORS.length] || "#888";
-
-        // White outline
-        ctx.beginPath();
-        ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        // Noise (label -1) draws as a cross; assigned points use lab shapes.
+        if (cluster === undefined || cluster < 0) {
+          ctx.strokeStyle = theme.muted;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(px - 4, py - 4);
+          ctx.lineTo(px + 4, py + 4);
+          ctx.moveTo(px + 4, py - 4);
+          ctx.lineTo(px - 4, py + 4);
+          ctx.stroke();
+          return;
+        }
+        traceLabMarker(ctx, labShapeForClass(cluster), px, py, 5);
+        ctx.fillStyle = labClassInk(cluster, dark);
         ctx.fill();
-
-        // Point fill
-        ctx.beginPath();
-        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.85;
-        ctx.fill();
-        ctx.globalAlpha = 1;
+        ctx.strokeStyle = theme.plot;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
       });
     }
 
     drawAxisLabels(ctx);
     drawLegend(ctx);
-  }, [labelGrid, points, sampleClusterLabels, gridBounds, width, height, plotW, plotH, drawAxisLabels, drawLegend]);
+  }, [labelGrid, points, sampleClusterLabels, gridBounds, width, height, destX, destY, destW, destH, drawAxisLabels, drawLegend, theme, dark]);
 
   return (
     <canvas

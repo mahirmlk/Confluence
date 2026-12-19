@@ -3,11 +3,15 @@
 import React from "react";
 import type { ModelAutopsyResponse } from "@confluence/api-core/client";
 
-export function LocalHeldoutMetrics({ result, classNames, dataDescription, preprocessingNote }: {
+export function LocalHeldoutMetrics({ result, classNames, dataDescription, preprocessingNote, onSelectSample }: {
   result: ModelAutopsyResponse;
   classNames?: readonly string[];
   dataDescription?: string;
   preprocessingNote?: string;
+  /** Confusion-cell drill-down (§5): receives a held-out case identity. The
+   * host selects the plotted row only when identities line up; cells without
+   * a returned case stay plain counts with no drill-down. */
+  onSelectSample?: (sampleId: number, expectedClass: number, predictedClass: number) => void;
 }) {
   const { metrics } = result;
   const className = (code: number) => classNames?.[code]
@@ -36,7 +40,27 @@ export function LocalHeldoutMetrics({ result, classNames, dataDescription, prepr
           <thead><tr><th className="px-2 py-1 text-left">True \ Predicted</th>{classes.map((label) => <th key={label} className="px-2 py-1 text-right">{label}</th>)}</tr></thead>
           <tbody>{metrics.confusion_matrix.map((row, index) => <tr key={classes[index]}>
             <th scope="row" className="px-2 py-1 text-left font-medium">{classes[index]}</th>
-            {row.map((count, column) => <td key={classes[column]} className="px-2 py-1 text-right font-mono">{count}</td>)}
+            {row.map((count, column) => {
+              const expected = metrics.per_class[index]?.class_label ?? index;
+              const predicted = metrics.per_class[column]?.class_label ?? column;
+              const matchingCase = onSelectSample
+                ? result.cases.find((entry) => entry.expected_class === expected && entry.predicted_class === predicted)
+                : undefined;
+              return (
+                <td key={classes[column]} className="px-2 py-1 text-right font-mono">
+                  {matchingCase ? (
+                    <button
+                      type="button"
+                      className="min-h-11 min-w-11 rounded px-1 font-mono underline decoration-dotted underline-offset-2 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={`Inspect held-out row ${matchingCase.sample_id + 1}: ${className(expected)} predicted as ${className(predicted)}`}
+                      onClick={() => onSelectSample?.(matchingCase.sample_id, expected, predicted)}
+                    >
+                      {count}
+                    </button>
+                  ) : count}
+                </td>
+              );
+            })}
           </tr>)}</tbody>
         </table>
       </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useCallback, useState, useEffect } from "react";
+import { getLabTheme, isDarkMode, labClassInk, labShapeForClass, traceLabMarker } from "@confluence/visualization/lab-theme";
 
 interface Point {
   x: number;
@@ -17,8 +18,11 @@ interface PointEditorProps {
   gridBounds?: { x_min: number; x_max: number; y_min: number; y_max: number };
 }
 
-const CLASS_COLORS = ["#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed"];
-
+/**
+ * Draw-points editor (ML_LAB_DESIGN §4 Create): click/tap to place, Undo,
+ * Clear with recovery, class selection, and keyboard-accessible numeric
+ * coordinate entry. Markers use the semantic lab shapes/inks.
+ */
 export function PointEditor({
   width,
   height,
@@ -30,6 +34,26 @@ export function PointEditor({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [activeClass, setActiveClass] = useState(0);
   const [eraseMode, setEraseMode] = useState(false);
+  const [entryX, setEntryX] = useState("");
+  const [entryY, setEntryY] = useState("");
+  const [entryError, setEntryError] = useState("");
+  const [canUndo, setCanUndo] = useState(false);
+  const historyRef = useRef<Point[][]>([]);
+  const dark = isDarkMode();
+  const theme = getLabTheme(dark);
+
+  const commitPoints = useCallback((next: Point[]) => {
+    historyRef.current = [...historyRef.current.slice(-49), points];
+    setCanUndo(true);
+    onPointsChange(next);
+  }, [points, onPointsChange]);
+
+  const undoPoints = useCallback(() => {
+    const previous = historyRef.current.pop();
+    if (!previous) return;
+    setCanUndo(historyRef.current.length > 0);
+    onPointsChange(previous);
+  }, [onPointsChange]);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -39,10 +63,10 @@ export function PointEditor({
 
     ctx.clearRect(0, 0, width, height);
 
-    ctx.fillStyle = "rgba(0,0,0,0.02)";
+    ctx.fillStyle = theme.plot;
     ctx.fillRect(0, 0, width, height);
 
-    ctx.strokeStyle = "rgba(128,128,128,0.15)";
+    ctx.strokeStyle = theme.rule;
     ctx.lineWidth = 0.5;
     const gridSize = 20;
     for (let x = 0; x <= width; x += gridSize) {
@@ -65,17 +89,14 @@ export function PointEditor({
     points.forEach((pt) => {
       const px = ((pt.x - x_min) / xRange) * width;
       const py = height - ((pt.y - y_min) / yRange) * height;
-      const color = CLASS_COLORS[pt.label % CLASS_COLORS.length];
-
-      ctx.beginPath();
-      ctx.arc(px, py, 5, 0, Math.PI * 2);
-      ctx.fillStyle = color;
+      traceLabMarker(ctx, labShapeForClass(pt.label), px, py, 5);
+      ctx.fillStyle = labClassInk(pt.label, dark);
       ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,0.9)";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = theme.plot;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
     });
-  }, [width, height, points, gridBounds]);
+  }, [width, height, points, gridBounds, theme, dark]);
 
   useEffect(() => { draw(); }, [draw]);
 
@@ -90,7 +111,6 @@ export function PointEditor({
     const xRange = x_max - x_min;
     const yRange = y_max - y_min;
 
-    // Map via bounding rect so CSS scaling stays correct on mobile
     const dataX = (px / rect.width) * xRange + x_min;
     const dataY = ((rect.height - py) / rect.height) * yRange + y_min;
 
@@ -101,11 +121,11 @@ export function PointEditor({
         if (dist < threshold && (!best || dist < best.dist)) return { idx, dist };
         return best;
       }, null);
-      if (closest) onPointsChange(points.filter((_, i) => i !== closest.idx));
+      if (closest) commitPoints(points.filter((_, i) => i !== closest.idx));
     } else {
-      onPointsChange([...points, { x: dataX, y: dataY, label: activeClass }]);
+      commitPoints([...points, { x: dataX, y: dataY, label: activeClass }]);
     }
-  }, [points, activeClass, gridBounds, onPointsChange]);
+  }, [points, activeClass, gridBounds, commitPoints]);
 
   const handleClick = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -129,11 +149,11 @@ export function PointEditor({
         if (dist < threshold && (!best || dist < best.dist)) return { idx, dist };
         return best;
       }, null);
-      if (closest) onPointsChange(points.filter((_, i) => i !== closest.idx));
+      if (closest) commitPoints(points.filter((_, i) => i !== closest.idx));
     } else {
-      onPointsChange([...points, { x: dataX, y: dataY, label: activeClass }]);
+      commitPoints([...points, { x: dataX, y: dataY, label: activeClass }]);
     }
-  }, [points, activeClass, gridBounds, width, height, onPointsChange, eraseMode]);
+  }, [points, activeClass, gridBounds, width, height, commitPoints, eraseMode]);
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -155,44 +175,111 @@ export function PointEditor({
       if (dist < threshold && (!best || dist < best.dist)) return { idx, dist };
       return best;
     }, null);
-    if (closest) onPointsChange(points.filter((_, i) => i !== closest.idx));
-  }, [points, gridBounds, width, height, onPointsChange]);
+    if (closest) commitPoints(points.filter((_, i) => i !== closest.idx));
+  }, [points, gridBounds, width, height, commitPoints]);
+
+  const addTypedPoint = () => {
+    const x = Number.parseFloat(entryX);
+    const y = Number.parseFloat(entryY);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      setEntryError("Enter both coordinates as numbers, for example x = 1.5, y = −2.");
+      return;
+    }
+    const { x_min, x_max, y_min, y_max } = gridBounds;
+    if (x < x_min || x > x_max || y < y_min || y > y_max) {
+      setEntryError(`Coordinates must stay within x ${x_min}…${x_max}, y ${y_min}…${y_max} for this editor.`);
+      return;
+    }
+    setEntryError("");
+    commitPoints([...points, { x, y, label: activeClass }]);
+    setEntryX("");
+    setEntryY("");
+  };
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-3">
-        <span className="text-xs font-medium text-foreground">Class:</span>
-        <div className="flex gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-foreground" id="point-editor-class-label">Class:</span>
+        <div className="flex gap-1" role="group" aria-labelledby="point-editor-class-label">
           {Array.from({ length: nClasses }, (_, i) => (
             <button
               key={i}
+              type="button"
               onClick={() => { setActiveClass(i); setEraseMode(false); }}
-              className={`w-6 h-6 max-md:w-8 max-md:h-8 rounded-full border-2 transition-[transform,border-color] duration-150 motion-reduce:transition-none ${
+              aria-pressed={activeClass === i && !eraseMode}
+              aria-label={`Place class ${i} points`}
+              className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border-2 text-sm transition-[transform,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 activeClass === i && !eraseMode ? "border-foreground scale-110" : "border-transparent"
               }`}
-              style={{ backgroundColor: CLASS_COLORS[i % CLASS_COLORS.length] }}
-              aria-label={`Class ${i}`}
-            />
+              style={{ color: labClassInk(i, dark) }}
+            >
+              <span aria-hidden="true">{labShapeForClass(i) === "diamond" ? "◆" : labShapeForClass(i) === "circle" ? "●" : labShapeForClass(i) === "square" ? "■" : labShapeForClass(i) === "triangle" ? "▲" : "✕"}</span>
+            </button>
           ))}
         </div>
-        <span className="text-xs text-muted-foreground ml-auto">
+        <span className="ml-auto text-xs tabular-nums text-muted-foreground">
           {points.length} points
         </span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={undoPoints}
+          disabled={!canUndo}
+          className="min-h-11 rounded-md border border-border px-3 py-1.5 text-xs font-medium transition-colors duration-150 hover:bg-accent disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Undo
+        </button>
         {points.length > 0 && (
           <button
-            onClick={() => onPointsChange([])}
-            className="text-xs text-muted-foreground hover:text-destructive max-md:min-h-[44px] max-md:px-2"
+            type="button"
+            onClick={() => commitPoints([])}
+            className="min-h-11 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Clear
+            Clear (Undo restores)
           </button>
         )}
       </div>
-      {/* Mobile-only erase toggle — no right-click on touch devices */}
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          addTypedPoint();
+        }}
+      >
+        <label className="text-xs text-muted-foreground">
+          x
+          <input
+            type="number"
+            step="any"
+            value={entryX}
+            onChange={(event) => setEntryX(event.target.value)}
+            aria-label={`Point x coordinate, ${gridBounds.x_min} to ${gridBounds.x_max}`}
+            className="mt-1 block w-24 rounded-md border border-border bg-background px-2 py-2 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+        <label className="text-xs text-muted-foreground">
+          y
+          <input
+            type="number"
+            step="any"
+            value={entryY}
+            onChange={(event) => setEntryY(event.target.value)}
+            aria-label={`Point y coordinate, ${gridBounds.y_min} to ${gridBounds.y_max}`}
+            className="mt-1 block w-24 rounded-md border border-border bg-background px-2 py-2 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+        <button type="submit" className="min-h-11 rounded-md border border-border px-3 py-1.5 text-xs font-medium transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          Add point (class {activeClass})
+        </button>
+        {entryError && <p role="alert" className="w-full text-[11px] text-destructive">{entryError}</p>}
+      </form>
       <div className="md:hidden">
         <button
+          type="button"
           onClick={() => setEraseMode((v) => !v)}
           aria-pressed={eraseMode}
-          className={`w-full px-3 py-2 rounded-md border text-xs font-medium transition-colors min-h-[44px] ${
+          className={`w-full px-3 py-2 rounded-md border text-xs font-medium transition-colors duration-150 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             eraseMode ? "bg-primary text-primary-foreground border-primary" : "border-border text-foreground"
           }`}
         >
@@ -203,6 +290,8 @@ export function PointEditor({
         ref={canvasRef}
         width={width}
         height={height}
+        role="img"
+        aria-label={`Drawn points editor, ${points.length} points placed. Use the coordinate inputs for keyboard entry.`}
         className="rounded-lg border border-border cursor-crosshair max-w-full h-auto touch-none"
         onClick={handleClick}
         onContextMenu={handleContextMenu}
@@ -214,7 +303,7 @@ export function PointEditor({
         }}
       />
       <div className="text-[10px] text-muted-foreground text-center">
-        <span className="hidden md:inline">Left-click to add points, right-click to remove</span>
+        <span className="hidden md:inline">Left-click to add points, right-click to remove, Undo restores</span>
         <span className="md:hidden">Tap to add points{eraseMode ? " — tap a point to remove" : " — use Erase mode to remove"}</span>
       </div>
     </div>

@@ -2,6 +2,7 @@ export interface PalettePage {
   label: string;
   href: string;
   hint: string;
+  aliases?: readonly string[];
 }
 
 export const MAX_RESULTS: number;

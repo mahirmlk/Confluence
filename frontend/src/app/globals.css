@@ -164,6 +164,7 @@
   --color-card-foreground:    var(--card-foreground);
   --color-accent:             var(--accent);
   --color-accent-foreground:  var(--accent-foreground);
+  --color-accent-2:           var(--accent-2);
   --color-destructive:        var(--destructive);
   --color-ring:               var(--ring);
   --radius-sm:  calc(var(--radius) - 4px);
@@ -243,6 +244,106 @@ p {
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+/* ── ML lab scoped theme (ML_LAB_DESIGN §5/§7) ──
+   Resolved at the lab root only; the global neutral system is untouched so
+   other labs keep their chart language. Canvas renderers read the same
+   semantic values from @confluence/visualization/lab-theme. */
+.ml-lab {
+  --lab-page: #F4F6F5;
+  --lab-panel: #FFFFFF;
+  --lab-text: #182321;
+  --lab-muted: #52625E;
+  --lab-plot: #FFFFFF;
+  --lab-rule: #DDE5E1;
+  --lab-class-0: #31688E;
+  --lab-class-0-field: #E3ECF2;
+  --lab-class-1: #D9822B;
+  --lab-class-1-field: #FAEFE3;
+  --lab-boundary: #203A38;
+  --lab-focus: #176B5B;
+  --lab-folder: #356D9B;
+  --lab-error-accent: #B43F35;
+  --lab-notebook-accent: #E0F0EA;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 20px;
+  --space-2xl: 24px;
+  --space-3xl: 32px;
+  --space-4xl: 40px;
+  --space-5xl: 48px;
+  --space-6xl: 64px;
+  --background: #F4F6F5;
+  --surface: #FFFFFF;
+  --surface-2: #EDF2F0;
+  --surface-elevated: #FFFFFF;
+  --foreground: #182321;
+  --foreground-soft: #2A3A36;
+  --primary: #176B5B;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EDF2F0;
+  --secondary-foreground: #182321;
+  --border: #DDE5E1;
+  --border-strong: #C6D3CD;
+  --muted-foreground: #52625E;
+  --muted-2: #62716E;
+  --card: #FFFFFF;
+  --card-foreground: #182321;
+  --accent: #E0F0EA;
+  --accent-foreground: #125347;
+  --accent-2: #2E7D8C;
+  --lab-accent-2: #2E7D8C;
+  --destructive: #B43F35;
+  --ring: #176B5B;
+  --radius: 10px;
+  --status-ok: #237451;
+  --selection-bg: #176B5B;
+  background: var(--lab-page);
+}
+
+.dark .ml-lab {
+  --lab-page: #161B1A;
+  --lab-panel: #1E2422;
+  --lab-text: #E9F0EC;
+  --lab-muted: #A9B8B2;
+  --lab-plot: #1B211F;
+  --lab-rule: #39433F;
+  --lab-class-0: #7FB3D9;
+  --lab-class-0-field: #223140;
+  --lab-class-1: #F0B26B;
+  --lab-class-1-field: #3D2C1C;
+  --lab-boundary: #E9F0EC;
+  --lab-focus: #7FD1B9;
+  --lab-folder: #7FB3D9;
+  --lab-error-accent: #F08A80;
+  --lab-notebook-accent: #243830;
+  --background: #161B1A;
+  --surface: #1E2422;
+  --surface-2: #242C29;
+  --surface-elevated: #1E2422;
+  --foreground: #E9F0EC;
+  --foreground-soft: #C4D2CB;
+  --primary: #3FA184;
+  --primary-foreground: #07120E;
+  --secondary: #242C29;
+  --secondary-foreground: #E9F0EC;
+  --border: #39433F;
+  --border-strong: #4C5A54;
+  --muted-foreground: #A9B8B2;
+  --muted-2: #7E8F89;
+  --card: #1E2422;
+  --card-foreground: #E9F0EC;
+  --accent: #243830;
+  --accent-foreground: #BFE8D6;
+  --accent-2: #6FB3C4;
+  --lab-accent-2: #6FB3C4;
+  --destructive: #F08A80;
+  --ring: #7FD1B9;
+  --status-ok: #6FC7AC;
+  --selection-bg: #3FA184;
 }
 
 /* ── Landing redesign system (design.md) ── */

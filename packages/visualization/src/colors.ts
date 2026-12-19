@@ -1,3 +1,5 @@
+import { labRegressionRgb } from "./lab-theme.ts";
+
 export const CLASS_COLOR_HEX = ["#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#06b6d4", "#8c564b", "#6b7280", "#78780e"] as const;
 
 export const CLASS_COLORS: [number, number, number][] = CLASS_COLOR_HEX.map((color) => [
@@ -12,10 +14,9 @@ export function resolveCssVarsInSvg(text: string): string {
   return text.replace(/var\(--[\w-]+\)/g, (match) => styles.getPropertyValue(match.slice(4, -1)).trim() || match);
 }
 
-export const regressionColormap = (value: number): [number, number, number] => {
-  const clamped = Math.max(0, Math.min(1, value));
-  const r = Math.round(68 + 187 * clamped);
-  const g = Math.round(1 + 207 * (clamped < 0.5 ? clamped * 2 : 1));
-  const b = Math.round(84 + 161 * (clamped < 0.5 ? 1 : (1 - clamped) * 2));
-  return [r, g, b];
-};
+export { getLabTheme, isDarkMode, labClassField, labClassInk, labClassRgb, labFieldRgb, labProbabilityRgb, labRegressionRgb, labShapeForClass, traceLabMarker, type LabTheme } from "./lab-theme.ts";
+
+/** Sequential ramp (low→high) shared with the ML lab theme so regression
+ * surfaces, legends and exports agree. Dark values brighten for dark plots;
+ * callers that know the theme should prefer `labRegressionRgb(value, dark)`. */
+export const regressionColormap = (value: number): [number, number, number] => labRegressionRgb(value, false);

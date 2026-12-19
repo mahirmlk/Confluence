@@ -152,7 +152,7 @@ test("local compute bounds are presented accessibly without implying a measured 
   assert.match(note, /aria-label="Local compute bounds"/u);
   assert.match(note, /Declared input and work limits/u);
   assert.match(note, /Device-specific run time and peak memory are not measured/u);
-  const app = await read("../../src/app/app/page.tsx");
+  const app = await ((await Promise.all([read("../../src/components/lab/ExperimentView.tsx"), read("../../src/components/lab/LabShell.tsx"), read("../../src/components/lab/CompareView.tsx"), read("../../src/components/lab/NotebookView.tsx"), read("../../src/components/lab/SetupFolder.tsx"), read("../../src/components/lab/LabSession.tsx")])).join(""));
   assert.match(app, /<ComputeEstimateNote estimate=\{localComputeEstimate\}/u);
   const coordinator = await read("../../../packages/compute-core/src/pyodide-run-coordinator.ts");
   assert.match(coordinator, /onEstimate\?\.\(estimate\)/u);

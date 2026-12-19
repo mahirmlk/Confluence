@@ -107,7 +107,7 @@ export function ModelAtlas() {
               <Link href="/algorithms">Clustering ↗</Link>
               <Link href="/algorithms">Dimensionality reduction ↗</Link>
             </div>
-            <Link className={styles.textLink} href="/app">Compare models <span aria-hidden="true">↗</span></Link>
+            <Link className={styles.textLink} href="/app?view=compare">Compare models <span aria-hidden="true">↗</span></Link>
           </div>
           <div className={styles.atlasObject}>
             <span className={styles.atlasTape} aria-hidden="true" />

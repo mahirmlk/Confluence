@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ModelAtlas } from "./ModelAtlas";
+import { PAPERS } from "@/components/paper-trail/papers";
 import styles from "./HomepageChapters.module.css";
 
 const cases = [
@@ -131,27 +132,41 @@ function Microscope() {
   );
 }
 
-const papers = [
-  { title: "Attention Is All You Need", concept: "Attention between tokens", note: "Follow the weights that let one token use context from another.", href: "/research/attention" },
-  { title: "Deep Residual Learning", concept: "Residual connections", note: "See how a shortcut changes the signal moving through a deep network.", href: "/research/resnet" },
-  { title: "LoRA: Low-Rank Adaptation", concept: "Low-rank updates", note: "Inspect the smaller update that adapts a larger weight matrix.", href: "/research/lora" },
-  { title: "FlashAttention", concept: "Tiled attention", note: "Trace how attention can be computed with less memory traffic.", href: "/research/flash-attention" },
-  { title: "Denoising Diffusion Models", concept: "Denoising steps", note: "Move between noise and a progressively clearer sample.", href: "/research/ddpm" },
-  { title: "Direct Preference Optimization", concept: "Preference pairs", note: "Compare preferred and rejected responses in the training objective.", href: "/research/dpo" },
-  { title: "Switch Transformers", concept: "Expert routing", note: "Watch tokens take different paths through a mixture of experts.", href: "/research/moe" },
-  { title: "Flow Matching", concept: "Transport paths", note: "See how a learned flow moves samples toward a target distribution.", href: "/research/flow-matching" },
-] as const;
-
 function PaperTrail() {
   const [selected, setSelected] = useState(0);
-  const paper = papers[selected];
+  const paper = PAPERS[selected];
   return (
     <section id="paper-trail" className={`${styles.section} ${styles.papers}`} aria-labelledby="papers-heading">
       <div className={`${styles.shell} ${styles.paperLayout}`}>
-        <div className={styles.sectionCopy}><p className={styles.kicker}>PAPER TRAIL</p><h2 id="papers-heading">From paper <em>to practice.</em></h2><p>Choose a paper to see the idea we can open up in the browser. Each reading page separates its live demonstration from the full research result.</p><div className={styles.paperList} aria-label="Research papers">{papers.map((item, index) => <button key={item.href} type="button" aria-pressed={selected === index} onClick={() => setSelected(index)}>{item.title}<span aria-hidden="true">↗</span></button>)}</div></div>
+        <div className={styles.sectionCopy}>
+          <p className={styles.kicker}>PAPER TRAIL / 08 READING FILES</p>
+          <h2 id="papers-heading">Read the paper.<br /><em>Test the idea.</em></h2>
+          <p>Each file starts with a research question and a small calculation you can change. Read the original paper alongside the demonstration; the two make different claims.</p>
+          <div className={styles.paperList} aria-label="Research papers">
+            {PAPERS.map((item, index) => <button key={item.href} type="button" aria-pressed={selected === index} onClick={() => setSelected(index)}>
+              <span className={styles.paperListNumber}>{String(index + 1).padStart(2, "0")}</span>
+              <span className={styles.paperListTitle}>{item.title}<small>{item.field}</small></span>
+              <span className={styles.paperListYear}>{item.year}</span>
+            </button>)}
+          </div>
+        </div>
         <div className={styles.paperStack}>
           <div className={styles.paperBack} aria-hidden="true" /><div className={styles.paperMiddle} aria-hidden="true" />
-          <article className={styles.paperFront}><span className={styles.paperBookmark} aria-hidden="true" /><p>CONFLUENCE / RESEARCH NOTES</p><h3>{paper.title}</h3><div className={styles.paperRule} /><p className={styles.paperConcept}>{paper.concept}</p><p className={styles.paperBody}>{paper.note}</p><span className={styles.paperMargin} aria-hidden="true">open this idea ↘</span><Link href={paper.href}>Read and experiment <span aria-hidden="true">↗</span></Link></article>
+          <article className={styles.paperFront} aria-live="polite">
+            <span className={styles.paperBookmark} aria-hidden="true" />
+            <p>CONFLUENCE / RESEARCH FILE {String(selected + 1).padStart(2, "0")}</p>
+            <div className={styles.paperByline}>{paper.authors} · {paper.year} · {paper.field}</div>
+            <h3>{paper.title}</h3>
+            <div className={styles.paperRule} />
+            <p className={styles.paperConcept}>{paper.concept}</p>
+            <p className={styles.paperQuestion}>{paper.question}</p>
+            <dl className={styles.paperNotes}>
+              <div><dt>In the browser</dt><dd>{paper.experiment}</dd></div>
+              <div><dt>Keep in mind</dt><dd>{paper.boundary}</dd></div>
+            </dl>
+            <p className={styles.paperEquation}>{paper.equation}</p>
+            <Link href={paper.href}>Open the reading file <span aria-hidden="true">↗</span></Link>
+          </article>
         </div>
       </div>
     </section>

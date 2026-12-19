@@ -84,11 +84,11 @@ export function ResNetPaper() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Interactive paper · PAPER-01</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 02 / 08 · computer vision</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Deep Residual Learning for Image Recognition</h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           Kaiming He et al. · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/1512.03385">arXiv:1512.03385</a> (2015).
-          This page teaches the paper&apos;s mechanism — residual shortcuts against the degradation problem — with a small computation you can drive yourself. No training and no benchmark replication is claimed; the limits section says exactly what is and is not shown.
+          A residual block adds its input to a learned branch. Change depth and the branch derivative below to see how that shortcut affects one gradient path. The paper studies trained convolutional networks; this scalar calculation isolates the shortcut&apos;s derivative.
         </p>
       </header>
 

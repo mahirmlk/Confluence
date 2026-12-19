@@ -9,7 +9,7 @@ const read = (path) => readFile(resolve(here, path), "utf8");
 
 test("prediction explanation is a bounded local Pyodide operation using shared Python", async () => {
   const [page, worker, validator, engine, core, registry] = await Promise.all([
-    read("../src/app/app/page.tsx"),
+    ((await Promise.all([read("../src/components/lab/ExperimentView.tsx"), read("../src/components/lab/LabShell.tsx"), read("../src/components/lab/CompareView.tsx"), read("../src/components/lab/NotebookView.tsx"), read("../src/components/lab/SetupFolder.tsx"), read("../src/components/lab/LabSession.tsx")])).join("")),
     read("../public/workers/ml-core.worker.js"),
     read("../../packages/module-registry/classical-ml-workspace-validator.cjs"),
     read("../../packages/compute-core/src/experiment-engine.ts"),

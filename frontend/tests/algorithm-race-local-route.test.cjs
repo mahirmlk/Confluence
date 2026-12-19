@@ -11,7 +11,7 @@ test("Algorithm Race shares its seeded holdout core and prefers bounded local Py
   const worker = read("frontend/public/workers/ml-core.worker.js");
   const validator = read("frontend/public/workers/classical-ml-workspace-validator.js");
   const component = read("frontend/src/components/compare/AlgorithmRace.tsx");
-  const app = read("frontend/src/app/app/page.tsx");
+  const app = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
 
   assert.match(core, /def iter_classification_race_from_data/u);
   assert.match(core, /test_size=0\.2, random_state=42, stratify=y/u);

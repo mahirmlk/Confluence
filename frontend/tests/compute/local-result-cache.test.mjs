@@ -5,7 +5,9 @@ import { LOCAL_RESULT_CACHE_LIMITS, LOCAL_RESULT_CACHE_REVISION, LocalResultCach
 
 const localClientSource = fs.readFileSync(new URL("../../../packages/compute-core/src/local-ml.ts", import.meta.url), "utf8");
 const workerSource = fs.readFileSync(new URL("../../public/workers/ml-core.worker.js", import.meta.url), "utf8");
-const appSource = fs.readFileSync(new URL("../../src/app/app/page.tsx", import.meta.url), "utf8");
+const appSource = ["ExperimentView", "LabShell", "CompareView", "NotebookView", "SetupFolder", "LabSession"]
+  .map((name) => fs.readFileSync(new URL(`../../src/components/lab/${name}.tsx`, import.meta.url), "utf8"))
+  .join("\n");
 
 test("content addresses canonicalize object key order and include the complete request and scope", async () => {
   const first = await localResultCacheKey({ algorithm: "pca", hyperparameters: { n_components: 2, whiten: 0 }, seed: 42 }, LOCAL_RESULT_CACHE_REVISION);

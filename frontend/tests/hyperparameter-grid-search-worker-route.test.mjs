@@ -15,7 +15,7 @@ test("hyperparameter grid search is a bounded local Pyodide command", async () =
     read("../../packages/ml-core/src/confluence_ml/algorithms/hyperparameter_search.py"),
     read("../../packages/compute-core/src/local-first-routing.ts"),
     read("../../packages/compute-core/src/local-ml.ts"),
-    read("../src/app/app/page.tsx"),
+    ((await Promise.all([read("../src/components/lab/ExperimentView.tsx"), read("../src/components/lab/LabShell.tsx"), read("../src/components/lab/CompareView.tsx"), read("../src/components/lab/NotebookView.tsx"), read("../src/components/lab/SetupFolder.tsx"), read("../src/components/lab/LabSession.tsx")])).join("")),
     read("../src/components/metrics/HyperparameterGridSearchPanel.tsx"),
   ]);
 

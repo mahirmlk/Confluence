@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useEffect } from "react";
+import { getLabTheme, isDarkMode, labClassInk } from "@confluence/visualization/lab-theme";
 
 interface OverlayCanvasProps {
   grid1: number[][];
@@ -26,6 +27,16 @@ export function OverlayCanvas({
     if (!canvas || !grid1.length || !grid2.length) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    const dark = isDarkMode();
+    const theme = getLabTheme(dark);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = theme.plot;
+    ctx.fillRect(0, 0, width, height);
 
     const rows = grid1.length;
     const cols = grid1[0].length;
@@ -47,10 +58,20 @@ export function OverlayCanvas({
           imageData.data[idx + 2] = gray;
           imageData.data[idx + 3] = 150;
         } else {
-          imageData.data[idx] = Math.round(59 + 196 * (1 - v1));
-          imageData.data[idx + 1] = 40;
-          imageData.data[idx + 2] = Math.round(59 + 196 * (1 - v2));
-          imageData.data[idx + 3] = 220;
+          // Lab inks: disagreement blends class-0 vs class-1 fields; the
+          // dashed/solid contours below keep the pair separable in greyscale.
+          const ink0 = labClassInk(0, dark);
+          const ink1 = labClassInk(1, dark);
+          const r0 = Number.parseInt(ink0.slice(1, 3), 16);
+          const g0 = Number.parseInt(ink0.slice(3, 5), 16);
+          const b0 = Number.parseInt(ink0.slice(5, 7), 16);
+          const r1 = Number.parseInt(ink1.slice(1, 3), 16);
+          const g1 = Number.parseInt(ink1.slice(3, 5), 16);
+          const b1 = Number.parseInt(ink1.slice(5, 7), 16);
+          imageData.data[idx] = Math.round(r0 * (1 - v1) + r1 * v1);
+          imageData.data[idx + 1] = Math.round(g0 * (1 - v1) + g1 * v1);
+          imageData.data[idx + 2] = Math.round(b0 * (1 - v2) + b1 * v2);
+          imageData.data[idx + 3] = 190;
         }
       }
     }
@@ -80,8 +101,8 @@ export function OverlayCanvas({
       ctx.setLineDash([]);
     };
 
-    drawContours(contourLines1, "rgba(37,99,235,0.8)", []);
-    drawContours(contourLines2, "rgba(220,38,38,0.8)", [4, 4]);
+    drawContours(contourLines1, labClassInk(0, dark), []);
+    drawContours(contourLines2, labClassInk(1, dark), [4, 4]);
 
   }, [grid1, grid2, contourLines1, contourLines2, width, height]);
 

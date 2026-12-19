@@ -7,7 +7,7 @@ const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(fileURLToPath(new URL(path, root)), "utf8");
 
 test("local decision paths use the shared Pyodide engine and validate measured output", () => {
-  const page = read("src/app/app/page.tsx");
+  const page = (read("src/components/lab/ExperimentView.tsx") + read("src/components/lab/LabShell.tsx") + read("src/components/lab/CompareView.tsx") + read("src/components/lab/NotebookView.tsx") + read("src/components/lab/SetupFolder.tsx") + read("src/components/lab/LabSession.tsx"));
   const worker = read("public/workers/ml-core.worker.js");
   const validator = read("../packages/module-registry/classical-ml-workspace-validator.cjs");
   const engine = read("../packages/compute-core/src/experiment-engine.ts");

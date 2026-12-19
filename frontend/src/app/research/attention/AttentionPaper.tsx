@@ -106,13 +106,13 @@ export function AttentionPaper() {
   return (
     <div className="mx-auto max-w-5xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header className="max-w-3xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Interactive research paper · attention mechanisms</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 01 / 08 · language models</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Attention Is All You Need</h1>
         <p className="mt-3 text-base leading-7 text-muted-foreground">
           Ashish Vaswani et al., 2017 · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noreferrer">arXiv:1706.03762</a>
         </p>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
-          The paper replaced recurrence and convolution with a single operation: let every position look at every other position, weight what it finds by relevance, and mix accordingly. This page explains that mechanism and lets you compute it live on a tiny, fixed-weight teaching transformer — the same fixture as the <Link href="/labs/transformer" className="underline underline-offset-4 hover:text-foreground">Transformer microscope lab</Link>. It is a conceptual demonstration at miniature scale, not a replication of the paper&apos;s training runs or benchmarks.
+          The Transformer uses attention to connect positions in a sequence. This file lets you inspect the query, key and value arithmetic in a small fixed-weight model shared with the <Link href="/labs/transformer" className="underline underline-offset-4 hover:text-foreground">Transformer microscope lab</Link>. The original paper studies a trained translation architecture; the local fixture makes one calculation visible.
         </p>
         <p className="mt-3 inline-flex rounded-full border border-emerald-700/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300">Live local computation · {MODEL_PROVENANCE}</p>
       </header>

@@ -39,9 +39,9 @@ test("multiclass PDP/ICE is wired kernel -> validator -> worker -> client -> pan
   assert.match(panel, /sum to 1 at every grid point/u);
   assert.match(panel, /unrealistic combinations/u);
 
-  const page = read("frontend/src/app/app/page.tsx");
+  const page = (read("frontend/src/components/lab/ExperimentView.tsx") + read("frontend/src/components/lab/LabShell.tsx") + read("frontend/src/components/lab/CompareView.tsx") + read("frontend/src/components/lab/NotebookView.tsx") + read("frontend/src/components/lab/SetupFolder.tsx") + read("frontend/src/components/lab/LabSession.tsx"));
   assert.match(page, /MulticlassPartialDependencePanel/u);
-  assert.match(page, /Multiclass PDP/u);
+  assert.match(page, /Multiclass partial dependence/u);
   assert.match(page, /isLocalMulticlassSyntheticClassificationDataset/u);
   assert.match(page, /fetchLocalMulticlassPartialDependence/u);
   assert.match(page, /multiclassPdpGenerationRef/u);
