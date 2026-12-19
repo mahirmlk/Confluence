@@ -30,7 +30,7 @@ FIXTURE = (
 
 def _load_fixture():
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    source_bytes = FIXTURE.with_suffix(".csv").read_bytes()
+    source_bytes = FIXTURE.with_suffix(".csv").read_bytes().replace(b"\r\n", b"\n")
     source_sha256 = hashlib.sha256(source_bytes).hexdigest()
     source_rows = list(csv.DictReader(io.StringIO(source_bytes.decode("utf-8"))))
     mapped_rows = [

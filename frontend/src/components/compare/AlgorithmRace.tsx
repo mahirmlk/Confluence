@@ -3,7 +3,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import { ALL_CLASSIFICATION_ALGORITHMS } from "./shared";
-import { WS_URL } from "@confluence/app-core/config";
 import type { LocalAlgorithmRaceRequest, LocalAlgorithmRaceResult } from "@confluence/compute-core/local-ml";
 import type { LocalAlgorithmRaceClassifier } from "@confluence/compute-core/local-classifier-capabilities";
 import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
@@ -57,7 +56,6 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
     executionMode: "live-local" | "recorded-replay";
     result: LocalAlgorithmRaceResult;
   } | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
   const localRequestRef = useRef<number | string | null>(null);
 
   const toggleAlgo = (algo: string) => {
@@ -66,42 +64,17 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
       : prev.length < 6 ? [...prev, algo] : prev);
   };
 
-  const startServerRace = useCallback(() => {
-    if (localRequestRef.current !== null) cancelLocalExperiment(localRequestRef.current);
-    localRequestRef.current = null;
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-    setResults({});
-    setArtifactContext(null);
-    setRunning(true);
-    setError(null);
-    setLocalMessage("Using the existing server race path.");
-    const ws = new WebSocket(`${WS_URL}/api/compare/race`);
-    wsRef.current = ws;
-    ws.onopen = () => ws.send(JSON.stringify({
-      algorithms: selected, dataset_name: datasetName, noise, n_samples: nSamples, resolution: 80,
-    }));
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === "algorithm_done") setResults((prev) => ({ ...prev, [data.algorithm]: data.result }));
-      else if (data.type === "race_complete") setRunning(false);
-      else if (data.type === "error") { setError(data.message); setRunning(false); }
-    };
-    ws.onerror = () => { setError("Connection failed"); setRunning(false); };
-    ws.onclose = () => setRunning(false);
-  }, [selected, datasetName, noise, nSamples, cancelLocalExperiment]);
-
   const startLocalRace = useCallback(async () => {
     const mlpSelected = selected.includes("mlp");
     if (!LOCAL_DATASETS.has(datasetName) || selected.length < 2 || selected.length > 6
       || selected.some((algorithm) => !LOCAL_ALGORITHMS.has(algorithm)) || nSamples < 20 || nSamples > 400) {
-      setError("Local Algorithm Race supports two to six bounded classifiers, nine seeded datasets and 20–400 rows. Unsupported inputs require the explicit server fallback.");
+      setError("Local Algorithm Race supports two to six bounded classifiers, nine seeded datasets and 20–400 rows. Choose a supported dataset, two to six classifiers and 20–400 rows.");
       return;
     }
     if (mlpSelected && nSamples > 250) {
-      setError("Local MLP Algorithm Race is limited to 250 rows and a 40×40 grid; the worker also enforces a combined fit and prediction budget. Choose fewer rows or use the explicit server fallback.");
+      setError("Local MLP Algorithm Race is limited to 250 rows and a 40×40 grid; the worker also enforces a combined fit and prediction budget. Choose fewer rows.");
       return;
     }
-    wsRef.current?.close();
     setResults({});
     setArtifactContext(null);
     setRunning(true);
@@ -160,9 +133,8 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
   };
 
   const startRace = useCallback(() => {
-    if (localFirstMode) void startLocalRace();
-    else startServerRace();
-  }, [localFirstMode, startLocalRace, startServerRace]);
+    void startLocalRace();
+  }, [startLocalRace]);
 
   const exportRun = useCallback(async () => {
     if (!artifactContext) return;
@@ -187,7 +159,6 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
   }, [artifactContext]);
 
   useEffect(() => () => {
-    wsRef.current?.close();
     if (localRequestRef.current !== null) cancelLocalExperiment(localRequestRef.current);
   }, [cancelLocalExperiment]);
 
@@ -209,7 +180,6 @@ export function AlgorithmRace({ datasetName, noise, nSamples, localFirstMode = f
           className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50">
           {running ? "Racing…" : "Start Race"}
         </button>
-        {localFirstMode && <button type="button" onClick={startServerRace} disabled={running} className="px-3 py-1.5 rounded-md border border-border text-xs">Use server fallback</button>}
         {artifactContext && <button type="button" onClick={() => void exportRun()} className="px-3 py-1.5 rounded-md border border-border text-xs">Export local run JSON</button>}
         {running && localRequestRef.current !== null && <button type="button" onClick={cancelLocalRace} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel local race</button>}
       </div>

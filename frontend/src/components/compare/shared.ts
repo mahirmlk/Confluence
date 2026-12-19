@@ -1,9 +1,7 @@
-import { compareHyperparameters as apiCompareHyperparameters, runBenchmark as apiRunBenchmark, type HyperparamComparisonResult as ApiHyperparamComparisonResult, type BenchmarkResult as ApiBenchmarkResult } from "@confluence/api-core/client";
+import type { HyperparamComparisonResult as ApiHyperparamComparisonResult, BenchmarkResult as ApiBenchmarkResult } from "@confluence/api-core/client";
 
 export type HyperparamComparisonResult = ApiHyperparamComparisonResult;
 export type BenchmarkResult = ApiBenchmarkResult;
-
-export { apiCompareHyperparameters as compareHyperparameters, apiRunBenchmark as runBenchmark };
 
 export const HYPERPARAM_PRESETS: Record<string, { name: string; values: number[] }> = {
   "decision-tree": { name: "max_depth", values: [2, 5, 10, 20] },

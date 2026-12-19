@@ -48,48 +48,26 @@ test("classification metrics explain cross-validation and keep unsupported local
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
   assert.match(metrics, /at most five folds; each prediction comes from a fold that did not train on that row/u);
   assert.match(metrics, /not an untouched final test set/u);
-  assert.match(page, /Local classification metrics support the nine seeded synthetic datasets and 13 bounded classifiers\. Select Run with server explicitly/u);
+  assert.match(page, /Local classification metrics support the nine seeded synthetic datasets and 13 bounded classifiers\. Reduce the settings or choose a supported preset\./u);
 });
 
-test("explicit FastAPI metrics paths clear stale output and expose generation-guarded status", () => {
+test("metrics paths are local-only and expose generation-guarded status", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
   const classHandler = page.slice(page.indexOf("const fetchClassMetrics = useCallback"), page.indexOf("const fetchRegMetrics = useCallback"));
-  const classLocal = classHandler.slice(classHandler.indexOf("if (localFirstMode && localFirstEligible"), classHandler.lastIndexOf("legacyMetricsControllerRef.current?.abort()"));
-  const classServer = classHandler.slice(classHandler.lastIndexOf("    const generation = ++localMetricsGenerationRef.current;"));
   const regressionHandler = page.slice(page.indexOf("const fetchRegMetrics = useCallback"), page.indexOf("const fetchClustMetrics = useCallback"));
-  const regressionLocal = regressionHandler.slice(regressionHandler.indexOf("if (localFirstMode && localFirstEligible"), regressionHandler.lastIndexOf("legacyMetricsControllerRef.current?.abort()"));
-  const regressionServer = regressionHandler.slice(regressionHandler.lastIndexOf("    const generation = ++localMetricsGenerationRef.current;"));
 
-  for (const [localBranch, serverBranch, route, setter] of [
-    [classLocal, classServer, "getClassificationMetrics", "setClassMetrics"],
-    [regressionLocal, regressionServer, "getRegressionMetrics", "setRegMetrics"],
-  ]) {
-    assert.match(localBranch, /catch \(error\)[\s\S]*?generation === localMetricsGenerationRef\.current[\s\S]*?setLocalMetricsError/u);
-    assert.match(localBranch, /finally[\s\S]*?if \(generation === localMetricsGenerationRef\.current\) setLocalMetricsLoading\(false\)/u);
-    assert.doesNotMatch(localBranch, /console\.error/u);
-    assert.match(serverBranch, new RegExp(`await ${route}\\(`, "u"));
-    assert.match(serverBranch, new RegExp(`${setter}\\(null\\)`, "u"));
-    assert.match(serverBranch, /setLocalMetricsLoading\(true\)/u);
-    assert.match(serverBranch, /setActivePanel\("metrics"\)/u);
-    assert.ok(serverBranch.indexOf(`${setter}(null)`) < serverBranch.indexOf(`await ${route}(`));
-    assert.ok(serverBranch.indexOf("setLocalMetricsLoading(true)") < serverBranch.indexOf(`await ${route}(`));
-    assert.ok(serverBranch.indexOf('setActivePanel("metrics")') < serverBranch.indexOf(`await ${route}(`));
-    assert.match(serverBranch, /if \(generation === localMetricsGenerationRef\.current\)\s*\{\s*\w+\(data\)/u);
-    assert.match(serverBranch, /finally[\s\S]*?if \(generation === localMetricsGenerationRef\.current\) setLocalMetricsLoading\(false\)/u);
-    assert.doesNotMatch(serverBranch, /console\.error/u);
+  for (const handler of [classHandler, regressionHandler]) {
+    assert.match(handler, /catch \(error\)[\s\S]*?generation === localMetricsGenerationRef\.current[\s\S]*?setLocalMetricsError/u);
+    assert.match(handler, /finally[\s\S]*?if \(generation === localMetricsGenerationRef\.current\) setLocalMetricsLoading\(false\)/u);
+    assert.doesNotMatch(handler, /console\.error/u);
+    assert.doesNotMatch(handler, /getClassificationMetrics\(|getRegressionMetrics\(/u);
   }
-  assert.match(classServer, /getClassificationMetrics\([\s\S]*?controller\.signal/u);
-  assert.match(regressionServer, /getRegressionMetrics\([\s\S]*?controller\.signal/u);
-  assert.match(classServer, /catch \(err\)[\s\S]*?!controller\.signal\.aborted/u);
-  assert.match(regressionServer, /catch \(err\)[\s\S]*?!controller\.signal\.aborted/u);
   assert.match(page, /Classification evaluation unavailable: \{localMetricsError\}/u);
-  assert.match(page, /Legacy FastAPI classification metrics (?:completed|failed)/u);
-  assert.match(page, /Legacy FastAPI regression metrics (?:completed|failed)/u);
+  assert.doesNotMatch(page, /Legacy FastAPI (?:classification|regression) metrics (?:completed|failed)/u);
 });
 
-test("remaining explicit FastAPI analysis paths surface failures instead of logging only", () => {
+test("remaining analysis paths are local-only and surface failures instead of logging only", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
-  const api = fs.readFileSync(path.join(__dirname, "../../packages/api-core/src/client.ts"), "utf8");
   const spans = [
     ["fetchCV", "fetchCoef"],
     ["fetchCoef", "fetchLC"],
@@ -99,31 +77,26 @@ test("remaining explicit FastAPI analysis paths surface failures instead of logg
     ["fetchDecisionPath", null],
   ];
 
-  assert.match(page, /const runLegacyAnalysis = useCallback[\s\S]*?setAnalysisProgress\(`Running the explicitly selected legacy FastAPI[\s\S]*?catch \(error\)[\s\S]*?setAnalysisError[\s\S]*?finally[\s\S]*?setAnalysisLoading\(false\)/u);
-  assert.match(page, /request: \(signal: AbortSignal\) => Promise<T>/u);
-  assert.match(page, /const value = await request\(controller\.signal\)/u);
-  assert.match(page, /legacyAnalysisControllerRef\.current\?\.abort\(\)/u);
-  for (const route of ["/api/classification/cross-validation", "/api/classification/coefficients", "/api/classification/learning-curve", "/api/regression/cross-validation", "/api/regression/learning-curve", "/api/classification/decision-path"]) {
-    assert.ok(api.includes(`"${route}", request, { signal }`), `${route} should accept cancellation`);
-  }
+  assert.doesNotMatch(page, /const runLegacyAnalysis = useCallback|explicitly selected legacy FastAPI/u);
+  assert.doesNotMatch(page, /fetchPrediction/u);
   for (const [start, end] of spans) {
     const startAt = page.indexOf(`const ${start} = useCallback`);
     const endAt = end ? page.indexOf(`const ${end} = useCallback`, startAt) : page.indexOf("  useEffect(() => {", startAt);
+    assert.ok(startAt > 0, `${start} handler should exist`);
     const handler = page.slice(startAt, endAt);
-    assert.match(handler, /runLegacyAnalysis\(/u, `${start} should use the visible legacy analysis contract`);
+    assert.doesNotMatch(handler, /runLegacyAnalysis\(/u, `${start} should not use a legacy server analysis contract`);
     assert.doesNotMatch(handler, /console\.error\(err\)/u, `${start} should not hide errors in the console`);
+    assert.doesNotMatch(handler, /\/api\/(?:classification|regression|clustering)\//u, `${start} should not call retired routes`);
   }
 });
 
-test("explicit server-backed runs report request failures in the workspace", () => {
+test("local-only runs report failures in the workspace without a server path", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/app/page.tsx"), "utf8");
-  const runHandler = page.slice(page.indexOf("const fetchPrediction = useCallback"), page.indexOf("const runLocalCsvPreview = useCallback"));
-  assert.match(runHandler, /setServerError\(""\)/u);
-  assert.match(runHandler, /else setServerError\(err instanceof Error/u);
-  assert.doesNotMatch(runHandler, /console\.error\(err\)/u);
-  assert.match(page, /The explicitly selected legacy server run failed: \{serverError\}/u);
-  assert.match(page, /Send custom points to legacy server API/u);
-  assert.match(page, /if \(!res\.ok\)[\s\S]*?invalid dataset reference[\s\S]*?setServerError/u);
+  assert.doesNotMatch(page, /const fetchPrediction = useCallback|startServerRun|Run with server/u);
+  assert.doesNotMatch(page, /The explicitly selected legacy server run failed/u);
+  assert.doesNotMatch(page, /Send custom points to legacy server API/u);
+  assert.match(page, /Local preview failed: \{localError\}/u);
+  assert.match(page, /Computed locally with scikit-learn/u);
 });
 
 test("restoring a saved configuration cancels all prior-config evaluation handles", () => {

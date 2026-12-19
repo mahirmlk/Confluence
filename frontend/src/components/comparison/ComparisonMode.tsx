@@ -7,15 +7,11 @@ import { ClusteringCanvas } from "@/components/canvas/ClusteringCanvas";
 import { DimReductionCanvas } from "@/components/canvas/DimReductionCanvas";
 import { OverlayCanvas } from "@/components/canvas/OverlayCanvas";
 import { InteractiveCanvas, type Transform } from "@/components/canvas/InteractiveCanvas";
-import {
-  predictClassification,
-  predictRegression,
-  predictClustering,
-  reduceDimensions,
-  type PredictionResponse,
-  type RegressionResponse,
-  type ClusteringResponse,
-  type DimReductionResponse,
+import type {
+  PredictionResponse,
+  RegressionResponse,
+  ClusteringResponse,
+  DimReductionResponse,
 } from "@confluence/api-core/client";
 import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
 import { localClassifierParameterKeys } from "@confluence/compute-core/local-classifier-capabilities";
@@ -65,14 +61,13 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
     setSlots((prev) => prev.map((s, i) => (i === index ? { ...s, ...updates } : s)));
   }, []);
 
-  const fetchSlot = useCallback(async (index: number, execution: "local" | "server" = "local") => {
+  const fetchSlot = useCallback(async (index: number) => {
     const slot = slots[index];
-    updateSlot(index, { loading: true, error: undefined, result: null, artifact: undefined, status: execution === "local" ? "Preparing local worker…" : "Using server route…" });
+    updateSlot(index, { loading: true, error: undefined, result: null, artifact: undefined, status: "Preparing local worker…" });
     try {
-      const base = { algorithm: slot.algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples };
       let result: ComparisonSlot["result"] = null;
       let artifact: ComparisonArtifactContext | undefined;
-      if (execution === "local") {
+      {
         const pickParameters = (keys: readonly string[]) => Object.fromEntries(keys
           .map((key) => [key, hyperparameters[key]])
           .filter((entry): entry is [string, number] => typeof entry[1] === "number"));
@@ -111,12 +106,6 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
         } finally {
           activeRuns.current.delete(run.requestId);
         }
-      } else {
-        if (slot.family === "classification") result = await predictClassification({ ...base, resolution });
-        else if (slot.family === "regression") result = await predictRegression({ ...base, resolution });
-        else if (slot.family === "clustering") result = await predictClustering({ ...base, resolution });
-        else result = await reduceDimensions({ ...base, n_components: 2 });
-        updateSlot(index, { status: "Existing server route selected explicitly." });
       }
       updateSlot(index, { result, loading: false, runHandle: null, artifact });
     } catch (cause) {
@@ -153,9 +142,9 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
     }
   }, [slots, updateSlot]);
 
-  const runAll = useCallback(async (execution: "local" | "server") => {
+  const runAll = useCallback(async () => {
     for (let i = 0; i < slots.length; i++) {
-      await fetchSlot(i, execution);
+      await fetchSlot(i);
     }
   }, [slots.length, fetchSlot]);
 
@@ -211,18 +200,11 @@ export function ComparisonMode({ runLocalExperiment, cancelLocalExperiment }: Co
             {overlayMode ? "Overlay On" : "Overlay Off"}
           </button>
           <button
-            onClick={() => void runAll("local")}
+            onClick={() => void runAll()}
             disabled={slots.some((slot) => slot.loading)}
             className="px-3 py-1.5 rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
           >
             Run All Locally
-          </button>
-          <button
-            onClick={() => void runAll("server")}
-            disabled={slots.some((slot) => slot.loading)}
-            className="px-3 py-1.5 rounded-md text-xs font-medium border border-border text-foreground hover:bg-accent transition-colors"
-          >
-            Use Server for All
           </button>
           {slots.length < 4 && (
             <button

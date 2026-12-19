@@ -2,7 +2,6 @@
 
 import React from "react";
 import { useAppStore } from "@confluence/ui-core/store";
-import { API_URL } from "@confluence/app-core/config";
 import { LocalMlWorkerClient } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -76,30 +75,6 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
     }
   };
 
-  const fetchRecommendations = async () => {
-    setLoading(true);
-    setRecommendations([]);
-    setMessage("");
-    setError(null);
-    setComputeEstimate(null);
-    try {
-      const res = await fetch(`${API_URL}/api/datasets/recommend`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dataset_name: datasetName, n_samples: nSamples, noise }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setRecommendations(parseRecommendations(data.recommendations));
-        setMessage("Qualitative dataset-shape rules · existing server fallback.");
-        setError(null);
-      } else {
-        setError("Server recommendations could not be loaded.");
-      }
-    } catch { setError("Server recommendations could not be loaded."); }
-    finally { setLoading(false); }
-  };
-
   return (
     <div className="space-y-3" aria-busy={loading}>
       <div className="flex items-center justify-between">
@@ -108,13 +83,10 @@ export function RecommendPanel({ onAlgorithmSelect }: RecommendPanelProps) {
           <button type="button" onClick={analyzeLocally} disabled={loading} className="rounded-md bg-primary px-2 py-1 text-[10px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
             {loading ? "Analyzing…" : "Analyze locally"}
           </button>
-          <button type="button" onClick={fetchRecommendations} disabled={loading} className="text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-50">
-            Server fallback
-          </button>
         </div>
       </div>
       <p className="text-[10px] text-muted-foreground">
-        Local analysis is the default. The retained server path runs only when selected; a local error never switches paths automatically.
+        Local analysis runs in this browser; no data leaves the device.
       </p>
       {recommendations.length === 0 && !loading && <p className="text-[10px] text-muted-foreground" role="status">
         No shape-based suggestions yet. Analyze the selected data to generate qualitative baselines.

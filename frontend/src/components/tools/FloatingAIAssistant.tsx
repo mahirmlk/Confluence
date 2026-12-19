@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { assistantChat } from "@confluence/api-core/client";
 import { generateLocalAssistantResponse } from "@confluence/education-core/assistant-templates";
 
 interface FloatingAIAssistantProps {
@@ -25,11 +24,11 @@ const QUICK_QUESTIONS = [
   "Explain the decision boundary",
 ];
 
-export function FloatingAIAssistant({ algorithm = "logistic-regression", datasetName = "blobs", metrics }: FloatingAIAssistantProps) {
+export function FloatingAIAssistant({ algorithm = "logistic-regression", datasetName = "blobs" }: FloatingAIAssistantProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
-  const [allowProvider, setAllowProvider] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
 
@@ -48,18 +47,8 @@ export function FloatingAIAssistant({ algorithm = "logistic-regression", dataset
     setLoading(true);
 
     try {
-      if (!allowProvider) {
-        // Built-in templates answer locally with no network call (mirrors the server local responder).
-        setMessages((prev) => [...prev, { role: "assistant", content: generateLocalAssistantResponse(text, { algorithm, dataset: datasetName }), source: "local" }]);
-      } else {
-        const res = await assistantChat({
-          message: text,
-          context: { algorithm, dataset: datasetName, metrics },
-          allow_provider: allowProvider,
-        });
-        const assistantMsg: Message = { role: "assistant", content: res.response, source: res.source };
-        setMessages((prev) => [...prev, assistantMsg]);
-      }
+      // Built-in templates answer locally with no network call.
+      setMessages((prev) => [...prev, { role: "assistant", content: generateLocalAssistantResponse(text, { algorithm, dataset: datasetName }), source: "local" }]);
     } catch {
       setMessages((prev) => [...prev, { role: "assistant", content: "Sorry, I couldn't process that. Please try again.", source: "error" }]);
     }
@@ -162,10 +151,9 @@ export function FloatingAIAssistant({ algorithm = "logistic-regression", dataset
                 Send
               </button>
             </div>
-            <label className="flex items-start gap-2 text-[10px] leading-relaxed text-muted-foreground">
-              <input type="checkbox" checked={allowProvider} onChange={(event) => setAllowProvider(event.target.checked)} />
-              Send my question and the selected algorithm/dataset context to the configured AI provider.
-            </label>
+            <p className="text-[10px] leading-relaxed text-muted-foreground">
+              Answers are generated locally in this browser from built-in templates. Your question is not sent to any provider.
+            </p>
           </form>
         </div>
       )}

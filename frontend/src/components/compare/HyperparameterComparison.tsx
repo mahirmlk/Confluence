@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
-import { compareHyperparameters as compareOnServer, type HyperparamComparisonResult, HYPERPARAM_PRESETS } from "./shared";
+import { type HyperparamComparisonResult, HYPERPARAM_PRESETS } from "./shared";
 import { HeatmapCanvas } from "@/components/canvas/HeatmapCanvas";
 import type { LocalHyperparameterComparisonRequest, LocalHyperparameterComparisonResult } from "@confluence/compute-core/local-ml";
 import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
@@ -91,24 +91,6 @@ export function HyperparameterComparison({ algorithm, datasetName, noise, nSampl
     }
   }, [algorithm, datasetName, noise, nSamples, presets, runLocalExperiment]);
 
-  const runServerComparison = useCallback(async () => {
-    if (!presets) return;
-    setLoading(true);
-    setError(null);
-    setResults([]);
-    setArtifactContext(null);
-    setLocalMessage("Running the explicitly selected legacy FastAPI comparison…");
-    try {
-      const configs = presets.values.map((value) => ({ [presets.name]: value }));
-      const data = await compareOnServer({ algorithm, dataset_name: datasetName, configs, noise, n_samples: nSamples, resolution: 80 });
-      setResults(data.results);
-      setGridBounds(data.grid_bounds);
-      setLocalMessage("Existing FastAPI comparison path selected explicitly.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Failed to compare");
-    } finally { setLoading(false); }
-  }, [algorithm, datasetName, noise, nSamples, presets]);
-
   const exportRun = useCallback(async () => {
     if (!artifactContext) return;
     try {
@@ -149,15 +131,13 @@ export function HyperparameterComparison({ algorithm, datasetName, noise, nSampl
             className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50">
             {loading ? "Running in Pyodide…" : "Compare in browser (Pyodide)"}
           </button>
-          <button onClick={runServerComparison} disabled={loading}
-            className="px-3 py-1.5 rounded-md border border-border text-xs disabled:opacity-50">Run legacy FastAPI comparison</button>
           {artifactContext && <button type="button" onClick={() => void exportRun()} className="px-3 py-1.5 rounded-md border border-border text-xs">Export local run JSON</button>}
           {runHandle !== null && <button onClick={() => { cancelLocalExperiment(runHandle); setRunHandle(null); setLoading(false); }} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel</button>}
         </div>
       </div>
 
-      <p className="text-[10px] text-muted-foreground">Comparing {presets.name}: {presets.name === "n_estimators" ? "1, 10, 50, 100 locally (server presets also include 200)" : presets.values.join(", ")}.</p>
-      <p className="text-[10px] text-muted-foreground">Browser comparisons execute through Pyodide. The legacy FastAPI request runs only when selected; a local failure never switches to the server.</p>
+      <p className="text-[10px] text-muted-foreground">Comparing {presets.name}: {presets.name === "n_estimators" ? "1, 10, 50, 100 locally" : presets.values.join(", ")}.</p>
+      <p className="text-[10px] text-muted-foreground">Browser comparisons execute through Pyodide locally; there is no server fallback.</p>
       {error && <div className="text-xs text-red-500">{error}</div>}
       {localMessage && <p className="text-[10px] text-muted-foreground">{localMessage}</p>}
 

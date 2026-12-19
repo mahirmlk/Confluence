@@ -1,5 +1,13 @@
 # Deployment Guide
 
+> **Retired backend sections (FastAPI retirement, executed):** the Fly.io /
+> Railway / Render backend services, the Docker Compose backend + Redis
+> services, and the `NEXT_PUBLIC_API_URL` / `CORS_ORIGINS` / `REDIS_URL`
+> variables below no longer exist. Production is the static Next.js frontend
+> on Vercel plus the Hono `api/` service; Docker Compose now runs only the
+> frontend service. Backend deployment steps are kept only as historical
+> record. Retirement inventory: `docs/update/FASTAPI_RETIREMENT_INVENTORY.md`.
+
 ## Table of Contents
 
 - [Environment Variables](#environment-variables)

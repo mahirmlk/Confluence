@@ -19,7 +19,7 @@ test("Comparison Mode runs each selected family through the catalogued local coo
   assert.match(component, /provenance: output\.artifactProvenance/u);
   assert.match(component, /Export run JSON/u);
   assert.match(component, /no fit ran/u);
-  assert.match(component, /Use Server for All/u);
+  assert.doesNotMatch(component, /Use Server for All|predictClassification|predictRegression|predictClustering/u);
   assert.match(component, /cancelLocalExperiment\(slot\.runHandle/u);
   assert.match(page, /<ComparisonMode runLocalExperiment=\{runCataloguedLocal\} cancelLocalExperiment=\{cancelLocalRequest\} \/>/u);
 });

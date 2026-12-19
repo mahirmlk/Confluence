@@ -47,17 +47,15 @@ test("pasted CSV is strictly parsed and handed to the existing local column-mapp
   assert.match(inlineEditor, /parseCsvText\(text, INLINE_CSV_LIMITS\)/);
   assert.match(inlineEditor, /maxRows: 10000, maxColumns: 50/);
   assert.match(inlineEditor, /MAX_INLINE_BYTES = 10 \* 1024 \* 1024/);
-  assert.match(inlineEditor, /const label = Number\(row\[target\.index\] \?\? ""\)/);
-  assert.match(inlineEditor, /Number\.isInteger\(label\)/);
+  assert.doesNotMatch(inlineEditor, /const label = Number\(row\[target\.index\]|Number\.isInteger\(label\)/);
   assert.match(inlineEditor, /onLocalHandoff\(new File\(\[csvText\], "pasted-dataset\.csv"/);
   assert.match(inlineEditor, /Use locally in workspace/);
-  assert.match(inlineEditor, /Send numeric data to legacy server API/);
-  assert.match(inlineEditor, /axios\.post<\{ dataset_id: string \}>\(`\$\{API_URL\}\/api\/datasets\/custom`/);
+  assert.doesNotMatch(inlineEditor, /Send numeric data to legacy server API|axios|API_URL/);
   assert.doesNotMatch(inlineEditor, /split\(\/[,\\t]/);
   assert.match(app, /const handleInlineCsvHandoff = useCallback\([\s\S]*?setCsvHandoff\(\{ file, targetName, featureNames \}\);[\s\S]*?setDataSource\("upload"\)/);
-  assert.match(app, /<InlineDataEditor onDatasetReady=\{handleCustomDatasetReady\} onLocalHandoff=\{handleInlineCsvHandoff\}/);
-  assert.match(app, /Send custom points to legacy server API/);
-  assert.match(app, /This compatibility action sends the plotted points to the retained FastAPI dataset route\. Local classification is available/);
+  assert.match(app, /<InlineDataEditor onLocalHandoff=\{handleInlineCsvHandoff\}/);
+  assert.doesNotMatch(app, /Send custom points to legacy server API/);
+  assert.match(app, /Local classification fits the plotted points in this browser/);
 });
 
 test("the app consumes local handoffs only in the upload workspace", () => {
@@ -123,8 +121,8 @@ test("mapped CSV computation requires an explicit local start, stays cancellable
   assert.match(app, /Starting the local CSV worker…[\s\S]*?cancelLocalRequest\(localRequestRef\.current\)/u);
   assert.match(app, /const startLocalCsvRun = useCallback\(\(\) =>[\s\S]*?void runLocalCsvPreview\(\)/u);
   assert.match(app, /localCsvInput \? localCsvRunEligible \? startLocalCsvRun : undefined/u);
-  assert.match(app, /Mapped CSV runs require the explicit Run locally action; CSV rows are not sent to the server run API/u);
-  assert.match(app, /The mapped CSV values were not sent to the server/u);
+  assert.doesNotMatch(app, /sent to the server run API|values were not sent to the server/u);
+  assert.match(app, /Mapped CSV values are ready and remain in this browser/u);
   assert.match(app, /localCsvInput \? runLocalCsvPreview : runLocalForCurrentConfig/);
   assert.match(app, /runLocalCsvPreview\(\)/);
 });
@@ -141,7 +139,7 @@ test("drawn points reuse the bounded Python classifier worker and keep the API h
   assert.match(app, /Point explanations are unavailable for the custom point editor because the local worker does not retain its fitted estimator/);
   assert.match(app, /if \(hasMappedLocalCsv \|\| dataSource === "custom"\) setActivePanel\("decision"\)/);
   assert.match(app, /No point query was sent to the server/);
-  assert.match(app, /Send custom points to legacy server API/);
+  assert.doesNotMatch(app, /Send custom points to legacy server API/);
   assert.match(mlWorker, /importScripts\("\/workers\/classical-ml-workspace-validator\.js"\)/);
   assert.match(mlWorker, /const request = validate\(rawRequest\);\s+const pyodide = await getRuntime\(requestId\)/,
     "the shared validator must accept or reject uploaded requests before Pyodide starts");

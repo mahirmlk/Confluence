@@ -2,18 +2,15 @@
 
 App-shell primitives shared by every page: `audience-mode.mjs`
 (learn/explore/research mode parsed, loaded, and saved over
-injected storage with the explore default and fail-safe reads) and
-`config.ts` (centralized backend URLs — `API_URL` derived solely
-from `NEXT_PUBLIC_API_URL` with the localhost development default,
-`WS_URL` derived by scheme swap; never hardcoded per call site).
+injected storage with the explore default and fail-safe reads).
+The former `config.ts` backend URL module was retired with the
+FastAPI HTTP layer; the product makes no backend calls.
 
 ## Boundary
 
-- **Owns**: `src/audience-mode.mjs` (+ types), `src/config.ts` —
-  pure functions/constants, no imports.
-- **Does not own**: mode-switching UI, API transport (`api-core`),
-  generated OpenAPI type files (regenerated in place by
-  openapi-typescript scripts), or server configuration.
+- **Owns**: `src/audience-mode.mjs` (+ types) — pure functions, no imports.
+- **Does not own**: mode-switching UI, transport (`api-core` now
+  carries only local-first type contracts), or server configuration.
 
 ## Consumption
 

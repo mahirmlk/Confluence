@@ -8,7 +8,6 @@ const read = (path) => readFileSync(resolve(root, path), "utf8").replace(/\r\n/g
 
 test("Algorithm Race shares its seeded holdout core and prefers bounded local Pyodide", () => {
   const core = read("packages/ml-core/src/confluence_ml/algorithms/classification.py");
-  const backend = read("backend/app/routers/compare.py");
   const worker = read("frontend/public/workers/ml-core.worker.js");
   const validator = read("frontend/public/workers/classical-ml-workspace-validator.js");
   const component = read("frontend/src/components/compare/AlgorithmRace.tsx");
@@ -16,7 +15,6 @@ test("Algorithm Race shares its seeded holdout core and prefers bounded local Py
 
   assert.match(core, /def iter_classification_race_from_data/u);
   assert.match(core, /test_size=0\.2, random_state=42, stratify=y/u);
-  assert.match(backend, /iter_classification_race_from_data\(X, y, valid_algorithms, resolution\)/u);
   assert.match(worker, /operation === "algorithm-race"/u);
   assert.match(worker, /importScripts\("\/workers\/classical-ml-workspace-validator\.js"\)/u);
   assert.match(worker, /const request = validate\(rawRequest\)/u);
@@ -38,6 +36,6 @@ test("Algorithm Race shares its seeded holdout core and prefers bounded local Py
   assert.match(component, /Export local run JSON/u);
   assert.match(component, /No fit ran/u);
   assert.match(component, /One stratified 80\/20 holdout/u);
-  assert.match(component, /Use server fallback/u);
+  assert.doesNotMatch(component, /Use server fallback|startServerRace|WS_URL|new WebSocket/u);
   assert.match(app, /<AlgorithmRace[\s\S]*localFirstMode=\{true\}/u);
 });

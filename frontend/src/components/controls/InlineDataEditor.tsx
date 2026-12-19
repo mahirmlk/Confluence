@@ -1,22 +1,18 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
-import axios from "axios";
-import { API_URL } from "@confluence/app-core/config";
 import { parseCsvText } from "@confluence/datasets-core/csv-studio";
 
 interface InlineDataEditorProps {
-  onDatasetReady: (datasetId: string, name: string) => void;
   onLocalHandoff: (file: File, targetName: string, featureNames: string[]) => void;
 }
 
 const MAX_INLINE_BYTES = 10 * 1024 * 1024;
 const INLINE_CSV_LIMITS = { maxRows: 10000, maxColumns: 50, maxCellLength: 100000 };
 
-export function InlineDataEditor({ onDatasetReady, onLocalHandoff }: InlineDataEditorProps) {
+export function InlineDataEditor({ onLocalHandoff }: InlineDataEditorProps) {
   const [csvText, setCsvText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState<{ headers: string[]; rows: string[][] } | null>(null);
 
   const parseCSV = useCallback((text: string) => {
@@ -67,38 +63,10 @@ export function InlineDataEditor({ onDatasetReady, onLocalHandoff }: InlineDataE
     const targetName = parsed.columns.at(-1) ?? "";
     const featureNames = numericNames.filter((name) => name !== targetName).slice(0, 10);
     if (featureNames.length < 2) {
-      setError("Pasted data must contain at least two numeric feature columns. You can still use the explicit legacy API option for numeric targets.");
+      setError("Pasted data must contain at least two numeric feature columns.");
       return;
     }
     onLocalHandoff(new File([csvText], "pasted-dataset.csv", { type: "text/csv" }), targetName, featureNames);
-  };
-
-  const handleLegacySubmit = async () => {
-    const parsed = getParsed();
-    if (!parsed) return;
-    const numeric = parsed.profile.columns.map((column, index) => ({ column, index })).filter(({ column }) => column.inferred_type === "numeric");
-    if (numeric.length < 2) { setError("The legacy route requires at least two numeric columns."); return; }
-    const features = numeric.slice(0, -1);
-    const target = numeric.at(-1)!;
-    const points: number[][] = [];
-    const labels: number[] = [];
-    for (const row of parsed.rows) {
-      const x = features.map(({ index }) => Number(row[index]));
-      const label = Number(row[target.index] ?? "");
-      if (x.every(Number.isFinite) && Number.isInteger(label)) { points.push(x); labels.push(label); }
-    }
-    if (points.length < 2) { setError("Need at least two complete numeric rows with integer target labels."); return; }
-    setLoading(true);
-    setError(null);
-    try {
-      const { data } = await axios.post<{ dataset_id: string }>(`${API_URL}/api/datasets/custom`, {
-        points, labels, dataset_name: "inline",
-      });
-      onDatasetReady(data.dataset_id, "inline");
-    } catch (err: unknown) {
-      const msg = axios.isAxiosError(err) ? err.response?.data?.detail || err.message : "Failed to load data";
-      setError(String(msg));
-    } finally { setLoading(false); }
   };
 
   return (
@@ -121,13 +89,10 @@ export function InlineDataEditor({ onDatasetReady, onLocalHandoff }: InlineDataE
         </div>
       )}
 
-      <button onClick={handleLocalSubmit} disabled={loading || !csvText.trim()} className="w-full px-3 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
+      <button onClick={handleLocalSubmit} disabled={!csvText.trim()} className="w-full px-3 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
         Use locally in workspace
       </button>
-      <button onClick={() => void handleLegacySubmit()} disabled={loading || !csvText.trim()} className="w-full px-3 py-2 rounded-md border border-border text-xs text-muted-foreground disabled:opacity-50">
-        {loading ? "Sending…" : "Send numeric data to legacy server API"}
-      </button>
-      <p className="text-[10px] text-muted-foreground">Local parsing keeps pasted data in this browser and opens the column mapper before computation (maximum 10 MiB, 10,000 rows and 50 columns). The legacy option sends numeric rows to the retained FastAPI route.</p>
+      <p className="text-[10px] text-muted-foreground">Local parsing keeps pasted data in this browser and opens the column mapper before computation (maximum 10 MiB, 10,000 rows and 50 columns).</p>
       {error && <div role="alert" className="text-xs text-red-500">{error}</div>}
     </div>
   );

@@ -15,7 +15,8 @@ test("Data Generator Studio previews through bounded local Python and hands real
   const backend = read("../backend/app/algorithms/generators/core.py");
 
   assert.match(component, /operation: "dataset-generator-preview"/u);
-  assert.match(component, /Use server generator/u);
+  assert.match(component, /Generate locally/u);
+  assert.doesNotMatch(component, /Use server generator|generateDatasetV2/u);
   assert.match(component, /onClick=\{\(\) => void fetchPreview\(\)\}/u);
   assert.match(component, /previewConfigKey === configKey/u);
   assert.doesNotMatch(component, /setTimeout\(fetchPreview/u);

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from app.algorithms import metrics
-from app.routers import regression as regression_router
+from app.algorithms import datasets as regression_router
 from app.algorithms.metrics import (
     compute_classification_metrics,
     compute_regression_metrics,

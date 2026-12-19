@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useRef, useEffect, useCallback, useState } from "react";
-import { WS_URL } from "@confluence/app-core/config";
 import { LocalMlWorkerClient, type LocalTrainingPlaygroundRequest, type LocalTrainingPlaygroundResult } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -79,7 +78,6 @@ export function StreamingViz({
   resolution,
   noise = 0.5,
   nSamples = 300,
-  localFirstMode = false,
   width = 600,
   height = 600,
 }: StreamingVizProps) {
@@ -88,13 +86,11 @@ export function StreamingViz({
   const [currentStep, setCurrentStep] = useState(0);
   const [totalSteps, setTotalSteps] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [connected, setConnected] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [localMessage, setLocalMessage] = useState("");
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [localRunning, setLocalRunning] = useState(false);
-  const wsRef = useRef<WebSocket | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
   const localRequestRef = useRef<string | null>(null);
@@ -173,69 +169,14 @@ export function StreamingViz({
     ctx.drawImage(offscreen, 0, 0, width, height);
   }, [width, height]);
 
-  const startStream = useCallback(() => {
-    if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
-    localRequestRef.current = null;
-    localResultConfigKeyRef.current = null;
-    setLocalRunning(false);
-    setComputeEstimate(null);
-    if (wsRef.current) wsRef.current.close();
-    setStreamError(null);
-
-    const wsUrl = `${WS_URL}/ws/stream`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      setConnected(true);
-      framesRef.current = [];
-      setCurrentStep(0);
-      ws.send(JSON.stringify({
-        algorithm,
-        hyperparameters,
-        dataset_name: datasetName,
-        resolution,
-        noise,
-        n_samples: nSamples,
-      }));
-    };
-
-    ws.onmessage = (event) => {
-      const msg = JSON.parse(event.data);
-      if (msg.type === "frame") {
-        const frame: StreamFrame = { grid: msg.grid, grid_kind: msg.grid_kind, class_count: msg.class_count };
-        framesRef.current.push(frame);
-        setTotalSteps(msg.total_steps);
-        setCurrentStep(msg.step);
-        // A reduced-motion user can inspect frames after the stream completes
-        // and step through them manually without a rapidly changing canvas.
-        if (!reducedMotionRef.current) drawGrid(frame.grid, frame.grid_kind, frame.class_count);
-      } else if (msg.type === "done") {
-        if (reducedMotionRef.current && framesRef.current.length > 0) {
-          const frame = framesRef.current[framesRef.current.length - 1];
-          drawGrid(frame.grid, frame.grid_kind, frame.class_count);
-        }
-        setConnected(false);
-        setIsPlaying(false);
-      } else if (msg.type === "error") {
-        setStreamError(msg.message);
-        setConnected(false);
-      }
-    };
-
-    ws.onclose = () => setConnected(false);
-  }, [algorithm, hyperparameters, datasetName, resolution, noise, nSamples, drawGrid]);
-
   const startLocalStream = useCallback(async () => {
     const datasets = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]);
     const algorithms = new Set(["sgd", "mlp", "decision-tree", "knn", "adaboost", "gradient-boosting", "random-forest"]);
     if (!algorithms.has(algorithm) || !datasets.has(datasetName) || nSamples < 20 || nSamples > 250) {
-      setStreamError("Local playback supports the seven listed algorithms on nine seeded datasets, with 20–250 rows. Choose the explicit server fallback for this configuration.");
+      setStreamError("Local playback supports the seven listed algorithms on nine seeded datasets, with 20–250 rows. Choose a supported configuration.");
       return;
     }
     if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
-    wsRef.current?.close();
-    setConnected(false);
     setIsPlaying(false);
     setStreamError(null);
     framesRef.current = [];
@@ -329,7 +270,6 @@ export function StreamingViz({
 
   useEffect(() => {
     return () => {
-      wsRef.current?.close();
       if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
       localClientRef.current?.dispose();
     };
@@ -347,16 +287,15 @@ export function StreamingViz({
     <div className="space-y-3 max-md:space-y-4">
       <div className="flex items-center gap-2 flex-wrap">
         <button
-          onClick={() => localFirstMode ? void startLocalStream() : startStream()}
-          disabled={connected || localRunning}
+          onClick={() => void startLocalStream()}
+          disabled={localRunning}
           className="px-3 py-1.5 max-md:px-4 max-md:py-2.5 max-md:min-h-[44px] rounded-md text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
         >
-          {connected || localRunning ? localFirstMode ? "Computing locally…" : "Streaming..." : "Start Training Animation"}
+          {localRunning ? "Computing locally…" : "Start Training Animation"}
         </button>
-        {localFirstMode && <button onClick={startStream} disabled={connected || localRunning} className="px-3 py-1.5 max-md:px-4 max-md:py-2.5 max-md:min-h-[44px] rounded-md text-xs font-medium border border-border hover:bg-secondary">Use server fallback</button>}
         {localRunning && <button onClick={cancelLocalStream} className="px-3 py-1.5 max-md:px-4 max-md:py-2.5 max-md:min-h-[44px] rounded-md text-xs font-medium border border-border hover:bg-secondary">Cancel local run</button>}
         <span className="text-xs text-muted-foreground">
-          {connected ? reducedMotion ? "Training; final frame appears when complete" : `Frame ${currentStep}/${totalSteps}` : localRunning ? localMessage || "Computing in browser" : "Ready"}
+          {localRunning ? localMessage || "Computing in browser" : totalSteps > 0 ? `Frame ${currentStep}/${totalSteps}` : "Ready"}
         </span>
       </div>
       {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}

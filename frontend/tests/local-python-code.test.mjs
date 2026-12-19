@@ -31,13 +31,13 @@ test("local Python export preserves bounded diabetes sampling and ignores synthe
   assert.match(output.code, /hyperparameters = \{"alpha": 1\.25\}/u);
 });
 
-test("local Python export declines unsupported setup and the UI only calls the server by choice", async () => {
+test("local Python export declines unsupported setup and the UI has no server code path", async () => {
   const output = generateLocalPythonCode({
     algorithm: "spectral", datasetName: "blobs", hyperparameters: {}, noise: 0.5, nSamples: 100, resolution: 20,
   });
   assert.equal(output.supported, false);
   const component = await readFile(resolve(here, "../src/components/tools/CodeGenerator.tsx"), "utf8");
   assert.match(component, /setTimeout\(generateLocally, 150\)/u);
-  assert.match(component, /onClick=\{\(\) => void fetchServerCode\(\)\}/u);
+  assert.doesNotMatch(component, /fetchServerCode|generateCode/u);
   assert.doesNotMatch(component, /setTimeout\(fetchServerCode/u);
 });

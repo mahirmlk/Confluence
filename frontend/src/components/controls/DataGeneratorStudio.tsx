@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
-import { generateDatasetV2 } from "@confluence/api-core/client";
 import type { LocalDatasetGeneratorRequest, LocalDatasetGeneratorResult } from "@confluence/compute-core/local-ml";
 import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
 
@@ -71,18 +70,6 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
       }
     }
   }, [generator, nSamples, noise, nClasses, runLocalExperiment, configKey]);
-
-  const fetchServerPreview = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await generateDatasetV2({ generator, n_samples: nSamples, noise, n_classes: nClasses });
-      setPreview({ X: data.X, y: data.y });
-      setPreviewConfigKey(configKey);
-      setStatus("Existing FastAPI generator selected explicitly.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Server generation failed."); }
-    finally { setLoading(false); }
-  }, [generator, nSamples, noise, nClasses, configKey]);
 
   useEffect(() => () => {
     if (runHandleRef.current !== null) cancelLocalExperiment(runHandleRef.current);
@@ -218,7 +205,6 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
       {error && <div className="text-xs text-red-500" role="alert">{error}</div>}
       <button type="button" onClick={() => void fetchPreview()} disabled={loading} className="w-full px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-medium disabled:opacity-50">{loading ? "Generating locally…" : "Generate locally"}</button>
       {loading && runHandleRef.current !== null && <button type="button" onClick={() => { cancelLocalExperiment(runHandleRef.current); runHandleRef.current = null; setLoading(false); setStatus("Local generation canceled."); }} className="w-full px-3 py-2 rounded-md border border-border text-xs text-muted-foreground">Cancel local generation</button>}
-      <button onClick={() => void fetchServerPreview()} disabled={loading} className="w-full px-3 py-2 rounded-md border border-border text-xs text-muted-foreground disabled:opacity-50">Use server generator</button>
 
       {/* Actions */}
       <button

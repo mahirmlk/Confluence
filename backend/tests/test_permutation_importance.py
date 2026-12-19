@@ -93,43 +93,5 @@ def test_held_out_permutation_importance_caps_combined_work_before_fitting():
         )
 
 
-def test_permutation_importance_endpoint_returns_measured_holdout_results(client):
-    response = client.post(
-        "/api/explain/permutation-importance",
-        json={
-            "algorithm": "logistic-regression",
-            "dataset_name": "blobs-3class",
-            "hyperparameters": {"C": 1.0},
-            "n_samples": 120,
-            "noise": 0.5,
-            "scoring": "f1_macro",
-            "n_repeats": 3,
-            "random_state": 19,
-        },
-    )
-
-    assert response.status_code == 200, response.text
-    result = response.json()
-    assert result["scoring"] == "f1_macro"
-    assert result["test_fraction"] == 0.25
-    assert result["n_train"] == 90
-    assert result["n_test"] == 30
-    assert result["n_repeats"] == 3
-    assert len(result["features"]) == 2
-    assert all(len(feature["importance_repeats"]) == 3 for feature in result["features"])
-    assert any("not a causal effect" in caveat for caveat in result["limitations"])
 
 
-def test_permutation_importance_endpoint_rejects_unbounded_and_expensive_requests(client):
-    base = {
-        "algorithm": "logistic-regression",
-        "dataset_name": "blobs",
-        "n_samples": 1001,
-    }
-    response = client.post("/api/explain/permutation-importance", json=base)
-    assert response.status_code == 422
-
-    base["n_samples"] = 100
-    base["algorithm"] = "gp-classifier"
-    response = client.post("/api/explain/permutation-importance", json=base)
-    assert response.status_code == 422

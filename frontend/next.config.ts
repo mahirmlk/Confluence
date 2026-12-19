@@ -2,8 +2,6 @@ import type { NextConfig } from "next";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-const wsBase = apiBase.replace(/^http/, "ws");
 // This app is one workspace in the monorepo. Turbopack and output tracing
 // must include the repository packages used by the shared module registry.
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,7 +17,7 @@ const cspHeader = `
   form-action 'self';
   frame-ancestors 'none';
   worker-src 'self';
-  connect-src 'self' https://www.google-analytics.com https://analytics.google.com https://stats.g.doubleclick.net ${apiBase} ${wsBase};
+  connect-src 'self' https://www.google-analytics.com https://analytics.google.com https://stats.g.doubleclick.net;
   upgrade-insecure-requests;
 `
   .replace(/\n/g, "")

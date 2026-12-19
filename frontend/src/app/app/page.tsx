@@ -17,7 +17,7 @@ import { PredictionExplainer, LearningModeToggle, MetricExplainerModal, TreeBuil
 import { TrainingPlayground, WrongPredictionExplorer } from "@/components/training";
 import { HyperparameterComparison, AlgorithmRace, BenchmarkSuite } from "@/components/compare";
 import { PCAExplorer, CodeGenerator, AIAssistant, FloatingAIAssistant } from "@/components/tools";
-import { explainPrediction, type ExplainPredictionResponse } from "@confluence/api-core/client";
+import type { ExplainPredictionResponse } from "@confluence/api-core/client";
 import { ErrorBoundary } from "@/components/canvas/ErrorBoundary";
 import { MetricsDashboard } from "@/components/metrics/MetricsDashboard";
 import { LocalHeldoutMetrics } from "@/components/metrics/LocalHeldoutMetrics";
@@ -68,36 +68,23 @@ import {
   readSidebarWidth,
   resizeSidebarWidth,
 } from "@/components/layout/workspace-layout-contract.cjs";
-import {
-  predictClassification,
-  predictRegression,
-  predictClustering,
-  reduceDimensions,
-  getClassificationMetrics,
-  getRegressionMetrics,
-  getRegressionLearningCurve,
-  getRegressionCrossValidation,
-  getCrossValidation,
-  getCoefficients,
-  getLearningCurve,
-  getDecisionPath,
-  type PredictionResponse,
-  type ClassificationMetrics,
-  type RegressionResponse,
-  type RegressionMetricsResponse,
-  type ClusteringResponse,
-  type DimReductionResponse,
-  type CrossValidationResponse,
-  type ClassificationCrossValidationResponse,
-  type RegressionCrossValidationResponse,
-  type CoefficientResponse,
-  type LearningCurveResponse,
-  type DecisionPathResponse,
-  type ModelAutopsyResponse,
-  type PermutationImportanceResponse,
+import type {
+  PredictionResponse,
+  ClassificationMetrics,
+  RegressionResponse,
+  RegressionMetricsResponse,
+  ClusteringResponse,
+  DimReductionResponse,
+  CrossValidationResponse,
+  ClassificationCrossValidationResponse,
+  RegressionCrossValidationResponse,
+  CoefficientResponse,
+  LearningCurveResponse,
+  DecisionPathResponse,
+  ModelAutopsyResponse,
+  PermutationImportanceResponse,
 } from "@confluence/api-core/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
-import { API_URL } from "@confluence/app-core/config";
 import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type MulticlassCounterfactualResult, type LocalMulticlassCounterfactualRequest, type LocalUploadedMulticlassTemperatureCalibrationRequest, type LocalUploadedMulticlassShapleyRequest, type LocalUploadedMulticlassPartialDependenceRequest, type LocalUploadedMulticlassCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type HyperparameterGridResult, type LocalHyperparameterGridSearchRequest, type BiasVarianceResult, type LocalBiasVarianceRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
@@ -447,7 +434,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [localProgress, setLocalProgress] = useState("");
   const [localComputeEstimate, setLocalComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [localError, setLocalError] = useState("");
-  const [serverError, setServerError] = useState("");
   const [localProvenance, setLocalProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [resultProvenance, setResultProvenance] = useState<ResultProvenance | null>(null);
   const localWorkerRef = useRef<LocalMlWorkerClient | null>(null);
@@ -520,7 +506,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       legacyAnalysisControllerRef.current = null;
       legacyAnalysisPanelRef.current = null;
     }
-    setServerError("");
     setLocalComputeEstimate(null);
     return getLocalRunCoordinator().start<T>(request, onProgress, moduleId, onEstimate);
   }, [getLocalRunCoordinator]);
@@ -657,7 +642,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       legacyMetricsControllerRef.current = null;
       localMetricsGenerationRef.current++;
       setLocalMetricsLoading(false);
-      setLocalMetricsProgress("Legacy FastAPI metrics request canceled.");
+      setLocalMetricsProgress("Metrics request canceled.");
     }
   }, [activePanel]);
   useEffect(() => {
@@ -667,7 +652,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       legacyAnalysisPanelRef.current = null;
       analysisGenerationRef.current++;
       setAnalysisLoading(false);
-      setAnalysisProgress("Legacy FastAPI analysis canceled.");
+      setAnalysisProgress("Analysis request canceled.");
     }
   }, [activePanel]);
   useEffect(() => {
@@ -688,7 +673,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [explainLoading, setExplainLoading] = useState(false);
   const [explainProgress, setExplainProgress] = useState("");
   const [explainError, setExplainError] = useState("");
-  const [explainPoint, setExplainPoint] = useState<[number, number] | null>(null);
   const [explainProvenance, setExplainProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const explainRequestRef = useRef<number | string | null>(null);
   const explainGenerationRef = useRef(0);
@@ -758,77 +742,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     return () => window.removeEventListener("resize", measure);
   }, [audienceMode]);
 
-  const fetchPrediction = useCallback(async () => {
-    if (localRequestRef.current !== null) {
-      cancelLocalRequest(localRequestRef.current);
-      localRequestRef.current = null;
-      setLocalLoading(false);
-      setLocalProgress("Local preview superseded by a server-backed run.");
-    }
-    const generation = ++resultGenerationRef.current;
-    setLoading(true);
-    setServerError("");
-    setResultProvenance(null);
-    try {
-      const base: Record<string, unknown> = { algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples };
-      if (dataSource === "upload" && uploadedDatasetId) {
-        base.session_id = uploadedDatasetId;
-      } else if (dataSource === "custom" && customDatasetId) {
-        base.session_id = customDatasetId;
-      }
-      if (dataSource === "upload" && localCsvInput && family !== "classification") {
-        throw new Error("The current local CSV pilot supports classification only. Choose a classification algorithm or explicitly send a numeric target through the legacy server route.");
-      }
-      if (family === "classification") {
-        if (dataSource === "upload" && localCsvInput) {
-          throw new Error("Mapped CSV runs require the explicit Run locally action; CSV rows are not sent to the server run API.");
-        }
-        const next = await predictClassification(base as never);
-        if (generation === resultGenerationRef.current) {
-          setResult(next);
-          setResultProvenance({ mode: "api-result", observedAt: new Date().toISOString(), algorithm, requestedDataset: datasetName, selectedSource: dataSource, sourceReference: dataSource === "upload" ? uploadedDatasetId : dataSource === "custom" ? customDatasetId : null, request: { hyperparameters, noise, n_samples: nSamples }, cacheHit: typeof (next as { cache_hit?: unknown }).cache_hit === "boolean" ? (next as { cache_hit: boolean }).cache_hit : null });
-          setLocalProvenance(null);
-          setLocalError("");
-          setLocalProgress("");
-        }
-      } else if (family === "regression") {
-        const next = await predictRegression(base as never);
-        if (generation === resultGenerationRef.current) {
-          setResult(next);
-          setResultProvenance({ mode: "api-result", observedAt: new Date().toISOString(), algorithm, requestedDataset: datasetName, selectedSource: dataSource, sourceReference: dataSource === "upload" ? uploadedDatasetId : dataSource === "custom" ? customDatasetId : null, request: { hyperparameters, noise, n_samples: nSamples }, cacheHit: typeof (next as { cache_hit?: unknown }).cache_hit === "boolean" ? (next as { cache_hit: boolean }).cache_hit : null });
-          setLocalProvenance(null);
-          setLocalError("");
-          setLocalProgress("");
-        }
-      } else if (family === "clustering") {
-        const next = await predictClustering(base as never);
-        if (generation === resultGenerationRef.current) {
-          setResult(next);
-          setResultProvenance({ mode: "api-result", observedAt: new Date().toISOString(), algorithm, requestedDataset: datasetName, selectedSource: dataSource, sourceReference: dataSource === "upload" ? uploadedDatasetId : dataSource === "custom" ? customDatasetId : null, request: { hyperparameters, noise, n_samples: nSamples }, cacheHit: typeof (next as { cache_hit?: unknown }).cache_hit === "boolean" ? (next as { cache_hit: boolean }).cache_hit : null });
-          setLocalProvenance(null);
-          setLocalError("");
-          setLocalProgress("");
-        }
-      } else if (family === "dim-reduction") {
-        const next = await reduceDimensions({ ...base, n_components: 2 } as never);
-        if (generation === resultGenerationRef.current) {
-          setResult(next);
-          setResultProvenance({ mode: "api-result", observedAt: new Date().toISOString(), algorithm, requestedDataset: datasetName, selectedSource: dataSource, sourceReference: dataSource === "upload" ? uploadedDatasetId : dataSource === "custom" ? customDatasetId : null, request: { hyperparameters, noise, n_samples: nSamples }, cacheHit: typeof (next as { cache_hit?: unknown }).cache_hit === "boolean" ? (next as { cache_hit: boolean }).cache_hit : null });
-          setLocalProvenance(null);
-          setLocalError("");
-          setLocalProgress("");
-        }
-      }
-    } catch (err) {
-      if (generation === resultGenerationRef.current) {
-        if (dataSource === "upload" && localCsvInput) setLocalError(err instanceof Error ? err.message : "The local CSV run failed.");
-        else setServerError(err instanceof Error ? err.message : "The legacy server run could not be completed.");
-      }
-    }
-    finally {
-      if (generation === resultGenerationRef.current) setLoading(false);
-    }
-  }, [family, algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId, localCsvInput, cancelLocalRequest]);
 
   const runLocalCsvPreview = useCallback(async () => {
     if (!localCsvInput || !localCsvRunEligible || dataSource !== "upload" || family !== "classification") return;
@@ -1397,14 +1310,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLocalFirstArmed(true);
   }, []);
 
-  const startServerRun = useCallback(() => {
-    if (localFirstMode) {
-      skipNextAutoRunRef.current = true;
-      setLocalFirstMode(false);
-    }
-    setLocalFirstArmed(false);
-    void fetchPrediction();
-  }, [fetchPrediction, localFirstMode]);
 
   useLayoutEffect(() => {
     if (previousPreviewConfigKeyRef.current === previewConfigKey) return;
@@ -1533,7 +1438,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setExplainResult(null);
     setExplainError("");
     setExplainProgress("");
-    setExplainPoint(null);
     setExplainProvenance(null);
     setLocalHeldoutMetrics(null);
     setLocalMetricsError("");
@@ -1619,44 +1523,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     localWorkerRef.current?.dispose();
   }, []);
 
-  const runLegacyAnalysis = useCallback(async <T,>(
-    panel: AnalysisPanel,
-    label: string,
-    request: (signal: AbortSignal) => Promise<T>,
-    onSuccess: (value: T) => void,
-  ) => {
-    legacyAnalysisControllerRef.current?.abort();
-    const generation = ++analysisGenerationRef.current;
-    if (analysisRequestRef.current !== null) {
-      cancelLocalRequest(analysisRequestRef.current);
-      analysisRequestRef.current = null;
-    }
-    setAnalysisError("");
-    setAnalysisProgress(`Running the explicitly selected legacy FastAPI ${label}…`);
-    setAnalysisLoading(true);
-    const controller = new AbortController();
-    legacyAnalysisControllerRef.current = controller;
-    legacyAnalysisPanelRef.current = panel;
-    setActivePanel(panel);
-    try {
-      const value = await request(controller.signal);
-      if (generation === analysisGenerationRef.current) {
-        onSuccess(value);
-        setAnalysisProgress(`Legacy FastAPI ${label} completed.`);
-      }
-    } catch (error) {
-      if (!controller.signal.aborted && generation === analysisGenerationRef.current) {
-        setAnalysisProgress(`Legacy FastAPI ${label} failed.`);
-        setAnalysisError(error instanceof Error ? error.message : `The legacy ${label} request could not be completed.`);
-      }
-    } finally {
-      if (legacyAnalysisControllerRef.current === controller) {
-        legacyAnalysisControllerRef.current = null;
-        legacyAnalysisPanelRef.current = null;
-      }
-      if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
-    }
-  }, [cancelLocalRequest]);
 
   const fetchClassMetrics = useCallback(async () => {
     const localMetricClassifiers = ["logistic-regression", "knn", "decision-tree", "rbf-svm", "linear-svm", "poly-svm", "random-forest", "extra-trees", "adaboost", "gradient-boosting", "gaussian-nb", "qda", "perceptron"];
@@ -1664,7 +1530,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     if (localFirstMode && (!localFirstEligible || !localMetricClassifiers.includes(algorithm) || !localMetricDatasets.includes(datasetName))) {
       setClassMetrics(null);
       setClassMetricsLocal(false);
-      setLocalMetricsError("Local classification metrics support the nine seeded synthetic datasets and 13 bounded classifiers. Select Run with server explicitly to use the API for other cases.");
+      setLocalMetricsError("Local classification metrics support the nine seeded synthetic datasets and 13 bounded classifiers. Reduce the settings or choose a supported preset.");
       setActivePanel("metrics");
       return;
     }
@@ -1712,42 +1578,22 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
-    legacyMetricsControllerRef.current?.abort();
-    legacyMetricsControllerRef.current = null;
-    const generation = ++localMetricsGenerationRef.current;
+    localMetricsGenerationRef.current++;
     if (localMetricsRequestRef.current !== null) cancelLocalRequest(localMetricsRequestRef.current);
     localMetricsRequestRef.current = null;
     setClassMetrics(null);
     setClassMetricsLocal(false);
-    setLocalMetricsError("");
-    setLocalMetricsProgress("Running classification metrics through the explicitly selected legacy FastAPI path…");
-    setLocalMetricsLoading(true);
+    setLocalMetricsLoading(false);
+    setLocalMetricsProgress("");
+    setLocalMetricsError("Classification metrics run locally now — choose Run locally with a supported preset. The legacy server path was retired.");
     setActivePanel("metrics");
-    const controller = new AbortController();
-    legacyMetricsControllerRef.current = controller;
-    try {
-      const data = await getClassificationMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, controller.signal);
-      if (generation === localMetricsGenerationRef.current) {
-        setClassMetrics(data);
-        setLocalMetricsProgress("Legacy FastAPI classification metrics completed.");
-        setActivePanel("metrics");
-      }
-    } catch (err) {
-      if (!controller.signal.aborted && generation === localMetricsGenerationRef.current) {
-        setLocalMetricsProgress("Legacy FastAPI classification metrics failed.");
-        setLocalMetricsError(err instanceof Error ? err.message : "The legacy classification metrics request could not be completed.");
-      }
-    } finally {
-      if (legacyMetricsControllerRef.current === controller) legacyMetricsControllerRef.current = null;
-      if (generation === localMetricsGenerationRef.current) setLocalMetricsLoading(false);
-    }
   }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstEligible, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchRegMetrics = useCallback(async () => {
     if (localFirstMode && (!localFirstEligible || !["sine", "diabetes", "diabetes-full"].includes(datasetName))) {
       setRegMetrics(null);
       setRegMetricsLocal(false);
-      setLocalMetricsError("Local regression metrics support the seeded sine and bundled Diabetes datasets. Select Run with server explicitly for other cases.");
+      setLocalMetricsError("Local regression metrics support the seeded sine and bundled Diabetes datasets. Reduce the settings or choose a supported preset.");
       setActivePanel("metrics");
       return;
     }
@@ -1804,35 +1650,15 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       }
       return;
     }
-    legacyMetricsControllerRef.current?.abort();
-    legacyMetricsControllerRef.current = null;
-    const generation = ++localMetricsGenerationRef.current;
+    localMetricsGenerationRef.current++;
     if (localMetricsRequestRef.current !== null) cancelLocalRequest(localMetricsRequestRef.current);
     localMetricsRequestRef.current = null;
     setRegMetrics(null);
     setRegMetricsLocal(false);
-    setLocalMetricsError("");
-    setLocalMetricsProgress("Running regression metrics through the explicitly selected legacy FastAPI path…");
-    setLocalMetricsLoading(true);
+    setLocalMetricsLoading(false);
+    setLocalMetricsProgress("");
+    setLocalMetricsError("Regression metrics run locally now — choose Run locally with a supported preset. The legacy server path was retired.");
     setActivePanel("metrics");
-    const controller = new AbortController();
-    legacyMetricsControllerRef.current = controller;
-    try {
-      const data = await getRegressionMetrics({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, controller.signal);
-      if (generation === localMetricsGenerationRef.current) {
-        setRegMetrics(data);
-        setLocalMetricsProgress("Legacy FastAPI regression metrics completed.");
-        setActivePanel("metrics");
-      }
-    } catch (err) {
-      if (!controller.signal.aborted && generation === localMetricsGenerationRef.current) {
-        setLocalMetricsProgress("Legacy FastAPI regression metrics failed.");
-        setLocalMetricsError(err instanceof Error ? err.message : "The legacy regression metrics request could not be completed.");
-      }
-    } finally {
-      if (legacyMetricsControllerRef.current === controller) legacyMetricsControllerRef.current = null;
-      if (generation === localMetricsGenerationRef.current) setLocalMetricsLoading(false);
-    }
   }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstEligible, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchClustMetrics = useCallback(async () => {
@@ -1903,9 +1729,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setCvResult(null);
     setCvTask("classification");
     setCvLocal(false);
-    await runLegacyAnalysis("cv", "classification cross-validation", (signal) =>
-      getCrossValidation({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), setCvResult);
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
+    setAnalysisError("Classification cross-validation runs locally now — choose Run locally with a supported preset. The legacy server path was retired.");
+    setActivePanel("cv");
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchCoef = useCallback(async () => {
     if (localFirstMode) {
@@ -1964,9 +1790,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     }
     setCoefResult(null);
     setCoefLocal(false);
-    await runLegacyAnalysis("coefficients", "classification coefficient analysis", (signal) =>
-      getCoefficients({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), setCoefResult);
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
+    setAnalysisError("Coefficient analysis runs locally now — choose Run locally with a supported preset. The legacy server path was retired.");
+    setActivePanel("coefficients");
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchLC = useCallback(async () => {
     if (localFirstMode) {
@@ -2021,9 +1847,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       return;
     }
     setLcResult(null);
-    await runLegacyAnalysis("learning", "classification learning curve", (signal) =>
-      getLearningCurve({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), setLcResult);
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
+    setAnalysisError("Learning curves run locally now — choose Run locally with a supported preset. The legacy server path was retired.");
+    setActivePanel("learning");
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchRegLC = useCallback(async () => {
     if (localFirstMode) {
@@ -2078,9 +1904,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       return;
     }
     setLcResult(null);
-    await runLegacyAnalysis("learning", "regression learning curve", (signal) =>
-      getRegressionLearningCurve({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), setLcResult);
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
+    setAnalysisError("Learning curves run locally now — choose Run locally with a supported preset. The legacy server path was retired.");
+    setActivePanel("learning");
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchRegCV = useCallback(async () => {
     if (localFirstMode) {
@@ -2140,13 +1966,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setCvResult(null);
     setCvTask("regression");
     setCvLocal(false);
-    await runLegacyAnalysis("cv", "regression cross-validation", (signal) =>
-      getRegressionCrossValidation({ algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }, signal), (data) => {
-        setCvResult(data);
-        setCvTask("regression");
-        setCvLocal(false);
-      });
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
+    setAnalysisError("Regression cross-validation runs locally now — choose Run locally with a supported preset. The legacy server path was retired.");
+    setActivePanel("cv");
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode, localFirstSelection, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchElbow = useCallback(async () => {
     elbowAbortRef.current?.abort();
@@ -2195,26 +2017,15 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     analysisRequestRef.current = null;
     setElbowResult(null);
     setAnalysisError("");
-    setAnalysisProgress("Running the explicitly selected legacy FastAPI elbow analysis…");
+    setAnalysisProgress("Preparing the elbow analysis…");
     setAnalysisLoading(true);
     setActivePanel("elbow");
     const controller = new AbortController();
     elbowAbortRef.current = controller;
     try {
-      const res = await fetch(`${API_URL}/api/clustering/elbow`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ algorithm: "kmeans", dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples }),
-        signal: controller.signal,
-      });
-      if (!res.ok) throw new Error(`Legacy elbow analysis failed (HTTP ${res.status}).`);
-      const data: unknown = await res.json();
-      if (!isValidElbowSeries(data)) throw new Error("The legacy API returned an invalid elbow or silhouette series.");
-      if (generation === analysisGenerationRef.current) {
-        setElbowResult(data);
-        setAnalysisProgress("Legacy FastAPI elbow analysis completed.");
-        setActivePanel("elbow");
-      }
+      void controller;
+      setAnalysisError("Elbow analysis is available for the supported local presets. Choose a bounded preset or reduce the settings, then run the local analysis.");
+      setAnalysisProgress("Elbow analysis is not available for this configuration.");
     } catch (err) {
       if (!(err instanceof DOMException && err.name === "AbortError") && generation === analysisGenerationRef.current) {
         setAnalysisProgress("Legacy FastAPI elbow analysis failed.");
@@ -2224,7 +2035,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       if (elbowAbortRef.current === controller) elbowAbortRef.current = null;
       if (generation === analysisGenerationRef.current) setAnalysisLoading(false);
     }
-  }, [datasetName, hyperparameters, noise, nSamples, localFirstMode, runCataloguedLocal, cancelLocalRequest]);
+  }, [datasetName, noise, nSamples, localFirstMode, runCataloguedLocal, cancelLocalRequest]);
 
   const fetchDecisionPath = useCallback(async (point: number[]) => {
     if (localFirstMode) {
@@ -2273,9 +2084,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
       return;
     }
     setDpResult(null);
-    await runLegacyAnalysis("decision", "decision path", (signal) =>
-      getDecisionPath({ algorithm, dataset_name: datasetName, hyperparameters, point, noise, n_samples: nSamples }, signal), setDpResult);
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId, localFirstMode, runCataloguedLocal, cancelLocalRequest, runLegacyAnalysis]);
+    setAnalysisError("Decision paths run locally now — choose Run locally with a supported preset. The legacy server path was retired.");
+    setActivePanel("decision");
+  }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedDatasetId, customDatasetId, localFirstMode, runCataloguedLocal, cancelLocalRequest]);
 
   useEffect(() => {
     if (replayAutoFetchKeyRef.current) {
@@ -2332,12 +2143,11 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     if (localFirstCandidate) {
       setLocalProgress(localFirstEligible
         ? "This preset can run locally. Choose Run locally to initialize the browser runtime; configuration changes will then stay on-device."
-        : "This local preset exceeds the worker's current input or compute limits. Reduce the settings or choose Use server explicitly.");
+        : "This local preset exceeds the worker's current input or compute limits. Reduce the settings or choose a supported preset.");
       return;
     }
-    const timer = setTimeout(() => { fetchPrediction(); }, 300);
-    return () => clearTimeout(timer);
-  }, [fetchPrediction, previewConfigKey, localFirstCandidate, localFirstEligible, localFirstMode, localFirstArmed, runLocalForCurrentConfig, dataSource, family, localCsvInput, localCsvMode, localCsvRunEligible, localCsvRunReason, runLocalCsvPreview, localCustomPointsRunEligible, localCustomPointsRunReason, runLocalCustomPointsPreview]);
+    setLocalProgress("This configuration is not supported by the local worker. Reduce the settings or choose a supported preset.");
+  }, [previewConfigKey, localFirstCandidate, localFirstEligible, localFirstMode, localFirstArmed, runLocalForCurrentConfig, dataSource, family, localCsvInput, localCsvMode, localCsvRunEligible, localCsvRunReason, runLocalCsvPreview, localCustomPointsRunEligible, localCustomPointsRunReason, runLocalCustomPointsPreview]);
 
   const isClass = (r: unknown): r is PredictionResponse => r !== null && "contour_lines" in (r as Record<string, unknown>);
   const isReg = (r: unknown): r is RegressionResponse => r !== null && "uncertainty_grid" in (r as Record<string, unknown>);
@@ -2530,7 +2340,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setLocalHeldoutMetrics(null);
     setExplainResult(null);
     setExplainProvenance(null);
-    setExplainPoint(null);
     setPermutationImportance(null);
     setPermutationProvenance(null);
     setCounterfactualResult(null);
@@ -2575,7 +2384,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setRobustnessError("");
     setRobustnessProgress("");
     setLocalError("");
-    setServerError("");
     setLocalProvenance(null);
     setResultProvenance(null);
     setLocalProgress(uploadedCsv && !hasMatchingUploadedCsv
@@ -4494,17 +4302,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setRobustnessProgress("Local robustness analysis canceled.");
   }, [cancelLocalRequest]);
 
-  const handleCustomDatasetReady = (datasetId: string, name: string) => {
-    if (name === "uploaded") {
-      useAppStore.getState().setUploadedDatasetId(datasetId);
-      setDataSource("upload");
-    } else {
-      useAppStore.getState().setCustomDatasetId(datasetId);
-      setDataSource("custom");
-    }
-    useAppStore.getState().setDatasetName(name);
-  };
-
   const clearUploadedCsv = useCallback((resetSource = true) => {
     resultGenerationRef.current++;
     if (localRequestRef.current !== null) {
@@ -4539,14 +4336,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setDataSource("upload");
   }, [clearUploadedCsv]);
 
-  const handleUploadedDatasetReady = (dataset: LocalCsvRunInput | { source: "legacy-api"; datasetId: string; fileName: string }) => {
+  const handleUploadedDatasetReady = (dataset: LocalCsvRunInput) => {
     clearUploadedCsv();
-    if (dataset.source === "legacy-api") {
-      useAppStore.getState().setUploadedDatasetId(dataset.datasetId);
-      setDataSource("upload");
-      useAppStore.getState().setDatasetName("uploaded");
-      return;
-    }
     setLocalCsvInput(dataset);
     useAppStore.getState().setFamily("classification");
     useAppStore.getState().setUploadedDatasetId(null);
@@ -4582,14 +4373,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     if (learningMode && family === "classification") {
       if ((dataSource === "upload" && localCsvInput) || dataSource === "custom") {
         setExplainResult(null);
-        setExplainPoint(null);
         setExplainError("Point explanations are unavailable for this data source because the plotted axes do not preserve the fitted model's original feature space.");
         setExplainLoading(false);
         setActivePanel("explain");
         return;
       }
       const point: [number, number] = [dataX, dataY];
-      setExplainPoint(point);
+      void point;
       setExplainResult(null);
       setExplainError("");
       setExplainProvenance(null);
@@ -4638,57 +4428,15 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         }
         return;
       }
-      const generation = ++explainGenerationRef.current;
-      try {
-        setExplainLoading(true);
-        const res = await explainPrediction({ algorithm, dataset_name: datasetName, hyperparameters, point, noise, n_samples: nSamples });
-        if (generation === explainGenerationRef.current) {
-          setExplainResult(res);
-          setExplainProvenance(null);
-          setExplainProgress("Computed by the Confluence API.");
-        }
-      } catch (err) {
-        if (generation === explainGenerationRef.current) setExplainError(err instanceof Error ? err.message : String(err));
-      } finally {
-        if (generation === explainGenerationRef.current) setExplainLoading(false);
-      }
+      explainGenerationRef.current++;
+      setExplainLoading(false);
+      setExplainError("Explanations run locally now — choose Run locally with a supported preset. The legacy server path was retired.");
     } else if (showPointEditor) {
       if (hasMappedLocalCsv || dataSource === "custom") setActivePanel("decision");
       else fetchDecisionPath([dataX, dataY]);
     }
   };
 
-  const runServerPredictionExplanation = async () => {
-    if (!explainPoint) return;
-    if (explainRequestRef.current !== null) {
-      cancelLocalRequest(explainRequestRef.current);
-      explainRequestRef.current = null;
-    }
-    const generation = ++explainGenerationRef.current;
-    setExplainLoading(true);
-    setExplainError("");
-    setExplainProvenance(null);
-    setExplainProgress("Sending this seeded dataset and point to the Confluence API by request…");
-    try {
-      const response = await explainPrediction({
-        algorithm,
-        dataset_name: datasetName,
-        hyperparameters,
-        point: explainPoint,
-        noise,
-        n_samples: nSamples,
-      });
-      if (generation === explainGenerationRef.current) {
-        setExplainResult(response);
-        setExplainProvenance(null);
-        setExplainProgress("Computed by the Confluence API at your request.");
-      }
-    } catch (error) {
-      if (generation === explainGenerationRef.current) setExplainError(error instanceof Error ? error.message : String(error));
-    } finally {
-      if (generation === explainGenerationRef.current) setExplainLoading(false);
-    }
-  };
 
   const showMetricsBtn = family === "classification" || family === "regression" || family === "clustering";
   const learnAccuracyAnswer = family === "classification" && classMetrics && Number.isFinite(classMetrics.accuracy)
@@ -4798,14 +4546,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
 
         <div className="w-px h-6 bg-border hidden sm:block" />
 
-        <button onClick={localLoading ? cancelLocalPreview : localCsvInput ? localCsvRunEligible ? startLocalCsvRun : undefined : dataSource === "custom" ? localCustomPointsRunEligible ? startLocalCustomPointsRun : customDatasetId ? startServerRun : undefined : localFirstEligible ? startLocalFirstRun : startServerRun} disabled={loading || Boolean(localCsvInput && !localCsvRunEligible) || Boolean(dataSource === "custom" && !localCustomPointsRunEligible && !customDatasetId)} className="px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[10px] md:text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
-          {loading ? "Computing..." : localLoading ? "Cancel local run" : localCsvInput ? localCsvRunEligible ? "Run locally" : "Choose supported classifier" : dataSource === "custom" ? localCustomPointsRunEligible ? "Run locally" : customDatasetId ? "Run with server" : "Add points to continue" : localFirstEligible ? "Run locally" : localFirstMode || localFirstCandidate ? "Run with server" : "Run"}
+        <button onClick={localLoading ? cancelLocalPreview : localCsvInput ? localCsvRunEligible ? startLocalCsvRun : undefined : dataSource === "custom" ? localCustomPointsRunEligible ? startLocalCustomPointsRun : undefined : localFirstEligible ? startLocalFirstRun : undefined} disabled={loading || (!localLoading && (Boolean(localCsvInput && !localCsvRunEligible) || Boolean(dataSource === "custom" && !localCustomPointsRunEligible) || (!localCsvInput && dataSource !== "custom" && !localFirstEligible)))} className="px-2.5 md:px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-[10px] md:text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
+          {loading ? "Computing..." : localLoading ? "Cancel local run" : localCsvInput ? localCsvRunEligible ? "Run locally" : "Choose supported classifier" : dataSource === "custom" ? localCustomPointsRunEligible ? "Run locally" : "Add points to continue" : localFirstEligible ? "Run locally" : "Unsupported configuration"}
         </button>
         {localCsvInput && localCsvRunEligible && <span className="max-w-xl text-[10px] text-muted-foreground">Mapped CSV rows stay in this browser. The pinned Pyodide runtime preloads during idle time when your connection allows; otherwise the first local run downloads it. After starting, configuration changes recompute locally.</span>}
-        {localCsvInput && !localCsvRunEligible && <span className="max-w-xl text-[10px] text-muted-foreground">{localCsvRunReason} The CSV panel’s explicit legacy server upload action remains available.</span>}
-        {dataSource === "custom" && <span className="max-w-xl text-[10px] text-muted-foreground">{localCustomPointsRunEligible ? "Local runs fit the classifier from the plotted points in this browser. Once started, point or configuration changes recompute locally." : `${localCustomPointsRunReason} You can still submit points explicitly through the legacy server action in the point editor.`}</span>}
-        {localFirstCandidate && <button type="button" onClick={startServerRun} disabled={loading || localLoading} className="px-2.5 md:px-3 py-1.5 rounded-md border border-border text-foreground text-[10px] md:text-xs font-medium hover:bg-accent disabled:opacity-50" aria-label="Use the existing server-backed run for this configuration">Use server</button>}
-        {localFirstCandidate && <span className="max-w-xl text-[10px] text-muted-foreground">{localFirstEligible ? "This bounded preset runs in a browser worker. The pinned Pyodide runtime preloads during idle time when your connection allows; otherwise the first run downloads it. After choosing Run locally, setting changes in this view stay on-device; the existing server path remains available by choice." : `${localFirstLimitReason ?? "This configuration is not supported by the local worker."} The existing server path is available by explicit choice.`}</span>}
+        {localCsvInput && !localCsvRunEligible && <span className="max-w-xl text-[10px] text-muted-foreground">{localCsvRunReason}</span>}
+        {dataSource === "custom" && <span className="max-w-xl text-[10px] text-muted-foreground">{localCustomPointsRunEligible ? "Local runs fit the classifier from the plotted points in this browser. Once started, point or configuration changes recompute locally." : localCustomPointsRunReason}</span>}
+        {localFirstCandidate && <span className="max-w-xl text-[10px] text-muted-foreground">{localFirstEligible ? "This bounded preset runs in a browser worker. The pinned Pyodide runtime preloads during idle time when your connection allows; otherwise the first run downloads it. After choosing Run locally, setting changes in this view stay on-device." : localFirstLimitReason ?? "This configuration is not supported by the local worker."}</span>}
 
         {!localFirstEligible && family === "regression" && ["linear-regression", "ridge", "lasso", "elastic-net", "svr-linear", "svr-rbf", "svr-poly", "decision-tree-regressor", "knn-regressor", "random-forest-regressor", "gradient-boosting-regressor", "gaussian-process-regressor", "mlp-regressor"].includes(algorithm) && dataSource === "synthetic" && ["sine", "diabetes", "diabetes-full"].includes(datasetName) && !uploadedDatasetId && !customDatasetId && nSamples <= 1000 && resolution <= 120 && (
           <>
@@ -5017,13 +4764,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         </div>
       </div>
 
-      {(localLoading || localProgress || localError || localProvenance || serverError) && (
+      {(localLoading || localProgress || localError || localProvenance) && (
         <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs" role="status" aria-live="polite" aria-busy={localLoading}>
           {localLoading && <p>{localProgress}</p>}
-          {localError && <><p className="text-destructive">Local preview failed: {localError} {localCsvInput ? "The mapped CSV values were not sent to the server." : "Retry the local run or choose Use server for this configuration."}</p><button onClick={localCsvInput ? runLocalCsvPreview : runLocalForCurrentConfig} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
+          {localError && <><p className="text-destructive">Local preview failed: {localError}</p><button onClick={localCsvInput ? runLocalCsvPreview : runLocalForCurrentConfig} className="mt-1 rounded border border-border px-2 py-1 hover:bg-accent">Retry local preview</button></>}
           {localProvenance && <p>Local computation completed. See result provenance below.</p>}
           {!localLoading && !localError && !localProvenance && localProgress && <p>{localProgress}</p>}
-          {serverError && <p className="text-destructive" role="alert">The explicitly selected legacy server run failed: {serverError}</p>}
         </div>
       )}
       {localComputeEstimate && <div className="px-3 pb-2"><ComputeEstimateNote estimate={localComputeEstimate} /></div>}
@@ -5112,7 +4858,7 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
         )}
         {dataSource === "inline" && (
           <div className="w-full md:w-72 border-b md:border-b-0 md:border-r border-border bg-card p-4 overflow-y-auto max-h-[30vh] md:max-h-none flex-shrink-0">
-            <InlineDataEditor onDatasetReady={handleCustomDatasetReady} onLocalHandoff={handleInlineCsvHandoff} />
+            <InlineDataEditor onLocalHandoff={handleInlineCsvHandoff} />
           </div>
         )}
         {dataSource === "custom" && (
@@ -5130,31 +4876,13 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             {customPoints.length >= 4 && (
               <>
                 <button
-                  onClick={async () => {
-                    const points = customPoints.map(p => [p.x, p.y]);
-                    const labels = customPoints.map(p => p.label);
-                    setServerError("");
-                    try {
-                      const res = await fetch(`${API_URL}/api/datasets/custom`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ points, labels, dataset_name: "custom" }),
-                      });
-                      if (!res.ok) throw new Error(`The legacy dataset upload failed (HTTP ${res.status}).`);
-                      const data: unknown = await res.json();
-                      if (!data || typeof data !== "object" || !("dataset_id" in data) || typeof data.dataset_id !== "string" || data.dataset_id.length === 0) {
-                        throw new Error("The legacy dataset route returned an invalid dataset reference.");
-                      }
-                      handleCustomDatasetReady(data.dataset_id, "custom");
-                    } catch (err) {
-                      setServerError(err instanceof Error ? err.message : "The legacy dataset upload could not be completed.");
-                    }
-                  }}
-                  className="w-full mt-3 px-3 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
+                  onClick={() => { if (localCustomPointsRunEligible) startLocalCustomPointsRun(); }}
+                  disabled={!localCustomPointsRunEligible || localLoading}
+                  className="w-full mt-3 px-3 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
                 >
-                  Send custom points to legacy server API
+                  {localCustomPointsRunEligible ? "Run locally" : "Local limits not met"}
                 </button>
-                <p className="mt-2 text-[10px] text-muted-foreground">This compatibility action sends the plotted points to the retained FastAPI dataset route. Local classification is available from Run locally when the displayed point and classifier limits are met.</p>
+                <p className="mt-2 text-[10px] text-muted-foreground">Local classification fits the plotted points in this browser when the displayed point and classifier limits are met.</p>
               </>
             )}
           </div>
@@ -5250,12 +4978,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               />
             </ErrorBoundary>
           )}
-          {!show3D && result && "embedding" in (result as Record<string, unknown>) && (
+          {!show3D && result && "embedding" in (result as unknown as Record<string, unknown>) && (
             <ErrorBoundary>
               <div className="space-y-2">
-                <DimReductionCanvas embedding={(result as DimReductionResponse).embedding} points={(result as DimReductionResponse).points} width={canvasW} height={canvasH} info={(result as DimReductionResponse).info} />
+                <DimReductionCanvas embedding={(result as unknown as DimReductionResponse).embedding} points={(result as unknown as DimReductionResponse).points} width={canvasW} height={canvasH} info={(result as unknown as DimReductionResponse).info} />
                 {(() => {
-                  const embeddingResult = result as DimReductionResponse;
+                  const embeddingResult = result as unknown as DimReductionResponse;
                   const inputDimensions = embeddingResult.points.X[0]?.length ?? 0;
                   const fallback = typeof embeddingResult.info.fallback === "string" ? embeddingResult.info.fallback : null;
                   const note = fallback
@@ -5428,7 +5156,6 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "explain" && !explainLoading && explainProgress && <p className="text-xs text-muted-foreground" role="status">{explainProgress}</p>}
               {activePanel === "explain" && explainError && <p className="text-xs text-destructive" role="alert">{explainError}</p>}
               {activePanel === "explain" && explainProvenance && <p className="text-[10px] text-muted-foreground">Runtime: Pyodide {explainProvenance.pyodide_version} · Python {explainProvenance.python_version} · scikit-learn {explainProvenance.scikit_learn_version} · core SHA-256 {explainProvenance.ml_core_sha256}</p>}
-              {activePanel === "explain" && localFirstMode && explainPoint && dataSource === "synthetic" && <button type="button" disabled={explainLoading} onClick={() => void runServerPredictionExplanation()} className="mt-2 text-xs underline disabled:opacity-50">Use the server for this explanation</button>}
               {activePanel === "explain" && explainResult && <PredictionExplainer result={explainResult} />}
               {activePanel === "tree-build" && (
                 <TreeBuilder

@@ -1,20 +1,39 @@
-import axios from "axios";
-import type { components } from "../../../frontend/src/lib/api/types";
-import { API_URL } from "@confluence/app-core/config";
+// Local-first type surface. The legacy FastAPI HTTP client was retired
+// (see docs/update/FASTAPI_RETIREMENT_INVENTORY.md); the response/request
+// shapes below are defined locally so consumers keep working without a
+// generated-from-FastAPI types file.
 
-export const api = axios.create({
-  baseURL: API_URL,
-  headers: { "Content-Type": "application/json" },
-});
+export interface DatasetSample {
+  X: number[][];
+  y: number[];
+}
 
-export type DatasetSample = components["schemas"]["DatasetSample"];
+interface PredictionRequestBase {
+  algorithm: string;
+  dataset_name: string;
+  hyperparameters: Record<string, unknown>;
+  resolution: number;
+  noise: number;
+  n_samples: number;
+  session_id?: string | null;
+}
 
-export type PredictionRequest = Omit<components["schemas"]["PredictionRequest"], "noise" | "n_samples"> & {
+export type PredictionRequest = Omit<PredictionRequestBase, "noise" | "n_samples"> & {
   noise?: number;
   n_samples?: number;
 };
 
-export type PredictionResponse = components["schemas"]["PredictionResponse"] & {
+interface PredictionResponseBase {
+  grid: number[][];
+  contour_lines: number[][][];
+  points: DatasetSample;
+  algorithm: string;
+  cache_hit: boolean;
+  grid_bounds: Record<string, unknown>;
+  viz_metadata?: Record<string, unknown> | null;
+}
+
+export type PredictionResponse = PredictionResponseBase & {
   grid_bounds: { x_min: number; x_max: number; y_min: number; y_max: number };
   viz_metadata?: {
     original_features: number;
@@ -27,11 +46,31 @@ export type PredictionResponse = components["schemas"]["PredictionResponse"] & {
   };
 };
 
-export type ClassificationMetrics = Omit<components["schemas"]["ClassificationMetrics"], "roc_curve"> & {
+interface ClassificationMetricsBase {
+  accuracy: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  confusion_matrix: number[][];
+  roc_curve: Record<string, unknown>;
+  log_loss?: number | null;
+}
+
+export type ClassificationMetrics = Omit<ClassificationMetricsBase, "roc_curve"> & {
   roc_curve: { fpr: number[]; tpr: number[] };
 };
 
-export type RegressionResponse = components["schemas"]["RegressionResponse"] & {
+interface RegressionResponseBase {
+  grid: number[][];
+  uncertainty_grid?: number[][] | null;
+  points: DatasetSample;
+  algorithm: string;
+  cache_hit: boolean;
+  grid_bounds: Record<string, unknown>;
+  viz_metadata?: Record<string, unknown> | null;
+}
+
+export type RegressionResponse = RegressionResponseBase & {
   grid_bounds: { x_min: number; x_max: number; y_min: number; y_max: number };
   viz_metadata?: {
     original_features: number;
@@ -43,7 +82,17 @@ export type RegressionResponse = components["schemas"]["RegressionResponse"] & {
   };
 };
 
-export type ClusteringResponse = components["schemas"]["ClusteringResponse"] & {
+interface ClusteringResponseBase {
+  label_grid: number[][];
+  points: DatasetSample;
+  algorithm: string;
+  metrics: Record<string, unknown>;
+  cache_hit: boolean;
+  grid_bounds: Record<string, unknown>;
+  viz_metadata?: Record<string, unknown> | null;
+}
+
+export type ClusteringResponse = ClusteringResponseBase & {
   grid_bounds: { x_min: number; x_max: number; y_min: number; y_max: number };
   viz_metadata?: {
     original_features: number;
@@ -55,8 +104,35 @@ export type ClusteringResponse = components["schemas"]["ClusteringResponse"] & {
   };
 };
 
-export type DimReductionResponse = components["schemas"]["DimReductionResponse"];
-export type PermutationImportanceResponse = components["schemas"]["PermutationImportanceResponse"];
+export interface DimReductionResponse {
+  embedding: number[][];
+  points: DatasetSample;
+  algorithm: string;
+  info: Record<string, unknown>;
+  cache_hit: boolean;
+}
+
+export interface PermutationImportanceFeature {
+  feature: string;
+  feature_index: number;
+  importance_mean: number;
+  importance_repeat_std: number;
+  importance_repeats: number[];
+}
+
+export interface PermutationImportanceResponse {
+  scoring: string;
+  baseline_score: number;
+  n_repeats: number;
+  random_state: number;
+  test_fraction: number;
+  split: string;
+  n_train: number;
+  n_test: number;
+  features: PermutationImportanceFeature[];
+  repeat_std_note: string;
+  limitations: string[];
+}
 
 export interface RegressionMetricsResponse {
   r2: number;
@@ -236,120 +312,20 @@ export interface ModelAutopsyResponse {
   };
 }
 
-export async function getModelAutopsy(
-  request: ModelAutopsyRequest,
-  signal?: AbortSignal,
-): Promise<ModelAutopsyResponse> {
-  const { data } = await api.post<ModelAutopsyResponse>(
-    "/api/evaluation/autopsy",
-    request,
-    { signal },
-  );
-  return data;
-}
 
-export async function predictClassification(request: PredictionRequest): Promise<PredictionResponse> {
-  const { data } = await api.post<PredictionResponse>("/api/classification/predict", request);
-  return data;
-}
 
-export async function getClassificationMetrics(
-  request: Omit<PredictionRequest, "resolution">,
-  signal?: AbortSignal,
-): Promise<ClassificationMetrics> {
-  const { data } = await api.post<ClassificationMetrics>("/api/classification/metrics", request, { signal });
-  return data;
-}
 
-export async function predictRegression(request: PredictionRequest): Promise<RegressionResponse> {
-  const { data } = await api.post<RegressionResponse>("/api/regression/predict", request);
-  return data;
-}
 
-export async function getRegressionMetrics(
-  request: Omit<PredictionRequest, "resolution">,
-  signal?: AbortSignal,
-): Promise<RegressionMetricsResponse> {
-  const { data } = await api.post<RegressionMetricsResponse>("/api/regression/metrics", request, { signal });
-  return data;
-}
 
-export async function getRegressionLearningCurve(
-  request: Omit<PredictionRequest, "resolution">,
-  signal?: AbortSignal,
-): Promise<LearningCurveResponse> {
-  const { data } = await api.post<LearningCurveResponse>("/api/regression/learning-curve", request, { signal });
-  return data;
-}
 
-export async function getRegressionCrossValidation(
-  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number },
-  signal?: AbortSignal,
-): Promise<RegressionCrossValidationResponse> {
-  const { data } = await api.post<RegressionCrossValidationResponse>("/api/regression/cross-validation", request, { signal });
-  return data;
-}
 
-export async function predictClustering(request: PredictionRequest): Promise<ClusteringResponse> {
-  const { data } = await api.post<ClusteringResponse>("/api/clustering/predict", request);
-  return data;
-}
 
-export async function getClusteringElbow(
-  request: Omit<PredictionRequest, "resolution"> & { k_min?: number; k_max?: number }
-): Promise<ClusteringElbowResponse> {
-  const { data } = await api.post<ClusteringElbowResponse>("/api/clustering/elbow", request);
-  return data;
-}
 
-export async function reduceDimensions(
-  request: Omit<PredictionRequest, "resolution"> & { n_components?: number }
-): Promise<DimReductionResponse> {
-  const { data } = await api.post<DimReductionResponse>("/api/dim-reduction/reduce", request);
-  return data;
-}
 
-export async function getCrossValidation(
-  request: Omit<PredictionRequest, "resolution"> & { n_folds?: number },
-  signal?: AbortSignal,
-): Promise<ClassificationCrossValidationResponse> {
-  const { data } = await api.post<ClassificationCrossValidationResponse>("/api/classification/cross-validation", request, { signal });
-  return data;
-}
 
-export async function getCoefficients(
-  request: Omit<PredictionRequest, "resolution">,
-  signal?: AbortSignal,
-): Promise<CoefficientResponse> {
-  const { data } = await api.post<CoefficientResponse>("/api/classification/coefficients", request, { signal });
-  return data;
-}
 
-export async function getLearningCurve(
-  request: Omit<PredictionRequest, "resolution">,
-  signal?: AbortSignal,
-): Promise<LearningCurveResponse> {
-  const { data } = await api.post<LearningCurveResponse>("/api/classification/learning-curve", request, { signal });
-  return data;
-}
 
-export async function getSensitivity(
-  request: Omit<PredictionRequest, "resolution"> & {
-    param1: string; param1_range: number[];
-    param2: string; param2_range: number[];
-  }
-): Promise<SensitivityResponse> {
-  const { data } = await api.post<SensitivityResponse>("/api/classification/sensitivity", request);
-  return data;
-}
 
-export async function getDecisionPath(
-  request: Omit<PredictionRequest, "resolution"> & { point: number[] },
-  signal?: AbortSignal,
-): Promise<DecisionPathResponse> {
-  const { data } = await api.post<DecisionPathResponse>("/api/classification/decision-path", request, { signal });
-  return data;
-}
 
 // --- V2 Dataset APIs ---
 
@@ -400,36 +376,9 @@ export interface CategoryInfo {
   families: string[];
 }
 
-export async function listDatasetsV2(params?: {
-  family?: string;
-  category?: string;
-  difficulty?: string;
-  source?: string;
-  search?: string;
-}): Promise<DatasetListV2Response> {
-  const { data } = await api.get<DatasetListV2Response>("/api/datasets/v2/datasets", { params });
-  return data;
-}
 
-export async function getDatasetDetailV2(name: string): Promise<DatasetDetailV2Response> {
-  const { data } = await api.get<DatasetDetailV2Response>(`/api/datasets/v2/datasets/${name}`);
-  return data;
-}
 
-export async function listCategories(): Promise<{ categories: CategoryInfo[] }> {
-  const { data } = await api.get("/api/datasets/v2/categories");
-  return data;
-}
 
-export async function generateDatasetV2(request: {
-  generator: string;
-  n_samples?: number;
-  noise?: number;
-  n_classes?: number;
-}): Promise<{ X: number[][]; y: number[]; generator: string; n_samples: number; n_classes: number }> {
-  const { data } = await api.post("/api/datasets/v2/generate", request);
-  return data;
-}
 
 // --- Explain APIs ---
 
@@ -465,39 +414,8 @@ export interface LearningTipResponse {
   algorithm: string;
 }
 
-export async function explainPrediction(request: {
-  algorithm: string;
-  dataset_name: string;
-  hyperparameters?: Record<string, number>;
-  point: number[];
-  noise?: number;
-  n_samples?: number;
-}): Promise<ExplainPredictionResponse> {
-  const { data } = await api.post("/api/explain/prediction", request);
-  return data;
-}
 
-export async function explainMetric(request: {
-  metric: string;
-  algorithm: string;
-  dataset_name: string;
-  hyperparameters?: Record<string, number>;
-  noise?: number;
-  n_samples?: number;
-}): Promise<ExplainMetricResponse> {
-  const { data } = await api.post("/api/explain/metric", request);
-  return data;
-}
 
-export async function getLearningTip(request: {
-  algorithm: string;
-  element: string;
-  hyperparameters?: Record<string, number>;
-  value?: number;
-}): Promise<LearningTipResponse> {
-  const { data } = await api.post("/api/explain/learning-tip", request);
-  return data;
-}
 
 // --- Compare APIs ---
 
@@ -537,27 +455,7 @@ export interface BenchmarkResult {
   error?: string;
 }
 
-export async function compareHyperparameters(request: {
-  algorithm: string;
-  dataset_name: string;
-  configs: Record<string, number>[];
-  noise?: number;
-  n_samples?: number;
-  resolution?: number;
-}): Promise<HyperparamComparisonResponse> {
-  const { data } = await api.post("/api/compare/hyperparameter-comparison", request);
-  return data;
-}
 
-export async function runBenchmark(request: {
-  algorithms: string[];
-  datasets: string[];
-  n_samples?: number;
-  noise?: number;
-}): Promise<{ results: BenchmarkResult[] }> {
-  const { data } = await api.post("/api/compare/benchmark", request);
-  return data;
-}
 
 // --- Tools APIs ---
 
@@ -587,30 +485,5 @@ export interface AssistantResponse {
   source: string;
 }
 
-export async function pcaExplore(request: {
-  dataset_name: string;
-  n_components?: number;
-  noise?: number;
-  n_samples?: number;
-}): Promise<PCAResponse> {
-  const { data } = await api.post("/api/tools/pca-explore", request);
-  return data;
-}
 
-export async function generateCode(request: {
-  algorithm: string;
-  dataset_name: string;
-  hyperparameters?: Record<string, number>;
-}): Promise<CodeResponse> {
-  const { data } = await api.post("/api/tools/generate-code", request);
-  return data;
-}
 
-export async function assistantChat(request: {
-  message: string;
-  context?: Record<string, unknown>;
-  allow_provider?: boolean;
-}): Promise<AssistantResponse> {
-  const { data } = await api.post("/api/tools/assistant", request);
-  return data;
-}

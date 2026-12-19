@@ -370,3 +370,23 @@ J01 (learner/KNN/wrong-point) `partial` — rendered Chrome evidence now covers 
 8. P1 phase gate branch: full suites + Playwright smoke (J01/J09/J13) + wheel repeat-build + status sync — **before** any FastAPI-retirement discussion (ARCH gate, owner-approved only).
 
 No slice above requires paid resources, GPU, accounts, or provider keys. Gallery, hosted AI, and FastAPI retirement remain explicitly gated.
+
+## Session update -- FastAPI retirement executed (owner-approved)
+
+The owner approved the previously deferred FastAPI retirement. The
+executing change on `codex/fix-neural-hydration` deletes the FastAPI
+HTTP layer (`backend/app/main.py`, `routers/`, `middleware/`, `models/`,
+`backend/Dockerfile`), removes the pure-HTTP pytest files, rewires every
+frontend legacy caller to local-only paths (workspace run/explain/elbow,
+custom/inline/upload dataset actions, recommendations, race/tree/
+training/streaming WebSockets), deletes the CSP backend allowances, the
+`generate-types` script and generated types, the
+`@confluence/app-core/config` backend-URL module, and the compose
+backend/redis services. `packages/api-core` now carries hand-owned
+local-first contract types only. Pure backend algorithm modules remain
+as tested reference implementations. Full record:
+`docs/update/FASTAPI_RETIREMENT_INVENTORY.md` (status: executed).
+Dataset distribution remains metadata-only (rights unresolved for the
+remaining entries; only the UCI wine/WDBC publisher-hash subset is
+verified), and Gallery/hosted-AI remain gated. Rollback = revert the
+retirement commit.

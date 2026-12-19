@@ -1,8 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import axios from "axios";
-import { API_URL } from "@confluence/app-core/config";
 import type { ExactDuplicateRowSummary, ParsedCsv } from "@confluence/datasets-core/csv-studio";
 
 export interface LocalCsvRunInput {
@@ -25,14 +23,13 @@ interface UploadInfo extends Omit<ParsedCsv, "duplicate_rows"> {
   fileSize: number;
   sha256: string;
   nRows: number;
-  legacySessionId?: string;
 }
 type CsvWorkerMessage =
   | { request_id: number; ok: true; file_size: number; sha256: string; parsed: ParsedCsv }
   | { request_id: number; ok: false; error: string };
 
 interface UploadPanelProps {
-  onDatasetReady: (dataset: LocalCsvRunInput | { source: "legacy-api"; datasetId: string; fileName: string }) => void;
+  onDatasetReady: (dataset: LocalCsvRunInput) => void;
   onClear: () => void;
   onStartRead?: () => void;
   initialHandoff?: { file: File; targetName: string; featureNames: string[] } | null;
@@ -118,7 +115,7 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
   }, [initialHandoff, readLocally]);
 
   const runLocally = () => {
-    if (!info || info.legacySessionId || features.length < 2 || features.length > 10 || !target || !file) return;
+    if (!info || features.length < 2 || features.length > 10 || !target || !file) return;
     const featureIndexes = features.map((name) => info.columns.indexOf(name));
     const targetIndex = info.columns.indexOf(target);
     const mapped = info.rows.flatMap((row, rowIndex) => {
@@ -140,54 +137,10 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
     });
   };
 
-  const sendToLegacyServer = async () => {
-    if (!file || (info && (features.length !== 2 || !target))) return;
-    setLoading(true);
-    setError("");
-    try {
-      let sessionId = info?.legacySessionId;
-      if (!sessionId) {
-        const body = new FormData();
-        body.append("file", file);
-        const { data: upload } = await axios.post<{ session_id: string; columns: string[]; n_rows: number; sample: string[][] }>(`${API_URL}/api/datasets/upload`, body);
-        sessionId = upload.session_id;
-        if (!info) {
-          const numericIndexes = upload.columns.map((_, index) => index).filter((index) => upload.sample.some((row) => (row[index] ?? "").trim() !== "") && upload.sample.every((row) => {
-            const value = (row[index] ?? "").trim();
-            return value === "" || Number.isFinite(Number(value));
-          }));
-          const inferred: ParsedCsv["profile"]["columns"] = upload.columns.map((name, index) => ({
-            name, inferred_type: numericIndexes.includes(index) ? "numeric" : "categorical", missing_count: 0,
-            non_missing_count: upload.sample.length, unique_count: new Set(upload.sample.map((row) => row[index] ?? "")).size,
-            numeric: null, categories: null,
-          }));
-          const compatibilityInfo: UploadInfo = {
-            columns: upload.columns, rows: upload.sample, profile: { columns: inferred, correlations: [], correlation_feature_limit: 10 },
-            duplicate_rows: null,
-            fileName: file.name, fileSize: file.size, sha256: "", nRows: upload.n_rows, legacySessionId: sessionId,
-          };
-          setInfo(compatibilityInfo);
-          setFeatures(numericIndexes.slice(0, 2).map((index) => upload.columns[index]));
-          setTarget(upload.columns.find((column, index) => numericIndexes.includes(index) && !numericIndexes.slice(0, 2).map((i) => upload.columns[i]).includes(column)) ?? "");
-          setLoading(false);
-          return;
-        }
-      }
-      const { data } = await axios.post<{ dataset_id: string }>(`${API_URL}/api/datasets/map-columns`, {
-        session_id: sessionId, x_columns: features, y_column: target, dataset_name: "uploaded",
-      });
-      // This path explicitly transfers the file and keeps the existing API route available.
-      onDatasetReady({ source: "legacy-api", datasetId: data.dataset_id, fileName: info?.fileName ?? file.name });
-    } catch (cause) {
-      setError(axios.isAxiosError(cause) ? String(cause.response?.data?.detail || cause.message) : "The legacy server route failed.");
-    } finally { setLoading(false); }
-  };
-
   if (!info && file && error) return <div className="space-y-3 rounded-lg border border-border p-4">
     <div className="text-sm font-medium">{file.name} selected</div>
     <div className="text-xs text-red-500">{error}</div>
-    <p className="text-xs text-muted-foreground">The file stayed in this browser. Choose the legacy action only if you consent to send it to the Confluence API.</p>
-    <button onClick={() => void sendToLegacyServer()} disabled={loading} className="w-full rounded-md border border-border px-3 py-2 text-xs text-muted-foreground disabled:opacity-50">{loading ? "Sending to legacy server…" : "Send to legacy server API"}</button>
+    <p className="text-xs text-muted-foreground">The file stayed in this browser.</p>
     <button onClick={() => { requestRef.current++; setFile(null); setError(""); onClear(); }} className="w-full text-xs text-muted-foreground">Clear selection</button>
   </div>;
 
@@ -202,8 +155,8 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
   </div>;
 
   const numeric = info.profile.columns.filter((column) => column.inferred_type === "numeric").map((column) => column.name);
-  const targetOptions = info.legacySessionId ? numeric.filter((name) => !features.includes(name)) : info.columns.filter((name) => !features.includes(name));
-  const mappedClassNames = !info.legacySessionId && features.length >= 2 && target
+  const targetOptions = info.columns.filter((name) => !features.includes(name));
+  const mappedClassNames = features.length >= 2 && target
     ? [...new Set(info.rows.flatMap((row) => {
       const mappedValues = features.map((name) => numericValue(row[info.columns.indexOf(name)] ?? ""));
       const label = row[info.columns.indexOf(target)]?.trim() ?? "";
@@ -212,7 +165,7 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
     : [];
   return <div className="space-y-4">
     <div className="text-sm font-medium">{info.fileName} · {info.nRows} rows · {info.columns.length} columns</div>
-    <div className="text-[10px] text-muted-foreground break-all">{info.sha256 ? `Local SHA-256: ${info.sha256}` : "Legacy server session; no local fingerprint was computed."}</div>
+    <div className="text-[10px] text-muted-foreground break-all">Local SHA-256: {info.sha256}</div>
     <fieldset className="space-y-2 rounded-md border border-border p-2"><legend className="px-1 text-xs">Numeric features · {features.length} selected</legend>
       <p className="text-[10px] text-muted-foreground">Select 2–10 columns. More than two are projected to two principal components for display.</p>
       <div className="grid max-h-36 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">{numeric.map((name) => <label key={name} className="flex min-w-0 items-center gap-2 rounded px-1 py-1 text-[10px] text-muted-foreground hover:bg-accent/50"><input type="checkbox" checked={features.includes(name)} disabled={!features.includes(name) && features.length >= 10} onChange={(event) => { setFeatures((current) => event.target.checked ? [...current, name] : current.filter((feature) => feature !== name)); if (event.target.checked && name === target) setTarget(""); setError(""); }} /><span className="truncate">{name}</span></label>)}</div>
@@ -223,9 +176,7 @@ export function UploadPanel({ onDatasetReady, onClear, onStartRead, initialHando
     <div className="overflow-auto max-h-32 border border-border rounded-lg"><table className="w-full text-[10px] font-mono"><thead><tr>{info.columns.map((name) => <th key={name} className="px-2 py-1 text-left whitespace-nowrap">{name}</th>)}</tr></thead><tbody>{info.rows.slice(0, 5).map((row, index) => <tr key={index} className="border-t border-border">{row.map((cell, column) => <td key={column} className="px-2 py-0.5 whitespace-nowrap">{cell}</td>)}</tr>)}</tbody></table></div>
     {mappedClassNames.length >= 2 && <p className="text-[10px] text-muted-foreground break-words">Encoded class map: {mappedClassNames.map((name, index) => `${index} = ${name}`).join(" · ")}</p>}
     <div className="text-xs text-muted-foreground">Rows with missing selected features or a blank target are excluded; {info.rows.length} rows are profiled. The classifier fits all included rows for this visualization. With more than two selected features, PCA is fitted on all included rows for display; neither operation is a train/test metric.</div>
-    {!info.legacySessionId && <button onClick={runLocally} disabled={loading || features.length < 2 || features.length > 10 || !target} className="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Use locally</button>}
-    <button onClick={() => void sendToLegacyServer()} disabled={loading || features.length !== 2 || !target} className="w-full rounded-md border border-border px-3 py-2 text-xs text-muted-foreground disabled:opacity-50">{info.legacySessionId ? "Use this dataset via legacy server" : "Send to legacy server API"}</button>
-    <div className="text-[10px] text-muted-foreground">The legacy route sends the selected file to FastAPI and currently requires a numeric target.</div>
+    <button onClick={runLocally} disabled={loading || features.length < 2 || features.length > 10 || !target} className="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Use locally</button>
     <button onClick={() => { requestRef.current++; workerRef.current?.terminate(); workerRef.current = null; setInfo(null); setFile(null); setError(""); onClear(); }} className="w-full text-xs text-muted-foreground">Clear local file</button>
     {error && <div className="text-xs text-red-500">{error}</div>}
   </div>;

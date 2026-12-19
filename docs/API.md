@@ -1,5 +1,13 @@
 # API Reference
 
+> **Retired (FastAPI retirement, executed):** the FastAPI HTTP layer this
+> document describes has been deleted. Confluence computes locally in the
+> browser (Pyodide worker) and via the Hono `api/` workspace-sync service;
+> there is no `localhost:8000` backend, no WebSocket streaming server, and
+> no `NEXT_PUBLIC_API_URL`. The endpoint reference below is kept only as a
+> historical record of the retired surface. Retirement inventory and
+> disposition: `docs/update/FASTAPI_RETIREMENT_INVENTORY.md`.
+
 Complete reference for all Confluence REST API endpoints and WebSocket protocol.
 
 ## Table of Contents

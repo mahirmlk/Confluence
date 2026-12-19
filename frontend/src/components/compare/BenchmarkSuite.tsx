@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
-import { runBenchmark as runServerBenchmark, type BenchmarkResult, ALL_CLASSIFICATION_ALGORITHMS, DEFAULT_DATASETS } from "./shared";
+import { type BenchmarkResult, ALL_CLASSIFICATION_ALGORITHMS, DEFAULT_DATASETS } from "./shared";
 import type { LocalBenchmarkSuiteRequest, LocalBenchmarkSuiteResult } from "@confluence/compute-core/local-ml";
 import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
 import { createRunArtifactEnvelope, downloadRunArtifactJson } from "@confluence/schemas/run-artifact-envelope";
@@ -120,21 +120,6 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
     }
   }, [selectedAlgos, selectedDatasets, nSamples, runLocalExperiment]);
 
-  const startServerBenchmark = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setResults([]);
-    setArtifactContext(null);
-    setLocalMessage("Running the explicitly selected legacy FastAPI benchmark…");
-    try {
-      const data = await runServerBenchmark({ algorithms: selectedAlgos, datasets: selectedDatasets, n_samples: nSamples, noise: 0.5 });
-      setResults(data.results);
-      setLocalMessage("Existing FastAPI benchmark path selected explicitly.");
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Server benchmark failed");
-    } finally { setLoading(false); }
-  }, [selectedAlgos, selectedDatasets, nSamples]);
-
   const exportRun = useCallback(async () => {
     if (!artifactContext) return;
     try {
@@ -235,14 +220,12 @@ export function BenchmarkSuite({ runLocalExperiment, cancelLocalExperiment }: Be
         className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50">
         {loading ? "Running in Pyodide…" : "Run in browser (Pyodide)"}
       </button>
-      <button onClick={startServerBenchmark} disabled={loading || selectedAlgos.length === 0 || selectedDatasets.length === 0}
-        className="px-3 py-1.5 rounded-md border border-border text-xs font-medium hover:bg-accent disabled:opacity-50">Run legacy FastAPI benchmark</button>
       {artifactContext && <button type="button" onClick={() => void exportRun()} className="px-3 py-1.5 rounded-md border border-border text-xs font-medium hover:bg-accent">Export local run JSON</button>}
       {runHandle !== null && <button onClick={() => { cancelLocalExperiment(runHandle); setRunHandle(null); setLoading(false); }} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel local run</button>}
       </div>
 
       {error && <div className="text-xs text-red-500">{error}</div>}
-      <p className="text-[10px] text-muted-foreground">Browser runs execute through Pyodide. The legacy FastAPI request runs only when selected; a local failure never switches to the server.</p>
+      <p className="text-[10px] text-muted-foreground">Browser runs execute through Pyodide locally; there is no server fallback.</p>
       {localMessage && <div className="text-[10px] text-muted-foreground">{localMessage}</div>}
 
       {results.length > 0 && (

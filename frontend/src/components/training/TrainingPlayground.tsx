@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
-import { WS_URL } from "@confluence/app-core/config";
+import React, { useState, useRef, useEffect } from "react";
 import { LocalMlWorkerClient, type LocalTrainingPlaygroundRequest, type LocalTrainingPlaygroundResult } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -43,18 +42,16 @@ const LOCAL_DATASETS = new Set(["blobs", "blobs-3class", "blobs-4class", "moons"
 const LOCAL_ALGORITHMS = new Set(["logistic-regression", "mlp", "decision-tree", "knn", "adaboost", "gradient-boosting", "random-forest"]);
 const CLASS_COLORS = [[59, 130, 246], [239, 68, 68], [34, 197, 94], [168, 85, 247], [245, 158, 11], [20, 184, 166], [236, 72, 153], [100, 116, 139], [132, 204, 22], [249, 115, 22]] as const;
 
-export function TrainingPlayground({ algorithm, datasetName, hyperparameters, noise, nSamples, localFirstMode }: TrainingPlaygroundProps) {
+export function TrainingPlayground({ algorithm, datasetName, hyperparameters, noise, nSamples }: TrainingPlaygroundProps) {
   const [frames, setFrames] = useState<Frame[]>([]);
   const [currentFrame, setCurrentFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [connected, setConnected] = useState(false);
   const [localRunning, setLocalRunning] = useState(false);
   const [localMessage, setLocalMessage] = useState("");
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lossCanvasRef = useRef<HTMLCanvasElement>(null);
-  const wsRef = useRef<WebSocket | null>(null);
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
   const localRequestRef = useRef<string | null>(null);
@@ -79,65 +76,12 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
     localResultConfigKeyRef.current = null;
   }, [localConfigKey]);
 
-  const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-    const wsUrl = `${WS_URL}/ws/training-playground`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      setConnected(true);
-      setError(null);
-      ws.send(JSON.stringify({
-        algorithm, dataset_name: datasetName, hyperparameters,
-        resolution: 80, noise, n_samples: nSamples,
-      }));
-    };
-
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === "frame") {
-        setFrames((prev) => [...prev, data]);
-      } else if (data.type === "done") {
-        setConnected(false);
-      } else if (data.type === "error") {
-        setError(data.message);
-        setConnected(false);
-      }
-    };
-
-    ws.onerror = () => { setError("Connection failed"); setConnected(false); };
-    ws.onclose = () => setConnected(false);
-  }, [algorithm, datasetName, hyperparameters, noise, nSamples]);
-
-  const startTraining = () => {
-    if (localFirstMode) {
-      void startLocalTraining();
-      return;
-    }
-    startServerTraining();
-  };
-
-  const startServerTraining = () => {
-    if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
-    localRequestRef.current = null;
-    localResultConfigKeyRef.current = null;
-    setLocalRunning(false);
-    setComputeEstimate(null);
-    setLocalMessage("Using the existing server WebSocket path.");
-    setFrames([]);
-    setCurrentFrame(0);
-    connect();
-  };
-
   const startLocalTraining = async () => {
     if (!LOCAL_ALGORITHMS.has(algorithm) || !LOCAL_DATASETS.has(datasetName)) {
-      setError("Local playback supports the seven existing classifiers on nine seeded synthetic datasets. Choose the explicit server fallback for this combination.");
+      setError("Local playback supports the seven existing classifiers on nine seeded synthetic datasets. Choose a supported combination.");
       return;
     }
     if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
-    if (wsRef.current) wsRef.current.close();
-    setConnected(false);
     setFrames([]);
     setCurrentFrame(0);
     setError(null);
@@ -210,7 +154,6 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
   useEffect(() => {
     return () => {
       if (playTimerRef.current) clearInterval(playTimerRef.current);
-      if (wsRef.current) wsRef.current.close();
       if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
       localClientRef.current?.dispose();
     };
@@ -334,12 +277,10 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
       <p className="text-[11px] text-muted-foreground">Frames inspect fitted model states as their iteration, tree count, depth, or neighbor count changes. Accuracy is measured on the same rows used to fit each model, so it does not estimate held-out performance. Binary surfaces show class 1 probability; multiclass surfaces show predicted class regions.</p>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button onClick={localRunning ? cancelLocalTraining : startTraining} disabled={connected || (localFirstMode && !localInputEligible)}
+        <button onClick={localRunning ? cancelLocalTraining : () => void startLocalTraining()} disabled={!localRunning && !localInputEligible}
           className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors">
-          {localRunning ? "Cancel local run" : connected ? "Training…" : localFirstMode ? "Run locally" : "Start Training"}
+          {localRunning ? "Cancel local run" : "Run locally"}
         </button>
-        {localFirstMode && <button type="button" onClick={startServerTraining} disabled={connected || localRunning}
-          className="px-2 py-1.5 rounded-md border border-border text-xs text-muted-foreground hover:text-foreground disabled:opacity-50">Server fallback</button>}
         {frames.length > 0 && (
           <>
             <button onClick={() => setCurrentFrame(Math.max(0, currentFrame - 1))} className="px-2 py-1 rounded border border-border text-xs">◀</button>
@@ -354,7 +295,7 @@ export function TrainingPlayground({ algorithm, datasetName, hyperparameters, no
 
       {(localMessage || localRunning) && <p className="text-[11px] text-muted-foreground" role="status" aria-live="polite">{localRunning ? `${localMessage} Calculation runs in a worker; computed frames appear when ready.` : localMessage}</p>}
       {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
-      {localFirstMode && !localInputEligible && <p className="text-[11px] text-muted-foreground" role="status">Local playback supports the seven listed classifier families on nine seeded synthetic datasets, 20–250 rows, and noise from 0 to 5. The existing server fallback retains broader inputs.</p>}
+      {!localInputEligible && <p className="text-[11px] text-muted-foreground" role="status">Local playback supports the seven listed classifier families on nine seeded synthetic datasets, 20–250 rows, and noise from 0 to 5.</p>}
 
       {error && <div className="text-xs text-red-500">{error}</div>}
 

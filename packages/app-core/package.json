@@ -3,10 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "App-shell primitives: audience-mode persistence (learn/explore/research over injected storage) and centralized backend URL configuration derived from NEXT_PUBLIC_API_URL.",
+  "description": "App-shell primitives: audience-mode persistence (learn/explore/research over injected storage). The former backend URL configuration was retired with the FastAPI HTTP layer.",
   "exports": {
-    "./audience-mode": "./src/audience-mode.mjs",
-    "./config": "./src/config.ts"
+    "./audience-mode": "./src/audience-mode.mjs"
   },
   "engines": {
     "node": ">=20"

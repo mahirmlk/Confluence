@@ -38,8 +38,8 @@ Confluence is migrating to the browser-first, local-first target approved in [`U
 │ No native numerical workloads, hosted training, or implicit uploads  │
 └────────────────────────────────────────────────────────────────────┘
 
-Migration bridge retained until parity and approval:
-FastAPI + Redis + legacy REST/WebSocket computation paths
+FastAPI retirement executed (owner-approved): the legacy REST/WebSocket
+backend and Redis are deleted; see docs/update/FASTAPI_RETIREMENT_INVENTORY.md
 ```
 
 ### Migration status and service boundaries
@@ -49,7 +49,7 @@ FastAPI + Redis + legacy REST/WebSocket computation paths
 | Frontend | Browser UI, local scientific computation, visualization and guest workspace | Existing Next.js app is preserved; Pyodide paths and IndexedDB workflows are being migrated and require phase-level browser and numerical evidence. |
 | Pyodide worker | Run extracted, bounded Python scientific implementations locally | Worker and versioned `ml-core` assets are in the repository; actual browser parity, offline recovery, and lifecycle gates remain. |
 | Hono / Cloudflare Workers | Lightweight auth, explicit workspace sync, metadata, artifact access and optional bounded provider operations | Hono auth and D1/R2 workspace foundation exists in code; migration/emulation, browser auth and production bindings are unverified. |
-| FastAPI / Redis | Temporary compatibility and parity reference during migration | Retained. Do not retire or remove until route/algorithm parity, legacy user journeys, operational dependencies and the approved retirement gate are evidenced. |
+| FastAPI / Redis | Temporary compatibility and parity reference during migration | **Retired (executed).** HTTP layer deleted after parity mapping; pure `backend/app/algorithms` modules remain as tested reference implementations. See `docs/update/FASTAPI_RETIREMENT_INVENTORY.md`. |
 | Hosting / deployment | Browser frontend plus minimal serverless API | No production deployment is claimed by this document. See the status ledger for verified CI and remaining deployment evidence. |
 
 The frontend and Hono API import the public lab catalog from [`packages/module-registry`](../packages/module-registry/index.cjs). Hono exposes it at `/v1/modules`, validates it with the shared API contract and lists it in `/v1/openapi.json`. `experiment-engine.ts` adds catalog-directed `supports`/`estimate`/`execute`/`cancel` dispatch for Pyodide and TensorFlow.js, adopted by Pipeline Engineering, the Logistic Regression lesson and the Neural Network lab. Other labs still use their existing worker adapters and remain migration work.
@@ -158,7 +158,15 @@ This is a migration foundation, not a universal run store: event adapters for ot
 
 ---
 
-## Legacy FastAPI Backend (Migration Bridge)
+## Legacy FastAPI Backend (Retired)
+
+> **Retired.** The FastAPI HTTP layer described below was deleted in the
+> owner-approved retirement change (see
+> `docs/update/FASTAPI_RETIREMENT_INVENTORY.md`). This section is retained
+> as a historical migration record only. Scientific computation lives in
+> browser engines and reusable `packages/ml-core`; bounded cloud operations
+> belong in Hono on Cloudflare Workers. Pure algorithm modules under
+> `backend/app/algorithms/` remain as tested reference implementations.
 
 This section inventories the retained FastAPI implementation. It is not the approved target for new production responsibilities: scientific computation is moving into browser engines and reusable `packages/ml-core`; bounded cloud operations belong in Hono on Cloudflare Workers. Keep this code available until the parity and retirement gates in `UPDATE.md` are satisfied.
 

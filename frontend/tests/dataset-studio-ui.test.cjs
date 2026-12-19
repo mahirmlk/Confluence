@@ -9,20 +9,18 @@ const selector = fs.readFileSync(path.join(__dirname, "../src/components/control
 const cache = fs.readFileSync(path.join(__dirname, "../src/lib/datasets/catalog-cache.ts"), "utf8");
 
 test("Dataset Studio reuses the catalog and existing evidence panel", () => {
-  assert.match(source, /listDatasetsV2\(\)/);
-  assert.match(source, /getDatasetDetailV2\(dataset\.name\)/);
+  assert.doesNotMatch(source, /listDatasetsV2\(\)|getDatasetDetailV2\(/);
+  assert.match(source, /readDatasetCatalogCache\(\)/);
   assert.match(source, /<DatasetInfoPanel dataset=\{selectedDataset\.metadata\}/);
 });
 
-test("registered dataset metadata is cached locally while sample rows retain the live detail path", () => {
+test("registered dataset metadata is cached locally and sample rows come only from the cache", () => {
   assert.match(source, /readDatasetCatalogCache\(\)/);
-  assert.match(source, /writeDatasetCatalogCache\(response\)/);
-  assert.match(source, /getDatasetDetailV2\(dataset\.name\)/);
   assert.match(source, /readDatasetDetailCache\(dataset\.name\)/);
-  assert.match(source, /writeDatasetDetailCache\(detail\)/);
+  assert.doesNotMatch(source, /listDatasetsV2|getDatasetDetailV2|writeDatasetCatalogCache|writeDatasetDetailCache/);
   assert.match(source, /previously loaded five-row sample saved in this browser/);
   assert.match(selector, /readDatasetCatalogCache\(\)/);
-  assert.match(selector, /writeDatasetCatalogCache\(res\)/);
+  assert.doesNotMatch(selector, /listDatasetsV2|getDatasetDetailV2|writeDatasetCatalogCache/);
   assert.match(cache, /indexedDB\.open\(DATABASE_NAME, 1\)/);
   assert.match(cache, /let settled = false;[\s\S]{0,180}const fail = \(error: unknown\) => \{[\s\S]{0,100}if \(settled\) return;[\s\S]{0,80}settled = true;[\s\S]{0,80}reject\(error\);/);
   assert.match(cache, /request\.onblocked = \(\) => fail\(new Error\("The local dataset catalog cache is blocked by another tab\./);
@@ -53,7 +51,7 @@ test("local tabular intake requires consent and profiles bytes in-browser withou
   assert.match(source, /Use this dataset in the ML lab/);
 });
 
-test("CSV, TSV, delimited TXT, and flat JSON all use the local worker by default; only an explicit legacy action transfers a file", () => {
+test("CSV, TSV, delimited TXT, and flat JSON all use the local worker; no legacy transfer action exists", () => {
   const uploadPanel = fs.readFileSync(path.join(__dirname, "../src/components/controls/UploadPanel.tsx"), "utf8");
   assert.match(uploadPanel, /\["csv", "tsv", "txt", "json"\]/);
   assert.match(uploadPanel, /file_type: extension as "csv" \| "tsv" \| "txt" \| "json"/);
@@ -65,11 +63,10 @@ test("CSV, TSV, delimited TXT, and flat JSON all use the local worker by default
   assert.match(worker, /parseJsonTable\(decoded, limits\)/);
   assert.match(uploadPanel, /if \(!info && file && error\)/);
   assert.match(uploadPanel, /The file stayed in this browser/);
-  assert.match(uploadPanel, /Send to legacy server API/);
-  assert.match(uploadPanel, /body\.append\("file", file\)/);
+  assert.doesNotMatch(uploadPanel, /Send to legacy server API|body\.append\("file", file\)|sendToLegacyServer/);
 });
 
-test("CSV, TSV, and TXT all use the local worker by default; only an explicit legacy action transfers a file", () => {
+test("CSV, TSV, and TXT all use the local worker; no legacy transfer action exists", () => {
   const uploadPanel = fs.readFileSync(path.join(__dirname, "../src/components/controls/UploadPanel.tsx"), "utf8");
   assert.match(uploadPanel, /\["csv", "tsv", "txt", "json"\]/);
   assert.match(uploadPanel, /file_type: extension as "csv" \| "tsv" \| "txt" \| "json"/);
@@ -81,8 +78,7 @@ test("CSV, TSV, and TXT all use the local worker by default; only an explicit le
   assert.match(worker, /parseJsonTable\(decoded, limits\)/);
   assert.match(uploadPanel, /if \(!info && file && error\)/);
   assert.match(uploadPanel, /The file stayed in this browser/);
-  assert.match(uploadPanel, /Send to legacy server API/);
-  assert.match(uploadPanel, /body\.append\("file", file\)/);
+  assert.doesNotMatch(uploadPanel, /Send to legacy server API|body\.append\("file", file\)|sendToLegacyServer/);
 });
 
 test("the local profile exposes target/feature roles and explicitly leaves splits and leakage unverified", () => {

@@ -2,8 +2,13 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { useAppStore, FAMILY_DATASETS } from "@confluence/ui-core/store";
-import { listDatasetsV2, type DatasetMetaV2 } from "@confluence/api-core/client";
-import { readDatasetCatalogCache, writeDatasetCatalogCache } from "@/lib/datasets/catalog-cache";
+import type { DatasetMetaV2 } from "@confluence/api-core/client";
+import { readDatasetCatalogCache } from "@/lib/datasets/catalog-cache";
+import catalogSeed from "@confluence/datasets-core/catalog-seed";
+
+const BUNDLED_CATALOG: DatasetMetaV2[] = Array.isArray((catalogSeed as { datasets?: unknown }).datasets)
+  ? (catalogSeed as { datasets: DatasetMetaV2[] }).datasets
+  : [];
 
 type DatasetSource = "synthetic" | "real-world";
 
@@ -33,33 +38,26 @@ export function DatasetSelector({ onDatasetInfo }: DatasetSelectorProps) {
   useEffect(() => {
     if (source === "real-world") {
       let active = true;
-      let hasCachedCatalog = false;
-      let liveCatalogLoaded = false;
       setLoading(true);
       setError(null);
       readDatasetCatalogCache()
         .then((cached) => {
-          if (!active || !cached || liveCatalogLoaded) return;
-          hasCachedCatalog = true;
-          setRealDatasets(cached.datasets.filter((d) => d.source !== "synthetic" && d.family === family));
-          setLoading(false);
-          setUsingCachedCatalog(true);
+          if (!active) return;
+          if (cached) {
+            setRealDatasets(cached.datasets.filter((d) => d.source !== "synthetic" && d.family === family));
+            setUsingCachedCatalog(true);
+          } else {
+            setRealDatasets(BUNDLED_CATALOG.filter((d) => d.source !== "synthetic" && d.family === family));
+            setUsingCachedCatalog(false);
+          }
           setError(null);
         })
-        .catch(() => undefined);
-      listDatasetsV2()
-        .then((res) => {
-          if (!active) return;
-          liveCatalogLoaded = true;
-          setRealDatasets(res.datasets.filter((d) => d.source !== "synthetic" && d.family === family));
-          setUsingCachedCatalog(false);
-          setError(null);
-          void writeDatasetCatalogCache(res).catch(() => undefined);
-        })
-        .catch((err) => {
-          console.error("Failed to load datasets:", err);
-          if (!active) return;
-          setError(hasCachedCatalog ? null : "Could not load datasets. Check that the backend is running.");
+        .catch(() => {
+          if (active) {
+            setRealDatasets(BUNDLED_CATALOG.filter((d) => d.source !== "synthetic" && d.family === family));
+            setUsingCachedCatalog(false);
+            setError(null);
+          }
         })
         .finally(() => { if (active) setLoading(false); });
       return () => { active = false; };

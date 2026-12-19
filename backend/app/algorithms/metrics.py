@@ -94,7 +94,7 @@ def compute_regression_metrics(
             algorithm_name, params, dataset_name, noise=noise, n_samples=n_samples
         )
 
-    from ..routers.regression import make_sine_dataset, DATASET_GENERATORS_REGRESSION
+    from .datasets import make_sine_dataset, DATASET_GENERATORS_REGRESSION
     if dataset_name in DATASET_GENERATORS_REGRESSION:
         X, y = DATASET_GENERATORS_REGRESSION[dataset_name](n_samples=n_samples, noise=noise)
     else:
@@ -191,7 +191,7 @@ def compute_regression_learning_curve(
     noise: float = 0.5,
     n_samples: int = 300,
 ) -> dict:
-    from ..routers.regression import DATASET_GENERATORS_REGRESSION
+    from .datasets import DATASET_GENERATORS_REGRESSION
     if dataset_name in DATASET_GENERATORS_REGRESSION:
         X, y = DATASET_GENERATORS_REGRESSION[dataset_name](n_samples=n_samples, noise=noise)
     else:
@@ -214,7 +214,7 @@ def compute_regression_cross_validation(
     noise: float = 0.5,
     n_samples: int = 300,
 ) -> dict:
-    from ..routers.regression import DATASET_GENERATORS_REGRESSION
+    from .datasets import DATASET_GENERATORS_REGRESSION
     if dataset_name in DATASET_GENERATORS_REGRESSION:
         X, y = DATASET_GENERATORS_REGRESSION[dataset_name](n_samples=n_samples, noise=noise)
     else:

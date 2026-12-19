@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { TreeVisualization } from "./TreeVisualization";
-import { WS_URL } from "@confluence/app-core/config";
 import type { LocalTrainingPlaygroundRequest, LocalTrainingPlaygroundResult } from "@confluence/compute-core/local-ml";
 import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -30,16 +29,14 @@ interface TreeBuilderProps {
   cancelLocal: (requestId: number | string | null) => void;
 }
 
-export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, localFirstMode = false, runLocal, cancelLocal }: TreeBuilderProps) {
+export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, runLocal, cancelLocal }: TreeBuilderProps) {
   const [steps, setSteps] = useState<TreeStep[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [connected, setConnected] = useState(false);
   const [localRunning, setLocalRunning] = useState(false);
   const [localMessage, setLocalMessage] = useState("");
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
   const localRequestRef = useRef<string | null>(null);
   const localConfigKey = JSON.stringify([datasetName, hyperparameters, noise, nSamples]);
   const localConfigKeyRef = useRef(localConfigKey);
@@ -63,64 +60,14 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
     localResultConfigKeyRef.current = null;
   }, [cancelLocal, localConfigKey]);
 
-  const connect = useCallback(() => {
-    if (localRequestRef.current !== null) cancelLocal(localRequestRef.current);
-    localRequestRef.current = null;
-    setLocalRunning(false);
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-
-    const wsUrl = `${WS_URL}/ws/tree-build`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      setConnected(true);
-      setError(null);
-      ws.send(JSON.stringify({
-        dataset_name: datasetName,
-        hyperparameters,
-        max_depth: 5,
-        noise,
-        n_samples: nSamples,
-      }));
-    };
-
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === "step") {
-        setSteps((prev) => [...prev, data]);
-      } else if (data.type === "done") {
-        setConnected(false);
-      } else if (data.type === "error") {
-        setError(data.message);
-        setConnected(false);
-      }
-    };
-
-    ws.onerror = () => {
-      setError("Connection failed");
-      setConnected(false);
-    };
-
-    ws.onclose = () => setConnected(false);
-  }, [cancelLocal, datasetName, hyperparameters, noise, nSamples]);
-
-  const startBuild = () => {
-    localResultConfigKeyRef.current = null;
-    setComputeEstimate(null);
-    setSteps([]);
-    setCurrentStep(0);
-    connect();
-  };
-
   const startLocalBuild = async () => {
     const supported = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]);
     if (!supported.has(datasetName) || nSamples < 20 || nSamples > 250) {
-      setError("Local tree playback supports the nine seeded synthetic datasets with 20–250 rows. Choose the explicit server fallback for this configuration.");
+      setError("Local tree playback supports the nine seeded synthetic datasets with 20–250 rows. Choose a supported preset.");
       return;
     }
-    wsRef.current?.close();
-    setConnected(false);
+    localResultConfigKeyRef.current = null;
+    setComputeEstimate(null);
     setSteps([]);
     setCurrentStep(0);
     setPlaying(false);
@@ -207,7 +154,6 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
   useEffect(() => {
     return () => {
       if (playTimerRef.current) clearInterval(playTimerRef.current);
-      if (wsRef.current) wsRef.current.close();
       if (localRequestRef.current !== null) cancelLocal(localRequestRef.current);
     };
   }, [cancelLocal]);
@@ -267,13 +213,12 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, loc
       {/* Controls */}
       <div className="flex items-center gap-2">
         <button
-          onClick={() => localFirstMode ? void startLocalBuild() : startBuild()}
-          disabled={connected || localRunning}
+          onClick={() => void startLocalBuild()}
+          disabled={localRunning}
           className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
         >
-          {connected || localRunning ? localRunning ? "Computing locally…" : "Building..." : "Build Tree"}
+          {localRunning ? "Computing locally…" : "Build Tree"}
         </button>
-        {localFirstMode && <button onClick={startBuild} disabled={connected || localRunning} className="px-3 py-1.5 rounded-md border border-border text-xs">Use server fallback</button>}
         {localRunning && <button onClick={cancelLocalBuild} className="px-3 py-1.5 rounded-md border border-border text-xs">Cancel local run</button>}
         {localMessage && <span className="text-xs text-muted-foreground" role="status">{localMessage}</span>}
         {steps.length > 0 && (

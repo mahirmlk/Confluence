@@ -37,3 +37,14 @@ def generate_dataset(
         return X, y
 
     raise ValueError(f"Unknown dataset: {name}. Available: {list(DATASET_GENERATORS.keys()) + DatasetRegistry.names()}")
+
+
+def make_sine_dataset(n_samples: int = 300, noise: float = 0.3):
+    from confluence_ml.datasets.regression import make_regression_dataset
+
+    return make_regression_dataset("sine", n_samples=n_samples, noise=noise)
+
+
+DATASET_GENERATORS_REGRESSION = {
+    "sine": make_sine_dataset,
+}

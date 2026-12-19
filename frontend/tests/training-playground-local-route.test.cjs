@@ -7,12 +7,11 @@ const { validateLabConfig } = require("../../packages/module-registry/index.cjs"
 const root = resolve(__dirname, "../..");
 const read = (path) => readFileSync(resolve(root, path), "utf8");
 
-test("training playback reuses shared measured frames in Pyodide and retains the explicit WebSocket fallback", () => {
+test("training playback reuses shared measured frames in Pyodide with no WebSocket fallback", () => {
   const core = read("packages/ml-core/src/confluence_ml/algorithms/training_playground.py");
   const worker = read("frontend/public/workers/ml-core.worker.js");
   const component = read("frontend/src/components/training/TrainingPlayground.tsx");
   const streaming = read("frontend/src/components/streaming/StreamingViz.tsx");
-  const backend = read("backend/app/routers/training.py");
 
   const cataloguedRequest = {
     operation: "training-playground", algorithm: "logistic-regression", dataset_name: "blobs",
@@ -29,7 +28,7 @@ test("training playback reuses shared measured frames in Pyodide and retains the
   assert.match(component, /operation: "training-playground"/u);
   assert.match(component, /new PyodideRunCoordinator\(client\)/u);
   assert.match(component, /coordinator\.start<LocalTrainingPlaygroundResult>/u);
-  assert.match(component, /Server fallback/u);
+  assert.doesNotMatch(component, /Server fallback|startServerTraining|WS_URL|new WebSocket/u);
   assert.match(component, /localCoordinatorRef\.current\?\.cancel/u);
   assert.match(streaming, /operation: "training-playground"/u);
   assert.match(streaming, /new PyodideRunCoordinator\(client\)/u);
@@ -44,8 +43,6 @@ test("training playback reuses shared measured frames in Pyodide and retains the
     "the existing local row bound must remain visible");
   assert.match(streaming, /KNN, MLP/u,
     "the visible supported-algorithm list must include KNN");
-  assert.match(streaming, /Use server fallback/u);
+  assert.doesNotMatch(streaming, /Use server fallback|startStream|WS_URL|new WebSocket/u);
   assert.match(streaming, /localCoordinatorRef\.current\?\.cancel/u);
-  assert.match(backend, /iter_training_playground_frames/u);
-  assert.match(backend, /@router\.websocket\("\/ws\/training-playground"\)/u);
 });

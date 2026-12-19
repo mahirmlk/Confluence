@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import { DatasetInfoPanel } from "@/components/controls/DatasetInfoPanel";
-import { getDatasetDetailV2, listDatasetsV2, type DatasetDetailV2Response, type DatasetMetaV2 } from "@confluence/api-core/client";
+import type { DatasetDetailV2Response, DatasetMetaV2 } from "@confluence/api-core/client";
 import type { ParsedCsv } from "@confluence/datasets-core/csv-studio";
 import { findExactTargetCopyColumns } from "@confluence/datasets-core/csv-studio";
-import { readDatasetCatalogCache, readDatasetDetailCache, writeDatasetCatalogCache, writeDatasetDetailCache } from "@/lib/datasets/catalog-cache";
+import { readDatasetCatalogCache, readDatasetDetailCache } from "@/lib/datasets/catalog-cache";
 import { clearCsvHandoff, saveCsvHandoff } from "@confluence/datasets-core/csv-handoff";
 import catalogSeed from "@confluence/datasets-core/catalog-seed";
 
@@ -69,28 +69,13 @@ export function DatasetStudio() {
 
   useEffect(() => {
     let active = true;
-    let liveCatalogLoaded = false;
     readDatasetCatalogCache()
       .then((cached) => {
-        if (!active || !cached || liveCatalogLoaded) return;
+        if (!active || !cached) return;
         setCatalog(cached.datasets);
-        setCatalogError("Showing saved catalog metadata. Opened sample previews may be available offline; other dataset detail requests need a connection.");
-        setCatalogLoading(false);
+        setCatalogError("Showing saved catalog metadata from a previous visit. Sample previews appear when cached; other entries show metadata only.");
       })
-      .catch(() => undefined);
-    listDatasetsV2()
-      .then((response) => {
-        if (!active) return;
-        liveCatalogLoaded = true;
-        setCatalog(response.datasets);
-        setCatalogError("");
-        void writeDatasetCatalogCache(response).catch(() => undefined);
-      })
-      .catch(() => {
-        if (active) setCatalogError((current) => current || (BUNDLED_CATALOG.length > 0
-          ? "Showing the bundled catalog metadata. Live refresh and uncached sample previews need a connection."
-          : "Registered catalog metadata is unavailable. Local tabular profiling still works without the API."));
-      })
+      .catch(() => undefined)
       .finally(() => { if (active) setCatalogLoading(false); });
     return () => {
       active = false;
@@ -113,41 +98,18 @@ export function DatasetStudio() {
     setSelectedDatasetIsCached(false);
     setSelectedDatasetIsBundled(false);
     const requestId = ++detailRequestRef.current;
-    let cachedLookupSettled = false;
-    let cachedDetailAvailable = false;
-    let liveDetailLoaded = false;
-    let liveDetailFailed = false;
-    const reportMissingDetail = () => {
-      if (detailRequestRef.current === requestId && cachedLookupSettled && liveDetailFailed && !cachedDetailAvailable) {
+    try {
+      const detail = await readDatasetDetailCache(dataset.name).catch(() => null);
+      if (detailRequestRef.current !== requestId) return;
+      if (detail) {
+        setSelectedDataset(detail);
+        setSelectedDatasetIsCached(true);
+      } else {
+        // Bundled registry entries carry metadata only (no sample rows);
+        // sample previews exist only for previously cached details.
         setSelectedDataset({ metadata: dataset, sample: [] });
         setSelectedDatasetIsBundled(true);
-        setCatalogError("");
       }
-    };
-    void readDatasetDetailCache(dataset.name)
-      .then((detail) => {
-        cachedLookupSettled = true;
-        if (detailRequestRef.current !== requestId) return;
-        if (detail && !liveDetailLoaded) {
-          cachedDetailAvailable = true;
-          setSelectedDataset(detail);
-          setSelectedDatasetIsCached(true);
-          setDetailLoading(false);
-        }
-        reportMissingDetail();
-      })
-      .catch(() => { cachedLookupSettled = true; reportMissingDetail(); });
-    try {
-      const detail = await getDatasetDetailV2(dataset.name);
-      liveDetailLoaded = true;
-      if (detailRequestRef.current === requestId) {
-        setSelectedDataset(detail);
-        setSelectedDatasetIsCached(false);
-        void writeDatasetDetailCache(detail).catch(() => undefined);
-      }
-    } catch {
-      liveDetailFailed = true;
-      reportMissingDetail();
     } finally {
       if (detailRequestRef.current === requestId) setDetailLoading(false);
     }

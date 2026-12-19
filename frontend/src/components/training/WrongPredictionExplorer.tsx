@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { api, getModelAutopsy, type ModelAutopsyResponse } from "@confluence/api-core/client";
+import type { ModelAutopsyResponse } from "@confluence/api-core/client";
 import { LocalMlWorkerClient, type LocalAutopsyRequest, type LocalUploadedAutopsyRequest } from "@confluence/compute-core/local-ml";
 import type { LocalRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
@@ -274,28 +274,6 @@ export function WrongPredictionExplorer({
     };
   }, [algorithm, datasetName, hyperparameters, noise, nSamples, dataSource, uploadedCsv]);
 
-  const runServerTrainingFallback = async () => {
-    controllerRef.current?.abort();
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setLoading(true);
-    setResult(null);
-    setTrainingError(null);
-    try {
-      const response = await api.post<WrongPredictionsResult>("/wrong-predictions", {
-        algorithm, dataset_name: datasetName, hyperparameters, noise, n_samples: nSamples,
-      }, { signal: controller.signal });
-      if (!controller.signal.aborted) {
-        setResult(response.data);
-        setLocalProgress("Training-set resubstitution analysis · existing API fallback.");
-      }
-    } catch {
-      if (!controller.signal.aborted) setTrainingError("The server fallback could not complete. Check the API connection and retry.");
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  };
-
   useEffect(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
@@ -321,51 +299,6 @@ export function WrongPredictionExplorer({
     if (localRunIdRef.current !== null) void localCoordinatorRef.current?.cancel(localRunIdRef.current);
     localClientRef.current?.dispose();
   }, []);
-
-  const runAutopsy = async (
-    parameters: Record<string, number>,
-    asCandidate: boolean,
-  ) => {
-    controllerRef.current?.abort();
-    if (localRunIdRef.current !== null) {
-      void localCoordinatorRef.current?.cancel(localRunIdRef.current);
-      localRunIdRef.current = null;
-    }
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setAutopsyLoading(true);
-    setAutopsyError(null);
-    setArtifactSaveUnavailable(null);
-    if (asCandidate) {
-      setCandidate(null);
-      setCandidateArtifactContext(null);
-    }
-    else {
-      setBaselineArtifactContext(null);
-      setCandidateArtifactContext(null);
-    }
-    try {
-      const response = await getModelAutopsy(
-        { ...request, hyperparameters: parameters },
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      if (asCandidate) setCandidate(response);
-      else {
-        setBaseline(response);
-        setCandidate(null);
-        setCurrentIndex(0);
-        setSelectedMatrixCell(null);
-        setSelectedCaseSampleId(null);
-      }
-    } catch {
-      if (!controller.signal.aborted) {
-        setAutopsyError("The held-out run could not be completed. Check the API connection and try again.");
-      }
-    } finally {
-      if (!controller.signal.aborted) setAutopsyLoading(false);
-    }
-  };
 
   const runLocalAutopsy = async (parameters: Record<string, number>, asCandidate: boolean) => {
     controllerRef.current?.abort();
@@ -551,7 +484,6 @@ export function WrongPredictionExplorer({
             : !result ? <div className="space-y-2">
               <p className="text-sm text-muted-foreground" role="status">{dataSource === "synthetic" ? "Local training-error inspection is unavailable for this classifier or dataset." : "Training-error inspection is unavailable for this data source."}</p>
               {trainingError && <p className="text-xs text-destructive" role="alert">{trainingError}</p>}
-              {dataSource === "synthetic" && !uploadedCsv && <button onClick={runServerTrainingFallback} className={`px-3 py-2 rounded border border-border text-xs ${focusRing}`}>Use server fallback</button>}
             </div>
               : <>
                 <p className="text-xs text-muted-foreground mb-3">This is training-set resubstitution: the same rows fit and evaluate the model, so this error rate is descriptive and is not a generalization estimate.</p>
@@ -601,7 +533,6 @@ export function WrongPredictionExplorer({
                   : localAutopsyLimit === null)
                   ? <button onClick={() => runLocalAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded bg-primary text-primary-foreground text-xs disabled:opacity-50 ${focusRing}`}>{autopsyLoading ? "Running held-out fit…" : "Run locally with Pyodide"}</button>
                   : <p className={`${label} self-center`}>{uploadedCsv ? "This classifier or mapped dataset exceeds the local held-out limits." : localAutopsyLimit}</p>}
-                {!uploadedCsv && <button onClick={() => runAutopsy(hyperparameters, false)} disabled={autopsyLoading} className={`px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Use server fallback</button>}
               </div>}
               {localProgress && <p className={`${label} mt-2`} role="status">{localProgress}</p>}
               {artifactSaveUnavailable && <p className={`${label} mt-2`} role="status">The held-out result is available, but local artifact saving is unavailable: {artifactSaveUnavailable}</p>}
@@ -689,7 +620,7 @@ export function WrongPredictionExplorer({
                 <div className={card}><h3 className="font-medium mb-1">Nearest training examples</h3><p className={`${label} mb-2`}>{failure.neighbor_distance_space}</p>{failure.neighbors.map((neighbor) => <div className="flex gap-2 py-0.5" key={neighbor.sample_id}><span>#{neighbor.sample_id}</span><span>Class {neighbor.label}</span><span className={`${label} ml-auto`}>distance {fixed(neighbor.distance)}</span></div>)}</div>
                 {failure.evidence.map((item, index) => <div className={card} key={`${item.kind}-${index}`}><h3 className="font-medium mb-1">{item.title}</h3>{item.items.length > 0 && <ul className="list-disc pl-4 space-y-1">{item.items.map((entry, itemIndex) => <li key={itemIndex} className="font-mono break-words">{entry}</li>)}</ul>}<p className={`${label} mt-2`}>{item.note}</p></div>)}
                 <div className={card}><h3 className="font-medium mb-2">Measured observations</h3>{failure.observations.map((item, index) => <p className="mb-2 last:mb-0" key={index}><strong>{item.label}:</strong> {item.detail}</p>)}<h3 className="font-medium mt-3 mb-2">Possible explanations to investigate</h3>{failure.hypotheses.map((item, index) => <div className="mb-2 last:mb-0" key={index}><p>{item.statement}</p><p className={label}>{item.basis}: {item.evidence.join("; ")}</p></div>)}</div>
-                {failure.proposed_test ? <div className={card}><h3 className="font-medium mb-1">Suggested follow-up</h3><p>{failure.proposed_test.description}</p><p className={`${label} mt-1`}>{failure.proposed_test.rationale}</p><ul className="list-disc pl-4 mt-2">{failure.proposed_test.limitations.map((item, index) => <li key={index} className={label}>{item}</li>)}</ul><button onClick={() => baseline?.provenance.engine === "Pyodide Web Worker" ? runLocalAutopsy(failure.proposed_test!.candidate_hyperparameters, true) : runAutopsy(failure.proposed_test!.candidate_hyperparameters, true)} disabled={autopsyLoading} className={`mt-3 px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Run same-split comparison</button></div> : failure.proposed_test_unavailable_reason ? <p className="text-xs text-muted-foreground">{failure.proposed_test_unavailable_reason}</p> : null}
+                {failure.proposed_test ? <div className={card}><h3 className="font-medium mb-1">Suggested follow-up</h3><p>{failure.proposed_test.description}</p><p className={`${label} mt-1`}>{failure.proposed_test.rationale}</p><ul className="list-disc pl-4 mt-2">{failure.proposed_test.limitations.map((item, index) => <li key={index} className={label}>{item}</li>)}</ul><button onClick={() => runLocalAutopsy(failure.proposed_test!.candidate_hyperparameters, true)} disabled={autopsyLoading} className={`mt-3 px-3 py-2 rounded border border-border text-xs disabled:opacity-50 ${focusRing}`}>Run same-split comparison</button></div> : failure.proposed_test_unavailable_reason ? <p className="text-xs text-muted-foreground">{failure.proposed_test_unavailable_reason}</p> : null}
               </div> : <p className={card}>{selectedCaseSampleId !== null ? "This recorded misclassified case has no detailed failure payload in the bounded response." : selectedMatrixCell !== null ? "This selected cell has no detailed failure record in the bounded response. The matrix count above remains measured across the full held-out set." : candidate ? "The baseline had no returned misclassified cases. Candidate results are available in aggregate only." : "The held-out run found no misclassified test rows. Metrics above are computed on the full holdout."}</p>}
               {baseline.failures.length > 1 && <Pager index={currentIndex} count={baseline.failures.length} onChange={selectFailurePage} />}
               <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Run provenance and limitations</summary><p className="mt-2">{displayed.provenance.model_class} · scikit-learn {displayed.provenance.scikit_learn_version} · {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(displayed.provenance.computed_at))}</p><ul className="list-disc pl-4 mt-1">{displayed.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
