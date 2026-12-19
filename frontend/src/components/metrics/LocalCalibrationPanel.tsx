@@ -76,6 +76,29 @@ export function LocalCalibrationPanel({
   const recall = actualPositive ? (thresholdCounts!.truePositive / actualPositive) : null;
   const f1 = precision !== null && recall !== null && precision + recall > 0
     ? (2 * precision * recall) / (precision + recall) : null;
+  const tp = thresholdCounts?.truePositive ?? 0;
+  const fp = thresholdCounts?.falsePositive ?? 0;
+  const fn = thresholdCounts?.falseNegative ?? 0;
+  const tn = thresholdCounts?.trueNegative ?? 0;
+  const actualNegative = tn + fp;
+  const specificity = actualNegative ? tn / actualNegative : null;
+  const balancedAccuracy = recall !== null && specificity !== null ? (recall + specificity) / 2 : null;
+  const mccDenominator = Math.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn));
+  const mcc = mccDenominator > 0 ? (tp * tn - fp * fn) / mccDenominator : null;
+  const advancedMetrics: { name: string; formula: string; value: string; unit: string }[] = [
+    { name: "Accuracy", formula: "(TP + TN) / n", value: result ? `${(((tp + tn) / Math.max(result.n_test, 1))).toFixed(3)}` : "—", unit: "proportion" },
+    { name: "Balanced accuracy", formula: "(recall + specificity) / 2", value: balancedAccuracy === null ? "undefined" : balancedAccuracy.toFixed(3), unit: "proportion" },
+    { name: "Precision (PPV)", formula: "TP / (TP + FP)", value: precision === null ? "undefined" : precision.toFixed(3), unit: "proportion" },
+    { name: "Recall (sensitivity, TPR)", formula: "TP / (TP + FN)", value: recall === null ? "undefined" : recall.toFixed(3), unit: "proportion" },
+    { name: "Specificity (TNR)", formula: "TN / (TN + FP)", value: specificity === null ? "undefined" : specificity.toFixed(3), unit: "proportion" },
+    { name: "False positive rate", formula: "FP / (FP + TN)", value: actualNegative ? (fp / actualNegative).toFixed(3) : "undefined", unit: "proportion" },
+    { name: "False negative rate", formula: "FN / (FN + TP)", value: actualPositive ? (fn / actualPositive).toFixed(3) : "undefined", unit: "proportion" },
+    { name: "Negative predictive value", formula: "TN / (TN + FN)", value: tn + fn ? (tn / (tn + fn)).toFixed(3) : "undefined", unit: "proportion" },
+    { name: "F1", formula: "2·P·R / (P + R)", value: f1 === null ? "undefined" : f1.toFixed(3), unit: "proportion" },
+    { name: "Matthews correlation (MCC)", formula: "(TP·TN − FP·FN) / √((TP+FP)(TP+FN)(TN+FP)(TN+FN))", value: mcc === null ? "undefined" : mcc.toFixed(3), unit: "correlation [−1, 1]" },
+    { name: "Support (actual + / −)", formula: "TP + FN / TN + FP", value: `${actualPositive} / ${actualNegative}`, unit: "holdout rows" },
+    { name: "Predicted positive", formula: "TP + FP", value: `${predictedPositive} / ${result?.n_test ?? 0}`, unit: "holdout rows" },
+  ];
 
   return (
     <section className="space-y-4" aria-labelledby="local-calibration-title">
@@ -145,12 +168,20 @@ export function LocalCalibrationPanel({
           <h3 id="threshold-title" className="text-xs font-semibold">Decision threshold · same holdout</h3>
           <label className="block text-xs text-muted-foreground" htmlFor="calibration-threshold">Predict positive when class {result.positive_class} score ≥ <span className="font-mono text-foreground">{thresholdValue.toFixed(2)}</span></label>
           <input id="calibration-threshold" type="range" min="0" max="1" step="0.01" value={thresholdValue} onChange={(event) => setThresholdValue(Number(event.target.value))} className="w-full accent-primary" aria-valuetext={thresholdValue.toFixed(2)} />
-          <dl className="grid grid-cols-2 gap-2 text-[10px]">
-            <div><dt className="text-muted-foreground">Precision</dt><dd className="font-mono">{precision === null ? "undefined (no positive predictions)" : precision.toFixed(3)}</dd></div>
-            <div><dt className="text-muted-foreground">Recall</dt><dd className="font-mono">{recall === null ? "undefined (no positive labels)" : recall.toFixed(3)}</dd></div>
-            <div><dt className="text-muted-foreground">F1</dt><dd className="font-mono">{f1 === null ? "undefined (zero denominator)" : f1.toFixed(3)}</dd></div>
-            <div><dt className="text-muted-foreground">Predicted positive</dt><dd className="font-mono">{predictedPositive} / {result.n_test}</dd></div>
-          </dl>
+          <div className="overflow-x-auto rounded border border-border">
+            <table className="w-full min-w-[420px] text-[10px]">
+              <caption className="sr-only">Threshold metrics at threshold {thresholdValue.toFixed(2)} with formulas and units</caption>
+              <thead><tr><th scope="col" className="px-1.5 py-1 text-left">Metric</th><th scope="col" className="px-1.5 py-1 text-left">Formula (confusion counts)</th><th scope="col" className="px-1.5 py-1 text-right">Value</th><th scope="col" className="px-1.5 py-1 text-right">Unit</th></tr></thead>
+              <tbody>{advancedMetrics.map((metric) => (
+                <tr key={metric.name}>
+                  <th scope="row" className="px-1.5 py-1 text-left font-medium">{metric.name}</th>
+                  <td className="px-1.5 py-1 font-mono text-muted-foreground">{metric.formula}</td>
+                  <td className="px-1.5 py-1 text-right font-mono">{metric.value}</td>
+                  <td className="px-1.5 py-1 text-right text-muted-foreground">{metric.unit}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
           <div className="flex flex-wrap gap-1.5 text-[10px]" role="group" aria-label="Confusion cells at the current threshold">
             {(["TP", "FP", "FN", "TN"] as const).map((cell) => {
               const counts = thresholdCounts ?? { truePositive: 0, falsePositive: 0, falseNegative: 0, trueNegative: 0 };

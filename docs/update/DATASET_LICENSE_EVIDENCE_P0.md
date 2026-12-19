@@ -88,3 +88,24 @@ For each asset still under consideration, record the publisher download URL, rev
 - [Palmer Penguins data project](https://allisonhorst.github.io/palmerpenguins/)
 
 The same UCI page language and CC BY 4.0 terms cited above apply to the UCI entries that list that license. CC BY 4.0 does not resolve whether a third-party uploader had authority to license upstream material; the matching origin and licensed scope must still be established.
+
+## Publisher-file verification progress (2026-12-19)
+
+Two publisher archives were downloaded from UCI and hashed (SHA-256) so
+future bundling can match against a known-good source instead of a
+placeholder. This verifies the **source files**, not the bundled
+runtime sketches (which are generated locally and are not these files);
+redistribution of either dataset still requires adopting the publisher
+files, recording the equivalence/mapping, and adding the attribution
+credit at the point of distribution.
+
+| Registry IDs | Publisher archive | Bytes | SHA-256 | Contents | License |
+| --- | --- | --- | --- | --- | --- |
+| `wine`, `wine-full` | `wine.zip` (UCI Wine, DOI `10.24432/C5PC7J`) | 6038 | `2bae62c4481220623579d4c4fb36b55652b6b75e06e49fa1981b8198362dfdab` | `Index`, `wine.data`, `wine.names` | CC BY 4.0 (Aeberhard & Forina) |
+| `breast-cancer`, `breast-cancer-full` | `breast+cancer+wisconsin+diagnostic.zip` (UCI WDBC, DOI `10.24432/C5DW2B`) | 51284 | `bc154869ef13f753f9e2b5a17e248cfe1ba4b6721db7c4da9f4880e40b05d3af` | `wdbc.data`, `wdbc.names` | CC BY 4.0 (Wolberg et al.) |
+
+Status after this step: source identity and license verified for these
+two; bundled redistribution remains **blocked** until the publisher
+files are adopted as the bundled source and the CC BY attribution
+strings ship with them. All other entries retain their prior blocked
+status above.

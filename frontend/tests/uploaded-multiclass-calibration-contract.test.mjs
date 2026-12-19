@@ -23,7 +23,7 @@ test("uploaded multiclass temperature calibration is wired validator -> worker -
   assert.match(worker, /request\.operation === "uploaded-multiclass-temperature-calibration"/u);
   assert.match(worker, /StandardScaler/u);
   assert.match(worker, /held_out_multiclass_temperature_calibration/u);
-  assert.match(worker, /CORE_WHEEL_SHA256 = "ee07c6a1e309148d5a103de58718d106ac6c1eb09e8fd7416d66ea6322486f05"/u);
+  assert.match(worker, /CORE_WHEEL_SHA256 = "522c4948b27199bfcdf3b7d374f6e292373fd016afeebd3bff3040bb20813c4c"/u);
 
   const client = read("packages/compute-core/src/local-ml.ts");
   assert.match(client, /operation: "uploaded-multiclass-temperature-calibration"/u);
@@ -38,7 +38,7 @@ test("uploaded multiclass temperature calibration is wired validator -> worker -
   assert.match(page, /training-only scaling inside the pipeline/u);
   assert.match(page, /uploadedMulticlassGenerationRef/u);
 
-  // Result-cache revision bumped for the worker change (wheel 0.1.78).
+  // Result-cache revision bumped for the worker change (wheel 0.1.79).
   const resultCache = read("packages/compute-core/src/local-result-cache.ts");
-  assert.match(resultCache, /worker-ml-core-0\.1\.78-r7/u);
+  assert.match(resultCache, /worker-ml-core-0\.1\.79-r8/u);
 });

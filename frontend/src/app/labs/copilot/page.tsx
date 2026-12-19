@@ -9,6 +9,8 @@ import {
   type GroundedAnswer,
 } from "@confluence/storage-core/grounded-copilot";
 import { clearGuestRuns, listGuestRuns, type GuestRunSnapshot } from "@confluence/storage-core/guest-runs";
+import { AppNavbar } from "@/components/layout/AppNavbar";
+import { Footer } from "@/components/layout/Footer";
 
 const PROMPTS = [
   "Explain the probability surface",
@@ -92,6 +94,7 @@ export default function CopilotPage() {
 
   return (
     <main className="min-h-screen bg-background text-foreground">
+      <AppNavbar />
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-8 md:py-12">
         <header className="space-y-3">
           <Link href="/app" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">← Back to the ML workspace</Link>
@@ -187,11 +190,23 @@ export default function CopilotPage() {
           </div>
         )}
 
+        <section aria-labelledby="copilot-context-heading" className="rounded-xl border border-border bg-card p-5 md:p-6">
+          <h2 id="copilot-context-heading" className="text-sm font-semibold">Workspace context</h2>
+          <p className="mt-1 text-sm text-muted-foreground">This explainer only reads saved local snapshots. Use these surfaces to inspect, compare, and evaluate the same work:</p>
+          <ul className="mt-3 flex flex-wrap gap-2 text-sm">
+            <li><Link href="/workspace" className="rounded-md border border-border px-3 py-1.5 hover:bg-accent">Run workspace</Link></li>
+            <li><Link href="/evals" className="rounded-md border border-border px-3 py-1.5 hover:bg-accent">Evaluation studio</Link></li>
+            <li><Link href="/app" className="rounded-md border border-border px-3 py-1.5 hover:bg-accent">ML workspace &amp; Autopsy</Link></li>
+            <li><Link href="/labs" className="rounded-md border border-border px-3 py-1.5 hover:bg-accent">All labs</Link></li>
+          </ul>
+        </section>
+
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
           <p>Questions are kept only in this page’s memory. Local run snapshots remain in IndexedDB until you clear them.</p>
           <button type="button" disabled={busy || runs.length === 0} onClick={() => void clearHistory()} className="rounded-md border border-destructive/40 px-3 py-1.5 text-destructive disabled:opacity-50">Delete all saved local runs</button>
         </footer>
       </div>
+      <Footer />
     </main>
   );
 }

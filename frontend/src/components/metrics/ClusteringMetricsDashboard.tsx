@@ -72,40 +72,39 @@ export function ElbowPlot({ kValues, inertias, silhouettes }: ElbowPlotProps) {
     y: padding + plotH - ((v - sMin) / sRange) * plotH,
   }));
 
-  const inertiaPath = inertiaPoints.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
-  const silhouettePath = silhouettePoints.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+  const miniChart = (
+    label: string,
+    points: { x: number; y: number }[],
+    values: number[],
+    color: string,
+    dashed: boolean,
+    prefix: string,
+  ) => (
+    <figure className="min-w-0">
+      <svg viewBox={`0 0 ${size} ${size}`} className="w-full max-w-[240px]" role="img" aria-label={`${label} by k from ${kValues[0]} to ${kValues[kValues.length - 1]}, scaled to its own range.`}>
+        <line x1={padding} y1={padding + plotH} x2={padding + plotW} y2={padding + plotH} stroke="var(--border)" strokeWidth="0.5" />
+        <line x1={padding} y1={padding} x2={padding} y2={padding + plotH} stroke="var(--border)" strokeWidth="0.5" />
+        <path d={points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ")} fill="none" stroke={color} strokeWidth="2" strokeDasharray={dashed ? "4" : undefined} />
+        {points.map((p, i) => (
+          <circle key={`${prefix}-${i}`} cx={p.x} cy={p.y} r="3" fill={color} stroke="var(--background)" strokeWidth="1" className="transition-opacity duration-150 hover:opacity-70 motion-reduce:transition-none"><title>{`k = ${kValues[i]}, ${label.toLowerCase()} ${values[i].toFixed(4)}`}</title></circle>
+        ))}
+        {kValues.map((k, i) => (
+          <text key={k} x={padding + i * xStep} y={size - 5} textAnchor="middle" fontSize="8" fill="var(--muted-foreground)">{k}</text>
+        ))}
+        <text x={size / 2} y={size - 0} textAnchor="middle" fontSize="8" fill="var(--muted-foreground)">k</text>
+      </svg>
+      <figcaption className="mt-1 text-center text-[10px] font-medium text-muted-foreground">{label} by k</figcaption>
+    </figure>
+  );
 
   return (
     <div className="space-y-3">
       <h3 className="text-xs font-medium text-foreground">Elbow Analysis</h3>
-      <svg viewBox={`0 0 ${size} ${size}`} className="w-full max-w-[240px] mx-auto" role="img" aria-label={`Elbow analysis over k from ${kValues[0]} to ${kValues[kValues.length - 1]}: inertia decreases with k while silhouette is tracked separately; each series is scaled to its own range, so read values from the legend points, not vertical positions across series.`}>
-        <line x1={padding} y1={padding + plotH} x2={padding + plotW} y2={padding + plotH} stroke="var(--border)" strokeWidth="0.5" />
-        <line x1={padding} y1={padding} x2={padding} y2={padding + plotH} stroke="var(--border)" strokeWidth="0.5" />
-
-        <path d={inertiaPath} fill="none" stroke="var(--data-blue)" strokeWidth="2" />
-        {inertiaPoints.map((p, i) => (
-          <circle key={`i-${i}`} cx={p.x} cy={p.y} r="3" fill="var(--data-blue)" stroke="var(--background)" strokeWidth="1" className="transition-opacity duration-150 hover:opacity-70 motion-reduce:transition-none"><title>{`k = ${kValues[i]}, inertia ${inertias[i].toFixed(4)}`}</title></circle>
-        ))}
-
-        <path d={silhouettePath} fill="none" stroke="var(--data-green)" strokeWidth="2" strokeDasharray="4" />
-        {silhouettePoints.map((p, i) => (
-          <circle key={`s-${i}`} cx={p.x} cy={p.y} r="3" fill="var(--data-green)" stroke="var(--background)" strokeWidth="1" className="transition-opacity duration-150 hover:opacity-70 motion-reduce:transition-none"><title>{`k = ${kValues[i]}, silhouette ${silhouettes[i].toFixed(4)}`}</title></circle>
-        ))}
-
-        {kValues.map((k, i) => (
-          <text key={k} x={padding + i * xStep} y={size - 5} textAnchor="middle" fontSize="8" fill="var(--muted-foreground)">{k}</text>
-        ))}
-
-        <text x={size / 2} y={size - 0} textAnchor="middle" fontSize="8" fill="var(--muted-foreground)">k</text>
-      </svg>
-      <div className="flex justify-center gap-4 text-[10px]">
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 bg-[var(--data-blue)] inline-block" /> Inertia
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 inline-block" style={{ borderTop: "1px dashed var(--data-green)", height: 0 }} /> Silhouette
-        </span>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {miniChart("Inertia", inertiaPoints, inertias, "var(--data-blue)", false, "i")}
+        {miniChart("Silhouette", silhouettePoints, silhouettes, "var(--data-green)", true, "s")}
       </div>
+      <p className="text-[10px] text-muted-foreground">Small multiples: each chart uses its own vertical scale. Inertia should fall and flatten (the elbow); silhouette peaks near the most cohesive k. Read exact values from point tooltips.</p>
     </div>
   );
 }

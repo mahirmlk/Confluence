@@ -26,6 +26,8 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
         working-directory: .
+      - name: Secret scan
+        run: node ../scripts/scan-secrets.mjs
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build

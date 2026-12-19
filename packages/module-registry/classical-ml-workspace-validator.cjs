@@ -14,7 +14,7 @@ const CLASSICAL_ML_OPERATIONS = Object.freeze([
   "classification-metrics", "classification-learning-curve", "classification-cross-validation", "classification-coefficients",
   "uploaded-autopsy", "uploaded-permutation", "uploaded-calibration", "uploaded-multiclass-temperature-calibration", "uploaded-multiclass-shapley", "uploaded-multiclass-partial-dependence", "uploaded-multiclass-counterfactual", "uploaded-fairness", "uploaded-robustness",
   "recommendations", "training-errors", "training-playground", "algorithm-race", "benchmark-suite",
-  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "hyperparameter-grid-search", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "calibration", "fairness",
+  "hyperparameter-comparison", "dataset-generator-preview", "autopsy", "permutation", "counterfactual", "multiclass-counterfactual", "partial-dependence", "multiclass-partial-dependence", "imbalance", "hyperparameter-search", "hyperparameter-grid-search", "bias-variance", "anomaly", "active-learning", "shapley", "multiclass-shapley", "fitted-calibration", "multiclass-temperature-calibration", "calibration", "fairness",
   "robustness", "pipeline", "uploaded-pipeline", "clustering", "clustering-elbow", "decision-path", "prediction-explanation",
   "regression", "regression-metrics", "regression-learning-curve", "regression-cross-validation", "pca-explore", "dim-reduction",
 ]);
@@ -173,6 +173,8 @@ function validate(request) {
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "param_name", "param_values", "scoring", "random_state"]
     : operation === "hyperparameter-grid-search"
       ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "param_grid", "scoring", "random_state"]
+    : operation === "bias-variance"
+      ? ["operation", "algorithm", "dataset_name", "hyperparameters", "noise", "n_samples", "n_bootstrap", "random_state"]
     : operation === "anomaly"
       ? ["operation", "dataset_name", "noise", "n_samples", "detector", "contamination", "n_anomalies", "random_state"]
     : operation === "active-learning"
@@ -1408,6 +1410,30 @@ function validate(request) {
     if (combinations > 24) throw new Error("Hyperparameter grid expands to more than 24 combinations; the limit is 24 fits.");
     if (!["accuracy", "balanced_accuracy", "f1_macro"].includes(request.scoring)) throw new Error("Choose accuracy, balanced accuracy or macro F1 scoring.");
     if (request.random_state !== 42) throw new Error("The local hyperparameter-grid-search pilot uses the reviewed seed 42.");
+    validateSyntheticDiagnosticClassifier(request);
+    return { ...request, operation, dataset_name: request.dataset_name };
+  }
+  if (operation === "bias-variance") {
+    const supported = LOCAL_AUTOPSY_CLASSIFIERS;
+    const classCount = Object.hasOwn(LOCAL_SYNTHETIC_CLASS_COUNTS, request.dataset_name)
+      ? LOCAL_SYNTHETIC_CLASS_COUNTS[request.dataset_name]
+      : null;
+    if (!classCount || !supported.includes(request.algorithm)) {
+      throw new Error("Local bias-variance decomposition supports 13 bounded shared classifiers on the nine seeded synthetic datasets; Gaussian Process and MLP remain excluded by the fit budget.");
+    }
+    const keys = LOCAL_CLASSIFIER_PARAMETER_KEYS[request.algorithm];
+    if (!request.hyperparameters || Object.getPrototypeOf(request.hyperparameters) !== Object.prototype
+      || Object.keys(request.hyperparameters).some((key) => !keys.includes(key))) {
+      throw new Error("Local bias-variance decomposition received unsupported hyperparameters.");
+    }
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 20 || request.n_samples > MAX_SAMPLES) {
+      throw new Error(`Choose between 20 and ${MAX_SAMPLES} samples for local bias-variance decomposition.`);
+    }
+    if (!Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5) throw new Error("Noise must be between 0 and 5.");
+    if (!Number.isInteger(request.n_bootstrap) || request.n_bootstrap < 4 || request.n_bootstrap > 32) {
+      throw new Error("Choose between 4 and 32 bootstrap refits for local bias-variance decomposition.");
+    }
+    if (request.random_state !== 42) throw new Error("The local bias-variance pilot uses the reviewed seed 42.");
     validateSyntheticDiagnosticClassifier(request);
     return { ...request, operation, dataset_name: request.dataset_name };
   }

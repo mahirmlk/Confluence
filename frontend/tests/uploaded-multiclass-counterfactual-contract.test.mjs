@@ -40,7 +40,7 @@ test("uploaded multiclass counterfactual is wired validator -> worker -> client 
   assert.match(page, /uploadedCfGenerationRef/u);
   assert.match(page, /setUploadedCfResult\(null\)/u);
 
-  // Result-cache revision bumped again for the worker change (wheel 0.1.78).
+  // Result-cache revision bumped again for the worker change (wheel 0.1.79).
   const resultCache = read("packages/compute-core/src/local-result-cache.ts");
-  assert.match(resultCache, /worker-ml-core-0\.1\.78-r7/u);
+  assert.match(resultCache, /worker-ml-core-0\.1\.79-r8/u);
 });

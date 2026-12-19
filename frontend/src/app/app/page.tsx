@@ -35,6 +35,7 @@ import { FittedCalibrationPanel } from "@/components/metrics/FittedCalibrationPa
 import { MulticlassCalibrationPanel } from "@/components/metrics/MulticlassCalibrationPanel";
 import { HyperparameterSearchPanel } from "@/components/metrics/HyperparameterSearchPanel";
 import { HyperparameterGridSearchPanel } from "@/components/metrics/HyperparameterGridSearchPanel";
+import { BiasVariancePanel } from "@/components/metrics/BiasVariancePanel";
 import { LocalCalibrationPanel } from "@/components/metrics/LocalCalibrationPanel";
 import { LocalFairnessPanel } from "@/components/metrics/LocalFairnessPanel";
 import { LocalRobustnessPanel } from "@/components/metrics/LocalRobustnessPanel";
@@ -97,7 +98,7 @@ import {
 } from "@confluence/api-core/client";
 import { useUrlState, ShareButton, ExportButton, ThemeToggle } from "@/components/ui/UrlState";
 import { API_URL } from "@confluence/app-core/config";
-import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type MulticlassCounterfactualResult, type LocalMulticlassCounterfactualRequest, type LocalUploadedMulticlassTemperatureCalibrationRequest, type LocalUploadedMulticlassShapleyRequest, type LocalUploadedMulticlassPartialDependenceRequest, type LocalUploadedMulticlassCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type HyperparameterGridResult, type LocalHyperparameterGridSearchRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
+import { LocalMlWorkerClient, type LocalCalibrationRequest, type LocalCalibrationResult, type LocalClassificationCoefficientsRequest, type LocalClassificationCrossValidationRequest, type LocalClassificationLearningCurveRequest, type LocalClassificationMetricsRequest, type LocalClusteringRequest, type LocalComputeResponse, type LocalDimReductionRequest, type LocalFairnessRequest, type LocalFairnessResult, type LocalLegacyKMeansRequest, type CounterfactualResult, type LocalCounterfactualRequest, type MulticlassCounterfactualResult, type LocalMulticlassCounterfactualRequest, type LocalUploadedMulticlassTemperatureCalibrationRequest, type LocalUploadedMulticlassShapleyRequest, type LocalUploadedMulticlassPartialDependenceRequest, type LocalUploadedMulticlassCounterfactualRequest, type LocalPartialDependenceRequest, type PartialDependenceResult, type MulticlassPartialDependenceResult, type LocalMulticlassPartialDependenceRequest, type ImbalanceResult, type LocalImbalanceRequest, type AnomalyResult, type LocalAnomalyRequest, type ActiveLearningResult, type LocalActiveLearningRequest, type ShapleyResult, type LocalShapleyRequest, type MulticlassShapleyResult, type LocalMulticlassShapleyRequest, type FittedCalibrationResult, type LocalFittedCalibrationRequest, type MulticlassTemperatureCalibrationResult, type LocalMulticlassTemperatureCalibrationRequest, type HyperparameterSearchResult, type LocalHyperparameterSearchRequest, type HyperparameterGridResult, type LocalHyperparameterGridSearchRequest, type BiasVarianceResult, type LocalBiasVarianceRequest, type LocalPermutationImportanceRequest, type LocalRegressionRequest, type LocalRegressionCrossValidationRequest, type LocalRegressionLearningCurveRequest, type LocalRobustnessRequest, type LocalRobustnessResult, type LocalRuntimeProvenance, type LocalSyntheticClassificationRequest, type LocalUploadedAutopsyRequest, type LocalUploadedCalibrationRequest, type LocalUploadedClassificationRequest, type LocalUploadedFairnessRequest, type LocalUploadedPermutationImportanceRequest, type LocalUploadedRobustnessRequest } from "@confluence/compute-core/local-ml";
 import { PyodideRunCoordinator } from "@confluence/compute-core/pyodide-run-coordinator";
 import { ComputeEstimateNote } from "@/components/compute/ComputeEstimateNote";
 import type { ComputeEstimate } from "@confluence/compute-core/experiment-engine";
@@ -114,7 +115,7 @@ const queryClient = new QueryClient();
 
 type Tab = "explore" | "compare" | "taxonomy" | "stream" | "playground" | "tools" | "help";
 type DataSource = "synthetic" | "upload" | "custom" | "inline" | "generator";
-type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "multiclass-counterfactual" | "partial-dependence" | "multiclass-partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "uploaded-multiclass-temperature-calibration" | "uploaded-multiclass-shapley" | "uploaded-multiclass-partial-dependence" | "uploaded-multiclass-counterfactual" | "hyperparameter-search" | "hyperparameter-grid-search" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
+type AnalysisPanel = "metrics" | "importance" | "counterfactual" | "multiclass-counterfactual" | "partial-dependence" | "multiclass-partial-dependence" | "imbalance" | "anomaly" | "active-learning" | "shapley" | "multiclass-shapley" | "fitted-calibration" | "multiclass-temperature-calibration" | "uploaded-multiclass-temperature-calibration" | "uploaded-multiclass-shapley" | "uploaded-multiclass-partial-dependence" | "uploaded-multiclass-counterfactual" | "hyperparameter-search" | "hyperparameter-grid-search" | "bias-variance" | "calibration" | "fairness" | "robustness" | "cv" | "coefficients" | "learning" | "decision" | "elbow" | "recommend" | "explain" | "tree-build" | "metric-explain";
 
 function localRegressionParameters(algorithm: string, values: Record<string, number | undefined>): Record<string, number> {
   if (["ridge", "lasso"].includes(algorithm)) return { alpha: values.alpha ?? 1 };
@@ -397,6 +398,12 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const [hyperparameterGridLoading, setHyperparameterGridLoading] = useState(false);
   const [hyperparameterGridError, setHyperparameterGridError] = useState("");
   const [hyperparameterGridProgress, setHyperparameterGridProgress] = useState("");
+  const [biasVarianceResult, setBiasVarianceResult] = useState<BiasVarianceResult | null>(null);
+  const [biasVarianceProvenance, setBiasVarianceProvenance] = useState<LocalRuntimeProvenance | null>(null);
+  const [biasVarianceBootstrap, setBiasVarianceBootstrap] = useState(16);
+  const [biasVarianceLoading, setBiasVarianceLoading] = useState(false);
+  const [biasVarianceError, setBiasVarianceError] = useState("");
+  const [biasVarianceProgress, setBiasVarianceProgress] = useState("");
   const [calibrationResult, setCalibrationResult] = useState<LocalCalibrationResult | null>(null);
   const [calibrationProvenance, setCalibrationProvenance] = useState<LocalRuntimeProvenance | null>(null);
   const [calibrationBins, setCalibrationBins] = useState(10);
@@ -485,6 +492,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
   const hyperparameterSearchGenerationRef = useRef(0);
   const hyperparameterGridRequestRef = useRef<number | string | null>(null);
   const hyperparameterGridGenerationRef = useRef(0);
+  const biasVarianceRequestRef = useRef<number | string | null>(null);
+  const biasVarianceGenerationRef = useRef(0);
   const calibrationRequestRef = useRef<number | string | null>(null);
   const calibrationGenerationRef = useRef(0);
   const fairnessRequestRef = useRef<number | string | null>(null);
@@ -1575,6 +1584,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setHyperparameterGridResult(null);
     setHyperparameterGridProvenance(null);
     setHyperparameterGridError("");
+    setBiasVarianceResult(null);
+    setBiasVarianceProvenance(null);
+    setBiasVarianceError("");
     setHyperparameterSearchProgress("");
     setCalibrationResult(null);
     setCalibrationProvenance(null);
@@ -2531,6 +2543,8 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setHyperparameterSearchProvenance(null);
     setHyperparameterGridResult(null);
     setHyperparameterGridProvenance(null);
+    setBiasVarianceResult(null);
+    setBiasVarianceProvenance(null);
     setCalibrationResult(null);
     setCalibrationProvenance(null);
     setFairnessResult(null);
@@ -4114,6 +4128,74 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
     setHyperparameterGridProgress("Local hyperparameter grid search canceled.");
   }, [cancelLocalRequest]);
 
+  const fetchLocalBiasVariance = useCallback(async () => {
+    if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
+    if (guestRunConfig.dataset_name === "uploaded-csv" || !isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name)) {
+      setBiasVarianceError("Bias–variance decomposition currently supports the seeded synthetic classification fixtures. Mapped CSV and custom-point sources are not eligible yet.");
+      setActivePanel("bias-variance");
+      return;
+    }
+    if (!supportsLocalHyperparameterSearch(localFirstSelection)) {
+      setBiasVarianceError(guestRunConfig.n_samples < 50
+        ? "Local bias–variance decomposition needs at least 50 samples (each class needs at least ten for its bootstrap splits). Increase the sample count and rerun locally."
+        : "This configuration exceeds the supported local bias–variance limits.");
+      setActivePanel("bias-variance");
+      return;
+    }
+    const generation = ++biasVarianceGenerationRef.current;
+    setBiasVarianceResult(null);
+    setBiasVarianceProvenance(null);
+    setBiasVarianceError("");
+    setBiasVarianceProgress("Starting local bias–variance decomposition…");
+    setBiasVarianceLoading(true);
+    setActivePanel("bias-variance");
+    let requestId: number | string | null = null;
+    try {
+      const localHyperparameters: Record<string, number> = Object.fromEntries(
+        Object.entries(guestRunConfig.hyperparameters)
+          .filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+      );
+      const request: LocalBiasVarianceRequest = {
+        operation: "bias-variance",
+        algorithm: guestRunConfig.algorithm as LocalBiasVarianceRequest["algorithm"],
+        dataset_name: guestRunConfig.dataset_name as LocalBiasVarianceRequest["dataset_name"],
+        hyperparameters: localHyperparameters,
+        noise: guestRunConfig.noise,
+        n_samples: guestRunConfig.n_samples,
+        n_bootstrap: biasVarianceBootstrap,
+        random_state: 42,
+      };
+      const run = runCataloguedLocal<BiasVarianceResult>(request as unknown as Record<string, unknown>, (message) => {
+        if (generation === biasVarianceGenerationRef.current) setBiasVarianceProgress(message);
+      });
+      requestId = run.requestId;
+      biasVarianceRequestRef.current = requestId;
+      const output = await run.promise;
+      if (generation === biasVarianceGenerationRef.current) {
+        setBiasVarianceResult(output.result);
+        setBiasVarianceProvenance(output.provenance);
+        setBiasVarianceProgress("Local bias–variance decomposition completed.");
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError") && generation === biasVarianceGenerationRef.current) {
+        setBiasVarianceError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (requestId === null || biasVarianceRequestRef.current === requestId) {
+        biasVarianceRequestRef.current = null;
+        if (generation === biasVarianceGenerationRef.current) setBiasVarianceLoading(false);
+      }
+    }
+  }, [guestRunConfig, guestRunRequestMatchesDisplayedResult, localFirstSelection, biasVarianceBootstrap, runCataloguedLocal]);
+
+  const cancelLocalBiasVariance = useCallback(() => {
+    biasVarianceGenerationRef.current++;
+    if (biasVarianceRequestRef.current !== null) cancelLocalRequest(biasVarianceRequestRef.current);
+    biasVarianceRequestRef.current = null;
+    setBiasVarianceLoading(false);
+    setBiasVarianceProgress("Local bias–variance decomposition canceled.");
+  }, [cancelLocalRequest]);
+
   const fetchLocalCalibration = useCallback(async () => {
     if (!guestRunRequestMatchesDisplayedResult || !guestRunConfig || guestRunConfig.family !== "classification") return;
     const uploadedCsv = guestRunConfig.dataset_name === "uploaded-csv"
@@ -4846,6 +4928,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
             <button onClick={fetchLocalHyperparameterGridSearch} aria-expanded={activePanel === "hyperparameter-grid-search"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Sweep a two-parameter grid on validation and report untouched-test metrics locally">
               Grid search
             </button>
+            <button onClick={fetchLocalBiasVariance} aria-expanded={activePanel === "bias-variance"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Decompose holdout Brier score into bias, variance, and residual over bootstrap refits locally">
+              Bias–variance
+            </button>
             <button onClick={fetchLocalAnomaly} aria-expanded={activePanel === "anomaly"} aria-controls="analysis-inspector" className="px-2.5 md:px-3 py-1.5 rounded-md border border-primary/50 text-foreground text-[10px] md:text-xs font-medium hover:bg-accent transition-colors" aria-label="Fit a novelty detector on clean training rows and score planted anomalies on the holdout locally">
               Anomaly
             </button>
@@ -5312,6 +5397,9 @@ function ExploreView({ sidebarWidth, audienceMode }: { sidebarWidth: number; aud
               {activePanel === "hyperparameter-grid-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <HyperparameterGridSearchPanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} tunableParams={[...(localClassifierParameterKeys(guestRunConfig.algorithm) ?? [])]} paramNameA={hyperparameterGridParamA} paramNameB={hyperparameterGridParamB} candidatesAText={hyperparameterGridCandidatesAText} candidatesBText={hyperparameterGridCandidatesBText} scoring={hyperparameterGridScoring} result={hyperparameterGridResult} provenance={hyperparameterGridProvenance} loading={hyperparameterGridLoading} error={hyperparameterGridError} progress={hyperparameterGridProgress} onParamNameAChange={setHyperparameterGridParamA} onParamNameBChange={setHyperparameterGridParamB} onCandidatesAChange={setHyperparameterGridCandidatesAText} onCandidatesBChange={setHyperparameterGridCandidatesBText} onScoringChange={setHyperparameterGridScoring} onRun={fetchLocalHyperparameterGridSearch} onCancel={cancelLocalHyperparameterGridSearch} />}
               {activePanel === "hyperparameter-grid-search" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && !isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <p className="text-xs text-muted-foreground" role="status">Local hyperparameter grid search currently supports the seeded synthetic classification fixtures. Mapped CSV and custom-point sources are not eligible yet.</p>}
               {activePanel === "hyperparameter-grid-search" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before grid searching hyperparameters.</p>}
+              {activePanel === "bias-variance" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <BiasVariancePanel inputDescription={`Seeded ${guestRunConfig.dataset_name} fixture · noise ${guestRunConfig.noise} (${localBuiltin2dDatasetCapability(guestRunConfig.dataset_name)?.generatorParameter ?? "generator details unavailable"})`} nBootstrap={biasVarianceBootstrap} result={biasVarianceResult} provenance={biasVarianceProvenance} loading={biasVarianceLoading} error={biasVarianceError} progress={biasVarianceProgress} onNBootstrapChange={setBiasVarianceBootstrap} onRun={fetchLocalBiasVariance} onCancel={cancelLocalBiasVariance} />}
+              {activePanel === "bias-variance" && guestRunRequestMatchesDisplayedResult && guestRunConfig?.family === "classification" && !isLocalSyntheticClassificationDataset(guestRunConfig.dataset_name) && <p className="text-xs text-muted-foreground" role="status">Local bias–variance decomposition currently supports the seeded synthetic classification fixtures. Mapped CSV and custom-point sources are not eligible yet.</p>}
+              {activePanel === "bias-variance" && !guestRunRequestMatchesDisplayedResult && <p className="text-xs text-muted-foreground" role="status">This analysis is tied to the previous configuration. Run a supported classification locally before decomposing bias and variance.</p>}
               {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && analysisLoading && <div className="flex items-center justify-between gap-3" role="status"><p className="text-xs text-muted-foreground">{analysisProgress || "Computing the evaluation locally…"}</p><button type="button" className="text-xs text-muted-foreground underline" onClick={() => { analysisGenerationRef.current++; if (analysisRequestRef.current !== null) cancelLocalRequest(analysisRequestRef.current); analysisRequestRef.current = null; legacyAnalysisControllerRef.current?.abort(); legacyAnalysisControllerRef.current = null; legacyAnalysisPanelRef.current = null; setAnalysisLoading(false); setAnalysisProgress("Evaluation request canceled."); }}>Cancel</button></div>}
               {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && analysisError && <p className="text-xs text-destructive" role="alert">{analysisError}</p>}
               {(activePanel === "cv" || activePanel === "learning" || activePanel === "coefficients") && !analysisLoading && !analysisError && analysisProgress && <p className="text-xs text-muted-foreground" role="status">{analysisProgress}</p>}

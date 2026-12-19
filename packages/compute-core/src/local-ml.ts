@@ -6,7 +6,7 @@ import { prepareRuntimeAssetCache } from "./runtime-asset-cache.ts";
 import { isValidExperimentEventTransition, LOCAL_COMPUTE_PROTOCOL_VERSION, parseExperimentEvent, parseLocalWorkerEvent, type ExperimentEvent, type LocalRuntimeProvenance, type LocalWorkerEvent, type ReplayRuntimeProvenance } from "@confluence/schemas/worker-contract";
 import { LOCAL_RESULT_CACHE_REVISION, LocalResultCache, localResultCacheKey } from "./local-result-cache.ts";
 
-const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-ee07c6a1e309148d5a103de58718d106ac6c1eb09e8fd7416d66ea6322486f05`;
+const LOCAL_RESULT_CACHE_SCOPE = `${LOCAL_RESULT_CACHE_REVISION}:protocol-${LOCAL_COMPUTE_PROTOCOL_VERSION}:pyodide-0.27.7:ml-core-522c4948b27199bfcdf3b7d374f6e292373fd016afeebd3bff3040bb20813c4c`;
 
 export interface LocalLogisticRequest {
   algorithm: "logistic-regression";
@@ -808,6 +808,34 @@ export interface HyperparameterGridResult {
   random_state: number;
   limitations: string[];
 }
+export interface LocalBiasVarianceRequest {
+  operation: "bias-variance";
+  algorithm: LocalAutopsyClassifier;
+  dataset_name: LocalSyntheticClassificationDataset;
+  hyperparameters: Record<string, number>;
+  noise: number;
+  n_samples: number;
+  n_bootstrap: number;
+  random_state: 42;
+}
+export interface BiasVarianceResult {
+  positive_class: number;
+  n_bootstrap: number;
+  trials: { index: number; test_brier: number; train_rows: number }[];
+  mean_prediction_brier: number;
+  mean_refit_brier: number;
+  bias2: number;
+  variance: number;
+  residual: number;
+  bias2_points: number[];
+  variance_points: number[];
+  mean_prediction: number[];
+  n_train: number;
+  n_test: number;
+  split: string;
+  random_state: number;
+  limitations: string[];
+}
 export interface LocalCalibrationRequest {
   operation: "calibration";
   algorithm: LocalAutopsyClassifier;
@@ -1282,6 +1310,17 @@ export class LocalMlWorkerClient {
     return {
       requestId: run.requestId,
       promise: run.promise as Promise<{ result: HyperparameterGridResult; provenance: LocalRuntimeProvenance }>,
+    };
+  }
+
+  runBiasVariance(
+    request: LocalBiasVarianceRequest,
+    onProgress: (message: string) => void,
+  ): { requestId: number; promise: Promise<{ result: BiasVarianceResult; provenance: LocalRuntimeProvenance }> } {
+    const run = this.runRequest(request, onProgress);
+    return {
+      requestId: run.requestId,
+      promise: run.promise as Promise<{ result: BiasVarianceResult; provenance: LocalRuntimeProvenance }>,
     };
   }
 
