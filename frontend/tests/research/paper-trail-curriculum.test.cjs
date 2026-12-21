@@ -26,7 +26,7 @@ const { STUDIES } = loadTs("src/components/paper-trail/studies.ts");
 const { RESEARCH_NOTES } = loadTs("src/components/paper-trail/research-notes.ts");
 
 test("every Paper Trail article has a source-backed practical study", () => {
-  assert.equal(PAPERS.length, 8);
+  assert.equal(PAPERS.length, 16);
   assert.deepEqual(new Set(Object.keys(STUDIES)), new Set(PAPERS.map((paper) => paper.slug)));
   assert.deepEqual(new Set(Object.keys(RESEARCH_NOTES)), new Set(PAPERS.map((paper) => paper.slug)));
   for (const paper of PAPERS) {
@@ -56,4 +56,23 @@ test("worked landmarks and source IDs remain consistent", () => {
   assert.equal(Math.ceil(1.25 * 1024 / 4), 320);
   assert.deepEqual([(1 - .4) * 0 + .4 * 2, (1 - .4) * 0 + .4 * -1], [.8, -.4]);
   assert.equal(PAPERS.find((paper) => paper.slug === "ddpm").source, "https://arxiv.org/abs/2006.11239");
+  // Landmarks for the eight added reading files.
+  // BatchNorm on (2, 4, 4, 6): mean 4, variance 2, first xhat = -2/sqrt(2).
+  approx((2 - 4) / Math.sqrt(2), -1.414214, 1e-5);
+  // Adam first corrected step with constant gradient keeps magnitude eta.
+  approx(0.1 * 2 / Math.sqrt(4), 0.1, 1e-9);
+  // GAN equilibrium: every score at one half gives 2*log(1/2).
+  approx(2 * Math.log(0.5), -1.386294, 1e-5);
+  // VAE KL at mu 0.5, sigma^2 0.25.
+  approx(0.5 * (0.25 + 0.25 - 1 - Math.log(0.25)), 0.443147, 1e-5);
+  // BERT masked loss for true-token probabilities 0.4, 0.7, 0.2.
+  approx(-(Math.log(0.4) + Math.log(0.7) + Math.log(0.2)) / 3, 0.960802, 1e-5);
+  // ViT: 224 image, patch 16 gives 14x14 = 196 patches, 197 tokens with class.
+  assert.equal((224 / 16) ** 2, 196);
+  assert.equal((224 / 16) ** 2 + 1, 197);
+  // CLIP: cosines 0.8 and 0.1 at tau 0.5 give match probability near 0.8022.
+  approx(Math.exp(1.6) / (Math.exp(1.6) + Math.exp(0.2)), 0.802184, 1e-5);
+  // PPO: ratio 1.5, advantage 2, eps 0.2 clips to 1.2, objective 2.4.
+  assert.equal(Math.min(1.5 * 2, Math.min(1.2, Math.max(0.8, 1.5)) * 2), 2.4);
+  assert.equal(PAPERS.find((paper) => paper.slug === "ppo").source, "https://arxiv.org/abs/1707.06347");
 });

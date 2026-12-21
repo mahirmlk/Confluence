@@ -69,7 +69,7 @@ export function DDPMPaper() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 05 / 08 · generative models</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Generative models</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Denoising Diffusion Probabilistic Models</h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           Jonathan Ho, Ajay Jain, Pieter Abbeel · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/2006.11239">arXiv:2006.11239</a> (2020).

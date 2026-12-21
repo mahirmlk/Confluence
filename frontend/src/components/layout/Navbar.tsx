@@ -8,7 +8,7 @@ import { SearchPalette } from "@/components/layout/SearchPalette";
 const NAV_LINKS = [
   { href: "/", label: "Inside Confluence" },
   { href: "/labs", label: "The lab bench" },
-  { href: "/resources", label: "Paper trail" },
+  { href: "/paper-trail", label: "Paper trail" },
 ];
 
 function SearchIcon() {

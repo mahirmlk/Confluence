@@ -106,7 +106,7 @@ export function AttentionPaper() {
   return (
     <div className="mx-auto max-w-5xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header className="max-w-3xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 01 / 08 · language models</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Language models</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Attention Is All You Need</h1>
         <p className="mt-3 text-base leading-7 text-muted-foreground">
           Ashish Vaswani et al., 2017 · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noreferrer">arXiv:1706.03762</a>
@@ -118,7 +118,7 @@ export function AttentionPaper() {
       </header>
 
       <section className="mt-8 space-y-4 text-sm leading-7 text-muted-foreground" aria-labelledby="problem-heading">
-        <h2 id="problem-heading" className="text-xl font-semibold text-foreground">1 · The problem: sequence models had to be sequential</h2>
+        <h2 id="problem-heading" className="text-xl font-semibold text-foreground">The problem: sequence models had to be sequential</h2>
         <p>Recurrent networks process tokens one step at a time: information from token 1 must survive every intervening step to influence token 100, and training cannot be parallelized across positions. Convolutional alternatives shorten that path only with many stacked layers. The paper asks what happens if the path length between any two positions is always one step — and nothing else connects them.</p>
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full min-w-[480px] text-left text-sm">
@@ -135,14 +135,14 @@ export function AttentionPaper() {
       </section>
 
       <section className="mt-8 space-y-4 text-sm leading-7 text-muted-foreground" aria-labelledby="mechanism-heading">
-        <h2 id="mechanism-heading" className="text-xl font-semibold text-foreground">2 · The mechanism: scaled dot-product attention</h2>
+        <h2 id="mechanism-heading" className="text-xl font-semibold text-foreground">The mechanism: scaled dot-product attention</h2>
         <p>Each position produces three vectors: a <strong className="text-foreground">query</strong> (“what am I looking for?”), a <strong className="text-foreground">key</strong> (“what do I offer?”) and a <strong className="text-foreground">value</strong> (“what will be mixed if selected?”). Attention scores every key against the query, normalizes with a softmax, and returns the weighted sum of values:</p>
         <p className="rounded-lg border border-border bg-secondary/50 p-4 font-mono text-sm text-foreground">Attention(Q, K, V) = softmax(QKᵀ / √dₖ + mask) · V</p>
         <p>Dividing by √dₖ keeps dot products from growing with dimension, which would push the softmax into saturated regions with tiny gradients. In this decoder-style fixture the mask adds −∞ to future positions before the softmax, so a token can never attend to what comes later — inspect the grid below: masked cells show <span className="font-mono text-foreground">null</span> scores and exactly zero weight. <strong className="text-foreground">Multi-head</strong> attention runs several of these in parallel with different projections, letting different heads track different relations; the demo below uses the fixture&apos;s real two heads, whose weights are fixed teaching values, not learned ones.</p>
       </section>
 
       <section className="mt-8 rounded-xl border border-border bg-card p-5 sm:p-6" aria-labelledby="demo-heading">
-        <h2 id="demo-heading" className="text-xl font-semibold">3 · Compute it: masked attention on the tiny fixture</h2>
+        <h2 id="demo-heading" className="text-xl font-semibold">Compute it: masked attention on the tiny fixture</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Predict first: in head 2, which token does the last position attend to most? Then run the fixture. Editing the prompt recomputes queries, keys, scores and weights immediately; only the fixture&apos;s bounded vocabulary behaviour applies (unknown words still tokenize, sequences are capped at 7 words plus BOS).
         </p>
@@ -219,7 +219,7 @@ export function AttentionPaper() {
       </section>
 
       <section className="mt-8 space-y-3 text-sm leading-7 text-muted-foreground" aria-labelledby="limits-heading">
-        <h2 id="limits-heading" className="text-xl font-semibold text-foreground">4 · What this page does not show</h2>
+        <h2 id="limits-heading" className="text-xl font-semibold text-foreground">What this page does not show</h2>
         <ul className="list-disc space-y-2 pl-5">
           <li><strong className="text-foreground">No training and no benchmark replication.</strong> The fixture&apos;s weights are hand-authored constants chosen so the arithmetic is inspectable. Nothing here was optimized on data, and no WMT scores or ablation conclusions from the paper are reproduced.</li>
           <li><strong className="text-foreground">Attention weights are not explanations.</strong> A large weight shows where this fixed computation mixes information; it does not prove the model “reasoned” about that token. Treat the grid as measured computation, not as a causal story.</li>

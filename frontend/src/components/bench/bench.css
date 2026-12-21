@@ -239,7 +239,7 @@
 .benchIndex article > a:first-child {
   flex: 1;
   display: grid;
-  grid-template-columns: 38px 1fr 210px 92px;
+  grid-template-columns: 1fr 210px 92px;
   align-items: center;
   gap: 16px;
   padding: 21px 6px;
@@ -470,7 +470,7 @@
     padding-inline: 11px;
   }
   .benchIndex article > a:first-child {
-    grid-template-columns: 28px 1fr 85px;
+    grid-template-columns: 1fr 85px;
   }
   .benchCategory {
     display: none;

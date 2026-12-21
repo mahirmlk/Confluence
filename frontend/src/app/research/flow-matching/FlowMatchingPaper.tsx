@@ -82,7 +82,7 @@ export function FlowMatchingPaper() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Research file 08 / 08 · generative models</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Generative models</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">Flow Matching for Generative Modeling</h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           Yaron Lipman et al. · <a className="underline underline-offset-4 hover:text-foreground" href="https://arxiv.org/abs/2210.02747">arXiv:2210.02747</a> (2022).

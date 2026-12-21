@@ -55,6 +55,62 @@ export const PAPERS = [
     boundary: "The plotted field is analytic. No velocity network is trained.",
     equation: "dx/dt = vₜ(x)", href: "/research/flow-matching", source: "https://arxiv.org/abs/2210.02747",
   },
+  {
+    slug: "batch-norm", title: "Batch Normalization", year: "2015", authors: "Ioffe & Szegedy", field: "Network training",
+    concept: "Internal normalization", question: "What changes when each layer recentres its inputs?",
+    experiment: "Change a small batch and watch mean, variance and the normalized values move.",
+    boundary: "One batch is normalized exactly. No network is trained and no speed claim is measured.",
+    equation: "ŷ = γ·(x−μ)/√(σ²+ε) + β", href: "/research/batch-norm", source: "https://arxiv.org/abs/1502.03167",
+  },
+  {
+    slug: "adam", title: "Adam: Stochastic Optimization", year: "2014", authors: "Kingma & Ba", field: "Optimization",
+    concept: "Adaptive step sizes", question: "How does Adam rescale each gradient before stepping?",
+    experiment: "Feed a gradient sequence through bias correction and read the effective step.",
+    boundary: "The update arithmetic is exact for one parameter. No model is optimized here.",
+    equation: "θ ← θ − η·m̂/(√v̂+ε)", href: "/research/adam", source: "https://arxiv.org/abs/1412.6980",
+  },
+  {
+    slug: "gan", title: "Generative Adversarial Nets", year: "2014", authors: "Goodfellow et al.", field: "Generative models",
+    concept: "Adversarial value", question: "What does the generator and discriminator game score at each move?",
+    experiment: "Set real and generated discriminator scores and evaluate the minimax value.",
+    boundary: "The value function is evaluated for one batch. No networks are trained against each other.",
+    equation: "minG maxD V = E log D(x) + E log(1−D(G(z)))", href: "/research/gan", source: "https://arxiv.org/abs/1406.2661",
+  },
+  {
+    slug: "vae", title: "Auto-Encoding Variational Bayes", year: "2013", authors: "Kingma & Welling", field: "Generative models",
+    concept: "Latent variable bound", question: "How much does the encoder pay to stay close to the prior?",
+    experiment: "Change posterior mean and variance and split reconstruction from the KL term.",
+    boundary: "The bound splits exactly for one latent variable. No decoder is trained here.",
+    equation: "ELBO = E[log p(x|z)] − KL(q(z|x) ‖ p(z))", href: "/research/vae", source: "https://arxiv.org/abs/1312.6114",
+  },
+  {
+    slug: "bert", title: "BERT", year: "2018", authors: "Devlin et al.", field: "Language models",
+    concept: "Masked pretraining", question: "What does masking 15% of tokens ask the model to learn?",
+    experiment: "Mask tokens in a short sequence and count prediction targets and loss terms.",
+    boundary: "Masking arithmetic is exact. BERT is not pretrained or fine-tuned in the browser.",
+    equation: "mask 15% → predict each masked token", href: "/research/bert", source: "https://arxiv.org/abs/1810.04805",
+  },
+  {
+    slug: "vit", title: "Vision Transformer", year: "2020", authors: "Dosovitskiy et al.", field: "Computer vision",
+    concept: "Image patches as tokens", question: "How many tokens does an image become before attention runs?",
+    experiment: "Change image size and patch size and count tokens and sequence length.",
+    boundary: "Token counts are exact. No image classifier is trained or run here.",
+    equation: "N = (H·W) / P² patches", href: "/research/vit", source: "https://arxiv.org/abs/2010.11929",
+  },
+  {
+    slug: "clip", title: "CLIP", year: "2021", authors: "Radford et al.", field: "Multimodal models",
+    concept: "Contrastive alignment", question: "How does one image score against every caption in a batch?",
+    experiment: "Build a small similarity matrix and read the matched pair score.",
+    boundary: "Cosine scores are computed exactly. No image or text encoder is run here.",
+    equation: "score = cos(image, text) · scale", href: "/research/clip", source: "https://arxiv.org/abs/2103.00020",
+  },
+  {
+    slug: "ppo", title: "Proximal Policy Optimization", year: "2017", authors: "Schulman et al.", field: "Reinforcement learning",
+    concept: "Clipped policy objective", question: "When does the clip stop a policy update from moving further?",
+    experiment: "Vary the probability ratio against its advantage and locate the clipped region.",
+    boundary: "The surrogate is evaluated for one action. No policy is improved in the browser.",
+    equation: "min(r·A, clip(r,1−ε,1+ε)·A)", href: "/research/ppo", source: "https://arxiv.org/abs/1707.06347",
+  },
 ] as const;
 
 export type PaperSlug = (typeof PAPERS)[number]["slug"];

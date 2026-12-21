@@ -104,10 +104,10 @@
 .paperLayout { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(350px, 1fr); align-items: center; gap: clamp(45px, 7vw, 110px); }
 .papers .sectionCopy > p:not(.kicker) { color: #d6cec3; }
 .paperList { display: grid; grid-template-columns: 1fr; margin-top: 32px; border-top: 1px solid #77706a; }
-.paperList button { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) 2.5rem; align-items: start; gap: 12px; border: 0; border-bottom: 1px solid #77706a; padding: 11px 5px; background: transparent; color: #eee9df; font-size: 0.85rem; text-align: left; cursor: pointer; transition: padding .18s, background .18s; }
+.paperList button { display: grid; grid-template-columns: minmax(0, 1fr) 2.5rem; align-items: start; gap: 12px; border: 0; border-bottom: 1px solid #77706a; padding: 11px 5px; background: transparent; color: #eee9df; font-size: 0.85rem; text-align: left; cursor: pointer; transition: padding .18s, background .18s; }
 .paperList button:hover, .paperList button[aria-pressed="true"] { padding-left: 13px; background: rgb(255 255 255 / 0.08); }
 .paperList button[aria-pressed="true"] { color: #f1c5a2; }
-.paperListNumber, .paperListYear { opacity: .6; font: 0.68rem/1.8 "Courier New", Courier, monospace; }
+.paperListYear { opacity: .6; font: 0.68rem/1.8 "Courier New", Courier, monospace; }
 .paperListYear { text-align: right; }
 .paperListTitle { display: grid; gap: 2px; font-weight: 600; }
 .paperListTitle small { opacity: .64; font-size: .7rem; font-weight: 400; }

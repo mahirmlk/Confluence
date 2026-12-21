@@ -38,7 +38,6 @@ const palette = [
   "#aacde3",
   "#b7d8cf",
 ];
-const number = (i: number) => String(i + 1).padStart(2, "0");
 const fmt = (n: number) =>
   !Number.isFinite(n) ? "Undefined" : String(+n.toFixed(4));
 const key = "confluence:bench:v1:";
@@ -228,12 +227,10 @@ function Catalog({ routes, offline }: Props) {
             </p>
           )}
           {found.map((l) => {
-            const i = lessons.indexOf(l),
-              r = routes.find((t) => t.id === l.id);
+            const r = routes.find((t) => t.id === l.id);
             return (
               <article key={l.id}>
                 <a href={link(l.id, offline)}>
-                  <span className="benchMono">{number(i)}</span>
                   <span>
                     <b>{l.title}</b>
                     <span className="benchSub">{l.question}</span>
@@ -431,7 +428,7 @@ function NewCase({ id }: { id: string }) {
         );
       }}
     >
-      <div className="benchMono">04 &nbsp; / &nbsp; A different case</div>
+      <div className="benchMono">A different case</div>
       <h2>
         Does it still <em>hold?</em>
       </h2>
@@ -524,7 +521,7 @@ function Study({
           ← All labs
         </a>
         <span className="benchMono">
-          {l.group} &nbsp; / &nbsp; {number(i)} {done ? "· Solved" : ""}
+          {l.group} {done ? "· Solved" : ""}
         </span>
       </div>
       <div className="benchTitle">
@@ -537,7 +534,7 @@ function Study({
       </div>
       <div className="benchExperiment">
         <div className="benchBrief">
-          <span className="benchMono">01 &nbsp; / &nbsp; Try it</span>
+          <span className="benchMono">Try it</span>
           <h2>{l.title}</h2>
           <p>{l.method}</p>
           <div className="benchMath">{l.equation}</div>
@@ -651,7 +648,7 @@ function Study({
       </div>
       <div className="benchRead" id="worked">
         <div>
-          <span className="benchMono">02 &nbsp; / &nbsp; Worked example</span>
+          <span className="benchMono">Worked example</span>
           <h2>
             Follow the <em>numbers.</em>
           </h2>
@@ -659,7 +656,7 @@ function Study({
           <p className="benchAside">{l.pitfall}</p>
         </div>
         <div className="benchQuiz">
-          <span className="benchMono">03 &nbsp; / &nbsp; Your turn</span>
+          <span className="benchMono">Your turn</span>
           <h2>
             Check your <em>reasoning.</em>
           </h2>
@@ -696,7 +693,7 @@ function Study({
       <LabCurriculum id={l.id} controlValue={at} baselineValue={base} />
       <div className="benchRead benchLast">
         <div>
-          <span className="benchMono">05 &nbsp; / &nbsp; Further work</span>
+          <span className="benchMono">Further work</span>
           <h2>
             In the <em>workbench.</em>
           </h2>

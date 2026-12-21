@@ -139,12 +139,11 @@ function PaperTrail() {
     <section id="paper-trail" className={`${styles.section} ${styles.papers}`} aria-labelledby="papers-heading">
       <div className={`${styles.shell} ${styles.paperLayout}`}>
         <div className={styles.sectionCopy}>
-          <p className={styles.kicker}>PAPER TRAIL / 08 READING FILES</p>
+          <p className={styles.kicker}>PAPER TRAIL</p>
           <h2 id="papers-heading">Read the paper.<br /><em>Test the idea.</em></h2>
           <p>Each file starts with a research question and a small calculation you can change. Read the original paper alongside the demonstration; the two make different claims.</p>
           <div className={styles.paperList} aria-label="Research papers">
             {PAPERS.map((item, index) => <button key={item.href} type="button" aria-pressed={selected === index} onClick={() => setSelected(index)}>
-              <span className={styles.paperListNumber}>{String(index + 1).padStart(2, "0")}</span>
               <span className={styles.paperListTitle}>{item.title}<small>{item.field}</small></span>
               <span className={styles.paperListYear}>{item.year}</span>
             </button>)}
@@ -154,7 +153,7 @@ function PaperTrail() {
           <div className={styles.paperBack} aria-hidden="true" /><div className={styles.paperMiddle} aria-hidden="true" />
           <article className={styles.paperFront} aria-live="polite">
             <span className={styles.paperBookmark} aria-hidden="true" />
-            <p>CONFLUENCE / RESEARCH FILE {String(selected + 1).padStart(2, "0")}</p>
+            <p>CONFLUENCE / READING FILE</p>
             <div className={styles.paperByline}>{paper.authors} · {paper.year} · {paper.field}</div>
             <h3>{paper.title}</h3>
             <div className={styles.paperRule} />
