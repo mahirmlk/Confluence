@@ -2,6 +2,7 @@
 
 import React, { useRef, useEffect, useCallback } from "react";
 import { getLabTheme, isDarkMode, labClassInk, labShapeForClass, traceLabMarker } from "@confluence/visualization/lab-theme";
+import { boundsFromPoints } from "./plot-model";
 
 interface DimReductionCanvasProps {
   embedding: number[][];
@@ -83,7 +84,7 @@ export function DimReductionCanvas({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !embedding.length) return;
+    if (!canvas) return;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -100,14 +101,28 @@ export function DimReductionCanvas({
     ctx.fillStyle = theme.plot;
     ctx.fillRect(0, 0, width, height);
 
-    const xs = embedding.map((p) => p[0]);
-    const ys = embedding.map((p) => p[1]);
-    const xMin = Math.min(...xs);
-    const xMax = Math.max(...xs);
-    const yMin = Math.min(...ys);
-    const yMax = Math.max(...ys);
-    const xRange = xMax - xMin || 1;
-    const yRange = yMax - yMin || 1;
+    // 1D embeddings (e.g. LDA with two classes) have no second coordinate:
+    // render them as a horizontal strip on y=0 instead of NaN pixels.
+    const coords = (embedding ?? []).map((p) => [
+      p && Number.isFinite(p[0]) ? p[0] : Number.NaN,
+      p && Number.isFinite(p[1]) ? p[1] : 0,
+    ]);
+    const bounds = boundsFromPoints(coords.filter((c) => Number.isFinite(c[0])));
+    if (!bounds) {
+      ctx.font = "12px sans-serif";
+      ctx.fillStyle = theme.muted;
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "No plotted data in this result — run an experiment to see the graph.",
+        PAD_LEFT + plotW / 2,
+        PAD_TOP + plotH / 2,
+        Math.max(0, plotW),
+      );
+      return;
+    }
+    const { x_min: xMin, x_max: xMax, y_min: yMin, y_max: yMax } = bounds;
+    const xRange = xMax - xMin;
+    const yRange = yMax - yMin;
     // Uniform letterbox so embedding distances keep one scale on both axes.
     const fitScale = Math.min(plotW / xRange, plotH / yRange);
     const destW = xRange * fitScale;
@@ -135,7 +150,8 @@ export function DimReductionCanvas({
     }
 
     // Points with improved visibility (observed class = shape + ink)
-    embedding.forEach((point, i) => {
+    coords.forEach((point, i) => {
+      if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) return;
       const px = destX + ((point[0] - xMin) / xRange) * destW;
       const py = destY + destH - ((point[1] - yMin) / yRange) * destH;
       const label = points?.y[i] ?? 0;
@@ -179,6 +195,7 @@ export function DimReductionCanvas({
       ref={canvasRef}
       width={width}
       height={height}
+      style={{ width, height }}
       className="rounded-lg border border-border block"
     />
   );

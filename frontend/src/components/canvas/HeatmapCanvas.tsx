@@ -2,6 +2,7 @@
 
 import React, { useRef, useEffect, useCallback, forwardRef } from "react";
 import { getLabTheme, isDarkMode, labClassInk, labFieldRgb, labProbabilityRgb, labShapeForClass, traceLabMarker } from "@confluence/visualization/lab-theme";
+import { sanitizeGrid, resolvePlotBounds, hasDrawableGrid } from "./plot-model";
 export { regressionColormap } from "@confluence/visualization/colors";
 
 interface VizMetadata {
@@ -76,7 +77,8 @@ function formatAxisTick(value: number): string {
 
 function gridToImageData(grid: number[][], colormap: (v: number) => [number, number, number]): ImageData {
   const rows = grid.length;
-  const cols = grid[0].length;
+  const cols = grid[0]?.length ?? 0;
+  if (rows === 0 || cols === 0) return new ImageData(1, 1);
   const imageData = new ImageData(cols, rows);
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
@@ -99,7 +101,7 @@ const PAD_RIGHT = 10;
 
 export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(function HeatmapCanvas(
   {
-    grid,
+    grid: gridInput,
     contourLines = [],
     points,
     gridBounds,
@@ -138,30 +140,38 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
 
   const plotW = width - PAD_LEFT - PAD_RIGHT;
   const plotH = height - PAD_TOP - PAD_BOTTOM;
+  // Tolerate empty/ragged grids from any local run: sanitize once so every
+  // painter and hit test below shares one drawable matrix (possibly empty,
+  // in which case points still render on their own bounds).
+  const grid = React.useMemo(() => sanitizeGrid(gridInput) ?? [], [gridInput]);
   const gridRows = grid.length;
   const gridColumns = grid[0]?.length ?? 0;
+  const baseBounds = React.useMemo(
+    () => resolvePlotBounds(gridBounds, points?.X),
+    [gridBounds, points],
+  );
 
   // Pan/zoom view window (dense plots): null = full fitted domain. A new
   // fit (gridBounds change) resets it so stale domains never carry over.
   const [viewWindow, setViewWindow] = React.useState<ViewWindow | null>(null);
   const lastBoundsRef = React.useRef<string>("");
   React.useEffect(() => {
-    const key = gridBounds ? `${gridBounds.x_min}|${gridBounds.x_max}|${gridBounds.y_min}|${gridBounds.y_max}` : "";
+    const key = baseBounds ? `${baseBounds.x_min}|${baseBounds.x_max}|${baseBounds.y_min}|${baseBounds.y_max}` : "";
     if (key !== lastBoundsRef.current) {
       lastBoundsRef.current = key;
       setViewWindow(null);
     }
-  }, [gridBounds]);
+  }, [baseBounds]);
   const effBounds = React.useMemo(
-    () => (viewWindow && gridBounds
+    () => (viewWindow && baseBounds
       ? { x_min: viewWindow.x0, x_max: viewWindow.x1, y_min: viewWindow.y0, y_max: viewWindow.y1 }
-      : gridBounds),
-    [viewWindow, gridBounds],
+      : baseBounds),
+    [viewWindow, baseBounds],
   );
   const clampViewWindow = React.useCallback((next: ViewWindow): ViewWindow | null => {
-    if (!gridBounds) return null;
-    const fullX = gridBounds.x_max - gridBounds.x_min;
-    const fullY = gridBounds.y_max - gridBounds.y_min;
+    if (!baseBounds) return null;
+    const fullX = baseBounds.x_max - baseBounds.x_min;
+    const fullY = baseBounds.y_max - baseBounds.y_min;
     if (!(fullX > 0) || !(fullY > 0)) return null;
     const spanX = Math.min(fullX, Math.max(fullX / 60, next.x1 - next.x0));
     const spanY = Math.min(fullY, Math.max(fullY / 60, next.y1 - next.y0));
@@ -169,11 +179,11 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     const centerY = (next.y0 + next.y1) / 2;
     const halfX = spanX / 2;
     const halfY = spanY / 2;
-    const clampedCenterX = Math.min(gridBounds.x_max - halfX, Math.max(gridBounds.x_min + halfX, centerX));
-    const clampedCenterY = Math.min(gridBounds.y_max - halfY, Math.max(gridBounds.y_min + halfY, centerY));
+    const clampedCenterX = Math.min(baseBounds.x_max - halfX, Math.max(baseBounds.x_min + halfX, centerX));
+    const clampedCenterY = Math.min(baseBounds.y_max - halfY, Math.max(baseBounds.y_min + halfY, centerY));
     if (spanX >= fullX && spanY >= fullY) return null;
     return { x0: clampedCenterX - halfX, x1: clampedCenterX + halfX, y0: clampedCenterY - halfY, y1: clampedCenterY + halfY };
-  }, [gridBounds]);
+  }, [baseBounds]);
 
   // Uniform (aspect-preserving) letterbox inside the padded plot area so
   // distances stay truthful in data units (design §5). Every painter and
@@ -221,7 +231,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
   }, [gridColumns, gridRows, destX, destY, destW, destH]);
 
   const drawGrid = useCallback((ctx: CanvasRenderingContext2D, g: number[][], alpha: number) => {
-    if (!g.length) return;
+    if (!hasDrawableGrid(g)) return;
     const rows = g.length;
     const cols = g[0].length;
     const imageData = gridToImageData(g, activeColormap);
@@ -378,9 +388,9 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     ctx.clip();
     // Draw decision boundary contour: one restrained 2px ink line at the
     // run's threshold. Boundary distance is not certainty (design §5).
-    if (contourLines.length > 0) {
-      const rows = grid.length;
-      const cols = grid[0]?.length ?? 0;
+    if (contourLines.length > 0 && gridRows > 1 && gridColumns > 1) {
+      const rows = gridRows;
+      const cols = gridColumns;
 
       ctx.strokeStyle = theme.boundary;
       ctx.lineWidth = highContrast ? 3 : 2;
@@ -389,6 +399,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
         if (contour.length < 2) return;
         ctx.beginPath();
         contour.forEach((point, i) => {
+          if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) return;
           const px = destX + (point[1] / (cols - 1)) * destW;
           const py = destY + ((rows - 1 - point[0]) / (rows - 1)) * destH;
           if (i === 0) ctx.moveTo(px, py);
@@ -407,6 +418,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
       const highlighted = new Set(highlightPointIndices ?? []);
 
       X.forEach((point, i) => {
+        if (!point || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) return;
         const px = destX + ((point[0] - x_min) / xRange) * destW;
         const py = destY + destH - ((point[1] - y_min) / yRange) * destH;
         const label = y[i];
@@ -443,11 +455,11 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
 
     // Draw legend (skipped when the host renders an HTML legend)
     drawLegend(ctx);
-  }, [grid, contourLines, points, effBounds, destX, destY, destW, destH, drawAxisLabels, drawLegend, theme, dark, selectedPointIndex, highlightPointIndices, highContrast]);
+  }, [gridRows, gridColumns, contourLines, points, effBounds, destX, destY, destW, destH, drawAxisLabels, drawLegend, theme, dark, selectedPointIndex, highlightPointIndices, highContrast]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !grid.length) return;
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
@@ -471,15 +483,29 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     }
     const applyDprTransform = () => ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const hasAnyPoints = !!points?.X?.some(
+      (p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1]),
+    );
     const drawCurrentGrid = () => {
       cancelAnimation();
       applyDprTransform();
       ctx.clearRect(0, 0, width, height);
-      drawGrid(ctx, grid, 1);
+      if (hasDrawableGrid(grid)) drawGrid(ctx, grid, 1);
       drawOverlays(ctx);
+      if (!hasDrawableGrid(grid) && !hasAnyPoints) {
+        ctx.font = "12px sans-serif";
+        ctx.fillStyle = theme.muted;
+        ctx.textAlign = "center";
+        ctx.fillText(
+          "No plotted data in this result — run an experiment to see the graph.",
+          PAD_LEFT + plotW / 2,
+          PAD_TOP + plotH / 2,
+          Math.max(0, plotW),
+        );
+      }
     };
 
-    if (!motionQuery?.matches && prevGrid && prevGrid.length === grid.length && prevGrid[0].length === grid[0].length) {
+    if (!motionQuery?.matches && prevGrid && hasDrawableGrid(prevGrid) && hasDrawableGrid(grid) && prevGrid.length === grid.length && prevGrid[0].length === grid[0].length) {
       const duration = 300;
       const startTime = performance.now();
 
@@ -516,7 +542,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
       motionQuery?.removeEventListener("change", handleMotionPreferenceChange);
       cancelAnimation();
     };
-  }, [grid, drawGrid, drawOverlays, width, height, canvasRef]);
+  }, [grid, points, drawGrid, drawOverlays, width, height, canvasRef, plotW, plotH, theme]);
 
   const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
     handlePanPointerMove(event);
@@ -556,12 +582,12 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
   const panRef = React.useRef<{ startX: number; startY: number; view: ViewWindow | null; moved: boolean } | null>(null);
   const pannedRef = React.useRef(false);
   const zoomAround = React.useCallback((centerX: number, centerY: number, factor: number) => {
-    if (!gridBounds) return;
-    const current = viewWindow ?? { x0: gridBounds.x_min, x1: gridBounds.x_max, y0: gridBounds.y_min, y1: gridBounds.y_max };
+    if (!baseBounds) return;
+    const current = viewWindow ?? { x0: baseBounds.x_min, x1: baseBounds.x_max, y0: baseBounds.y_min, y1: baseBounds.y_max };
     const spanX = (current.x1 - current.x0) * factor;
     const spanY = (current.y1 - current.y0) * factor;
     setViewWindow(clampViewWindow({ x0: centerX - spanX / 2, x1: centerX + spanX / 2, y0: centerY - spanY / 2, y1: centerY + spanY / 2 }));
-  }, [gridBounds, viewWindow, clampViewWindow]);
+  }, [baseBounds, viewWindow, clampViewWindow]);
   React.useEffect(() => {
     if (!zoomable) return;
     const canvas = canvasRef.current;
@@ -596,7 +622,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
     if (!pan.moved && Math.hypot(dx, dy) < 4) return;
     pan.moved = true;
     pannedRef.current = true;
-    const base = pan.view ?? (gridBounds ? { x0: gridBounds.x_min, x1: gridBounds.x_max, y0: gridBounds.y_min, y1: gridBounds.y_max } : null);
+    const base = pan.view ?? (baseBounds ? { x0: baseBounds.x_min, x1: baseBounds.x_max, y0: baseBounds.y_min, y1: baseBounds.y_max } : null);
     if (!base) return;
     const spanX = base.x1 - base.x0;
     const spanY = base.y1 - base.y0;
@@ -612,7 +638,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
   const handleCanvasKeyDown = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
     if (zoomable && (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "_")) {
       event.preventDefault();
-      const bounds = effBounds ?? gridBounds;
+      const bounds = effBounds ?? baseBounds;
       if (bounds) {
         zoomAround((bounds.x_min + bounds.x_max) / 2, (bounds.y_min + bounds.y_max) / 2, event.key === "+" || event.key === "=" ? 1 / 1.25 : 1.25);
       }
@@ -691,7 +717,7 @@ export const HeatmapCanvas = forwardRef<HTMLCanvasElement, HeatmapCanvasProps>(f
         ? "Drag to pan, scroll or +/− to zoom, double-click or 0 to reset. Arrow keys move between plotted rows."
         : onPointSelect ? "Arrow keys move between plotted rows; Escape clears the selection" : undefined}
       className={`rounded-lg border border-border block${inspectable ? " cursor-crosshair" : ""}`}
-      style={{ imageRendering: "auto" }}
+      style={{ width, height, imageRendering: "auto" }}
     />
     {inspectable && gridRows > 0 && gridColumns > 0 && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" role="group" aria-label="Numeric heatmap inspector">
       <span className="font-medium">Inspect grid values</span>
