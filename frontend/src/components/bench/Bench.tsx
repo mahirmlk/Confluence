@@ -5,6 +5,7 @@ import { useState, useSyncExternalStore } from "react";
 import { lessons, type Lesson } from "./lessons";
 import { experiments, type Experiment } from "./experiments";
 import { LabCurriculum } from "@/components/curriculum/LabCurriculum";
+import { BenchTracks } from "./tracks/Tracks";
 import "./bench.css";
 
 type Route = {
@@ -280,6 +281,7 @@ function Catalog({ routes, offline }: Props) {
           })}
         </div>
       </div>
+      <BenchTracks />
     </>
   );
 }
@@ -293,7 +295,10 @@ function curve(e: Experiment, at: number, base: number, which: number) {
     lo = Math.min(0, ...finite),
     hi = Math.max(...finite, 0) || 0;
   const x = (p: number) => 66 + ((p - e.min) / (e.max - e.min)) * 425;
-  const y = (v: number) => 170 - ((v - lo) / (hi - lo || 1)) * 144;
+  // Pad the pixel scale by 5% so values sitting exactly on an axis (and
+  // constant series) stay visible instead of hugging the frame edge.
+  const pad = (hi - lo) * 0.05 || 1;
+  const y = (v: number) => 170 - ((v - (lo - pad)) / (hi - lo + 2 * pad || 1)) * 144;
   const v = e.change(at)[which],
     prev = e.change(base)[which];
   return (
