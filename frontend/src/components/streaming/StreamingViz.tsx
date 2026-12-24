@@ -69,6 +69,83 @@ interface StreamFrame {
   grid: number[][];
   grid_kind?: "probability" | "predicted-class";
   class_count?: number;
+  grid_bounds?: { x_min: number; x_max: number; y_min: number; y_max: number };
+  epoch?: number;
+  total_epochs?: number;
+  depth?: number;
+  max_depth?: number;
+  k?: number;
+  max_k?: number;
+  n_trees?: number;
+  total_trees?: number;
+}
+
+export const PLAYBACK_DATASETS = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]);
+export const PLAYBACK_ALGORITHMS = new Set(["sgd", "mlp", "decision-tree", "knn", "adaboost", "gradient-boosting", "random-forest"]);
+export const MIN_PLAYBACK_ROWS = 20;
+export const MAX_PLAYBACK_ROWS = 500;
+export const PLAYBACK_CLASS_PALETTE = [[59, 130, 246], [239, 68, 68], [34, 197, 94], [168, 85, 247], [245, 158, 11], [20, 184, 166], [236, 72, 153], [100, 116, 139]] as const;
+
+function formatTick(value: number): string {
+  return Number.parseFloat(value.toPrecision(3)).toString();
+}
+
+/** Marching-squares boundary segments at `level` for a node grid. */
+function traceBoundary(
+  ctx: CanvasRenderingContext2D,
+  grid: number[][],
+  level: number,
+  plotX: number,
+  plotY: number,
+  plotW: number,
+  plotH: number,
+) {
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
+  if (rows < 2 || cols < 2) return;
+  const px = (c: number) => plotX + (c / (cols - 1)) * plotW;
+  const py = (r: number) => plotY + ((rows - 1 - r) / (rows - 1)) * plotH;
+  const interp = (v0: number, v1: number) => {
+    const t = (level - v0) / (v1 - v0 || 1e-12);
+    return Math.max(0, Math.min(1, t));
+  };
+  // Edge crossing points per cell: 0=top 1=right 2=bottom 3=left.
+  const segments: Record<number, [number, number][]> = {
+    1: [[3, 2]], 2: [[2, 1]], 3: [[3, 1]], 4: [[0, 1]], 5: [[0, 3], [2, 1]],
+    6: [[0, 2]], 7: [[0, 3]], 8: [[0, 3]], 9: [[0, 2]], 10: [[0, 1], [3, 2]],
+    11: [[0, 1]], 12: [[3, 1]], 13: [[2, 1]], 14: [[3, 2]],
+  };
+  ctx.beginPath();
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const tl = grid[r][c];
+      const tr = grid[r][c + 1];
+      const br = grid[r + 1][c + 1];
+      const bl = grid[r + 1][c];
+      let code = 0;
+      if (tl > level) code |= 8;
+      if (tr > level) code |= 4;
+      if (br > level) code |= 2;
+      if (bl > level) code |= 1;
+      const segs = segments[code];
+      if (!segs) continue;
+      const x0 = px(c);
+      const x1 = px(c + 1);
+      const yTop = py(r);
+      const yBot = py(r + 1);
+      const edges: [number, number][] = [
+        [x0 + interp(tl, tr) * (x1 - x0), yTop],
+        [x1, yTop + interp(tr, br) * (yBot - yTop)],
+        [x0 + interp(bl, br) * (x1 - x0), yBot],
+        [x0, yTop + interp(tl, bl) * (yBot - yTop)],
+      ];
+      for (const [a, b] of segs) {
+        ctx.moveTo(edges[a][0], edges[a][1]);
+        ctx.lineTo(edges[b][0], edges[b][1]);
+      }
+    }
+  }
+  ctx.stroke();
 }
 
 export function StreamingViz({
@@ -91,6 +168,12 @@ export function StreamingViz({
   const [localMessage, setLocalMessage] = useState("");
   const [computeEstimate, setComputeEstimate] = useState<ComputeEstimate | null>(null);
   const [localRunning, setLocalRunning] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const speedRef = useRef(1);
+  const changeSpeed = (value: number) => {
+    setSpeed(value);
+    speedRef.current = value;
+  };
   const localClientRef = useRef<LocalMlWorkerClient | null>(null);
   const localCoordinatorRef = useRef<PyodideRunCoordinator | null>(null);
   const localRequestRef = useRef<string | null>(null);
@@ -129,22 +212,32 @@ export function StreamingViz({
     return () => query.removeEventListener("change", updatePreference);
   }, []);
 
-  const drawGrid = useCallback((grid: number[][], gridKind: StreamFrame["grid_kind"] = "probability", classCount = 2) => {
+  const drawGrid = useCallback((frame: StreamFrame) => {
     const canvas = canvasRef.current;
-    if (!canvas || !grid.length) return;
+    const grid = frame?.grid;
+    if (!canvas || !grid?.length) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const gridKind = frame.grid_kind ?? "probability";
+    const classCount = frame.class_count ?? 2;
     const rows = grid.length;
-    const cols = grid[0].length;
+    const cols = grid[0]?.length ?? 0;
+    if (cols === 0) return;
+    const PAD_L = 56;
+    const PAD_B = 44;
+    const PAD_T = 12;
+    const PAD_R = 12;
+    const plotW = Math.max(10, width - PAD_L - PAD_R);
+    const plotH = Math.max(10, height - PAD_T - PAD_B);
+
     const imageData = ctx.createImageData(cols, rows);
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const raw = grid[rows - 1 - y][x];
         const idx = (y * cols + x) * 4;
         if (gridKind === "predicted-class" && Number.isInteger(raw) && raw >= 0 && raw < classCount) {
-          const palette = [[59, 130, 246], [239, 68, 68], [34, 197, 94], [168, 85, 247], [245, 158, 11], [20, 184, 166], [236, 72, 153], [100, 116, 139]];
-          const color = palette[raw % palette.length];
+          const color = PLAYBACK_CLASS_PALETTE[raw % PLAYBACK_CLASS_PALETTE.length];
           imageData.data[idx] = color[0];
           imageData.data[idx + 1] = color[1];
           imageData.data[idx + 2] = color[2];
@@ -166,16 +259,81 @@ export function StreamingViz({
 
     ctx.clearRect(0, 0, width, height);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(offscreen, 0, 0, width, height);
+    ctx.drawImage(offscreen, PAD_L, PAD_T, plotW, plotH);
+
+    // Decision boundary: contour at p=0.5, or class-change edges.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(PAD_L, PAD_T, plotW, plotH);
+    ctx.clip();
+    if (gridKind === "predicted-class") {
+      ctx.strokeStyle = "rgba(20,20,20,0.75)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      const cw = plotW / cols;
+      const ch = plotH / rows;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const yTop = PAD_T + (rows - 1 - r) * ch;
+          if (c + 1 < cols && Math.round(grid[r][c]) !== Math.round(grid[r][c + 1])) {
+            ctx.moveTo(PAD_L + (c + 1) * cw, yTop);
+            ctx.lineTo(PAD_L + (c + 1) * cw, yTop + ch);
+          }
+          if (r + 1 < rows && Math.round(grid[r][c]) !== Math.round(grid[r + 1][c])) {
+            ctx.moveTo(PAD_L + c * cw, yTop);
+            ctx.lineTo(PAD_L + (c + 1) * cw, yTop);
+          }
+        }
+      }
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = "#191919";
+      ctx.lineWidth = 1.8;
+      traceBoundary(ctx, grid, 0.5, PAD_L, PAD_T, plotW, plotH);
+    }
+    ctx.restore();
+
+    // Axes, ticks, and labels in data units.
+    const bounds = frame.grid_bounds ?? { x_min: -1, x_max: 1, y_min: -1, y_max: 1 };
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(PAD_L, PAD_T);
+    ctx.lineTo(PAD_L, PAD_T + plotH);
+    ctx.lineTo(PAD_L + plotW, PAD_T + plotH);
+    ctx.stroke();
+    ctx.font = "10px sans-serif";
+    ctx.fillStyle = "#64748b";
+    for (let i = 0; i <= 4; i++) {
+      const f = i / 4;
+      ctx.textAlign = "center";
+      ctx.fillText(formatTick(bounds.x_min + f * (bounds.x_max - bounds.x_min)), PAD_L + f * plotW, PAD_T + plotH + 16, 64);
+      ctx.textAlign = "right";
+      ctx.fillText(formatTick(bounds.y_min + f * (bounds.y_max - bounds.y_min)), PAD_L - 6, PAD_T + plotH - f * plotH + 3, 52);
+    }
+    ctx.textAlign = "center";
+    ctx.fillText("Feature 1", PAD_L + plotW / 2, height - 4, plotW);
+    ctx.save();
+    ctx.translate(14, PAD_T + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText("Feature 2", 0, 0, plotH);
+    ctx.restore();
   }, [width, height]);
 
   const startLocalStream = useCallback(async () => {
-    const datasets = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]);
-    const algorithms = new Set(["sgd", "mlp", "decision-tree", "knn", "adaboost", "gradient-boosting", "random-forest"]);
-    if (!algorithms.has(algorithm) || !datasets.has(datasetName) || nSamples < 20 || nSamples > 250) {
-      setStreamError("Local playback supports the seven listed algorithms on nine seeded datasets, with 20–250 rows. Choose a supported configuration.");
+    if (!PLAYBACK_ALGORITHMS.has(algorithm)) {
+      setStreamError(`Live training playback does not support “${algorithm}”. Supported algorithms: SGD, MLP, decision tree, KNN, AdaBoost, gradient boosting, random forest. Choose one in the sidebar, then start again.`);
       return;
     }
+    if (!PLAYBACK_DATASETS.has(datasetName)) {
+      setStreamError(`Live training playback needs a seeded synthetic dataset; “${datasetName}” is not one of the nine supported (blobs, blobs-3class, blobs-4class, moons, circles, spirals, xor, linearly-separable, checkerboard). Choose one in the sidebar.`);
+      return;
+    }
+    if (!Number.isInteger(nSamples) || nSamples < MIN_PLAYBACK_ROWS) {
+      setStreamError(`Live training needs at least ${MIN_PLAYBACK_ROWS} rows; the workspace is set to ${nSamples}. Raise Samples in the sidebar, then start again.`);
+      return;
+    }
+    const effectiveRows = Math.min(MAX_PLAYBACK_ROWS, nSamples);
     if (localRequestRef.current !== null) void localCoordinatorRef.current?.cancel(localRequestRef.current);
     setIsPlaying(false);
     setStreamError(null);
@@ -191,8 +349,8 @@ export function StreamingViz({
       const localAlgorithm = algorithm === "sgd" ? "logistic-regression" : algorithm;
       const requestedK = hyperparameters.n_neighbors ?? 15;
       const boundedMaxK = Number.isFinite(requestedK)
-        ? Math.max(1, Math.min(Math.trunc(requestedK), 30, nSamples))
-        : Math.min(15, nSamples);
+        ? Math.max(1, Math.min(Math.trunc(requestedK), 30, effectiveRows))
+        : Math.min(15, effectiveRows);
       const modelParameters: Record<string, number> = algorithm === "sgd"
         ? { n_epochs: Math.min(hyperparameters.n_epochs ?? 20, 100) }
         : localAlgorithm === "mlp"
@@ -203,7 +361,7 @@ export function StreamingViz({
       const request: LocalTrainingPlaygroundRequest = {
         operation: "training-playground", algorithm: localAlgorithm as LocalTrainingPlaygroundRequest["algorithm"],
         dataset_name: datasetName as LocalTrainingPlaygroundRequest["dataset_name"],
-        hyperparameters: modelParameters, noise, n_samples: nSamples, resolution: 40,
+        hyperparameters: modelParameters, noise, n_samples: effectiveRows, resolution: 40,
       };
       const run = coordinator.start<LocalTrainingPlaygroundResult>(request as unknown as Record<string, unknown>, setLocalMessage, undefined, setComputeEstimate);
       requestId = run.requestId;
@@ -220,8 +378,8 @@ export function StreamingViz({
       localResultConfigKeyRef.current = JSON.stringify([algorithm, hyperparameters, datasetName, resolution, noise, nSamples]);
       setTotalSteps(frames.length);
       setCurrentStep(1);
-      drawGrid(frames[0].grid, frames[0].grid_kind, frames[0].class_count);
-      setLocalMessage(`Computed fitted-estimator frames locally · ${datasetName} · ${nSamples} rows · seed ${output.provenance.seed} · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}.`);
+      drawGrid(frames[0]);
+      setLocalMessage(`Computed fitted-estimator frames locally · ${datasetName} · ${effectiveRows} rows${nSamples > MAX_PLAYBACK_ROWS ? ` (playback cap; workspace is set to ${nSamples} rows)` : ""} · seed ${output.provenance.seed} · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}.`);
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setStreamError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -250,11 +408,11 @@ export function StreamingViz({
       const play = () => {
         if (frameIdx < framesRef.current.length) {
           const frame = framesRef.current[frameIdx];
-          drawGrid(frame.grid, frame.grid_kind, frame.class_count);
+          drawGrid(frame);
           setCurrentStep(frameIdx + 1);
           frameIdx++;
           animFrameRef.current = requestAnimationFrame(() => {
-            playbackTimerRef.current = setTimeout(play, 80);
+            playbackTimerRef.current = setTimeout(play, 80 / speedRef.current);
           });
         } else {
           setIsPlaying(false);
@@ -278,10 +436,22 @@ export function StreamingViz({
   const handleStepChange = (step: number) => {
     setCurrentStep(step);
     if (framesRef.current[step - 1]) {
-      const frame = framesRef.current[step - 1];
-      drawGrid(frame.grid, frame.grid_kind, frame.class_count);
+      drawGrid(framesRef.current[step - 1]);
     }
   };
+
+  const currentFrame = framesRef.current[currentStep - 1];
+  const frameMeta = currentFrame
+    ? currentFrame.epoch
+      ? `epoch ${currentFrame.epoch}/${currentFrame.total_epochs}`
+      : currentFrame.depth
+        ? `depth ${currentFrame.depth}/${currentFrame.max_depth}`
+        : currentFrame.k
+          ? `k=${currentFrame.k}/${currentFrame.max_k}`
+          : currentFrame.n_trees
+            ? `${currentFrame.n_trees}/${currentFrame.total_trees} trees`
+            : ""
+    : "";
 
   return (
     <div className="space-y-3 max-md:space-y-4">
@@ -295,8 +465,22 @@ export function StreamingViz({
         </button>
         {localRunning && <button onClick={cancelLocalStream} className="px-3 py-1.5 max-md:px-4 max-md:py-2.5 max-md:min-h-[44px] rounded-md text-xs font-medium border border-border hover:bg-secondary">Cancel local run</button>}
         <span className="text-xs text-muted-foreground">
-          {localRunning ? localMessage || "Computing in browser" : totalSteps > 0 ? `Frame ${currentStep}/${totalSteps}` : "Ready"}
+          {localRunning ? localMessage || "Computing in browser" : totalSteps > 0 ? `Frame ${currentStep}/${totalSteps}${frameMeta ? ` · ${frameMeta}` : ""}` : "Ready"}
         </span>
+        <label className="text-xs text-muted-foreground inline-flex items-center gap-1">
+          Speed
+          <select
+            aria-label="Playback speed"
+            value={speed}
+            onChange={(e) => changeSpeed(Number(e.target.value))}
+            className="rounded border border-border bg-background px-1 py-1 text-xs text-foreground"
+          >
+            <option value={0.5}>0.5×</option>
+            <option value={1}>1×</option>
+            <option value={2}>2×</option>
+            <option value={4}>4×</option>
+          </select>
+        </label>
       </div>
       {computeEstimate && <ComputeEstimateNote estimate={computeEstimate} />}
       {streamError && (
@@ -305,7 +489,7 @@ export function StreamingViz({
         </div>
       )}
       <div className="text-[10px] text-muted-foreground">
-        Supported: AdaBoost, Gradient Boosting, Random Forest, SGD, Decision Tree, KNN, MLP
+        Supported: AdaBoost, Gradient Boosting, Random Forest, SGD, Decision Tree, KNN, MLP · 20–500 rows (larger workspace row counts are capped for playback and noted in the status line)
       </div>
       <canvas
         ref={canvasRef}
@@ -317,6 +501,20 @@ export function StreamingViz({
       >
         Training decision surface. Use the frame slider or playback control to inspect recorded frames.
       </canvas>
+      {currentFrame?.grid_kind === "predicted-class" && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground" aria-label="Predicted class legend">
+          {Array.from({ length: currentFrame.class_count ?? 2 }, (_, classIndex) => (
+            <span key={classIndex} className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: `rgb(${PLAYBACK_CLASS_PALETTE[classIndex % PLAYBACK_CLASS_PALETTE.length].join(",")})` }} />
+              Class {classIndex}
+            </span>
+          ))}
+          <span>Dark edges mark class boundaries</span>
+        </div>
+      )}
+      {currentFrame?.grid_kind !== "predicted-class" && totalSteps > 0 && (
+        <p className="text-[10px] text-muted-foreground">Dark line: 0.5 probability decision boundary · shaded area: class-1 probability</p>
+      )}
       {totalSteps > 0 && (
         <ScrubberTimeline
           currentStep={currentStep}
