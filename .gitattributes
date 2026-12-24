@@ -4,3 +4,4 @@ frontend/src/lib/** text eol=lf
 packages/*/src/** text eol=lf
 packages/*/scripts/** text eol=lf
 packages/*/tests/** text eol=lf
+frontend/public/** text eol=lf
