@@ -56,7 +56,7 @@ export function GanPaper() {
           <div className="rounded-lg border border-border bg-background p-3"><dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Generated term</dt><dd className="mt-1 font-mono text-lg">{fmt(genTerm)}</dd></div>
           <div className="rounded-lg border border-border bg-background p-3"><dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Value V</dt><dd className="mt-1 font-mono text-lg">{fmt(value)}</dd></div>
         </dl>
-        <p className="mt-3 text-xs text-muted-foreground">Defaults give V near −0.6184. The ideal equilibrium value is −2·log 2 ≈ −1.3863, when every score sits at one half.</p>
+        <p className="mt-3 text-xs text-muted-foreground">Defaults give V near −0.4542. The ideal equilibrium value is −2·log 2 ≈ −1.3863, when every score sits at one half.</p>
       </section>
       <section className="mt-8 rounded-xl border border-border bg-card p-5 sm:p-6" aria-labelledby="challenge-heading">
         <h2 id="challenge-heading" className="text-lg font-semibold">Challenge</h2>

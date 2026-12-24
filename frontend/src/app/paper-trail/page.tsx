@@ -4,7 +4,7 @@ import { PaperTrailIndex } from "@/components/paper-trail/PaperTrailIndex";
 import { PAPERS } from "@/components/paper-trail/papers";
 
 export const metadata = {
-  title: "Paper trail — 16 reading files | Confluence",
+  title: "Paper trail: 16 reading files | Confluence",
   description:
     "Sixteen famous papers with live calculations you can change in the browser, from Attention and ResNet to BERT, CLIP and PPO.",
 };

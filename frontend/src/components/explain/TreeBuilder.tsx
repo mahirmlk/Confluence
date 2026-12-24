@@ -62,10 +62,15 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, run
 
   const startLocalBuild = async () => {
     const supported = new Set(["blobs", "blobs-3class", "blobs-4class", "moons", "circles", "spirals", "xor", "linearly-separable", "checkerboard"]);
-    if (!supported.has(datasetName) || nSamples < 20 || nSamples > 250) {
-      setError("Local tree playback supports the nine seeded synthetic datasets with 20–250 rows. Choose a supported preset.");
+    if (!supported.has(datasetName)) {
+      setError(`Local tree playback needs a seeded synthetic dataset; “${datasetName}” is not one of the nine supported (blobs, blobs-3class, blobs-4class, moons, circles, spirals, xor, linearly-separable, checkerboard). Choose one in the sidebar.`);
       return;
     }
+    if (!Number.isInteger(nSamples) || nSamples < 20) {
+      setError(`Local tree playback needs at least 20 rows; the workspace is set to ${nSamples}. Raise Samples in the sidebar, then build again.`);
+      return;
+    }
+    const effectiveRows = Math.min(500, nSamples);
     localResultConfigKeyRef.current = null;
     setComputeEstimate(null);
     setSteps([]);
@@ -79,7 +84,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, run
       const request: LocalTrainingPlaygroundRequest = {
         operation: "training-playground", algorithm: "decision-tree",
         dataset_name: datasetName as LocalTrainingPlaygroundRequest["dataset_name"],
-        hyperparameters: { max_depth: 5 }, noise, n_samples: nSamples, resolution: 40,
+        hyperparameters: { max_depth: 5 }, noise, n_samples: effectiveRows, resolution: 40,
       };
       const run = runLocal<LocalTrainingPlaygroundResult>(request as unknown as Record<string, unknown>, setLocalMessage, "classical-ml-workspace", setComputeEstimate);
       requestId = run.requestId;
@@ -106,7 +111,7 @@ export function TreeBuilder({ datasetName, hyperparameters, noise, nSamples, run
       setSteps(nextSteps);
       setCurrentStep(0);
       localResultConfigKeyRef.current = localConfigKey;
-      setLocalMessage(`Computed five fitted tree depths locally · ${datasetName} · ${nSamples} rows · seed ${output.provenance.seed} · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}.`);
+      setLocalMessage(`Computed five fitted tree depths locally · ${datasetName} · ${effectiveRows} rows${nSamples > 500 ? ` (playback cap; workspace is set to ${nSamples} rows)` : ""} · seed ${output.provenance.seed} · Pyodide ${output.provenance.pyodide_version} · scikit-learn ${output.provenance.scikit_learn_version}.`);
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : String(cause));
     } finally {

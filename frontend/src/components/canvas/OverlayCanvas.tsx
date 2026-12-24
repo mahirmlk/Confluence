@@ -2,6 +2,7 @@
 
 import React, { useRef, useEffect } from "react";
 import { getLabTheme, isDarkMode, labClassInk } from "@confluence/visualization/lab-theme";
+import { sanitizeGrid, hasDrawableGrid } from "./plot-model";
 
 interface OverlayCanvasProps {
   grid1: number[][];
@@ -24,7 +25,7 @@ export function OverlayCanvas({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !grid1.length || !grid2.length) return;
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const dark = isDarkMode();
@@ -38,14 +39,30 @@ export function OverlayCanvas({
     ctx.fillStyle = theme.plot;
     ctx.fillRect(0, 0, width, height);
 
-    const rows = grid1.length;
-    const cols = grid1[0].length;
+    const g1 = sanitizeGrid(grid1);
+    const g2 = sanitizeGrid(grid2);
+    if (!hasDrawableGrid(g1) || !hasDrawableGrid(g2)) {
+      ctx.font = "12px sans-serif";
+      ctx.fillStyle = theme.muted;
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "No plotted data in this result — run an experiment to see the graph.",
+        width / 2,
+        height / 2,
+        Math.max(0, width - 20),
+      );
+      return;
+    }
+    const safe1 = g1!;
+    const safe2 = g2!;
+    const rows = Math.min(safe1.length, safe2.length);
+    const cols = Math.min(safe1[0].length, safe2[0].length);
     const imageData = ctx.createImageData(cols, rows);
 
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
-        const v1 = Math.max(0, Math.min(1, grid1[rows - 1 - y][x]));
-        const v2 = Math.max(0, Math.min(1, grid2[rows - 1 - y][x]));
+        const v1 = Math.max(0, Math.min(1, safe1[rows - 1 - y][x]));
+        const v2 = Math.max(0, Math.min(1, safe2[rows - 1 - y][x]));
         const diff = Math.abs(v1 - v2);
         const idx = (y * cols + x) * 4;
 
@@ -84,6 +101,7 @@ export function OverlayCanvas({
     ctx.drawImage(offscreen, 0, 0, width, height);
 
     const drawContours = (contours: number[][][], color: string, dash: number[]) => {
+      if (cols < 2 || rows < 2) return;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.5;
       ctx.setLineDash(dash);
@@ -91,6 +109,7 @@ export function OverlayCanvas({
         if (contour.length < 2) return;
         ctx.beginPath();
         contour.forEach((point, i) => {
+          if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) return;
           const px = (point[1] / (cols - 1)) * width;
           const py = ((rows - 1 - point[0]) / (rows - 1)) * height;
           if (i === 0) ctx.moveTo(px, py);
@@ -111,6 +130,7 @@ export function OverlayCanvas({
       ref={canvasRef}
       width={width}
       height={height}
+      style={{ width, height }}
       className="rounded-lg border border-border block max-w-full h-auto"
     />
   );

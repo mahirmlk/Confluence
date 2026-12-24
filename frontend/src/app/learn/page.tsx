@@ -162,7 +162,7 @@ export default function LearnPage() {
       <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 md:px-8 md:py-12">
         <header className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link href="/resources" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">← Back to learning resources</Link>
+            <Link href="/paper-trail" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">← Paper trail</Link>
             <span className="rounded-full border border-border px-3 py-1.5 text-xs text-muted-foreground">Local lesson · no model call</span>
           </div>
           <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_260px] md:items-end">

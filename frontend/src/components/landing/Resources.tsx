@@ -30,9 +30,9 @@ const READING_LIST = [
     href: "/app",
   },
   {
-    title: "The full learning roadmap",
+    title: "The full paper trail",
     tag: "All topics",
-    href: "/resources",
+    href: "/paper-trail",
   },
 ];
 

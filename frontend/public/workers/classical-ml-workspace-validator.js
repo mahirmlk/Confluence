@@ -880,10 +880,10 @@ function validate(request) {
     if (!algorithms.includes(request.algorithm) || !datasets.includes(request.dataset_name)) {
       throw new Error("Local training playback supports the seven existing classifiers on nine seeded synthetic datasets.");
     }
-    if (!Number.isInteger(request.n_samples) || request.n_samples < 20 || request.n_samples > 250
+    if (!Number.isInteger(request.n_samples) || request.n_samples < 20 || request.n_samples > 500
       || !Number.isFinite(request.noise) || request.noise < 0 || request.noise > 5
       || !Number.isInteger(request.resolution) || request.resolution < 10 || request.resolution > 48) {
-      throw new Error("Local training playback supports 20–250 rows, noise from 0 to 5, and a 10–48 grid resolution.");
+      throw new Error("Local training playback supports 20–500 rows, noise from 0 to 5, and a 10–48 grid resolution.");
     }
     const keys = request.algorithm === "logistic-regression" ? ["n_epochs"]
       : request.algorithm === "mlp" ? ["max_epochs", "hidden_layer_sizes"]

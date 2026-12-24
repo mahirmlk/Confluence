@@ -116,8 +116,16 @@ async function getRuntime(requestId) {
       }
 
       sendProgress(requestId, "Verifying and loading Confluence’s local scientific package…");
-      const wheelResponse = await fetch(CORE_WHEEL_URL, { credentials: "same-origin", cache: "force-cache" });
-      if (!wheelResponse.ok) throw new Error("The local scientific package could not be loaded.");
+      let wheelResponse = await fetch(CORE_WHEEL_URL, { credentials: "same-origin", cache: "force-cache" }).catch(() => null);
+      if (!wheelResponse?.ok) {
+        // A cached failure (HTTP cache or offline cache from an earlier
+        // outage) must not brick every later run: retry bypassing caches.
+        sendProgress(requestId, "Retrying the local scientific package load bypassing cached copies…");
+        wheelResponse = await fetch(CORE_WHEEL_URL, { credentials: "same-origin", cache: "reload" }).catch(() => null);
+      }
+      if (!wheelResponse?.ok) {
+        throw new Error(`The local scientific package could not be loaded (HTTP ${wheelResponse?.status ?? "network error"} from ${CORE_WHEEL_URL}).`);
+      }
       const wheelBytes = await readBoundedResponse(wheelResponse, MAX_CORE_WHEEL_BYTES);
       const wheelDigest = Array.from(new Uint8Array(await self.crypto.subtle.digest("SHA-256", wheelBytes)))
         .map((byte) => byte.toString(16).padStart(2, "0")).join("");

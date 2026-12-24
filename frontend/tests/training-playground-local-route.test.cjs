@@ -19,6 +19,8 @@ test("training playback reuses shared measured frames in Pyodide with no WebSock
   };
   assert.equal(validateLabConfig("classical-ml-workspace", 1, cataloguedRequest).valid, true,
     "the shared classical workspace schema must accept the existing measured training-playground request");
+  assert.equal(validateLabConfig("classical-ml-workspace", 1, { ...cataloguedRequest, n_samples: 300 }).valid, true,
+    "the workspace default of 300 rows must be accepted by training playback");
 
   assert.match(core, /SUPPORTED_TRAINING_PLAYGROUND_ALGORITHMS/u);
   assert.match(core, /build_training_playground_frames/u);
@@ -37,10 +39,10 @@ test("training playback reuses shared measured frames in Pyodide with no WebSock
     "local-first streaming must permit the existing bounded KNN training-playground operation");
   assert.match(streaming, /localAlgorithm === "knn" \? \{ max_k: boundedMaxK \}/u,
     "KNN playback must map the selected n_neighbors hyperparameter to the extracted Python max_k frame limit");
-  assert.match(streaming, /Math\.min\(Math\.trunc\(requestedK\), 30, nSamples\)/u,
-    "KNN frame count must stay integral, at most 30, and no greater than the training rows");
-  assert.match(streaming, /20–250 rows/u,
-    "the existing local row bound must remain visible");
+  assert.match(streaming, /Math\.min\(Math\.trunc\(requestedK\), 30, effectiveRows\)/u,
+    "KNN frame count must stay integral, at most 30, and no greater than the (capped) training rows");
+  assert.match(streaming, /20–500 rows/u,
+    "the raised local row bound must remain visible");
   assert.match(streaming, /KNN, MLP/u,
     "the visible supported-algorithm list must include KNN");
   assert.doesNotMatch(streaming, /Use server fallback|startStream|WS_URL|new WebSocket/u);

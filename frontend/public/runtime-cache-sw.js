@@ -5,9 +5,9 @@ const UPSTREAM_PREFIX = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/fu
 const CORE_WHEEL_PATH = "/ml-core/v0.1.79/confluence_ml_core-0.1.79-py3-none-any.whl";
 const CLASSICAL_ML_VALIDATOR_PATH = "/workers/classical-ml-workspace-validator.js";
 const COMPUTE_WORKER_PATH = "/workers/ml-core.worker.js";
-const COMPUTE_WORKER_SHA256 = "5a0de714ce09d9de83300010c4a2bbc9afdf8e4a2e943b2e73cd1f512c497bb7";
+const COMPUTE_WORKER_SHA256 = "c70445e2bc5d6b81b0a4ce1df0a23c735c16cac3612e95b1a098d9544aefc31d";
 const MAX_COMPUTE_WORKER_BYTES = 256 * 1024;
-const VALIDATOR_CACHE_VERSION = "10cbd80c684e4ff92686267adff0afaa06eca18bc7665bd7d018f9620175addb";
+const VALIDATOR_CACHE_VERSION = "2ea445c0a2da0ed7ad7c794329dddd6b66501d874aca82be876462712ea6ae81";
 const CACHE_NAME = `confluence-local-runtime-pyodide-${PYODIDE_VERSION}-core-0.1.79`;
 const COMPUTE_WORKER_CACHE_NAME = `confluence-local-runtime-worker-${COMPUTE_WORKER_SHA256}`;
 const VALIDATOR_CACHE_NAME = `confluence-local-validator-${VALIDATOR_CACHE_VERSION}`;
@@ -21,7 +21,13 @@ async function verifyPinnedComputeWorker(response) {
   }
   const bytes = await response.clone().arrayBuffer();
   if (bytes.byteLength > MAX_COMPUTE_WORKER_BYTES) throw new Error("The local compute worker entry exceeds its size limit.");
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  // The pin is canonicalized to LF (the git/Vercel form). A Windows checkout
+  // can serve the same file with CRLF line endings, so hash the
+  // LF-normalized text; content differences still fail the pin.
+  const normalized = new TextEncoder().encode(
+    new TextDecoder().decode(bytes).replace(/\r\n?/g, "\n"),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", normalized);
   const actualHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   if (actualHash !== COMPUTE_WORKER_SHA256) throw new Error("The local compute worker entry did not match its pinned version.");
   return response;
@@ -77,9 +83,13 @@ self.addEventListener("fetch", (event) => {
   event.respondWith((async () => {
     let cache;
     let cached;
+    // Explicit cache-bypass requests (reload/no-store) must reach the network
+    // even when an entry exists, so a stale cached failure cannot be served
+    // forever; the fresh response replaces the cache entry below.
+    const bypassCache = event.request.cache === "reload" || event.request.cache === "no-store";
     try {
       cache = await caches.open(isComputeWorker ? COMPUTE_WORKER_CACHE_NAME : isValidator ? VALIDATOR_CACHE_NAME : CACHE_NAME);
-      cached = await cache.match(event.request);
+      cached = bypassCache ? undefined : await cache.match(event.request);
     } catch {
       // Cache Storage can be denied or exhausted; online local compute still works.
     }

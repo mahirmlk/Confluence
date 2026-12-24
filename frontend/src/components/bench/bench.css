@@ -671,3 +671,122 @@
   max-width: 65ch;
   margin-top: 12px;
 }
+
+/* Bench tracks: problems / algorithms / theory */
+.benchTracks {
+  margin-top: 28px;
+}
+.benchTrackCard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 6px 2px;
+  font: inherit;
+  color: inherit;
+}
+.benchTrackDetail {
+  max-width: 72ch;
+  margin-top: 16px;
+}
+.benchTrackDetail li {
+  margin: 6px 0;
+}
+.benchTrackCode {
+  display: block;
+  width: 100%;
+  min-height: 150px;
+  margin: 8px 0 12px;
+  padding: 10px;
+  background: #282623;
+  color: #f7f3ea;
+  border: 1px solid #767976;
+  border-radius: 6px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.benchTrackPre {
+  overflow-x: auto;
+  background: #282623;
+  color: #f7f3ea;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.benchTrackResults li[data-ok="true"] {
+  color: #2f5d33;
+}
+.benchTrackResults li[data-ok="false"] {
+  color: #8a3324;
+}
+
+/* Algorithms + theory sections: always-visible card grids and step builds */
+.benchTrackGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+.benchTrackCardBig {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  background: #fffdf7;
+  border: 1px solid #294d5a;
+  border-radius: 10px;
+  padding: 16px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.benchTrackCardBig:hover {
+  background: #f3ecdc;
+}
+.benchTrackCardBig b {
+  font-size: 17px;
+}
+.benchSteps {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.benchStep {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.benchStepNum {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #294d5a;
+  color: #f7f3ea;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14px;
+  margin-top: 2px;
+}
+.benchStep h4 {
+  margin: 2px 0 6px;
+  font-size: 16px;
+}
+.benchCodeLabel {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #767976;
+  margin: 10px 0 4px;
+}

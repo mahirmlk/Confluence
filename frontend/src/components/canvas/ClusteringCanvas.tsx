@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useRef, useEffect, useCallback } from "react";
+import React, { useRef, useEffect, useCallback, useMemo } from "react";
 import { getLabTheme, isDarkMode, labClassInk, labFieldRgb, labShapeForClass, traceLabMarker } from "@confluence/visualization/lab-theme";
+import { sanitizeGrid, resolvePlotBounds, hasDrawableGrid } from "./plot-model";
 
 interface VizMetadata {
   original_features: number;
@@ -47,10 +48,15 @@ export function ClusteringCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const plotW = width - PAD_LEFT - PAD_RIGHT;
   const plotH = height - PAD_TOP - PAD_BOTTOM;
+  const safeLabelGrid = useMemo(() => sanitizeGrid(labelGrid) ?? [], [labelGrid]);
+  const resolvedBounds = useMemo(
+    () => resolvePlotBounds(gridBounds, points?.X),
+    [gridBounds, points],
+  );
   // Uniform letterbox (shared with HeatmapCanvas) keeps cluster distances
   // in data units; ticks below state the ranges.
-  const clusterXRange = gridBounds && gridBounds.x_max > gridBounds.x_min ? gridBounds.x_max - gridBounds.x_min : null;
-  const clusterYRange = gridBounds && gridBounds.y_max > gridBounds.y_min ? gridBounds.y_max - gridBounds.y_min : null;
+  const clusterXRange = resolvedBounds && resolvedBounds.x_max > resolvedBounds.x_min ? resolvedBounds.x_max - resolvedBounds.x_min : null;
+  const clusterYRange = resolvedBounds && resolvedBounds.y_max > resolvedBounds.y_min ? resolvedBounds.y_max - resolvedBounds.y_min : null;
   const clusterScale = clusterXRange && clusterYRange && plotW > 0 && plotH > 0
     ? Math.min(plotW / clusterXRange, plotH / clusterYRange)
     : 1;
@@ -90,21 +96,21 @@ export function ClusteringCanvas({
     ctx.lineTo(destX + destW, destY + destH);
     ctx.stroke();
 
-    if (gridBounds && destW > 0 && destH > 0) {
+    if (resolvedBounds && destW > 0 && destH > 0) {
       const formatTick = (value: number) => Number.parseFloat(value.toPrecision(3)).toString();
       ctx.font = "10px sans-serif";
       ctx.fillStyle = theme.muted;
       for (let i = 0; i <= 4; i += 1) {
         const fraction = i / 4;
         ctx.textAlign = "center";
-        ctx.fillText(formatTick(gridBounds.x_min + fraction * (gridBounds.x_max - gridBounds.x_min)), destX + fraction * destW, destY + destH + 16, 64);
+        ctx.fillText(formatTick(resolvedBounds.x_min + fraction * (resolvedBounds.x_max - resolvedBounds.x_min)), destX + fraction * destW, destY + destH + 16, 64);
         ctx.textAlign = "right";
-        ctx.fillText(formatTick(gridBounds.y_min + fraction * (gridBounds.y_max - gridBounds.y_min)), destX - 6, destY + destH - fraction * destH + 3, 52);
+        ctx.fillText(formatTick(resolvedBounds.y_min + fraction * (resolvedBounds.y_max - resolvedBounds.y_min)), destX - 6, destY + destH - fraction * destH + 3, 52);
       }
     }
 
     ctx.restore();
-  }, [vizMetadata, plotW, plotH, height, theme, gridBounds, destX, destY, destW, destH]);
+  }, [vizMetadata, plotW, plotH, height, theme, resolvedBounds, destX, destY, destW, destH]);
 
   const drawLegend = useCallback((ctx: CanvasRenderingContext2D) => {
     if (!sampleClusterLabels) return;
@@ -168,7 +174,7 @@ export function ClusteringCanvas({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !labelGrid.length) return;
+    if (!canvas) return;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -185,39 +191,42 @@ export function ClusteringCanvas({
     ctx.fillStyle = theme.plot;
     ctx.fillRect(PAD_LEFT, PAD_TOP, width, height);
 
-    const rows = labelGrid.length;
-    const cols = labelGrid[0].length;
+    if (hasDrawableGrid(safeLabelGrid)) {
+      const rows = safeLabelGrid.length;
+      const cols = safeLabelGrid[0].length;
 
-    const imageData = ctx.createImageData(cols, rows);
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        const label = labelGrid[rows - 1 - y][x];
-        const idx = (y * cols + x) * 4;
-        const [r, g, b] = clusterFieldRgb(label, dark);
-        imageData.data[idx] = r;
-        imageData.data[idx + 1] = g;
-        imageData.data[idx + 2] = b;
-        imageData.data[idx + 3] = label < 0 ? 200 : 180;
+      const imageData = ctx.createImageData(cols, rows);
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const label = safeLabelGrid[rows - 1 - y][x];
+          const idx = (y * cols + x) * 4;
+          const [r, g, b] = clusterFieldRgb(label, dark);
+          imageData.data[idx] = r;
+          imageData.data[idx + 1] = g;
+          imageData.data[idx + 2] = b;
+          imageData.data[idx + 3] = label < 0 ? 200 : 180;
+        }
       }
+
+      const offscreen = document.createElement("canvas");
+      offscreen.width = cols;
+      offscreen.height = rows;
+      const offCtx = offscreen.getContext("2d")!;
+      offCtx.putImageData(imageData, 0, 0);
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(offscreen, destX, destY, destW, destH);
     }
 
-    const offscreen = document.createElement("canvas");
-    offscreen.width = cols;
-    offscreen.height = rows;
-    const offCtx = offscreen.getContext("2d")!;
-    offCtx.putImageData(imageData, 0, 0);
-
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(offscreen, destX, destY, destW, destH);
-
     // Draw points
-    if (points && gridBounds) {
+    if (points && resolvedBounds) {
       const { X } = points;
-      const { x_min, x_max, y_min, y_max } = gridBounds;
+      const { x_min, x_max, y_min, y_max } = resolvedBounds;
       const xRange = x_max - x_min;
       const yRange = y_max - y_min;
 
       X.forEach((point, i) => {
+        if (!point || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) return;
         const px = destX + ((point[0] - x_min) / xRange) * destW;
         const py = destY + destH - ((point[1] - y_min) / yRange) * destH;
         const cluster = sampleClusterLabels?.[i];
@@ -244,15 +253,31 @@ export function ClusteringCanvas({
       });
     }
 
+    if (
+      !hasDrawableGrid(safeLabelGrid) &&
+      !points?.X?.some((p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+    ) {
+      ctx.font = "12px sans-serif";
+      ctx.fillStyle = theme.muted;
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "No plotted data in this result — run an experiment to see the graph.",
+        PAD_LEFT + plotW / 2,
+        PAD_TOP + plotH / 2,
+        Math.max(0, plotW),
+      );
+    }
+
     drawAxisLabels(ctx);
     drawLegend(ctx);
-  }, [labelGrid, points, sampleClusterLabels, gridBounds, width, height, destX, destY, destW, destH, drawAxisLabels, drawLegend, theme, dark]);
+  }, [safeLabelGrid, points, sampleClusterLabels, resolvedBounds, width, height, destX, destY, destW, destH, plotW, plotH, drawAxisLabels, drawLegend, theme, dark]);
 
   return (
     <canvas
       ref={canvasRef}
       width={width}
       height={height}
+      style={{ width, height }}
       className="rounded-lg border border-border block"
     />
   );
