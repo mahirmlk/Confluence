@@ -12,6 +12,7 @@ import { regressionColormap } from "@/components/canvas/HeatmapCanvas";
 import { ClusteringCanvas } from "@/components/canvas/ClusteringCanvas";
 import { DimReductionCanvas } from "@/components/canvas/DimReductionCanvas";
 import { PointEditor } from "@/components/canvas/PointEditor";
+import { boundsFromPoints } from "@/components/canvas/plot-model";
 import { DataGeneratorStudio } from "@/components/controls/DataGeneratorStudio";
 import { PredictionExplainer, LearningModeToggle, MetricExplainerModal, TreeBuilder } from "@/components/explain";
 import { WrongPredictionExplorer } from "@/components/training";
@@ -941,7 +942,7 @@ export function ExploreView({ sidebarWidth, audienceMode, onAudienceModeChange, 
       if (generation === resultGenerationRef.current) {
         setResult(output.result);
         setLocalProvenance(output.provenance);
-        setResultProvenance(makeLocalResultProvenance("logistic-regression", { C: hyperparameters.C ?? 1 }, noise, nSamples, resolution, output.provenance));
+        setResultProvenance(makeLocalResultProvenance("logistic-regression", { C: hyperparameters.C ?? 1 }, noise, nSamples, resolution, output.provenance, `synthetic ${datasetName}`));
         setLocalProgress("Local preview completed.");
       }
     } catch (error) {
@@ -1362,9 +1363,11 @@ export function ExploreView({ sidebarWidth, audienceMode, onAudienceModeChange, 
       void runLocalRegressionPreview();
     } else if (family === "clustering") {
       void runLocalKMeansPreview();
-    } else if (family === "classification" && isLocalBuiltinClassificationDataset(datasetName)) {
-      void runLocalClassificationPreview();
-    } else if (family === "classification" && !["logistic-regression", "gaussian-nb", "decision-tree", "knn", "random-forest"].includes(algorithm)) {
+    } else if (family === "classification" && dataSource === "synthetic" && !uploadedDatasetId && !customDatasetId
+      && (isLocalBuiltinClassificationDataset(datasetName) || isLocalSyntheticClassificationDataset(datasetName))) {
+      // Every classifier fits the SELECTED dataset here. The legacy preview
+      // runners below always fit generated blobs; they remain only for the
+      // blobs-gated toolbar preview buttons outside the local-first budget.
       void runLocalClassificationPreview();
     } else if (algorithm === "gaussian-nb") {
       void runLocalGaussianNBPreview();
@@ -1377,7 +1380,7 @@ export function ExploreView({ sidebarWidth, audienceMode, onAudienceModeChange, 
     } else if (family === "classification" && algorithm === "logistic-regression") {
       void runLocalPreview();
     }
-  }, [family, algorithm, datasetName, dataSource, runLocalCustomPointsPreview, runLocalDimReductionPreview, runLocalRegressionPreview, runLocalKMeansPreview, runLocalClassificationPreview, runLocalGaussianNBPreview, runLocalDecisionTreePreview, runLocalKNNPreview, runLocalRandomForestPreview, runLocalPreview]);
+  }, [family, algorithm, datasetName, dataSource, uploadedDatasetId, customDatasetId, runLocalCustomPointsPreview, runLocalDimReductionPreview, runLocalRegressionPreview, runLocalKMeansPreview, runLocalClassificationPreview, runLocalGaussianNBPreview, runLocalDecisionTreePreview, runLocalKNNPreview, runLocalRandomForestPreview, runLocalPreview]);
 
   const startLocalFirstRun = useCallback(() => {
     setLocalFirstMode(true);
@@ -4701,13 +4704,10 @@ export function ExploreView({ sidebarWidth, audienceMode, onAudienceModeChange, 
       ? localCsvInput.X.slice(0, 400).map((row, index) => ({ x: row[0], y: row[1], label: localCsvInput.y[index] }))
       : null;
   const previewTheme = getLabTheme(darkModeForLab);
+  // Degenerate-safe bounds: a constant feature (or a single point) expands
+  // to a window around the value instead of projecting off-canvas.
   const previewBounds = previewPoints && previewPoints.length > 0
-    ? {
-        minX: Math.min(...previewPoints.map((p) => p.x)),
-        maxX: Math.max(...previewPoints.map((p) => p.x)),
-        minY: Math.min(...previewPoints.map((p) => p.y)),
-        maxY: Math.max(...previewPoints.map((p) => p.y)),
-      }
+    ? boundsFromPoints(previewPoints.map((p) => [p.x, p.y]))
     : null;
 
   const canvasW = chooseCanvasDimension(canvasViewport.width, winW - sidebarW - rightPanelW - padX);
@@ -5517,15 +5517,24 @@ export function ExploreView({ sidebarWidth, audienceMode, onAudienceModeChange, 
             </ErrorBoundary>
           )}
 
+          {result && !isClass(result) && !isReg(result) && !isClust(result) && !("embedding" in (result as unknown as Record<string, unknown>)) && (
+            <div className="max-w-lg space-y-3 text-center" role="status">
+              <p className="text-base font-semibold text-foreground">This result could not be plotted</p>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                The run finished, but its output does not match a known plot shape (classification surface, regression surface, cluster field, or embedding). Metrics elsewhere in the workspace still describe the run. Re-run the experiment to regenerate a plottable result.
+              </p>
+            </div>
+          )}
+
           {!result && !loading && (
             <div className="max-w-lg space-y-3 text-center" role="status">
               {previewPoints && previewBounds && previewPoints.length > 0 && (
                 <svg viewBox="0 0 360 240" className="mx-auto h-56 w-full max-w-md rounded-lg border border-border" role="img" aria-label={`Preview of ${previewPoints.length} observations from the selected data, before fitting`} style={{ background: previewTheme.plot }}>
                   {previewPoints.map((point, index) => {
-                    const rangeX = previewBounds.maxX - previewBounds.minX || 1;
-                    const rangeY = previewBounds.maxY - previewBounds.minY || 1;
-                    const cx = 16 + ((point.x - previewBounds.minX) / rangeX) * 328;
-                    const cy = 224 - ((point.y - previewBounds.minY) / rangeY) * 208;
+                    const rangeX = previewBounds.x_max - previewBounds.x_min || 1;
+                    const rangeY = previewBounds.y_max - previewBounds.y_min || 1;
+                    const cx = 16 + ((point.x - previewBounds.x_min) / rangeX) * 328;
+                    const cy = 224 - ((point.y - previewBounds.y_min) / rangeY) * 208;
                     return <circle key={index} cx={cx} cy={cy} r={4} fill={previewTheme.classInk[Math.abs(point.label) % previewTheme.classInk.length]} stroke={previewTheme.plot} strokeWidth={0.75} />;
                   })}
                 </svg>
@@ -5534,7 +5543,7 @@ export function ExploreView({ sidebarWidth, audienceMode, onAudienceModeChange, 
               <p className="text-sm leading-relaxed text-muted-foreground">
                 {family === "classification" ? "Classification" : family === "regression" ? "Regression" : family === "clustering" ? "Clustering" : "Dimensionality reduction"} · {algorithm} · {dataSource === "synthetic" ? `${nSamples} seeded samples${family === "classification" ? `, noise ${noise.toFixed(2)}` : ""}` : dataSource === "upload" ? "mapped CSV rows in this browser" : dataSource === "custom" ? `${customPoints.length} drawn points` : dataSource}. The same seeded rows are fitted when you run — no model is fitted yet, so no boundary, metrics or accuracy is shown.
               </p>
-              <p className="text-sm text-muted-foreground">Choose Run locally to fit in this browser.</p>
+              <p className="text-sm text-muted-foreground">Choose Run locally to fit in this browser. The first local run loads the browser runtime (once — later runs reuse it); if nothing plots, check the status message above the workspace, then try again.</p>
             </div>
           )}
           {loading && <div className="text-muted-foreground text-sm animate-pulse">Computing...</div>}
