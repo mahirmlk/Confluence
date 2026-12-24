@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useRef, useCallback, useState, useEffect } from "react";
+import React, { useRef, useCallback, useState, useEffect, useMemo } from "react";
 import { getLabTheme, isDarkMode, labClassInk, labShapeForClass, traceLabMarker } from "@confluence/visualization/lab-theme";
+import { boundsFromPoints, expandDegenerateBounds } from "./plot-model";
 
 interface Point {
   x: number;
@@ -29,7 +30,7 @@ export function PointEditor({
   nClasses,
   points,
   onPointsChange,
-  gridBounds = { x_min: -5, x_max: 5, y_min: -5, y_max: 5 },
+  gridBounds: gridBoundsProp = { x_min: -5, x_max: 5, y_min: -5, y_max: 5 },
 }: PointEditorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [activeClass, setActiveClass] = useState(0);
@@ -41,6 +42,21 @@ export function PointEditor({
   const historyRef = useRef<Point[][]>([]);
   const dark = isDarkMode();
   const theme = getLabTheme(dark);
+  // Fit generated/uploaded points that fall outside the drawn window (for
+  // example swiss-roll coordinates beyond ±5) so every point stays visible;
+  // click mapping below uses the same effective bounds.
+  const effectiveBounds = useMemo(() => {
+    const base = expandDegenerateBounds(gridBoundsProp);
+    const pointsBounds = boundsFromPoints(points.map((p) => [p.x, p.y]));
+    if (!pointsBounds) return base;
+    return expandDegenerateBounds({
+      x_min: Math.min(base.x_min, pointsBounds.x_min),
+      x_max: Math.max(base.x_max, pointsBounds.x_max),
+      y_min: Math.min(base.y_min, pointsBounds.y_min),
+      y_max: Math.max(base.y_max, pointsBounds.y_max),
+    });
+  }, [gridBoundsProp, points]);
+  const gridBounds = effectiveBounds;
 
   const commitPoints = useCallback((next: Point[]) => {
     historyRef.current = [...historyRef.current.slice(-49), points];

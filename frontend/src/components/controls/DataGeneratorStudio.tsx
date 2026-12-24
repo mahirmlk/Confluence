@@ -3,6 +3,7 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import type { LocalDatasetGeneratorRequest, LocalDatasetGeneratorResult } from "@confluence/compute-core/local-ml";
 import type { CoordinatedLocalRun } from "@confluence/compute-core/pyodide-run-coordinator";
+import { boundsFromPoints } from "@/components/canvas/plot-model";
 
 interface DataGeneratorStudioProps {
   onDatasetReady: (X: number[][], y: number[], name: string) => void;
@@ -20,6 +21,16 @@ const GENERATORS: Array<{ name: LocalDatasetGeneratorRequest["generator"]; label
   { name: "swiss-roll", label: "Swiss Roll", description: "Rolled manifold" },
 ];
 
+// These generators always emit two classes; the class count is ignored
+// server-side, so the studio pins it to 2 instead of promising 3 or 4.
+const BINARY_GENERATORS = new Set<LocalDatasetGeneratorRequest["generator"]>([
+  "xor",
+  "moons",
+  "circles",
+  "linearly-separable",
+  "swiss-roll",
+]);
+
 export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancelLocalExperiment }: DataGeneratorStudioProps) {
   const [generator, setGenerator] = useState<LocalDatasetGeneratorRequest["generator"]>("spiral");
   const [nSamples, setNSamples] = useState(200);
@@ -32,7 +43,9 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
   const [status, setStatus] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const runHandleRef = useRef<number | string | null>(null);
-  const configKey = JSON.stringify({ generator, nSamples, noise, nClasses });
+  const binaryOnly = BINARY_GENERATORS.has(generator);
+  const effectiveClasses = binaryOnly ? 2 : nClasses;
+  const configKey = JSON.stringify({ generator, nSamples, noise, nClasses: effectiveClasses });
   const previewIsCurrent = preview !== null && previewConfigKey === configKey;
 
   const fetchPreview = useCallback(async () => {
@@ -46,7 +59,7 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
         generator,
         n_samples: nSamples,
         noise,
-        n_classes: nClasses,
+        n_classes: effectiveClasses,
       };
       const run = runLocalExperiment<LocalDatasetGeneratorResult>(request as unknown as Record<string, unknown>, setStatus);
       activeId = run.requestId;
@@ -69,7 +82,7 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
         setLoading(false);
       }
     }
-  }, [generator, nSamples, noise, nClasses, runLocalExperiment, configKey]);
+  }, [generator, nSamples, noise, effectiveClasses, runLocalExperiment, configKey]);
 
   useEffect(() => () => {
     if (runHandleRef.current !== null) cancelLocalExperiment(runHandleRef.current);
@@ -89,20 +102,19 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
     const { X, y } = preview;
     if (X.length === 0) return;
 
-    const xMin = Math.min(...X.map((p) => p[0]));
-    const xMax = Math.max(...X.map((p) => p[0]));
-    const yMin = Math.min(...X.map((p) => p[1]));
-    const yMax = Math.max(...X.map((p) => p[1]));
+    const bounds = boundsFromPoints(X);
+    if (!bounds) return;
 
     const pad = 20;
-    const scaleX = (w - pad * 2) / (xMax - xMin || 1);
-    const scaleY = (h - pad * 2) / (yMax - yMin || 1);
+    const scaleX = (w - pad * 2) / (bounds.x_max - bounds.x_min);
+    const scaleY = (h - pad * 2) / (bounds.y_max - bounds.y_min);
 
     const colors = ["#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6"];
 
     for (let i = 0; i < X.length; i++) {
-      const px = pad + (X[i][0] - xMin) * scaleX;
-      const py = h - pad - (X[i][1] - yMin) * scaleY;
+      if (!Number.isFinite(X[i][0]) || !Number.isFinite(X[i][1])) continue;
+      const px = pad + (X[i][0] - bounds.x_min) * scaleX;
+      const py = h - pad - (X[i][1] - bounds.y_min) * scaleY;
       ctx.fillStyle = colors[y[i] % colors.length];
       ctx.beginPath();
       ctx.arc(px, py, 3, 0, Math.PI * 2);
@@ -139,21 +151,26 @@ export function DataGeneratorStudio({ onDatasetReady, runLocalExperiment, cancel
         <div className="space-y-1">
           <div className="flex justify-between text-xs">
             <span className="text-muted-foreground">Classes</span>
-            <span className="font-mono text-foreground">{nClasses}</span>
+            <span className="font-mono text-foreground">{effectiveClasses}</span>
           </div>
           <div className="flex gap-1">
             {[2, 3, 4].map((c) => (
               <button
                 key={c}
+                disabled={binaryOnly && c > 2}
+                title={binaryOnly && c > 2 ? "This generator always produces 2 classes" : undefined}
                 onClick={() => setNClasses(c)}
                 className={`flex-1 px-2 py-1 rounded text-[10px] font-medium transition-colors ${
-                  nClasses === c ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                }`}
+                  effectiveClasses === c ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                } ${binaryOnly && c > 2 ? "opacity-40 cursor-not-allowed" : ""}`}
               >
                 {c}
               </button>
             ))}
           </div>
+          {binaryOnly && (
+            <p className="text-[11px] text-muted-foreground">This generator always produces 2 classes.</p>
+          )}
         </div>
 
         <div className="space-y-1">

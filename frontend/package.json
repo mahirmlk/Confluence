@@ -208,7 +208,9 @@
     "test:fairness-frontier": "node --experimental-strip-types --test tests/compute/fairness-frontier.test.mjs",
     "test:fairness-frontier-panel": "node --test tests/fairness-frontier-panel-contract.test.mjs",
     "test:drift-metrics": "node --test tests/drift-metrics-contract.test.mjs",
-    "test:lab-bench": "node --experimental-strip-types --test tests/lab-bench.test.mjs"
+    "test:lab-bench": "node --experimental-strip-types --test tests/lab-bench.test.mjs",
+    "test:plot-model": "node --experimental-strip-types --test tests/visualization/plot-model.test.mjs",
+    "test:local-graph-dispatch": "node --test tests/visualization/local-graph-dispatch.test.mjs"
   },
   "dependencies": {
     "@confluence/agent-core": "workspace:*",

@@ -4,6 +4,7 @@ import React, { useState, useCallback, useRef, useEffect } from "react";
 import type { PCAResponse } from "@confluence/api-core/client";
 import type { LocalRuntimeProvenance } from "@confluence/compute-core/local-ml";
 import { localBuiltin2dDatasetCapability } from "@confluence/compute-core/local-dataset-capabilities";
+import { boundsFromPoints } from "@/components/canvas/plot-model";
 
 interface PCAExploreRequest extends Record<string, unknown> {
   operation: "pca-explore";
@@ -107,18 +108,18 @@ export function PCAExplorer({ datasetName, noise, nSamples, runLocal, cancelLoca
     const { embedding, labels } = result;
     if (embedding.length === 0) return;
 
-    const xMin = Math.min(...embedding.map((p) => p[0]));
-    const xMax = Math.max(...embedding.map((p) => p[0]));
-    const yMin = Math.min(...embedding.map((p) => p[1]));
-    const yMax = Math.max(...embedding.map((p) => p[1]));
-    const scaleX = (w - pad * 2) / (xMax - xMin || 1);
-    const scaleY = (h - pad * 2) / (yMax - yMin || 1);
+    // One-component embeddings have no second coordinate: plot them on y=0.
+    const bounds = boundsFromPoints(embedding.map((p) => [p[0], Number.isFinite(p[1]) ? p[1] : 0]));
+    if (!bounds) return;
+    const scaleX = (w - pad * 2) / (bounds.x_max - bounds.x_min);
+    const scaleY = (h - pad * 2) / (bounds.y_max - bounds.y_min);
 
     const colors = ["#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899"];
 
     for (let i = 0; i < embedding.length; i++) {
-      const px = pad + (embedding[i][0] - xMin) * scaleX;
-      const py = h - pad - (embedding[i][1] - yMin) * scaleY;
+      if (!Number.isFinite(embedding[i][0])) continue;
+      const px = pad + (embedding[i][0] - bounds.x_min) * scaleX;
+      const py = h - pad - ((Number.isFinite(embedding[i][1]) ? embedding[i][1] : 0) - bounds.y_min) * scaleY;
       ctx.fillStyle = colors[labels[i] % colors.length];
       ctx.beginPath();
       ctx.arc(px, py, 3, 0, Math.PI * 2);
