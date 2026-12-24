@@ -18,7 +18,7 @@ const STATIC_PAGES = [
   { label: "Reading view", href: "/app", hint: "Tool", aliases: ["presentation", "audience mode", "learn mode", "explore mode"] },
   { label: "Lab Bench studies", href: "/labs", hint: "Page", aliases: ["study", "guided studies", "exercises", "bench"] },
   { label: "Algorithm encyclopedia", href: "/algorithms", hint: "Page" },
-  { label: "Learning resources", href: "/resources", hint: "Page" },
+  { label: "Paper trail", href: "/paper-trail", hint: "Page", aliases: ["papers", "research papers", "reading files", "resources"] },
   { label: "Dataset Studio", href: "/datasets", hint: "Tool" },
   { label: "Grounded Copilot", href: "/labs/copilot", hint: "Tool" },
   { label: "Your documents (RAG ingestion)", href: "/labs/retrieval/ingestion", hint: "Tool" },
@@ -34,6 +34,14 @@ const STATIC_PAGES = [
   { label: "DPO paper", href: "/research/dpo", hint: "Research" },
   { label: "Mixture of Experts paper", href: "/research/moe", hint: "Research" },
   { label: "Flow Matching paper", href: "/research/flow-matching", hint: "Research" },
+  { label: "Batch Normalization paper", href: "/research/batch-norm", hint: "Research" },
+  { label: "Adam paper", href: "/research/adam", hint: "Research" },
+  { label: "GAN paper", href: "/research/gan", hint: "Research" },
+  { label: "VAE paper", href: "/research/vae", hint: "Research" },
+  { label: "BERT paper", href: "/research/bert", hint: "Research" },
+  { label: "ViT paper", href: "/research/vit", hint: "Research" },
+  { label: "CLIP paper", href: "/research/clip", hint: "Research" },
+  { label: "PPO paper", href: "/research/ppo", hint: "Research" },
 ];
 
 const PALETTE_PAGES = Object.freeze([

@@ -16,7 +16,7 @@ function analyticsRoute(pathname: string): string {
   if (pathname.startsWith("/labs/")) return "/labs/*";
   if (pathname.startsWith("/datasets")) return "/datasets";
   if (pathname.startsWith("/learn")) return "/learn";
-  if (pathname.startsWith("/resources")) return "/resources";
+  if (pathname.startsWith("/paper-trail")) return "/paper-trail";
   if (pathname.startsWith("/algorithms")) return "/algorithms";
   return "/other";
 }

@@ -26,7 +26,7 @@ const START_LINKS = [
   { href: "/research/flow-matching", title: "Flow Matching paper page", text: "Conditional OT paths and velocity fields, distinguished from diffusion SDEs and normalizing flows." },
   { href: "/labs/copilot", title: "Grounded Copilot", text: "Provider-off deterministic explainer over your local workspace context; no hosted model is contacted." },
   { href: "/labs/retrieval/ingestion", title: "Your documents", text: "Ingest local documents for retrieval with an explicit deletion lifecycle; hybrid BM25 + hashing-dense search runs in-browser." },
-  { href: "/resources", title: "Resources & roadmap", text: "Roadmap topics with readings, videos and links into matching Confluence labs and algorithms." },
+  { href: "/paper-trail", title: "Paper trail", text: "Sixteen famous papers with live calculations, guided studies and research notes." },
 ] as const;
 
 const API_ENDPOINTS = [

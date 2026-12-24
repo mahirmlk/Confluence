@@ -143,11 +143,12 @@ function PaperTrail() {
           <h2 id="papers-heading">Read the paper.<br /><em>Test the idea.</em></h2>
           <p>Each file starts with a research question and a small calculation you can change. Read the original paper alongside the demonstration; the two make different claims.</p>
           <div className={styles.paperList} aria-label="Research papers">
-            {PAPERS.map((item, index) => <button key={item.href} type="button" aria-pressed={selected === index} onClick={() => setSelected(index)}>
+            {PAPERS.slice(0, 8).map((item, index) => <button key={item.href} type="button" aria-pressed={selected === index} onClick={() => setSelected(index)}>
               <span className={styles.paperListTitle}>{item.title}<small>{item.field}</small></span>
               <span className={styles.paperListYear}>{item.year}</span>
             </button>)}
           </div>
+          <Link className={styles.textLink} href="/paper-trail">All sixteen papers ↗</Link>
         </div>
         <div className={styles.paperStack}>
           <div className={styles.paperBack} aria-hidden="true" /><div className={styles.paperMiddle} aria-hidden="true" />

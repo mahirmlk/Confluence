@@ -1,26 +1,20 @@
 # Confluence
 
-> Confluence is a free, open-source, interactive machine-learning visualization platform. It runs real scikit-learn models (38 algorithms, 25 datasets) in the browser so learners can see decision boundaries, training behavior, metrics, and explanations instead of reading static math.
-
-Confluence is built with Next.js, FastAPI, and scikit-learn, and is MIT-licensed. The fastest way to understand any concept here is to open the visualizer and run the model.
+> Confluence is a free, open-source, interactive machine-learning lab. It runs models and calculations in the browser so learners can change an input, watch the result move, and check the claim against a paper or a worked derivation.
 
 ## Visualize
 
-- [Interactive visualizer](https://confluence.website/app): Run real models, compare algorithms, inspect metrics and explanations.
-- [Algorithm encyclopedia](https://confluence.website/algorithms): 38 algorithms across classification, regression, clustering, and dimensionality reduction, each with theory and visuals.
-- [Learning roadmap](https://confluence.website/resources): Seven layers from linear algebra to deployment, each pairing readings and videos with the exact visualizer tool to practice on.
+- [Interactive visualizer](https://confluence.website/app): Run models, compare algorithms, inspect metrics and explanations.
+- [Algorithm encyclopedia](https://confluence.website/algorithms): Classification, regression, clustering and dimensionality reduction algorithms with theory and visuals.
+- [The lab bench](https://confluence.website/labs): Guided lessons across foundations, neural networks, language, vision, generative models, reinforcement learning, retrieval and agents. Each lesson pairs a live experiment with equations, practice problems, questions and a from-scratch program.
+- [Paper trail](https://confluence.website/paper-trail): Sixteen paper reading files with live calculations, guided studies and research notes, from Attention and ResNet to BERT, CLIP and PPO.
 
 ## Learn
 
-- [Linear Algebra](https://confluence.website/resources): Vectors, eigenvalues, and decomposition — the language every model computes in.
-- [Statistics & Probability](https://confluence.website/resources): Distributions, hypothesis testing, and Bayesian thinking for interpreting results.
-- [Optimization](https://confluence.website/resources): Gradient descent, loss functions, and convergence — how models learn.
-- [Feature Engineering](https://confluence.website/resources): Scaling, encoding, selection, and dimensionality reduction.
-- [Evaluation](https://confluence.website/resources): Accuracy, precision, recall, F1, confusion matrices, ROC curves, cross-validation.
-- [Model Selection](https://confluence.website/resources): Comparing algorithms and tuning hyperparameters.
-- [Deployment](https://confluence.website/resources): Serialization, APIs, monitoring, and MLOps.
+- [Learn foundations](https://confluence.website/learn): Logistic regression from score to probability, with a threshold lesson and graded challenges.
+- [Documentation](https://confluence.website/docs): Start-here guide to the lab, datasets, workspace, evaluation tools and architecture notes.
 
 ## Reference
 
-- [Essential reading](https://confluence.website/resources): Dive into Deep Learning, Distill, fast.ai, Understanding Deep Learning.
+- [Paper trail](https://confluence.website/paper-trail): Original paper links and browser demonstrations, kept separate.
 - [Source code](https://github.com/mahirmlk): The full open-source repository.
