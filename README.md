@@ -20,7 +20,18 @@ Confluence is a browser-based learning environment for exploring how models beha
 
 ## Inside Confluence
 
+<a href="https://github.com/mahirmlk/Confluence/raw/refs/heads/main/docs/media/confluence-launch.mp4">
+  <img src="docs/media/confluence-launch.webp" alt="Confluence launch video showing a changing decision boundary in the Lab Bench and an attention demo in Paper Trail" width="100%" />
+</a>
+
+[Download the 15-second launch video](https://github.com/mahirmlk/Confluence/raw/refs/heads/main/docs/media/confluence-launch.mp4) · MP4 · 1080p · Silent
+
+<details>
+<summary>View the homepage screenshot</summary>
+
 <img src="docs/images/readme/homepage.png" alt="Confluence homepage with links to the ML lab and the lab collection" width="100%" />
+
+</details>
 
 ## Features
 
