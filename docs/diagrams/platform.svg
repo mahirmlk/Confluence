@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 260" role="img">
+<title>Platform overview</title>
+<rect width="1120" height="260" rx="18" fill="#faf7f0"/>
+<text x="36" y="48" font-family="Arial,sans-serif" font-size="25" font-weight="bold" fill="#282b2d">Platform overview</text>
+<path d="M261 173.0 L310 173.0" stroke="#555b60" stroke-width="2.5" fill="none"/>
+<path d="M301 168.0 L310 173.0 L301 178.0" stroke="#555b60" stroke-width="2.5" fill="none"/>
+<path d="M535 173.0 L584 173.0" stroke="#555b60" stroke-width="2.5" fill="none"/>
+<path d="M575 168.0 L584 173.0 L575 178.0" stroke="#555b60" stroke-width="2.5" fill="none"/>
+<path d="M809 173.0 L858 173.0" stroke="#555b60" stroke-width="2.5" fill="none"/>
+<path d="M849 168.0 L858 173.0 L849 178.0" stroke="#555b60" stroke-width="2.5" fill="none"/>
+<rect x="36" y="130" width="225" height="86" rx="12" fill="#c9dfeb" stroke="#35383a" stroke-width="2"/>
+<text x="48" y="166" font-family="Arial,sans-serif" font-size="19" font-weight="bold" fill="#282b2d">Next.js interface</text>
+<text x="48" y="191" font-family="Arial,sans-serif" font-size="15" font-weight="normal" fill="#282b2d">Labs and reading files</text>
+<rect x="310" y="130" width="225" height="86" rx="12" fill="#d5dfcb" stroke="#35383a" stroke-width="2"/>
+<text x="322" y="166" font-family="Arial,sans-serif" font-size="19" font-weight="bold" fill="#282b2d">Browser workers</text>
+<text x="322" y="191" font-family="Arial,sans-serif" font-size="15" font-weight="normal" fill="#282b2d">Local computations</text>
+<rect x="584" y="130" width="225" height="86" rx="12" fill="#f1ceba" stroke="#35383a" stroke-width="2"/>
+<text x="596" y="166" font-family="Arial,sans-serif" font-size="19" font-weight="bold" fill="#282b2d">Guest workspace</text>
+<text x="596" y="191" font-family="Arial,sans-serif" font-size="15" font-weight="normal" fill="#282b2d">Saved local runs</text>
+<rect x="858" y="130" width="225" height="86" rx="12" fill="#ded6ef" stroke="#35383a" stroke-width="2"/>
+<text x="870" y="166" font-family="Arial,sans-serif" font-size="19" font-weight="bold" fill="#282b2d">Cloud API</text>
+<text x="870" y="191" font-family="Arial,sans-serif" font-size="15" font-weight="normal" fill="#282b2d">Optional private sync</text>
+</svg>
